@@ -202,9 +202,11 @@ internal class DivModSupports(
         if (bv != null) roleScratch[1] = bv
         roleScratch[roles.size - 2] = quotient
         roleScratch[roles.size - 1] = remainder
+        // Pair scans enumerate both inputs from their domains. A support search can synthesize the dividend.
+        val firstToCheck = if (searchable) 0 else roles.size - 2
         for (role in roles.indices) {
             if (roleScratch[role] != roleScratch[firstRole[role]]) return
-            if (roleScratch[role] !in state.intDomains[roles[role]]) return
+            if (role >= firstToCheck && roleScratch[role] !in state.intDomains[roles[role]]) return
         }
         for (role in roles.indices) {
             if (firstRole[role] != role) continue
@@ -219,9 +221,7 @@ internal class DivModSupports(
     private fun addTuple(state: PropagationState, av: Long, bv: Long?) {
         val wordDivisor = bv ?: constantWord
         if (wordDivisor != null) {
-            relation.withWordOutputs(av, wordDivisor) { q, r ->
-                append(state, av, if (divisor != null) wordDivisor else null, q, r)
-            }
+            relation.withWordOutputs(av, wordDivisor) { q, r -> append(state, av, bv, q, r) }
         } else {
             val exact = relation.outputs(bigIntOf(av), checkNotNull(constant)) ?: return
             if (!exact.first.fitsLong() || !exact.second.fitsLong()) return
