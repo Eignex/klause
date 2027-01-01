@@ -151,8 +151,7 @@ class LocalSearchEngine(
 
                 override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
                     configuredRestart.restart(state, bestSoFar)
-                    sweepDefinitions(state)
-                    state.realOperators?.sweep(state)
+                    prepareAssignment(state)
                     if (definitionalSweep != null || state.realOperators != null) state.recompute()
                 }
             }
@@ -175,7 +174,7 @@ class LocalSearchEngine(
         // These reset policies start from an unanchored random draw; scoring before the sweep is redundant.
         val randomDraw = configuredRestart is FixedCadenceRestart || configuredRestart is IteratedLocalSearchRestart
         if (!randomDraw ||
-            (!slicedInitialization(checkpoint) && definitionalSweep == null && state.realOperators == null)
+            (checkpoint == null && definitionalSweep == null && state.realOperators == null)
         ) {
             restarts.restart(state, bestSoFar = null)
             return
@@ -184,9 +183,6 @@ class LocalSearchEngine(
         prepareInitialAssignment(state, params, checkpoint)
         recomputeInitial(state, params, checkpoint)
     }
-
-    private fun slicedInitialization(checkpoint: LocalSearchCheckpoint?): Boolean =
-        checkpoint != null
 
     private suspend fun <T> SequenceScope<T?>.recomputeInitial(
         state: LocalSearchState,
@@ -198,19 +194,13 @@ class LocalSearchEngine(
             return
         }
         // Partial degrees and payloads stay private to the suspended stream until every factor is initialized.
-        if (!state.hasSteppedInvariants) {
-            for (from in 0 until problem.numFactors step INITIAL_FACTOR_BATCH) {
+        for (from in 0 until problem.numFactors step INITIAL_FACTOR_BATCH) {
+            val end = minOf(from + INITIAL_FACTOR_BATCH, problem.numFactors)
+            if (state.hasSteppedInvariants) {
+                prepareSteps(state.initializeFactorSteps(from, end, checkpoint), params, checkpoint)
+            } else {
                 while (params.cancellation()) yield(null)
-                state.initializeFactors(from, minOf(from + INITIAL_FACTOR_BATCH, problem.numFactors), checkpoint)
-            }
-        } else {
-            for (from in 0 until problem.numFactors step INITIAL_FACTOR_BATCH) {
-                val end = minOf(from + INITIAL_FACTOR_BATCH, problem.numFactors)
-                prepareSteps(
-                    state.initializeFactorSteps(from, end, checkpoint),
-                    params,
-                    checkpoint,
-                )
+                state.initializeFactors(from, end, checkpoint)
             }
         }
         while (params.cancellation()) yield(null)
@@ -320,12 +310,9 @@ class LocalSearchEngine(
         installRealOperators: Boolean = true,
     ): LocalSearchState {
         val prepared = preparedProjection(params, checkpoint)
-        val state = preparedValue(
-            LocalSearchState.preparation(
-                model, Random(seed), effectiveAssumptions, prepared, tuning, checkpoint, continuousSupport,
-            ),
-            params,
-            checkpoint,
+        val state = LocalSearchState(
+            model, Random(seed), effectiveAssumptions, prepared,
+            preparedValue(LocalSearchBuffers.preparation(problem), params, checkpoint), tuning, continuousSupport,
         )
         if (installRealOperators && problem.numRealVars > 0) {
             state.realOperators = RealOperatorDefinitions.detect(problem, state.realDefinitions, state.factors)
@@ -424,22 +411,20 @@ class LocalSearchEngine(
         }
     }
 
-    fun samples(params: LocalSearchParams, warm: WarmState?): Sequence<Sample> {
-        // Same soundness boundary as `solve`: stream nothing rather than assignments that may violate factors.
-        if (!localSearchSupports(model, completion != null) || params.cancellation()) return emptySequence()
-        val eff = model.pinsUnder(params.assumptions, params.cancellation) ?: return emptySequence()
-        if (params.cancellation()) return emptySequence()
-        return guarded(streamImpl(params, eff, warm).filterNotNull().map { it.withSourceSemantics(problem.semantics) })
+    private fun sampleWalk(params: LocalSearchParams, warm: WarmState?): Sequence<Sample>? {
+        if (!localSearchSupports(model, completion != null) || params.cancellation()) return null
+        val effective = model.pinsUnder(params.assumptions, params.cancellation) ?: return null
+        if (params.cancellation()) return null
+        return streamImpl(params, effective, warm).filterNotNull()
     }
 
-    fun openSamples(params: LocalSearchParams, warm: WarmState?): SearchStream<Sample> = openSamples {
-        val supported = localSearchSupports(model, completion != null)
-        val effective = if (supported && !params.cancellation()) {
-            model.pinsUnder(params.assumptions, params.cancellation)
-        } else null
-        if (effective == null || params.cancellation()) emptySequence()
-        else streamImpl(params, effective, warm).filterNotNull()
+    fun samples(params: LocalSearchParams, warm: WarmState?): Sequence<Sample> {
+        val walk = sampleWalk(params, warm) ?: return emptySequence()
+        return guarded(walk.map { it.withSourceSemantics(problem.semantics) })
     }
+
+    fun openSamples(params: LocalSearchParams, warm: WarmState?): SearchStream<Sample> =
+        openSamples { sampleWalk(params, warm) ?: emptySequence() }
 
     // Holds the solver while the caller draws from source.
     fun openSamples(source: () -> Sequence<Sample>): SearchStream<Sample> = handingOver { ownership ->
@@ -447,33 +432,27 @@ class LocalSearchEngine(
     }
 
     fun resumableSolve(params: LocalSearchParams, warm: WarmState? = null): InstructionSlicedSolve =
-        handingOver { openResumableSolve(params, warm, it) }
-
-    private fun openResumableSolve(
-        params: LocalSearchParams,
-        warm: WarmState?,
-        ownership: SearchOwnership,
-    ): InstructionSlicedSolve {
-        val sink = SolveStatsSink(backend = "ls")
-        sink.start()
-        val maxInstructions = moveCap(params)
-        val control = LocalSearchRunControl(params.cancellation, params.nodeBudget)
-        return LocalSearchSolveRun(
-            params, localSearchSupportSteps(model, completion != null, control).iterator(),
-            model.refutesModel, maxInstructions,
-            resolvePins = { model.pinsUnder(params.assumptions, control.pinsControl) },
-            openCursor = { effective ->
-                streamImpl(
-                    params.copy(cancellation = control.cancellation),
-                    effective,
-                    warm = warm,
-                    sink = sink,
-                    checkpoint = control,
-                ).iterator()
-            },
-            sink, control, ownership::release, problem.semantics,
-        )
-    }
+        handingOver { ownership ->
+            val sink = SolveStatsSink(backend = "ls")
+            sink.start()
+            val maxInstructions = moveCap(params)
+            val control = LocalSearchRunControl(params.cancellation, params.nodeBudget)
+            LocalSearchSolveRun(
+                params, localSearchSupportSteps(model, completion != null, control).iterator(),
+                model.refutesModel, maxInstructions,
+                resolvePins = { model.pinsUnder(params.assumptions, control.pinsControl) },
+                openCursor = { effective ->
+                    streamImpl(
+                        params.copy(cancellation = control.cancellation),
+                        effective,
+                        warm = warm,
+                        sink = sink,
+                        checkpoint = control,
+                    ).iterator()
+                },
+                sink, control, ownership::release, problem.semantics,
+            )
+        }
 
     // Yields a BestFound per strict improvement, then exactly one terminal verdict. Local search is incomplete:
     // Infeasible only when root propagation refutes a model whose domains it declared; otherwise a final BestFound
@@ -590,26 +569,19 @@ class LocalSearchEngine(
 
     fun resumable(objective: Objective, params: LocalSearchParams, warm: WarmState? = null): InstructionSlicedSearch {
         requireScoreDescent(objective)
-        return handingOver { openResumable(objective, params, warm, it) }
-    }
-
-    private fun openResumable(
-        objective: Objective,
-        params: LocalSearchParams,
-        warm: WarmState?,
-        ownership: SearchOwnership,
-    ): InstructionSlicedSearch {
-        val sink = SolveStatsSink(backend = "ls")
-        val control = LocalSearchRunControl(params.cancellation, params.nodeBudget)
-        val cursor = minimizeStream(
-            objective,
-            params.copy(cancellation = control.cancellation),
-            warm,
-            sink,
-            control,
-            onFinished = control::finishStream,
-        ).iterator()
-        return LocalSearchOptimizeRun(params, cursor, sink, control, ownership::release, problem.semantics)
+        return handingOver { ownership ->
+            val sink = SolveStatsSink(backend = "ls")
+            val control = LocalSearchRunControl(params.cancellation, params.nodeBudget)
+            val cursor = minimizeStream(
+                objective,
+                params.copy(cancellation = control.cancellation),
+                warm,
+                sink,
+                control,
+                onFinished = control::finishStream,
+            ).iterator()
+            LocalSearchOptimizeRun(params, cursor, sink, control, ownership::release, problem.semantics)
+        }
     }
 
     // The moves one run may make: its own caps, and what is left of the solve's node budget.
@@ -620,68 +592,52 @@ class LocalSearchEngine(
     )
 
     @Suppress("LongParameterList")
-    internal suspend fun <T> SequenceScope<T?>.newMinimizeState(
-        objective: Objective,
+    internal suspend fun <T> SequenceScope<T?>.newWalkState(
+        objective: Objective?,
         params: LocalSearchParams,
         effectiveAssumptions: Assumptions,
         warm: WarmState?,
         checkpoint: LocalSearchCheckpoint?,
         timing: LocalSearchPhaseTimer? = null,
         scorer: ObjectiveScorer? = null,
+        seed: Long? = params.randomSeed,
     ): LocalSearchState = timing.inPhase("seeding") {
-        val seed = params.randomSeed ?: Random.Default.nextLong()
+        val initialSeed = seed ?: Random.Default.nextLong()
         val state = timing.inPhase("preparation") {
-            newState(params, effectiveAssumptions, seed, checkpoint, timing, installRealOperators = scorer == null)
+            newState(
+                params, effectiveAssumptions, initialSeed, checkpoint, timing, installRealOperators = scorer == null,
+            )
         }
         warm?.let { prepareSteps(it.applySteps(state), params, checkpoint) }
         // A reused policy may still hold an incumbent of another arity from a previous solve.
         configuredRestart.reset()
-        // Strategies consulting shapedBreakScore see the objective before feasibility.
-        timing?.recordObjectiveScoring(if (objective is FunctionalObjective) "functional" else "plain")
-        val preparedWeighted = objective as? PreparedWeightedClauseObjective
-        if (preparedWeighted != null) {
-            state.weightedScoring = WeightedClauseScoring(
-                preparedWeighted.objective, preparedWeighted.occurrences, state.assignment, params.cancellation,
-                checkpoint,
-            )
-            state.inspectionWork = checkpoint ?: params.cancellation.accounting
+        if (objective != null) {
+            // Strategies consulting shapedBreakScore see the objective before feasibility.
+            timing?.recordObjectiveScoring(if (objective is FunctionalObjective) "functional" else "plain")
+            val preparedWeighted = objective as? PreparedWeightedClauseObjective
+            if (preparedWeighted != null) {
+                state.weightedScoring = WeightedClauseScoring(
+                    preparedWeighted.objective, preparedWeighted.occurrences, state.assignment, params.cancellation,
+                    checkpoint,
+                )
+                state.inspectionWork = checkpoint ?: params.cancellation.accounting
+            }
+            state.scoredGuide = scorer?.let { ScoredObjectiveGuide(state, it) }
+            state.shaping.objective = state.weightedScoring ?: state.scoredGuide ?: objective
+            state.shaping.shapingLambda = (params.costShaping as? CostShaping.Linear)?.lambda ?: 0.0
+            state.shaping.feasibilityGated = params.costShaping.feasibilityGated
+            timing.inPhase("preparation") {
+                prepareSteps(state.prepareObjectiveDelta(state.scoredGuide ?: objective), params, checkpoint)
+            }
         }
-        state.scoredGuide = scorer?.let { ScoredObjectiveGuide(state, it) }
-        state.shaping.objective = state.weightedScoring ?: state.scoredGuide ?: objective
-        state.shaping.shapingLambda = (params.costShaping as? CostShaping.Linear)?.lambda ?: 0.0
-        state.shaping.feasibilityGated = params.costShaping.feasibilityGated
-        timing.inPhase("preparation") {
-            prepareSteps(state.prepareObjectiveDelta(state.scoredGuide ?: objective), params, checkpoint)
-        }
-        val seeded = seedInitial(state, params, checkpoint, reconcile = true)
+        val seeded = seedInitial(state, params, checkpoint, reconcile = objective != null)
         if (!seeded) initialRestart(state, params, checkpoint)
-        // Greedy repair is objective-blind, so on a feasible warm seed it would wander across equal-cost
-        // assignments and discard the seed's objective.
-        if (greedyRepairOnRestart && isLargeEnoughForGreedy() && !seeded) {
+        // Greedy repair is objective-blind and can discard a feasible seed's objective.
+        if (objective != null && !seeded && greedyRepairOnRestart && isLargeEnoughForGreedy()) {
             greedyRepairPass(state, params, checkpoint, initial = true)
         }
-        finishPreparation(state, (optimizeStrategy ?: strategy).scoring, params, checkpoint)
-        state
-    }
-
-    internal suspend fun <T> SequenceScope<T?>.newSatisfyState(
-        params: LocalSearchParams,
-        effectiveAssumptions: Assumptions,
-        warm: WarmState?,
-        seed: Long,
-        checkpoint: LocalSearchCheckpoint?,
-        timing: LocalSearchPhaseTimer? = null,
-    ): LocalSearchState = timing.inPhase("seeding") {
-        val state = timing.inPhase("preparation") {
-            newState(params, effectiveAssumptions, seed, checkpoint, timing)
-        }
-        warm?.let { prepareSteps(it.applySteps(state), params, checkpoint) }
-        // An incumbent from another solve may have a different arity; ScheduleBundle leaves this reset to the engine.
-        configuredRestart.reset()
-        // A caller-supplied starting point stands in for the first random restart; later restarts are the policy's.
-        val seeded = seedInitial(state, params, checkpoint, reconcile = false)
-        if (!seeded) initialRestart(state, params, checkpoint)
-        finishPreparation(state, strategy.scoring, params, checkpoint)
+        val policy = if (objective == null) strategy else optimizeStrategy ?: strategy
+        finishPreparation(state, policy.scoring, params, checkpoint)
         state
     }
 

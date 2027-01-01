@@ -38,7 +38,7 @@ class LocalSearchEnginePreparationTest {
 
         val state = sequence<LocalSearchState?> {
             with(engine) {
-                yield(newMinimizeState(LinearObjective(), params, Assumptions.None, null, checkpoint))
+                yield(newWalkState(LinearObjective(), params, Assumptions.None, null, checkpoint))
             }
         }.filterNotNull().first()
 
@@ -61,7 +61,7 @@ class LocalSearchEnginePreparationTest {
 
             val state = sequence<LocalSearchState?> {
                 with(engine) {
-                    yield(newMinimizeState(LinearObjective(), params, Assumptions.None, null, checkpoint))
+                    yield(newWalkState(LinearObjective(), params, Assumptions.None, null, checkpoint))
                 }
             }.filterNotNull().first()
 

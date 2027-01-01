@@ -46,7 +46,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     timing: LocalSearchPhaseTimer? = null,
     scorer: ObjectiveScorer? = null,
 ) = with(engine) {
-    val state = newMinimizeState(guide, params, effectiveAssumptions, warm, checkpoint, timing, scorer)
+    val state = newWalkState(guide, params, effectiveAssumptions, warm, checkpoint, timing, scorer)
     val scored = state.scoredGuide
     val holding = if (scored != null && completesByDefault(scorer)) {
         continuousSupport?.openHeldCompletion(problem, scored::heldReals, model.selection)

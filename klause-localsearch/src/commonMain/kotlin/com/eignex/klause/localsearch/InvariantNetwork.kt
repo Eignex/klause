@@ -3,6 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.util.work.awaitResult
+import com.eignex.klause.util.work.complete
 import com.eignex.klause.util.work.paused
 import com.eignex.klause.util.work.prepared
 import com.eignex.util.arrays.emptyIntArray
@@ -19,39 +20,35 @@ import com.eignex.util.collections.toSortedIntArray
  * order, and defined vars are excluded from search. The state performs the writes through its incremental apply path
  * so payloads and break/make counts stay maintained.
  */
-class InvariantNetwork private constructor(data: DefinitionIndex) {
+class InvariantNetwork private constructor(
+    private val nodeArr: Array<DefinitionalSweep.SweepNode>,
+    private val definedInt: BooleanArray,
+    private val definedBool: BooleanArray,
+    private val intDefinitions: MutableIntObjectMap<FunctionalObjective.Node>,
+    private val literalChannels: MutableIntObjectMap<LiteralIntDefinition>,
+    private val unaryPredicates: MutableIntObjectMap<UnaryPredicateDefinition>,
+    private val booleanLiterals: MutableIntIntMap,
+    private val elementResults: MutableIntObjectMap<ElementResultDefinition>,
+    private val extremumRepairs: BooleanArray,
+    private val intReaders: Array<IntArray>,
+    private val boolReaders: Array<IntArray>,
+    private val intWriters: IntArray,
+    private val boolWriters: IntArray,
+    internal val hasDynamicReaders: Boolean,
+) {
     @InternalKlauseApi
-    constructor(nodes: List<DefinitionalSweep.SweepNode>, numIntVars: Int, numBoolVars: Int) :
-        this(indexPreparation(nodes, numIntVars, numBoolVars).filterNotNull().first())
-
-    private val nodeArr: Array<DefinitionalSweep.SweepNode> = data.nodeArr
-    private val definedInt: BooleanArray = data.definedInt
-    private val definedBool: BooleanArray = data.definedBool
-    private val intDefinitions: MutableIntObjectMap<FunctionalObjective.Node> = data.intDefinitions
-    private val literalChannels: MutableIntObjectMap<LiteralIntDefinition> = data.literalChannels
-    private val unaryPredicates: MutableIntObjectMap<UnaryPredicateDefinition> = data.unaryPredicates
-    private val booleanLiterals: MutableIntIntMap = data.booleanLiterals
-    private val elementResults: MutableIntObjectMap<ElementResultDefinition> = data.elementResults
-    private val extremumRepairs: BooleanArray = data.extremumRepairs
-    private val intReaders: Array<IntArray> = data.intReaders
-    private val boolReaders: Array<IntArray> = data.boolReaders
-    private val intWriters: IntArray = data.intWriters
-    private val boolWriters: IntArray = data.boolWriters
-
-    internal companion object {
-        fun preparation(
+    companion object {
+        operator fun invoke(
             nodes: List<DefinitionalSweep.SweepNode>,
             numIntVars: Int,
             numBoolVars: Int,
-        ): Sequence<InvariantNetwork?> = indexPreparation(nodes, numIntVars, numBoolVars).map {
-            it?.let { data -> InvariantNetwork(data) }
-        }
+        ): InvariantNetwork = preparation(nodes, numIntVars, numBoolVars).iterator().complete()
 
-        private fun indexPreparation(
+        internal fun preparation(
             nodes: List<DefinitionalSweep.SweepNode>,
             numIntVars: Int,
             numBoolVars: Int,
-        ): Sequence<DefinitionIndex?> = sequence {
+        ): Sequence<InvariantNetwork?> = sequence {
             val nodeArr = paused(nodes.toTypedArray())
             val definedInt = paused(BooleanArray(numIntVars))
             val definedBool = paused(BooleanArray(numBoolVars))
@@ -87,7 +84,7 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
             val intReaders = prepared(readerPreparation(nodeArr, numIntVars, boolean = false))
             val boolReaders = awaitResult(readerPreparation(nodeArr, numBoolVars, boolean = true).iterator())
             yield(
-                DefinitionIndex(
+                InvariantNetwork(
                     nodeArr, definedInt, definedBool, intDefinitions, literalChannels,
                     unaryPredicates, booleanLiterals, elementResults, extremumRepairs,
                     intReaders, boolReaders,
@@ -170,8 +167,6 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
 
     internal fun boolWriter(v: Int): Int = boolWriters[v] - 1
 
-    internal val hasDynamicReaders: Boolean = data.hasDynamicReaders
-
     internal fun linearDefinition(v: Int): FunctionalObjective.Lin? = intDefinitions[v] as? FunctionalObjective.Lin
 
     /** The node at [index] (indexes ascend in topological order). */
@@ -249,20 +244,3 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
         }
     }
 }
-
-private class DefinitionIndex(
-    val nodeArr: Array<DefinitionalSweep.SweepNode>,
-    val definedInt: BooleanArray,
-    val definedBool: BooleanArray,
-    val intDefinitions: MutableIntObjectMap<FunctionalObjective.Node>,
-    val literalChannels: MutableIntObjectMap<LiteralIntDefinition>,
-    val unaryPredicates: MutableIntObjectMap<UnaryPredicateDefinition>,
-    val booleanLiterals: MutableIntIntMap,
-    val elementResults: MutableIntObjectMap<ElementResultDefinition>,
-    val extremumRepairs: BooleanArray,
-    val intReaders: Array<IntArray>,
-    val boolReaders: Array<IntArray>,
-    val intWriters: IntArray,
-    val boolWriters: IntArray,
-    val hasDynamicReaders: Boolean,
-)
