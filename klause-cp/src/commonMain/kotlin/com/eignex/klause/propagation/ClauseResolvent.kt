@@ -242,15 +242,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
         } else {
             clause
         }
-        // Protect the clause's own highest level rather than only `currentLevel`: when every literal sits below
-        // `currentLevel`, that highest literal is the asserting one and must survive minimization.
-        var highest = 0
-        for (i in 0 until subsumed.size) {
-            val v = Lit.variable(subsumed[i])
-            val lvl = if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
-            if (lvl > highest) highest = lvl
-        }
-        val minimized = minimizer.reduce(subsumed, if (highest > 0) highest else currentLevel)
+        val minimized = minimizer.reduce(subsumed, currentLevel)
         val levels = levelScratch.distinctSortedLevels(minimized.size) { i ->
             val v = Lit.variable(minimized[i])
             if (denseLevels != null) denseLevels[v] else graph.levelOf(v)

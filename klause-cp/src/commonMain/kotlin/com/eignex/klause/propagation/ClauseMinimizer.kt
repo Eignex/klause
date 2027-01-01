@@ -54,8 +54,8 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
 
     // Both passes consume the resolvent's scratch list. Only the published clause escapes.
     fun reduce(learned: IntArrayList, currentLevel: Int): IntArray {
-        minimize(learned, currentLevel)
-        binaryMinimize(learned, currentLevel)
+        val uip = minimize(learned, currentLevel)
+        if (uip != Lit.NONE) binaryMinimize(learned, uip)
         return learned.toIntArray()
     }
 
@@ -103,13 +103,15 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
     // Recursive self-subsuming minimization (N. Sörensson, A. Biere, "Minimizing Learned Clauses", SAT 2009,
     // https://doi.org/10.1007/978-3-642-02777-2_23). The UIP literal is never dropped: the engine asserts it at
     // the backjump level.
-    private fun minimize(learned: IntArrayList, currentLevel: Int) {
-        if (learned.size <= 1) return
+    private fun minimize(learned: IntArrayList, currentLevel: Int): Int {
+        if (learned.size <= 1) return Lit.NONE
         val universeSize = graph.universeSize()
         val m = scratch.ensureMarks(universeSize)
         val denseLevels = graph.denseLevels
         val hasIntVars = state.problem.numIntVars > 0
         var abstractLevels = 0L
+        var highest = -1
+        var uip = Lit.NONE
         val bindingTop = state.bindingTop
         scratch.touched.clear()
         if (hasIntVars) {
@@ -119,14 +121,20 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
         for (i in 0 until learned.size) {
             val lit = learned[i]
             val v = Lit.variable(lit)
+            val lvl = if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
+            if (lvl >= highest) {
+                uip = if (lvl == highest) Lit.NONE else lit
+                highest = lvl
+            }
             if (v < universeSize) {
                 if (m[v] == 0.toByte()) scratch.touched.add(v)
                 val posBit = if (Lit.isPositive(lit)) MARK_LIT_POS else 0
                 m[v] = (MARK_IN_CLAUSE or posBit).toByte()
-                val lvl = if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
                 if (lvl > bindingTop) abstractLevels = abstractLevels or (1L shl (lvl and 63))
             }
         }
+        // A clause below the conflict still protects its highest positive level, including ties.
+        val protectedLevel = if (highest > 0) highest else currentLevel
         var dropped = false
         try {
             for (i in 0 until learned.size) {
@@ -134,7 +142,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                 val v = Lit.variable(lit)
                 if (v >= universeSize) continue
                 val lvl = if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
-                if (lvl == currentLevel) continue
+                if (lvl == protectedLevel) continue
                 val redundant = if (hasIntVars) {
                     isRedundantInt(v, lit, m, universeSize, abstractLevels, learned)
                 } else {
@@ -154,27 +162,15 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
             scratch.clearMarks()
             if (!intClauseGroupHead.isEmpty()) intClauseGroupHead.clear()
         }
+        return if (highest == protectedLevel) uip else Lit.NONE
     }
 
     // For the asserting literal `u`, every binary clause `(u ∨ x)` drops `¬x` (or any stronger same-variable
     // integer literal implying `¬x`) by one resolution step: `C ⊗ (u ∨ x)` removes the literal since `u ∈ C`.
     // Every removal is justified by the never-removed UIP literal, so removals cannot interact and the clause
     // stays asserting.
-    private fun binaryMinimize(clause: IntArrayList, currentLevel: Int) {
+    private fun binaryMinimize(clause: IntArrayList, uip: Int) {
         if (clause.size <= 2 || !state.hasBinaryClauses) return
-        val denseLevels = graph.denseLevels
-        var uip = 0
-        var uipCount = 0
-        for (i in 0 until clause.size) {
-            val l = clause[i]
-            val v = Lit.variable(l)
-            val lvl = if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
-            if (lvl == currentLevel) {
-                uip = l
-                uipCount++
-            }
-        }
-        if (uipCount != 1) return
         val universeSize = graph.universeSize()
         val numBoolVars = state.numBoolVars
         val atoms = state.atoms
