@@ -144,7 +144,6 @@ class LeafRealSolverTest {
         val objectives = listOf(null, LinearObjective(realCoefficients = doubleArrayOf(1.0)))
 
         for (objective in objectives) {
-
             LeafRealSolver(problem, objective, context = context).use { owner ->
                 assertEquals(LpVerdict.INFEASIBLE, owner.solve(sample, toleranceCheck = { true }).verdict)
                 owner.openSolve(sample, toleranceCheck = { true }).use { cursor ->
