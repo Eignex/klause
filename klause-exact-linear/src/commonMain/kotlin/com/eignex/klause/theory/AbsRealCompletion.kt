@@ -1,6 +1,7 @@
 package com.eignex.klause.theory
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
@@ -13,8 +14,13 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.LpVerdict
+import com.eignex.klause.lp.relaxation.LeafRealResult
+import com.eignex.klause.lp.relaxation.provesUnbounded
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchComponentSet
@@ -26,12 +32,15 @@ import com.eignex.klause.solver.search.SearchExecutionControls
 import com.eignex.klause.solver.search.SearchNodeDisposition
 import com.eignex.klause.solver.search.SearchNodePolicy
 import com.eignex.klause.solver.search.SearchRunEvent
+import com.eignex.klause.solver.validation.RealOptimizationResult
+import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.theory.AbsRealCompletion.Result
 import com.eignex.klause.theory.qflra.PreparedExactLiraComponentFactory
 import com.eignex.klause.theory.qflra.prepareExactLiraSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.work.WorkCursor
 import com.eignex.klause.util.work.counting
+import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.numbers.BigFraction
 
 // Completes the real coordinates of a fixed discrete point by an exact search over the linear encodings of the
@@ -65,6 +74,61 @@ internal class AbsRealCompletion(
         val found = search?.openSearch(null, counted, controls ?: SearchExecutionControlAdapter(counted), solveContext)
             ?.complete() ?: Result.Undecided
         return Completed(if (counted()) Result.Undecided else found, work)
+    }
+
+    // A witness attains an objective that reads only the fixed coordinates.
+    fun checkedLeaf(
+        sample: Sample,
+        stop: ExecutionControl,
+        context: LpSolveContext,
+        realArithmetic: (ExecutionControl) -> ExactRationalArithmetic,
+        controls: SearchExecutionControls? = null,
+        charge: (Long) -> Unit,
+    ): LeafRealResult? {
+        val completed = complete(sample, stop, controls, context)
+        charge(completed.work)
+        return when (val result = completed.result) {
+            Result.Refuted -> LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray())
+            Result.Undecided -> null
+            is Result.Witness -> verified(sample, result.reals, realArithmetic, controls?.cancellation)?.let {
+                LeafRealResult(LpVerdict.ATTAINED_OPTIMUM, it.reals, result.reals)
+            }
+        }
+    }
+
+    // An unproved ray still supplies a point. Only optimizing search consumes the direction.
+    fun checkedOptimum(
+        sample: Sample,
+        result: RealOptimizationResult,
+        realArithmetic: (ExecutionControl) -> ExactRationalArithmetic,
+        objective: LinearObjective? = null,
+    ): LeafRealResult? {
+        val reals = when (result) {
+            RealOptimizationResult.Refuted -> return LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray())
+            is RealOptimizationResult.Optimum -> result.reals
+            is RealOptimizationResult.Unbounded -> result.reals
+            is RealOptimizationResult.Undecided -> result.incumbent ?: return null
+        }
+        val point = verified(sample, reals, realArithmetic) ?: return null
+        if (result is RealOptimizationResult.Optimum) {
+            return LeafRealResult(LpVerdict.ATTAINED_OPTIMUM, point.reals, reals)
+        }
+        if (result is RealOptimizationResult.Unbounded && objective != null &&
+            source.provesUnbounded(objective, point, result.direction)
+        ) return LeafRealResult(LpVerdict.UNBOUNDED, point.reals, reals, result.direction)
+        return LeafRealResult(LpVerdict.FEASIBLE, point.reals, reals,
+            unattainedInfimum = (result as? RealOptimizationResult.Undecided)?.infimum)
+    }
+
+    private fun verified(
+        sample: Sample,
+        reals: List<BigFraction>,
+        realArithmetic: (ExecutionControl) -> ExactRationalArithmetic,
+        stop: ExecutionControl? = null,
+    ): Sample? {
+        val point = sample.copy(reals = DoubleArray(reals.size) { reals[it].toDouble() }, exactReals = reals)
+        val checked = verifyRealCoordinates(source, point, stop ?: ExecutionControl.Never, realArithmetic)
+        return point.takeIf { checked is Verification.Accepted }
     }
 
     // The minimization of `sum(costs(r) * x(r))` over the source reals at `sample`'s discrete coordinates.

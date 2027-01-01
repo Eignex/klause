@@ -13,9 +13,12 @@ import com.eignex.util.collections.IntArrayList
 import kotlin.math.abs
 import kotlin.math.round
 
-internal fun snapshotDiscreteAssignment(session: PropagationSession): Sample = Sample.fromOwned(
-    BooleanArray(session.problem.numBoolVars) { session.boolValue(it) ?: false },
-    LongArray(session.problem.numIntVars) { session.intDomain(it).min },
+internal fun snapshotDiscreteAssignment(
+    session: PropagationSession,
+    problem: Problem = session.problem,
+): Sample = Sample.fromOwned(
+    BooleanArray(problem.numBoolVars) { session.boolValue(it) ?: false },
+    LongArray(problem.numIntVars) { session.intDomain(it).min },
 )
 
 internal fun pinnedDiscreteLeaf(session: PropagationSession): Sample? =

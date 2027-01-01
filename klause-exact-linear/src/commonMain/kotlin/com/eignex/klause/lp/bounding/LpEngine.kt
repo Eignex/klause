@@ -62,6 +62,7 @@ import com.eignex.klause.lp.engine.ResumableLpSolver
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.newPersistentLpSolver
 import com.eignex.klause.lp.lp
+import com.eignex.klause.lp.primal.snapshotDiscreteAssignment
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
@@ -71,13 +72,12 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.LpRelaxationTuning
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.lp.relaxation.RootDomains
-import com.eignex.klause.lp.relaxation.exactLeafResult
 import com.eignex.klause.lp.relaxation.floatReals
 import com.eignex.klause.lp.relaxation.gatedEnforcement
+import com.eignex.klause.lp.relaxation.leafPoint
 import com.eignex.klause.lp.relaxation.observeConsumption
 import com.eignex.klause.lp.relaxation.openLeafInteriorPoint
 import com.eignex.klause.lp.relaxation.solvePreparedLeaf
-import com.eignex.klause.lp.relaxation.toleranceUnboundedLeaf
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.lp.usesBuiltInRelaxation
 import com.eignex.klause.projection.PreparedFactorProjections
@@ -1402,11 +1402,13 @@ class LpEngine(
     internal fun leafCertify(
         session: PropagationSession,
         toleranceCheck: ((Sample) -> Boolean)? = null,
-    ): LeafRealResult = openLeafCertify(session, toleranceCheck).complete()
+    ): LeafRealResult =
+        openLeafCertify(session, toleranceCheck, snapshotDiscreteAssignment(session, problem)).complete()
 
     internal fun openLeafCertify(
         session: PropagationSession,
-        toleranceCheck: ((Sample) -> Boolean)? = null,
+        toleranceCheck: ((Sample) -> Boolean)?,
+        discrete: Sample,
     ): WorkCursor<LeafRealResult> = WorkCursor {
         requireOpen()
         lpBackjump = null
@@ -1414,24 +1416,15 @@ class LpEngine(
             ?: return@WorkCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
         val relaxation = leafRelaxation(relaxer, session)
             ?: return@WorkCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-        val baseSample = leafSample(session, DoubleArray(problem.numRealVars))
+        val baseSample = discrete.copy(reals = DoubleArray(problem.numRealVars))
         solvePreparedLeaf(
             leafSession(), relaxation, problem, objective, baseSample, params.cancellation, toleranceCheck,
             sink.lp, counterResults = lpCounterResults,
         ) { certified, refused, polished ->
             certified.float?.let { sink.lp.observeComponentSplit(it.blocks) }
             polished ?: when (certified.verdict) {
-                LpVerdict.TOLERANCE_OPTIMUM -> LeafRealResult(
-                    LpVerdict.TOLERANCE_OPTIMUM,
-                    relaxation.floatReals(checkNotNull(certified.floatOptimum).primal, problem),
-                )
-
-                LpVerdict.FEASIBLE, LpVerdict.ATTAINED_OPTIMUM, LpVerdict.UNBOUNDED -> {
-                    val sample = baseSample.copy(reals = emptyDoubleArray())
-                    certified.floatUnboundedness?.let {
-                        relaxation.toleranceUnboundedLeaf(it, problem, objective, sample)
-                    } ?: relaxation.exactLeafResult(certified, problem, objective, sample)
-                }
+                LpVerdict.TOLERANCE_OPTIMUM, LpVerdict.FEASIBLE, LpVerdict.ATTAINED_OPTIMUM, LpVerdict.UNBOUNDED ->
+                    relaxation.leafPoint(certified, problem, objective, discrete)
 
                 LpVerdict.INFEASIBLE -> {
                     // The leaf only rejects; the next restart registers the pooled lemma as a permanent clause.
@@ -1472,6 +1465,7 @@ class LpEngine(
     internal fun openLeafFloatCompletion(
         session: PropagationSession,
         toleranceCheck: (Sample) -> Boolean,
+        discrete: Sample,
     ): WorkCursor<Sample?> = WorkCursor {
         requireOpen()
         val check = toleranceCheck.floatingOptimumAcceptance() ?: return@WorkCursor null
@@ -1481,10 +1475,10 @@ class LpEngine(
             relaxation.model,
             params.cancellation,
             sink.lp.certificationObserver(LpRoute.STANDALONE),
-            { result -> check(leafSample(session, relaxation.floatReals(result.primal, problem))) },
+            { result -> check(discrete.copy(reals = relaxation.floatReals(result.primal, problem))) },
         )) ?: return@WorkCursor null
         sink.lp.observeComponentSplit(float.blocks)
-        leafSample(session, relaxation.floatReals(float.primal, problem))
+        discrete.copy(reals = relaxation.floatReals(float.primal, problem))
     }
 
     private fun leafSession(): LpSolveSession =
@@ -1496,12 +1490,6 @@ class LpEngine(
     } catch (_: LpAssemblyCancelled) {
         null
     }
-
-    private fun leafSample(session: PropagationSession, reals: DoubleArray): Sample = Sample(
-        BooleanArray(problem.numBoolVars) { session.boolValue(it) ?: false },
-        LongArray(problem.numIntVars) { session.intDomain(it).min },
-        reals,
-    )
 
     // Weaker than a ray-filtered clause but still a valid lemma; null when some non-global row has no
     // recorded premise.

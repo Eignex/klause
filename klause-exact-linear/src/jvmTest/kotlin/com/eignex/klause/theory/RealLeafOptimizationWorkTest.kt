@@ -4,9 +4,9 @@ import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.validation.RealOptimizationResult
-import com.eignex.klause.solver.validation.RealOptimizationStep
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.work.WorkStep
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,7 +32,7 @@ class RealLeafOptimizationWorkTest {
         val step = optimization.use { it.advance(allowance) }
 
         val optimum = assertIs<RealOptimizationResult.Optimum>(
-            assertIs<RealOptimizationStep.Completed>(step).result, "charged work $charged",
+            assertIs<WorkStep.Completed<RealOptimizationResult>>(step).value, "charged work $charged",
         )
         assertEquals(BigFraction.ofLong(-6), optimum.value)
         assertEquals(listOf(-2L, -2L, -2L, 2L, 2L, 2L).map(BigFraction::ofLong), optimum.reals)
