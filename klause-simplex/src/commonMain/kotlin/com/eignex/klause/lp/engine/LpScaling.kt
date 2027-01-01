@@ -37,13 +37,8 @@ data class LpScalingMetrics(
     val applied: Boolean = false,
     val fallbacks: Int = 0,
     val decline: LpScalingDecline? = null,
-    val transformedValues: Int = 0,
     val beforeMatrixRatio: Double = 1.0,
-    val beforeRowRatio: Double = 1.0,
-    val beforeColumnRatio: Double = 1.0,
     val afterMatrixRatio: Double = 1.0,
-    val afterRowRatio: Double = 1.0,
-    val afterColumnRatio: Double = 1.0,
     val sourcePrimalResidual: Double = 0.0,
     val sourceBoundViolation: Double = 0.0,
     val sourceBasicDualResidual: Double = 0.0,
@@ -376,7 +371,6 @@ class LpScalingView private constructor(
                     scaledValues[k] = value
                     scaledConditioning.add(sourceValues.rowIdx[k], value)
                 }
-                scaledConditioning.endColumn()
             }
             val costExp = objectiveCostExponent(model, columnExponents)
             work += costScanWork(model) + vectorWork(model)
@@ -392,13 +386,8 @@ class LpScalingView private constructor(
                 LpScalingMetrics(
                     eligible = true,
                     applied = true,
-                    transformedValues = scaledValues.size + model.m + 3 * model.numVars,
                     beforeMatrixRatio = conditioning.matrixRatio,
-                    beforeRowRatio = conditioning.rowRatio,
-                    beforeColumnRatio = conditioning.columnRatio,
                     afterMatrixRatio = after.matrixRatio,
-                    afterRowRatio = after.rowRatio,
-                    afterColumnRatio = after.columnRatio,
                     work = conditioningWork(model, conditioning) + work + entries + model.m,
                 ),
                 numericalMode = numericalMode,
@@ -444,7 +433,6 @@ class LpScalingView private constructor(
                     values[k] = scalePowerOfTwo(matrix.values[k], rowExponents[matrix.rowIdx[k]])
                     scan.add(matrix.rowIdx[k], values[k])
                 }
-                scan.endColumn()
             }
             val after = scan.result()
             return LpScalingView(
@@ -454,13 +442,8 @@ class LpScalingView private constructor(
                     applied = true,
                     fallbacks = previous.fallbacks + 1,
                     decline = LpScalingDecline.UPDATE_UNSAFE,
-                    transformedValues = values.size + 2 * model.m,
                     beforeMatrixRatio = conditioning.matrixRatio,
-                    beforeRowRatio = conditioning.rowRatio,
-                    beforeColumnRatio = conditioning.columnRatio,
                     afterMatrixRatio = after.matrixRatio,
-                    afterRowRatio = after.rowRatio,
-                    afterColumnRatio = after.columnRatio,
                     work = conditioningWork(model, conditioning) + matrixCopyWork(model, values.size.toLong()) +
                         3L * values.size + 2L * model.m + vectorWork(model),
                 ),
@@ -487,13 +470,8 @@ class LpScalingView private constructor(
             LpScalingMetrics(
                 eligible = true,
                 applied = true,
-                transformedValues = model.numVars,
                 beforeMatrixRatio = conditioning.matrixRatio,
-                beforeRowRatio = conditioning.rowRatio,
-                beforeColumnRatio = conditioning.columnRatio,
                 afterMatrixRatio = conditioning.matrixRatio,
-                afterRowRatio = conditioning.rowRatio,
-                afterColumnRatio = conditioning.columnRatio,
                 work = conditioningWork(model, conditioning) + work,
             ),
             numericalMode = numericalMode,
@@ -524,11 +502,7 @@ class LpScalingView private constructor(
                     fallbacks = fallbacks,
                     decline = decline,
                     beforeMatrixRatio = conditioning.matrixRatio,
-                    beforeRowRatio = conditioning.rowRatio,
-                    beforeColumnRatio = conditioning.columnRatio,
                     afterMatrixRatio = conditioning.matrixRatio,
-                    afterRowRatio = conditioning.rowRatio,
-                    afterColumnRatio = conditioning.columnRatio,
                     work = work,
                 ),
                 numericalMode = numericalMode,

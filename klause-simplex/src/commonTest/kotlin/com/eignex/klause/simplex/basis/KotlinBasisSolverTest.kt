@@ -109,7 +109,6 @@ class KotlinBasisSolverTest {
         assertFalse(solver.refactorize(intArrayOf(2, 2)))
         assertTrue(solver.singular)
         assertEquals(0, solver.nnz)
-        assertEquals(0.0, solver.rcond)
         assertFailsWith<IllegalStateException> { solver.ftran(spike) }
         assertFailsWith<IllegalStateException> { solver.btran(spike) }
         assertEquals(BasisUpdate.SINGULAR, solver.update(0, 0, spike))

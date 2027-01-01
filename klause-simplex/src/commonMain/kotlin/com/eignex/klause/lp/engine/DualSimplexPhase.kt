@@ -1764,7 +1764,6 @@ internal class DualSimplexPhase(
             observations.lastTheoryPricingDeclines++
             return EnteringChoice.Selected(null)
         }
-        observations.lastTheoryPricingSelections++
         observations.lastTheorySelectedColumn = best
         return EnteringChoice.Selected(best)
     }

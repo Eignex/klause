@@ -119,7 +119,7 @@ abstract class SimplexBasisKernel(
     private var pendingSolveQuality: BasisSolveQuality? = null
     private var qualitySampleDue = false
 
-    val lastRefactorPolicyMetrics: RefactorPolicyMetrics get() = refactorPolicy.metrics
+    val residualTriggers: Long get() = refactorPolicy.residualTriggers
 
     // One carrier per role: a solver may reuse the form it kept when its own vector comes back to
     // `BasisSolver.update`, which keeps an update at one FTRAN; a shared vector would defeat that.
@@ -335,7 +335,6 @@ abstract class SimplexBasisKernel(
         refactorPolicy.recordFactorization(
             solver.nnz,
             solver.basisWork?.build?.installedBuildUnits,
-            solver.rcond,
             basisChanged,
         )
         if (basisChanged) pricingState.invalidateWeights()
@@ -460,7 +459,6 @@ abstract class SimplexBasisKernel(
         b: DoubleArray,
         out: DoubleArray,
         carrier: IndexedVector,
-        boundUpdateFtran: Boolean = false,
     ): DoubleArray {
         requireFiniteRhs(b)
         carrier.scatter(b)
@@ -468,10 +466,7 @@ abstract class SimplexBasisKernel(
         val solver = solver()
         val before = operationWork(solver)
         solver.ftran(carrier, expectedDensity = 1.0)
-        refactorPolicy.recordBasisSolve(
-            operationDelta(before, operationWork(solver)) { it.ftran },
-            boundUpdateFtran,
-        )
+        refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
         if (qualitySampleDue || shouldSampleQuality(transpose = false)) {
             qualitySampleDue = false
             sampleSolveQuality(solver, b, carrier, transpose = false, cadenceChecked = true)
@@ -902,7 +897,6 @@ abstract class SimplexBasisKernel(
         }
         if (pricingResourceStopped()) return TheoryProbe.ResourceStopped
         if (failed) return TheoryProbe.ArithmeticDeclined
-        observations.lastTheoryPricingSuccessfulSamples++
         var support = 0
         pricingSpikeVec.forEachStored { row, value ->
             addTheoryPricingWork(1L)

@@ -31,12 +31,10 @@ class SimplexObservations {
     var lastHarrisMinistepSelections: Int = 0
     var lastTheoryPricingAttempts: Int = 0
     var lastTheoryPricingSamples: Int = 0
-    var lastTheoryPricingSuccessfulSamples: Int = 0
     var lastTheoryPricingDeclines: Int = 0
     var lastTheoryPricingResourceStops: Int = 0
     var lastTheoryPricingWorkOps: Long = 0L
     var lastTheoryPricingEstimatedFtranWorkOps: Long = 0L
-    var lastTheoryPricingSelections: Int = 0
     var lastTheorySelectedColumn: Int = -1
     var singularRefactorizations = 0
     var smallPivotBails = 0
@@ -101,12 +99,10 @@ class SimplexObservations {
         lastHarrisMinistepSelections = 0
         lastTheoryPricingAttempts = 0
         lastTheoryPricingSamples = 0
-        lastTheoryPricingSuccessfulSamples = 0
         lastTheoryPricingDeclines = 0
         lastTheoryPricingResourceStops = 0
         lastTheoryPricingWorkOps = 0L
         lastTheoryPricingEstimatedFtranWorkOps = 0L
-        lastTheoryPricingSelections = 0
         lastTheorySelectedColumn = -1
     }
 

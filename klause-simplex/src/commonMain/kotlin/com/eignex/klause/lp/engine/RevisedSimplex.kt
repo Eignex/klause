@@ -66,8 +66,6 @@ class RevisedSimplex(
 
     val lastTheoryPricingSamples: Int get() = observations.lastTheoryPricingSamples
 
-    val lastTheoryPricingSuccessfulSamples: Int get() = observations.lastTheoryPricingSuccessfulSamples
-
     val lastTheoryPricingDeclines: Int get() = observations.lastTheoryPricingDeclines
 
     val lastTheoryPricingResourceStops: Int get() = observations.lastTheoryPricingResourceStops
@@ -76,8 +74,6 @@ class RevisedSimplex(
 
     val lastTheoryPricingEstimatedFtranWorkOps: Long
         get() = observations.lastTheoryPricingEstimatedFtranWorkOps
-
-    val lastTheoryPricingSelections: Int get() = observations.lastTheoryPricingSelections
 
     val lastTheorySelectedColumn: Int get() = observations.lastTheorySelectedColumn
 
@@ -539,12 +535,6 @@ class RevisedSimplex(
         numericalFailure = false
         return try {
             var result = numericalSolve(progress, block, allowUnscaledFallback = true)
-            if (result?.optimal != true &&
-                (progress.iterations >= solveControl.maxIterations || solveControl.workExhausted() ||
-                    solveControl.restartsExhausted(progress))
-            ) {
-                observations.numericalMetrics.capExits++
-            }
             if (rejectedExactBasis?.contentEquals(result?.basis?.basicVars ?: basicVar) == true) {
                 clearNumericalPublication()
                 basisLifecycle.kept = false
@@ -859,7 +849,7 @@ class RevisedSimplex(
         val useCached = kept && model.exactState != null && !artificialBounds.active && basicValueCache.restore(
             model, numerical, status, beta, workspace, work, colPtr,
             accumulate = { rhs, delta, column -> sparseAxpy(rhs, delta, column) },
-            solve = { rhs, change -> ftranDense(rhs, change, rhsVec, boundUpdateFtran = true) },
+            solve = { rhs, change -> ftranDense(rhs, change, rhsVec) },
         )
         return when (dualPhase.run(
             model, numerical, enforced, progress, finite?.lower, finite?.upper, finite?.fixed,
@@ -2162,7 +2152,6 @@ private enum class IterationResult {
 class SimplexNumericalMetrics {
     var singletonStarts = 0
     var primalBlandEntries = 0
-    var capExits = 0
 
     var artificialStarts = 0
 
