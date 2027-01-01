@@ -18,6 +18,7 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.gcdMagnitude
+import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.minOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.mulExactOrNull
@@ -539,15 +540,12 @@ class PbAccumulator(initialVars: Int = 0) {
                 budget?.spend()
                 val v = compactActive[i]
                 val c = compactCoef[v]
-                if (c == 0L) continue
-                val absC = if (c < 0L) -c else c
-                val w = if (absC > degree) degree else absC
-                val next = if (c > 0L) w else -w
+                val next = c.coerceIn(-degree, degree)
                 if (next != c) {
                     compactCoef[v] = next
                     onCompactCoefChanged?.invoke(v, c, next)
                 }
-                if (c < 0L) negatives += w
+                if (next < 0L) negatives -= next
             }
             compactNegativeSum = negatives
             compactMaxAbs = degree
@@ -557,11 +555,13 @@ class PbAccumulator(initialVars: Int = 0) {
         val degree = positiveDegree()
         if (degree <= BIG_ZERO || maxAbsCoef <= degree) return
         var negatives = BIG_ZERO
-        for ((variable, coefficient) in coefficients) {
-            budget?.scalar(coefficient, degree)
-            val weight = minOf(coefficient.abs(), degree)
-            coefficients[variable] = if (coefficient > BIG_ZERO) weight else -weight
-            if (coefficient < BIG_ZERO) negatives += weight
+        val lower = -degree
+        for (entry in coefficients.entries) {
+            val c = entry.value
+            budget?.scalar(c, degree)
+            val next = if (c < BIG_ZERO) maxOf(c, lower) else minOf(c, degree)
+            entry.setValue(next)
+            if (next < BIG_ZERO) negatives -= next
         }
         budget?.scalar(degree, negatives)
         negativeSum = negatives
