@@ -9,45 +9,22 @@ import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
-import com.eignex.klause.lp.engine.SourceLpFunding
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.rows.ExactRationalInequality
 import com.eignex.util.numbers.BigFraction
-
-@InternalKlauseApi
-data class SparseSourceLpLimits(
-    val work: Long = Long.MAX_VALUE,
-    val allocation: Long = Long.MAX_VALUE,
-    val scalarBits: Int? = null,
-) {
-    init {
-        require(work >= 0L && allocation >= 0L && (scalarBits == null || scalarBits > 0))
-    }
-}
 
 // JVM arrays cannot be allocated at or near Int.MAX_VALUE; reject before reserving or allocating column arrays.
 private const val MAX_SPARSE_DIMENSION: Long = Int.MAX_VALUE - 8L
 
 @InternalKlauseApi
-enum class SparseSourceLpDecline { CANCELLED, SHAPE, SCALAR_WIDTH, WORK, ALLOCATION, CALLER_ALLOCATION }
-
-@InternalKlauseApi
-enum class SparseSourceLpRowPolicy { IDENTITY, UNCONDITIONAL_EQUALITIES }
-
-@InternalKlauseApi
-data class SparseSourceLpMetrics(
-    val inputEntries: Long,
-    val emittedEntries: Long,
-    val scalarBits: Long,
-    val work: Long,
-    val allocation: Long,
-)
+enum class SparseSourceLpDecline { CANCELLED, SHAPE, WORK, ALLOCATION }
 
 @InternalKlauseApi
 data class SparseSourceLpPreparation(
     val prepared: SparseSourceLp?,
     val decline: SparseSourceLpDecline?,
-    val metrics: SparseSourceLpMetrics,
+    val work: Long = 0L,
+    val allocation: Long = 0L,
 )
 
 // Preparation admits sparse authority, independently of exact-primal reconstruction and basis fill.
@@ -55,19 +32,7 @@ data class SparseSourceLpPreparation(
 class SparseSourceLp private constructor(
     val model: ExactLpModel,
     val pointMarginColumn: Int?,
-    private val rowSupport: List<IntArray>,
-    private val columnSupport: List<IntArray>,
-    val sourceRowCount: Int,
-    private val primaryRows: IntArray,
-    private val oppositeRows: IntArray,
 ) {
-    val emittedRowCount: Int get() = model.m
-    fun rowColumns(row: Int): IntArray = rowSupport[row].copyOf()
-    fun columnRows(column: Int): IntArray = columnSupport[column].copyOf()
-    fun rowSources(row: Int): IntArray = oppositeRows[row].takeIf { it >= 0 }?.let {
-        intArrayOf(primaryRows[row], it)
-    } ?: intArrayOf(primaryRows[row])
-
     @InternalKlauseApi
     companion object {
         fun prepare(
@@ -75,18 +40,15 @@ class SparseSourceLp private constructor(
             columns: List<ExactLpColumn>,
             costs: List<BigFraction>,
             constant: BigFraction,
-            limits: SparseSourceLpLimits,
             cancellation: ExecutionControl = ExecutionControl.Never,
-            rowPolicy: SparseSourceLpRowPolicy = SparseSourceLpRowPolicy.IDENTITY,
+            compactEqualities: Boolean = false,
             pointMargin: Boolean = false,
+            workLimit: Long = Long.MAX_VALUE,
+            allocationLimit: Long = Long.MAX_VALUE,
         ): SparseSourceLpPreparation {
-            val meter = SparsePreparationMeter(limits, cancellation)
-            var inputEntries = 0L
-            var emittedEntries = 0L
-            fun result(prepared: SparseSourceLp? = null) = SparseSourceLpPreparation(
-                prepared, meter.decline,
-                SparseSourceLpMetrics(inputEntries, emittedEntries, meter.bits, meter.work, meter.allocation),
-            )
+            val meter = SparsePreparationMeter(workLimit, allocationLimit, cancellation)
+            fun result(prepared: SparseSourceLp? = null) =
+                SparseSourceLpPreparation(prepared, meter.decline, meter.work, meter.allocation)
             if (!meter.reserve(1L, 0L)) return result()
             var strict = false
             if (pointMargin) for (row in rows) {
@@ -102,8 +64,8 @@ class SparseSourceLp private constructor(
                 meter.decline = SparseSourceLpDecline.SHAPE
                 return result()
             }
-            // Includes the owned CSC, adjacency, vector and constructor-copy reservations. Exact payload is
-            // reserved per scalar below; this is modeled preparation storage, not measured JVM allocation.
+            // Reserve the sparse matrix, vectors and constructor copies before allocating by dimension.
+            // Exact payloads are charged by scalar width below.
             val dimension = structuralColumns + rows.size
             if (!meter.reserve(dimension * 8L + 1L, dimension * 256L + 1024L) ||
                 !meter.number(constant)
@@ -130,7 +92,6 @@ class SparseSourceLp private constructor(
                 if (!meter.number(row.rhs)) return result()
                 for (entry in row.columns.indices) {
                     if (!meter.reserve(1L, 0L)) return result()
-                    inputEntries++
                     if (row.columns[entry] !in columns.indices) {
                         meter.decline = SparseSourceLpDecline.SHAPE
                         return result()
@@ -139,57 +100,48 @@ class SparseSourceLp private constructor(
                     if (!meter.number(value)) return result()
                 }
             }
-            val primaryRows = ArrayList<Int>(rows.size)
-            val oppositeRows = ArrayList<Int>(rows.size)
+            val emittedRows = ArrayList<ExactRationalInequality>(rows.size)
+            val slacks = ArrayList<ExactLpColumn>(rows.size)
+            val zero = ExactLpNumber.of(0L)
             var sourceRow = 0
             while (sourceRow < rows.size) {
                 if (!meter.reserve(1L, 0L)) return result()
-                primaryRows += sourceRow
-                val paired = rowPolicy == SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES &&
-                    sourceRow + 1 < rows.size && meter.opposite(rows[sourceRow], rows[sourceRow + 1])
+                val paired = compactEqualities && sourceRow + 1 < rows.size &&
+                    meter.opposite(rows[sourceRow], rows[sourceRow + 1])
                 if (!meter.poll()) return result()
-                oppositeRows += if (paired) sourceRow + 1 else -1
+                val row = rows[sourceRow]
+                emittedRows.add(row)
+                // Opposing closed inequalities share a slack fixed at zero.
+                val lower = ExactLpSide(zero, row.strict && marginColumn == null)
+                slacks.add(ExactLpColumn(ExactLpBounds(lower, if (paired) lower else null), integral = false))
                 sourceRow += if (paired) 2 else 1
             }
-            val emittedRows = primaryRows.map { rows[it] }
             val matrix = List(structuralColumns.toInt()) { ArrayList<ExactLpEntry>() }
-            val rowSupport = ArrayList<IntArray>(emittedRows.size)
             val rhs = ArrayList<ExactLpNumber>(emittedRows.size)
-            val zero = ExactLpNumber.of(0L)
             val one = ExactLpNumber.of(1L)
             for (id in emittedRows.indices) {
                 if (!meter.poll()) return result()
                 val row = emittedRows[id]
-                val support = ArrayList<Int>()
                 for (entry in row.columns.indices) {
                     if (!meter.poll()) return result()
                     val coefficient = row.coefficients[entry]
                     if (coefficient.isZero) continue
                     if (!meter.reserve(4L, 192L)) return result()
-                    emittedEntries++
                     val column = row.columns[entry]
                     matrix[column].add(ExactLpEntry(id, ExactLpNumber.of(coefficient)))
-                    support += column
                 }
                 if (marginColumn != null && row.strict) {
                     if (!meter.reserve(4L, 192L)) return result()
-                    emittedEntries++
                     matrix[marginColumn].add(ExactLpEntry(id, one))
-                    support += marginColumn
                 }
-                rowSupport += support.toIntArray()
                 rhs += ExactLpNumber.of(row.rhs)
             }
+            if (!meter.poll()) return result()
             val model = ExactLpModel(
                 matrix, rhs,
                 columns + (if (marginColumn == null) emptyList() else listOf(
                     ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), integral = false),
-                )) + emittedRows.mapIndexed { id, row ->
-                    // Opposing closed inequalities share a fixed logical column; either multiplier sign
-                    // lifts to one of the original source rows.
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero, row.strict && marginColumn == null),
-                        ExactLpSide(zero).takeIf { oppositeRows[id] >= 0 }), integral = false)
-                },
+                )) + slacks,
                 emittedRows.map { ExactLpRow(strict = it.strict && marginColumn == null) },
                 ExactLpObjective(costs.map(ExactLpNumber::of) +
                     (if (marginColumn == null) emptyList() else listOf(ExactLpNumber.of(-1L))) +
@@ -197,45 +149,20 @@ class SparseSourceLp private constructor(
                     ExactLpNumber.of(constant)),
             )
             if (!meter.poll()) return result()
-            val adjacency = matrix.map { column ->
-                column.map { it.row }.toIntArray()
-            }
-            if (!meter.poll()) return result()
-            return result(SparseSourceLp(model, marginColumn, rowSupport, adjacency, rows.size,
-                primaryRows.toIntArray(), oppositeRows.toIntArray()))
-        }
-
-        fun prepare(
-            rows: List<ExactRationalInequality>,
-            columns: List<ExactLpColumn>,
-            costs: List<BigFraction>,
-            constant: BigFraction,
-            policy: SparseSourceLpPolicy,
-            cancellation: ExecutionControl = ExecutionControl.Never,
-            pointMargin: Boolean = false,
-            funding: SourceLpFunding? = null,
-        ): SparseSourceLpPreparation {
-            val safety = policy.preparation
-            val work = minOf(safety.work, funding?.remainingWork ?: Long.MAX_VALUE)
-            val bytes = minOf(safety.allocation, funding?.remainingAllocation ?: Long.MAX_VALUE)
-            val limits = if (work == safety.work && bytes == safety.allocation) safety
-            else safety.copy(work = work, allocation = bytes)
-            val result = prepare(rows, columns, costs, constant, limits, cancellation, policy.rowPolicy, pointMargin)
-            return if (result.decline == SparseSourceLpDecline.ALLOCATION && bytes < safety.allocation) {
-                result.copy(decline = SparseSourceLpDecline.CALLER_ALLOCATION)
-            } else result
+            return result(SparseSourceLp(model, marginColumn))
         }
     }
 }
 
-private class SparsePreparationMeter(private val limits: SparseSourceLpLimits,
-    private val cancellation: ExecutionControl) {
+private class SparsePreparationMeter(
+    private val workLimit: Long,
+    private val allocationLimit: Long,
+    private val cancellation: ExecutionControl,
+) {
     var decline: SparseSourceLpDecline? = null
     var work = 0L
         private set
     var allocation = 0L
-        private set
-    var bits = 0L
         private set
 
     fun poll(): Boolean {
@@ -246,8 +173,8 @@ private class SparsePreparationMeter(private val limits: SparseSourceLpLimits,
     fun reserve(operations: Long, bytes: Long): Boolean {
         if (!poll()) return false
         decline = when {
-            operations > limits.work - work -> SparseSourceLpDecline.WORK
-            bytes > limits.allocation - allocation -> SparseSourceLpDecline.ALLOCATION
+            operations > workLimit - work -> SparseSourceLpDecline.WORK
+            bytes > allocationLimit - allocation -> SparseSourceLpDecline.ALLOCATION
             else -> null
         }
         if (decline != null) return false
@@ -259,16 +186,8 @@ private class SparsePreparationMeter(private val limits: SparseSourceLpLimits,
 
     fun number(value: BigFraction): Boolean {
         if (!reserve(1L, 0L)) return false
-        val numerator = value.numeratorBitLength()
-        val denominator = value.denominatorBitLength()
-        if (limits.scalarBits != null && maxOf(numerator, denominator) > limits.scalarBits) {
-            decline = SparseSourceLpDecline.SCALAR_WIDTH
-            return false
-        }
-        val width = numerator.toLong() + denominator
-        if (!reserve((width + 63L) / 64L, (width + 7L) / 8L * 4L)) return false
-        bits += width
-        return true
+        val width = value.numeratorBitLength().toLong() + value.denominatorBitLength()
+        return reserve((width + 63L) / 64L, (width + 7L) / 8L * 4L)
     }
 
     fun side(side: ExactLpSide): Boolean {
