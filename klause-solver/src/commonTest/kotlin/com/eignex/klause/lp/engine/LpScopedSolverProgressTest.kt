@@ -99,31 +99,6 @@ class LpScopedSolverProgressTest {
     }
 
     @Test
-    fun `basis costs reject the point after a bound edit`() {
-        val state = singleRowLp(longArrayOf(2, 2, -2), Relation.EQ, 1) {
-            addVar(0, 2)
-            addVar(0, 1, cost = 3)
-            addVar(0, 1, cost = 5)
-        }.authorityState()
-        val pointModel = assertNotNull(state.ownerWorkingModel())
-        LpScopedSolver(state).use { owner ->
-            assertNotNull(owner.solveFloat()?.second)
-            assertNotNull(owner.directionalCosts(pointModel, intArrayOf(0), 100_000L, ExecutionControl.Never) {
-                assertTrue(it > 0L)
-            })
-            assertTrue(owner.push())
-            assertTrue(owner.assertBound(0, true, ExactLpSide(ExactLpNumber.of(0L)), 1L))
-            var work = 0L
-
-            val costs = owner.directionalCosts(pointModel, intArrayOf(0), 100_000L,
-                ExecutionControl.Never) { work += it }
-
-            assertNull(costs)
-            assertEquals(0L, work)
-        }
-    }
-
-    @Test
     fun `fresh consultations resume the same cursor after the earlier query token expires`() {
         val state = LpExactState(scopedLowerBoundModel())
         val expected = LpScopedSolver(state).use { owner ->

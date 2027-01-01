@@ -33,8 +33,6 @@ class IndexedVector(val size: Int, @InternalKlauseApi val retainForUpdate: Boole
 
     operator fun get(i: Int): Double = values[i]
 
-    fun dot(matrix: SparseMatrix, column: Int): Double = matrix.dotColumn(column, values)
-
     fun dotWithMagnitude(
         matrix: SparseMatrix,
         column: Int,
