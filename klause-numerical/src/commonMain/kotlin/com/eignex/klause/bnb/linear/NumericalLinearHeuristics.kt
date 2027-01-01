@@ -6,7 +6,6 @@ import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.optimization.NumericalLinearLp
-import com.eignex.klause.lp.optimization.NumericalLinearLpResult
 import com.eignex.klause.lp.optimization.NumericalPrimalLpScope
 import com.eignex.klause.lp.primal.LpDiveStep
 import com.eignex.klause.lp.primal.LpHeuristicSchedule
@@ -65,13 +64,13 @@ internal class NumericalLinearHeuristics(
         condition: SourceCondition,
         ctx: NumericalLinearSearch.NodeLpContext,
         primal: DoubleArray,
-        incumbent: Pair<Sample, BigFraction>?,
+        incumbent: NumericalLinearWitness?,
         stop: ExecutionControl,
         tryAccept: NumericalOfferFn,
     ): NumericalLinearWitness? {
         if (nInt == 0 || stop()) return null
-        val guide = incumbent?.first
-        val standingVal = incumbent?.second
+        val guide = incumbent?.sample
+        val standingVal = incumbent?.value
         val node = Node(ctx, primal, stop) { point -> tryAccept(point, condition, ctx.box, ctx.rows, stop) }
 
         fun guideNear(point: NumericalLinearWitness?): Sample = checkNotNull(point?.sample ?: guide)
@@ -108,7 +107,7 @@ internal class NumericalLinearHeuristics(
         private val box = ctx.box
 
         fun <T> inScope(search: (NumericalPrimalLpScope) -> T?): T? =
-            lp.withPrimalScope(ctx.rows, (ctx.solved as? NumericalLinearLpResult.Optimal)?.basis, stop, search)
+            lp.withPrimalScope(ctx.rows, ctx.solved.basis, stop, search)
 
         fun roundDirected(guide: Sample?): NumericalLinearWitness? {
             val modes = if (guide != null) {

@@ -5,7 +5,7 @@ import com.eignex.klause.bnb.BnbConfig
 import com.eignex.klause.bnb.BnbEngine
 import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.bnb.BnbTuning
-import com.eignex.klause.evidence.SourceProofContext
+import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.engine.LpFloatSolveContext
@@ -22,17 +22,16 @@ import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeSource
 
-@InternalKlauseApi
-class NumericalLinearResult(val incumbent: Sample?, val value: BigFraction?, val reason: TerminationReason)
-
 // One tree search over a captured linear source, funded and stopped by its caller's parameters.
 @InternalKlauseApi
 class NumericalLinearInvocation(
-    source: SourceProofContext,
+    source: NumericalLinearModel,
     private val params: TheoryParams,
     private val funding: SourceLpFunding,
     solveContext: () -> LpFloatSolveContext,
-    createSearch: (SourceLpBudget, (Sample, BigFraction) -> Unit) -> NumericalLinearSearch,
+    tolerance: OptimalityTolerance?,
+    accept: (Sample, ExecutionControl) -> Boolean,
+    checkRay: (Sample, List<BigFraction>, ExecutionControl) -> Boolean,
     private val onIncumbent: (Sample, BigFraction) -> Unit,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     lpTuning: LpTuning = LpTuning.DEFAULT,
@@ -40,8 +39,6 @@ class NumericalLinearInvocation(
     private val started = TimeSource.Monotonic.markNow()
     private val stop: ExecutionControl = params.timeout.withAccounting(params.cancellation) or params.cancellation
     private val state = OpenTheorySolveState(params)
-    private var incumbent: Sample? = null
-    private var value: BigFraction? = null
     private var leavesChecked = 0L
     private var budgetExhausted = false
     private val budget = SourceLpBudget(
@@ -51,10 +48,8 @@ class NumericalLinearInvocation(
         funding = funding,
         lpTuning = lpTuning,
     )
-    val search: NumericalLinearSearch = createSearch(budget, ::accept)
-    private val adapter = NumericalLinearAdapter(
-        source, budget, stop, search, { value }, ::consumeNodeCheck, bnbTuning,
-    )
+    val search = NumericalLinearSearch(source, budget, tolerance, accept, checkRay, ::publish, bnbTuning)
+    private val adapter = NumericalLinearAdapter(search, stop, ::consumeNodeCheck)
     private val engine = BnbEngine(
         adapter,
         BnbConfig(
@@ -93,7 +88,7 @@ class NumericalLinearInvocation(
             )
         }
 
-    fun run(): NumericalLinearResult {
+    fun run(): TerminationReason {
         funding.grant(funding.remainingWork)
         val reason = when {
             stop() -> cancelledReason()
@@ -101,7 +96,7 @@ class NumericalLinearInvocation(
             else -> explore().let { if (stop()) cancelledReason() else it }
         }
         if (reason == TerminationReason.SearchExhausted) adapter.clearPendingLeaves()
-        return NumericalLinearResult(incumbent, value, reason)
+        return reason
     }
 
     private fun explore(): TerminationReason {
@@ -146,10 +141,7 @@ class NumericalLinearInvocation(
             else -> search.stopReason ?: fallback
         }
 
-    private fun accept(sample: Sample, exact: BigFraction) {
-        if (value?.let { exact >= it } == true) return
-        incumbent = sample
-        value = exact
+    private fun publish(sample: Sample, exact: BigFraction) {
         engine.acceptIncumbent(exact.toDouble(), exact, sample)
         onIncumbent(sample, exact)
     }

@@ -12,7 +12,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.SourceLpFunding
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -52,7 +51,6 @@ class NumericalLinearAdapterTest : RuntimeInitializedTest() {
             funding = funding,
             solveContext = { LpSolveContext.finite(numerical = true) },
         )
-        var standing: Pair<Sample, BigFraction>? = null
         lateinit var engine: BnbEngine
         val search = NumericalLinearSearch(
             source = model,
@@ -60,16 +58,9 @@ class NumericalLinearAdapterTest : RuntimeInitializedTest() {
             tolerance = null,
             accept = { _, _ -> true },
             checkRay = { _, _, _ -> false },
-            publish = { sample, value ->
-                if (standing == null || value < standing!!.second) {
-                    standing = sample to value
-                    engine.acceptIncumbent(value.toDouble(), value, sample)
-                }
-            },
+            publish = { sample, value -> engine.acceptIncumbent(value.toDouble(), value, sample) },
         )
-        NumericalLinearAdapter(
-            model.context, budget, ExecutionControl.Never, search, { standing?.second },
-        ).use { adapter ->
+        NumericalLinearAdapter(search, ExecutionControl.Never).use { adapter ->
             engine = BnbEngine(adapter)
             var terminal: BnbTerminal? = null
             while (terminal == null) {
@@ -78,7 +69,7 @@ class NumericalLinearAdapterTest : RuntimeInitializedTest() {
             }
 
             assertIs<BnbTerminal.Optimal>(terminal)
-            assertEquals(BigFraction.ONE, assertNotNull(standing).second)
+            assertEquals(BigFraction.ONE, assertNotNull(search.best).value)
             assertEquals(0L, adapter.pendingLeaves)
         }
     }
@@ -111,20 +102,15 @@ class NumericalLinearAdapterTest : RuntimeInitializedTest() {
             ),
         )
         val budget = SourceLpBudget(funding = funding, solveContext = { LpSolveContext.finite(numerical = true) })
-        var standing: Pair<Sample, BigFraction>? = null
         val search = NumericalLinearSearch(
             source = model,
             budget = budget,
             tolerance = null,
             accept = { _, _ -> true },
             checkRay = { _, _, _ -> true },
-            publish = { sample, value ->
-                if (standing == null || value < standing!!.second) standing = sample to value
-            },
+            publish = { _, _ -> },
         )
-        NumericalLinearAdapter(
-            model.context, budget, ExecutionControl.Never, search, { standing?.second },
-        ).use { adapter ->
+        NumericalLinearAdapter(search, ExecutionControl.Never).use { adapter ->
             val terminal = BnbEngine(adapter).run(ExecutionControl.Never)
 
             assertIs<BnbTerminal.Unbounded>(terminal)
@@ -160,20 +146,15 @@ class NumericalLinearAdapterTest : RuntimeInitializedTest() {
             ),
         )
         val budget = SourceLpBudget(funding = funding, solveContext = { LpSolveContext.finite(numerical = true) })
-        var standing: Pair<Sample, BigFraction>? = null
         val search = NumericalLinearSearch(
             source = model,
             budget = budget,
             tolerance = null,
             accept = { _, _ -> true },
             checkRay = { _, _, _ -> false },
-            publish = { sample, value ->
-                if (standing == null || value < standing!!.second) standing = sample to value
-            },
+            publish = { _, _ -> },
         )
-        NumericalLinearAdapter(
-            model.context, budget, ExecutionControl.Never, search, { standing?.second },
-        ).use { adapter ->
+        NumericalLinearAdapter(search, ExecutionControl.Never).use { adapter ->
             val terminal = BnbEngine(adapter).run(ExecutionControl.Never)
 
             assertIs<BnbTerminal.Optimal>(terminal)

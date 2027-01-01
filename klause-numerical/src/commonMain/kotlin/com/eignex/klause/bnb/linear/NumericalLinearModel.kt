@@ -209,16 +209,12 @@ class NumericalLinearModel private constructor(
     fun checksDistinct(sample: Sample, stop: ExecutionControl): Boolean =
         distinct.none { it.violation(sample, stop) != null || stop() }
 
-    fun integerLower(id: Int, condition: SourceCondition): BigFraction? {
-        val declared = columns[problem.numRealVars + id].bounds.lower?.number?.value
-        val branch = condition.boundValue(coordinate(id), upper = false)
-        return if (declared != null && (branch == null || declared > branch)) declared else branch
-    }
-
-    fun integerUpper(id: Int, condition: SourceCondition): BigFraction? {
-        val declared = columns[problem.numRealVars + id].bounds.upper?.number?.value
-        val branch = condition.boundValue(coordinate(id), upper = true)
-        return if (declared != null && (branch == null || declared < branch)) declared else branch
+    internal fun integerBound(id: Int, condition: SourceCondition, upper: Boolean): BigFraction? {
+        val bounds = columns[problem.numRealVars + id].bounds
+        val declared = (if (upper) bounds.upper else bounds.lower)?.number?.value
+        val branch = condition.boundValue(coordinate(id), upper)
+        if (declared == null || branch == null) return declared ?: branch
+        return if (upper) minOf(declared, branch) else maxOf(declared, branch)
     }
 
     internal class Selector(private val first: Int, private val bits: Int) {
