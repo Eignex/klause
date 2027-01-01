@@ -33,6 +33,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.times
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -297,8 +298,8 @@ class PresolveMatrixCodecTest {
         assertEquals(1, matrix.occurrences.intDegree(1))
         val restoredRow = assertIs<MatrixRow.LongRow>(matrix.rowOrNull(0))
         assertEquals(10L, restoredRow.upper)
-        assertEquals(emptyList(), matrix.drainChangedSlots(cursor).toList())
-        assertEquals(emptyList(), matrix.drainChangedIntCols(cursor).toList())
+        assertContentEquals(intArrayOf(), matrix.drainChangedSlots(cursor))
+        assertContentEquals(intArrayOf(), matrix.drainChangedIntCols(cursor))
     }
 
     @Test

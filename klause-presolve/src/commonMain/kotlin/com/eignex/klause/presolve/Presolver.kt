@@ -131,13 +131,22 @@ private class MatrixRoundHost(
     private var reportedFixedInt = Bits(0)
     private var reportedFixedReal = Bits(0)
 
-    // Change-log watch cursors driving inputRevision() for skipAfterEmpty passes without private indexes.
-    private val strengthenWatchCursor = MatrixChangeCursor()
-    private var strengthenRevision = 0L
-    private val parityWatchCursor = MatrixChangeCursor()
-    private var parityRevision = 0L
-    private val sparsifyWatchCursor = MatrixChangeCursor()
-    private var sparsifyRevision = 0L
+    // A completed miss parks the pass until its own input changes.
+    private class InputWatch {
+        val cursor = MatrixChangeCursor()
+        var revision = 0L
+    }
+
+    private val strengthen = InputWatch()
+    private val parity = InputWatch()
+    private val sparsify = InputWatch()
+
+    private fun watch(pass: PresolvePass): InputWatch? = when (pass) {
+        PresolvePass.STRENGTHEN_COEFFICIENTS -> strengthen
+        PresolvePass.DERIVE_XOR_UNITS -> parity
+        PresolvePass.SPARSIFY_LINEAR_ROWS -> sparsify
+        else -> null
+    }
 
     private var changed = 0L
     private val watchControl = initialCtx.presolveBudget?.orSpent(stop) ?: stop
@@ -193,9 +202,9 @@ private class MatrixRoundHost(
         reportedFixedReal = Bits(cols.numRealVars).apply {
             for (r in 0 until cols.numRealVars) if (cols.isRealFixed(r)) set(r)
         }
-        loaded.syncCursor(strengthenWatchCursor)
-        loaded.syncCursor(parityWatchCursor)
-        loaded.syncCursor(sparsifyWatchCursor)
+        loaded.syncCursor(strengthen.cursor)
+        loaded.syncCursor(parity.cursor)
+        loaded.syncCursor(sparsify.cursor)
         return loaded
     }
 
@@ -279,22 +288,28 @@ private class MatrixRoundHost(
     }
 
     override fun inputRevision(pass: PresolvePass): Long? {
-        val m = matrix ?: return when (pass) {
-            PresolvePass.STRENGTHEN_COEFFICIENTS,
-            PresolvePass.SPARSIFY_LINEAR_ROWS,
-            PresolvePass.DERIVE_XOR_UNITS,
-            -> 0L
-            else -> null
+        val watch = watch(pass) ?: return null
+        val m = matrix ?: return 0L
+        val cursor = watch.cursor
+        val log = m.changeLog
+        val relevant = when (pass) {
+            PresolvePass.STRENGTHEN_COEFFICIENTS ->
+                log.hasPendingIntCols(cursor) || log.hasPendingRealCols(cursor) ||
+                    anyTouchedSlot(m, cursor) { MatrixRowSweep.isSweepSlot(m, it) } ||
+                    anySlotOfTouchedBools(m, cursor) { MatrixRowSweep.isSweepSlot(m, it) }
+            PresolvePass.SPARSIFY_LINEAR_ROWS ->
+                anyTouchedSlot(m, cursor) { m.rowOrNull(it)?.let(::isUnconditionalIntegralRow) == true }
+            PresolvePass.DERIVE_XOR_UNITS -> {
+                fun isParityRow(slot: Int) = m.rowOrNull(slot)?.let(::isUnconditionalExactIntegralEquality) == true
+                anyTouchedSlot(m, cursor) { m.factorOrNull(it) is Xor || isParityRow(it) } ||
+                    anySlotOfTouchedBools(m, cursor) { m.factorOrNull(it) is Xor } ||
+                    anySlotOfTouchedInts(m, cursor) { isParityRow(it) }
+            }
+            else -> error("No input watch for $pass")
         }
-        return when (pass) {
-            PresolvePass.STRENGTHEN_COEFFICIENTS -> updateStrengthenRevision(m)
-
-            PresolvePass.SPARSIFY_LINEAR_ROWS -> updateSparsifyRevision(m)
-
-            PresolvePass.DERIVE_XOR_UNITS -> updateParityRevision(m)
-
-            else -> null
-        }
+        m.syncCursor(cursor)
+        if (relevant) watch.revision++
+        return watch.revision
     }
 
     private inline fun anyTouchedSlot(
@@ -341,42 +356,6 @@ private class MatrixRoundHost(
         return false
     }
 
-    private fun updateStrengthenRevision(m: PresolveMatrix): Long {
-        val log = m.changeLog
-        val cursor = strengthenWatchCursor
-        if (log.unchangedSince(cursor, bools = true, ints = true, reals = true)) return strengthenRevision
-        val relevant = log.hasPendingIntCols(cursor) || log.hasPendingRealCols(cursor) ||
-            anyTouchedSlot(m, cursor) { MatrixRowSweep.isSweepSlot(m, it) } ||
-            anySlotOfTouchedBools(m, cursor) { MatrixRowSweep.isSweepSlot(m, it) }
-        m.syncCursor(cursor)
-        if (relevant) strengthenRevision++
-        return strengthenRevision
-    }
-
-    private fun updateSparsifyRevision(m: PresolveMatrix): Long {
-        val cursor = sparsifyWatchCursor
-        if (!m.changeLog.hasPendingSlots(cursor)) return sparsifyRevision
-        val relevant = anyTouchedSlot(m, cursor) { slot ->
-            m.rowOrNull(slot)?.let { isUnconditionalIntegralRow(it) } == true
-        }
-        m.syncCursor(cursor)
-        if (relevant) sparsifyRevision++
-        return sparsifyRevision
-    }
-
-    private fun updateParityRevision(m: PresolveMatrix): Long {
-        val cursor = parityWatchCursor
-        if (m.changeLog.unchangedSince(cursor, bools = true, ints = true)) return parityRevision
-        fun isParityRow(slot: Int): Boolean =
-            m.rowOrNull(slot)?.let { isUnconditionalExactIntegralEquality(it) } == true
-        val relevant = anyTouchedSlot(m, cursor) { m.factorOrNull(it) is Xor || isParityRow(it) } ||
-            anySlotOfTouchedBools(m, cursor) { m.factorOrNull(it) is Xor } ||
-            anySlotOfTouchedInts(m, cursor) { isParityRow(it) }
-        m.syncCursor(cursor)
-        if (relevant) parityRevision++
-        return parityRevision
-    }
-
     private fun skipsClausalAmoMerge(): Boolean = preserveClauses && matrix?.isClausal == true
 
     private fun hasDependentEqualitiesWork(): Boolean =
@@ -395,11 +374,8 @@ private class MatrixRoundHost(
             token,
             ::currentSize,
             {
-                pass.namespaceEligible(problem) &&
-                    (isFinite || pass.sourceEligible(problem)) &&
-                    (pass != PresolvePass.ELIMINATE_AFFINE_SINGLETONS || state.hasAffineWork(matrix, token)) &&
-                    (pass != PresolvePass.MERGE_AMO_CLIQUES || !skipsClausalAmoMerge()) &&
-                    (pass != PresolvePass.DROP_DEPENDENT_EQUALITIES || hasDependentEqualitiesWork())
+                isEligible(pass) &&
+                    (pass != PresolvePass.ELIMINATE_AFFINE_SINGLETONS || state.hasAffineWork(matrix, token))
             },
         ) { invocation ->
             if (matrix == null && isPureClausalNoOpPass(pass)) {
@@ -434,9 +410,7 @@ private class MatrixRoundHost(
                     return@observeRoundPass PassOutcome.INTERRUPTED
                 }
                 invocation?.interrupted = false
-                if (pass == PresolvePass.STRENGTHEN_COEFFICIENTS) m.syncCursor(strengthenWatchCursor)
-                if (pass == PresolvePass.DERIVE_XOR_UNITS) m.syncCursor(parityWatchCursor)
-                if (pass == PresolvePass.SPARSIFY_LINEAR_ROWS) m.syncCursor(sparsifyWatchCursor)
+                watch(pass)?.let { m.syncCursor(it.cursor) }
                 return@observeRoundPass PassOutcome.UNCHANGED
             }
 
@@ -466,24 +440,21 @@ private class MatrixRoundHost(
                 deltaUnits++
             }
         }
+        val narrowed = touchedInts.size.toLong() + touchedReals.size
+        invocation?.let { it.narrowedColumns += narrowed.toInt() }
         for (v in touchedInts) {
-            deltaUnits++
-            invocation?.let { it.narrowedColumns++ }
             if (m.columns.isIntFixed(v) && !reportedFixedInt[v]) {
                 reportedFixedInt.set(v)
                 invocation?.let { it.fixedColumns++ }
             }
         }
         for (r in touchedReals) {
-            deltaUnits++
-            invocation?.let { it.narrowedColumns++ }
             if (m.columns.isRealFixed(r) && !reportedFixedReal[r]) {
                 reportedFixedReal.set(r)
                 invocation?.let { it.fixedColumns++ }
             }
         }
-
-        changed += deltaUnits
+        changed += deltaUnits + narrowed
     }
 
     fun composedRebuilds(): SourceRebuilds = matrix?.composedRebuilds() ?: SourceRebuilds.NONE
@@ -776,7 +747,7 @@ object Presolver {
                     host.matrix?.let { matrix ->
                         binarySubPreservesRootFixpoint = true
                         postBinarySubBools = matrix.numBoolVars
-                        postBinarySubCursor = MatrixChangeCursor().also(matrix::syncCursor)
+                        postBinarySubCursor = matrix.syncedCursor()
                     }
                 }
             }

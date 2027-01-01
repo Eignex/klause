@@ -8,6 +8,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 
 class MatrixOccurrenceIndexTest {
@@ -168,16 +169,16 @@ class MatrixOccurrenceIndexTest {
         val cursor = matrix.newCursor()
 
         // First visit drains all live entries.
-        assertEquals(listOf(r0, r1, f2), matrix.drainChangedSlots(cursor).toList())
-        assertEquals(listOf(0, 1), matrix.drainChangedBoolCols(cursor).toList())
-        assertEquals(listOf(0, 1), matrix.drainChangedIntCols(cursor).toList())
-        assertEquals(listOf(0, 1), matrix.drainChangedRealCols(cursor).toList())
+        assertContentEquals(intArrayOf(r0, r1, f2), matrix.drainChangedSlots(cursor))
+        assertContentEquals(intArrayOf(0, 1), matrix.drainChangedBoolCols(cursor))
+        assertContentEquals(intArrayOf(0, 1), matrix.drainChangedIntCols(cursor))
+        assertContentEquals(intArrayOf(0, 1), matrix.drainChangedRealCols(cursor))
 
         // No intervening edits -> empty drains.
-        assertEquals(emptyList(), matrix.drainChangedSlots(cursor).toList())
-        assertEquals(emptyList(), matrix.drainChangedBoolCols(cursor).toList())
-        assertEquals(emptyList(), matrix.drainChangedIntCols(cursor).toList())
-        assertEquals(emptyList(), matrix.drainChangedRealCols(cursor).toList())
+        assertContentEquals(intArrayOf(), matrix.drainChangedSlots(cursor))
+        assertContentEquals(intArrayOf(), matrix.drainChangedBoolCols(cursor))
+        assertContentEquals(intArrayOf(), matrix.drainChangedIntCols(cursor))
+        assertContentEquals(intArrayOf(), matrix.drainChangedRealCols(cursor))
 
         // Edit r0 twice, tombstone r1, tighten x0 twice, pin b1, tighten r0 twice.
         matrix.replaceRow(
@@ -196,14 +197,14 @@ class MatrixOccurrenceIndexTest {
         matrix.tightenRealLower(1, 2.0)
 
         // Second visit drains deduplicated live entries only (tombstoned r1 excluded; non-linear f2 untouched).
-        assertEquals(listOf(r0), matrix.drainChangedSlots(cursor).toList())
-        assertEquals(listOf(1), matrix.drainChangedBoolCols(cursor).toList())
-        assertEquals(listOf(0), matrix.drainChangedIntCols(cursor).toList())
-        assertEquals(listOf(1), matrix.drainChangedRealCols(cursor).toList())
+        assertContentEquals(intArrayOf(r0), matrix.drainChangedSlots(cursor))
+        assertContentEquals(intArrayOf(1), matrix.drainChangedBoolCols(cursor))
+        assertContentEquals(intArrayOf(0), matrix.drainChangedIntCols(cursor))
+        assertContentEquals(intArrayOf(1), matrix.drainChangedRealCols(cursor))
 
         // Separate cursor still sees full live set on its own first visit.
         val otherCursor = matrix.newCursor()
-        assertEquals(listOf(r0, f2), matrix.drainChangedSlots(otherCursor).toList())
+        assertContentEquals(intArrayOf(r0, f2), matrix.drainChangedSlots(otherCursor))
     }
 
     @Test

@@ -82,11 +82,7 @@ internal class ChangeDrain(
 }
 
 // Append-only change logs for slots and columns, read incrementally via per-pass MatrixChangeCursors.
-internal class MatrixChangeLog(
-    private var numBoolVars: Int,
-    private val numIntVars: Int,
-    private val numRealVars: Int,
-) {
+internal class MatrixChangeLog {
     private val slotLog = IntArrayList(0)
     private val boolColLog = IntArrayList(0)
     private val intColLog = IntArrayList(0)
@@ -113,25 +109,13 @@ internal class MatrixChangeLog(
     }
 
     // Drops every change logged after [head] was synced.
-    fun truncate(head: MatrixChangeCursor) {
-        // A later edit can reuse an offset occupied by a rolled-back entry.
-        if (!unchangedSince(head, bools = true, ints = true, reals = true)) revision++
+    fun truncate(head: MatrixChangeCursor, removedColumns: Boolean) {
+        // A later edit can reuse an offset. First visits also include new columns without logged pins.
+        if (removedColumns || !unchangedSince(head, bools = true, ints = true, reals = true)) revision++
         slotLog.truncateTo(head.slotPos)
         boolColLog.truncateTo(head.boolColPos)
         intColLog.truncateTo(head.intColPos)
         realColLog.truncateTo(head.realColPos)
-    }
-
-    fun growBoolVars(newCount: Int) {
-        if (newCount <= numBoolVars) return
-        numBoolVars = newCount
-    }
-
-    fun shrinkBoolVars(targetCount: Int) {
-        if (targetCount >= numBoolVars) return
-        // New columns participate in first visits even when no pin was logged.
-        revision++
-        numBoolVars = targetCount
     }
 
     fun syncToHead(cursor: MatrixChangeCursor) {
@@ -143,16 +127,16 @@ internal class MatrixChangeLog(
     }
 
     fun hasPendingSlots(cursor: MatrixChangeCursor): Boolean =
-        cursor.slotPos < 0 || cursor.slotPos < slotLog.size
+        cursor.slotPos < slotLog.size
 
     fun hasPendingBoolCols(cursor: MatrixChangeCursor): Boolean =
-        cursor.boolColPos < 0 || cursor.boolColPos < boolColLog.size
+        cursor.boolColPos < boolColLog.size
 
     fun hasPendingIntCols(cursor: MatrixChangeCursor): Boolean =
-        cursor.intColPos < 0 || cursor.intColPos < intColLog.size
+        cursor.intColPos < intColLog.size
 
     fun hasPendingRealCols(cursor: MatrixChangeCursor): Boolean =
-        cursor.realColPos < 0 || cursor.realColPos < realColLog.size
+        cursor.realColPos < realColLog.size
 
     // Whether `cursor` has seen every slot change and every change to the selected column kinds. A cursor that has not
     // visited one of those streams is never unchanged.
@@ -177,16 +161,16 @@ internal class MatrixChangeLog(
             ?.also { cursor.slotPos = slotLog.size }
     }
 
-    fun drainBoolCols(cursor: MatrixChangeCursor, control: ExecutionControl): IntArray? =
-        drain(boolColLog, cursor.boolColPos, numBoolVars, control, cursor.bools) { cursor.bools = it }
+    fun drainBoolCols(cursor: MatrixChangeCursor, count: Int, control: ExecutionControl): IntArray? =
+        drain(boolColLog, cursor.boolColPos, count, control, cursor.bools) { cursor.bools = it }
             ?.also { cursor.boolColPos = boolColLog.size }
 
-    fun drainIntCols(cursor: MatrixChangeCursor, control: ExecutionControl): IntArray? =
-        drain(intColLog, cursor.intColPos, numIntVars, control, cursor.ints) { cursor.ints = it }
+    fun drainIntCols(cursor: MatrixChangeCursor, count: Int, control: ExecutionControl): IntArray? =
+        drain(intColLog, cursor.intColPos, count, control, cursor.ints) { cursor.ints = it }
             ?.also { cursor.intColPos = intColLog.size }
 
-    fun drainRealCols(cursor: MatrixChangeCursor, control: ExecutionControl): IntArray? =
-        drain(realColLog, cursor.realColPos, numRealVars, control, cursor.reals) { cursor.reals = it }
+    fun drainRealCols(cursor: MatrixChangeCursor, count: Int, control: ExecutionControl): IntArray? =
+        drain(realColLog, cursor.realColPos, count, control, cursor.reals) { cursor.reals = it }
             ?.also { cursor.realColPos = realColLog.size }
 
     @Suppress("LongParameterList")

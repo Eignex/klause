@@ -122,7 +122,7 @@ class PresolveMatrix internal constructor(
         eagerRemoveLimit = tuning.occurrenceEagerRemoveLimit,
         compactRatio = tuning.occurrenceCompactRatio,
     )
-    internal val changeLog = MatrixChangeLog(numBoolVars, numIntVars, numRealVars)
+    internal val changeLog = MatrixChangeLog()
 
     private val rows = ArrayList<MatrixRow?>()
     private val factors = ArrayList<Factor?>()
@@ -297,13 +297,8 @@ class PresolveMatrix internal constructor(
         return r in f.variables.reals
     }
 
-    fun pinBool(v: Int, value: Boolean, control: ExecutionControl = ExecutionControl.Never): Boolean {
-        control.charge(1L)
-        if (!columns.pinBool(v, value, activeTransaction)) return false
-        changeLog.recordBoolCol(v)
-        modified = true
-        return true
-    }
+    fun pinBool(v: Int, value: Boolean, control: ExecutionControl = ExecutionControl.Never): Boolean =
+        editColumn(control, v, changeLog::recordBoolCol) { columns.pinBool(v, value, activeTransaction) }
 
     // Substitution must fund the retained columns copied by the state and occurrence arrays as well as the new tail.
     fun tryAppendBoolColumns(count: Int, control: ExecutionControl): Boolean {
@@ -321,25 +316,21 @@ class PresolveMatrix internal constructor(
         control.charge(count.toLong())
         val start = columns.appendBoolColumns(count)
         occurrences.growBoolVars(columns.numBoolVars)
-        changeLog.growBoolVars(columns.numBoolVars)
         modified = true
         return start
     }
 
     fun addBoolColumn(control: ExecutionControl = ExecutionControl.Never): Int = appendBoolColumns(1, control)
 
-    private inline fun editIntColumn(v: Int, control: ExecutionControl, edit: () -> Boolean): Boolean {
+    private inline fun editColumn(
+        control: ExecutionControl,
+        column: Int,
+        record: (Int) -> Unit,
+        edit: () -> Boolean,
+    ): Boolean {
         control.charge(1L)
         if (!edit()) return false
-        changeLog.recordIntCol(v)
-        modified = true
-        return true
-    }
-
-    private inline fun editRealColumn(r: Int, control: ExecutionControl, edit: () -> Boolean): Boolean {
-        control.charge(1L)
-        if (!edit()) return false
-        changeLog.recordRealCol(r)
+        record(column)
         modified = true
         return true
     }
@@ -359,10 +350,10 @@ class PresolveMatrix internal constructor(
     }
 
     fun tightenIntLower(v: Int, newLower: Long, control: ExecutionControl = ExecutionControl.Never): Boolean =
-        editIntColumn(v, control) { columns.tightenIntLower(v, newLower, activeTransaction) }
+        editColumn(control, v, changeLog::recordIntCol) { columns.tightenIntLower(v, newLower, activeTransaction) }
 
     fun tightenIntUpper(v: Int, newUpper: Long, control: ExecutionControl = ExecutionControl.Never): Boolean =
-        editIntColumn(v, control) { columns.tightenIntUpper(v, newUpper, activeTransaction) }
+        editColumn(control, v, changeLog::recordIntCol) { columns.tightenIntUpper(v, newUpper, activeTransaction) }
 
     internal fun excludeIntValue(
         v: Int,
@@ -382,20 +373,24 @@ class PresolveMatrix internal constructor(
         v: Int,
         domain: IntDomain,
         control: ExecutionControl = ExecutionControl.Never,
-    ): Boolean = editIntColumn(v, control) { columns.restrictIntDomain(v, domain, activeTransaction) }
+    ): Boolean = editColumn(control, v, changeLog::recordIntCol) {
+        columns.restrictIntDomain(v, domain, activeTransaction)
+    }
 
     fun widenIntColumn(
         v: Int,
         newLower: Long,
         newUpper: Long,
         control: ExecutionControl = ExecutionControl.Never,
-    ): Boolean = editIntColumn(v, control) { columns.widenIntDomain(v, newLower, newUpper, activeTransaction) }
+    ): Boolean = editColumn(control, v, changeLog::recordIntCol) {
+        columns.widenIntDomain(v, newLower, newUpper, activeTransaction)
+    }
 
     fun tightenRealLower(r: Int, newLower: Double, control: ExecutionControl = ExecutionControl.Never): Boolean =
-        editRealColumn(r, control) { columns.tightenRealLower(r, newLower, activeTransaction) }
+        editColumn(control, r, changeLog::recordRealCol) { columns.tightenRealLower(r, newLower, activeTransaction) }
 
     fun tightenRealUpper(r: Int, newUpper: Double, control: ExecutionControl = ExecutionControl.Never): Boolean =
-        editRealColumn(r, control) { columns.tightenRealUpper(r, newUpper, activeTransaction) }
+        editColumn(control, r, changeLog::recordRealCol) { columns.tightenRealUpper(r, newUpper, activeTransaction) }
 
     // Adds a MatrixRow, folding unconditional 0/1-var rows directly into column bounds when foldSingleVar is true.
     // Returns the allocated slot id, or -1 if the row was folded/tombstoned immediately.
@@ -726,9 +721,7 @@ class PresolveMatrix internal constructor(
     // A cursor for which only later changes are pending.
     fun syncedCursor(): MatrixChangeCursor = newCursor().also { syncCursor(it) }
 
-    fun syncCursor(cursor: MatrixChangeCursor) {
-        changeLog.syncToHead(cursor)
-    }
+    fun syncCursor(cursor: MatrixChangeCursor) = changeLog.syncToHead(cursor)
 
     // Whether a pass has nothing to do: its input is empty, or unchanged since `cursor`. An empty input counts as seen.
     fun idleSince(
@@ -760,32 +753,20 @@ class PresolveMatrix internal constructor(
     }
 
     // Null means the batch is still private to the cursor. An empty array acknowledges a complete drain.
-    fun drainChangedSlots(cursor: MatrixChangeCursor, control: ExecutionControl): IntArray? =
+    fun drainChangedSlots(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never) =
         changeLog.drainSlots(cursor, this, control, includeRemoved = false)
 
     fun drainChangedSlotIds(cursor: MatrixChangeCursor, control: ExecutionControl): IntArray? =
         changeLog.drainSlots(cursor, this, control, includeRemoved = true)
 
-    fun drainChangedBoolCols(cursor: MatrixChangeCursor, control: ExecutionControl): IntArray? =
-        changeLog.drainBoolCols(cursor, control)
+    fun drainChangedBoolCols(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never) =
+        changeLog.drainBoolCols(cursor, numBoolVars, control)
 
-    fun drainChangedIntCols(cursor: MatrixChangeCursor, control: ExecutionControl): IntArray? =
-        changeLog.drainIntCols(cursor, control)
+    fun drainChangedIntCols(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never) =
+        changeLog.drainIntCols(cursor, numIntVars, control)
 
-    fun drainChangedRealCols(cursor: MatrixChangeCursor, control: ExecutionControl): IntArray? =
-        changeLog.drainRealCols(cursor, control)
-
-    fun drainChangedSlots(cursor: MatrixChangeCursor): IntArray =
-        checkNotNull(drainChangedSlots(cursor, ExecutionControl.Never))
-
-    fun drainChangedBoolCols(cursor: MatrixChangeCursor): IntArray =
-        checkNotNull(drainChangedBoolCols(cursor, ExecutionControl.Never))
-
-    fun drainChangedIntCols(cursor: MatrixChangeCursor): IntArray =
-        checkNotNull(drainChangedIntCols(cursor, ExecutionControl.Never))
-
-    fun drainChangedRealCols(cursor: MatrixChangeCursor): IntArray =
-        checkNotNull(drainChangedRealCols(cursor, ExecutionControl.Never))
+    fun drainChangedRealCols(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never) =
+        changeLog.drainRealCols(cursor, numRealVars, control)
 
     fun liveBoolSlots(v: Int, control: ExecutionControl = ExecutionControl.Never): IntArray =
         occurrences.liveBoolSlots(v, this, control)
@@ -931,10 +912,10 @@ class PresolveMatrix internal constructor(
         while (rebuildStack.size > journal.savedRebuildSize) {
             rebuildStack.removeAt(rebuildStack.size - 1)
         }
-        changeLog.truncate(journal.savedLogHead)
-        if (columns.numBoolVars > journal.savedNumBoolVars) {
+        val removedColumns = columns.numBoolVars > journal.savedNumBoolVars
+        changeLog.truncate(journal.savedLogHead, removedColumns)
+        if (removedColumns) {
             occurrences.shrinkBoolVars(journal.savedNumBoolVars)
-            changeLog.shrinkBoolVars(journal.savedNumBoolVars)
             columns.shrinkBoolColumns(journal.savedNumBoolVars, journal.savedBoolColumnsModified)
         }
         liveSlotCount = journal.savedLiveSlotCount

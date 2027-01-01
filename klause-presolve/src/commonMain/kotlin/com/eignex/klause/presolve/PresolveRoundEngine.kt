@@ -52,6 +52,17 @@ internal object PresolveRoundEngine {
 
     class Result(val fired: List<PresolvePass>, val infeasible: Boolean)
 
+    private class PassHistory {
+        var ranAtVersion = -1
+        var parked = false
+        var revision: Long? = null
+
+        // Measure from just after a pass so its own changes never count toward running it again.
+        var unitsAfterRun: Long? = null
+        var sizeAtRun = 0L
+        var changeForCost = 0L
+    }
+
     // Any change re-enables every `PresolveTiming.FAST` pass. A costlier pass runs again only once the
     // other passes have changed at least `rerunChangeFraction` of the model it last ran over and met its
     // observed work per useful reduction. These are spending heuristics, not search-cost bounds.
@@ -69,30 +80,25 @@ internal object PresolveRoundEngine {
         val maxNonShrinkingRounds = tuning.maxNonShrinkingRounds
         val fastPassCooldownDivisor = tuning.fastPassCooldownDivisor
         var version = 0
-        val ranAtVersion = HashMap<PresolvePass, Int>()
-        // The host's change counter just after an expensive pass last ran, so its own change never counts
-        // toward re-running it, and the model size it ran over.
-        val unitsAfterRun = HashMap<PresolvePass, Long>()
-        val sizeAtRun = HashMap<PresolvePass, Long>()
-        val changeForCost = HashMap<PresolvePass, Long>()
+        val history = arrayOfNulls<PassHistory>(PresolvePass.entries.size)
         val fired = LinkedHashSet<PresolvePass>()
-        val exhausted = HashMap<PresolvePass, Long?>()
         var infeasible = false
         var round = 0
         var roundStartComplexity = host.complexity()
         var nonShrinkingRounds = 0
 
         fun due(pass: PresolvePass): Boolean {
-            if (ranAtVersion[pass] == version) return false
-            if (pass in exhausted) {
+            val prior = history[pass.ordinal] ?: return true
+            if (prior.ranAtVersion == version) return false
+            if (prior.parked) {
                 val revision = host.inputRevision(pass)
-                if (revision == null || revision == exhausted[pass]) return false
-                exhausted.remove(pass)
+                if (revision == null || revision == prior.revision) return false
+                prior.parked = false
             }
-            val after = unitsAfterRun[pass] ?: return true
+            val after = prior.unitsAfterRun ?: return true
             val changedSince = host.changedUnits() - after
-            return changedSince > 0 && changedSince >= rerunChangeFraction * sizeAtRun.getValue(pass) &&
-                changedSince >= changeForCost.getValue(pass)
+            return changedSince > 0 && changedSince >= rerunChangeFraction * prior.sizeAtRun &&
+                changedSince >= prior.changeForCost
         }
 
         while (round < maxRounds && !cancellation.presolveStopped()) {
@@ -105,7 +111,8 @@ internal object PresolveRoundEngine {
             for (pass in passes) {
                 if (cancellation.presolveStopped()) break
                 if (!due(pass)) continue
-                ranAtVersion[pass] = version
+                val prior = history[pass.ordinal] ?: PassHistory().also { history[pass.ordinal] = it }
+                prior.ranAtVersion = version
                 ranAny = true
                 val passShare = roundBudget?.nextShare(budget, cancellation) ?: 0L
                 val slice = budget?.let { it.slice(passShare) or cancellation }
@@ -124,20 +131,21 @@ internal object PresolveRoundEngine {
                         version++
                     }
 
-                    PassOutcome.UNCHANGED -> if (pass.skipAfterEmpty) exhausted[pass] = host.inputRevision(pass)
+                    PassOutcome.UNCHANGED -> if (pass.skipAfterEmpty) {
+                        prior.parked = true
+                        prior.revision = host.inputRevision(pass)
+                    }
                     PassOutcome.SKIPPED, PassOutcome.INTERRUPTED, -> Unit
                     PassOutcome.UNFUNDED -> continue
                 }
                 if (infeasible) break
                 val observation = budget?.lastInvocation?.takeIf { it !== before && it.pass == pass.id }
                 if (shouldCooldown(pass, outcome, observation, passShare, fastPassCooldownDivisor)) {
-                    unitsAfterRun[pass] = host.changedUnits()
-                    sizeAtRun[pass] = size
-                    changeForCost[pass] = observation?.changeForCost(pass) ?: 0L
+                    prior.unitsAfterRun = host.changedUnits()
+                    prior.sizeAtRun = size
+                    prior.changeForCost = observation?.changeForCost(pass) ?: 0L
                 } else {
-                    unitsAfterRun.remove(pass)
-                    sizeAtRun.remove(pass)
-                    changeForCost.remove(pass)
+                    prior.unitsAfterRun = null
                 }
                 host.afterPass(pass)
             }

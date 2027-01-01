@@ -44,67 +44,46 @@ internal class MatrixPassState(
     val hasDiophantine = PresolvePass.REDUCE_DIOPHANTINE in passes
 
     var recoveredIntegerStructure = false
+    private val cursors = arrayOfNulls<MatrixChangeCursor>(PresolvePass.entries.size)
+
+    fun cursor(pass: PresolvePass): MatrixChangeCursor =
+        cursors[pass.ordinal] ?: MatrixChangeCursor().also { cursors[pass.ordinal] = it }
+
+    // Both row passes run the combined sweep and must see each other's progress.
     val sweepCursor = MatrixChangeCursor()
     val parallelRows = MatrixParallelRows(skipClauses = PresolvePass.SUBSUME_CLAUSES in passes)
     val subsets = SubsetDomination()
     val subsetCursor = MatrixChangeCursor()
     val cliqueCursor = MatrixChangeCursor()
     val globalCursor = MatrixChangeCursor()
-    val affineCursor = MatrixChangeCursor()
     val realAffineCursor = MatrixChangeCursor()
-    val aggregateCursor = MatrixChangeCursor()
     val aggregateResume = SweepResume()
-    val sparsifyCursor = MatrixChangeCursor()
     val sparsifyResume = SparsifyResume()
-    val dependentCursor = MatrixChangeCursor()
-    val singletonCursor = MatrixChangeCursor()
     val realSingletonCursor = MatrixChangeCursor()
-    val dupColumnsCursor = MatrixChangeCursor()
-    val dualFixCursor = MatrixChangeCursor()
     val coverResume = PassResume()
-    val structuralCursor = MatrixChangeCursor()
-    val comparisonCursor = MatrixChangeCursor()
-    val xorCursor = MatrixChangeCursor()
-    val clauseSubsumeCursor = MatrixChangeCursor()
     val clauseSubsumeState = ClauseSubsumptionState()
-    val amoCursor = MatrixChangeCursor()
-    val implicationCursor = MatrixChangeCursor()
     val implicationResume = ImplicationResume()
-    val bveCursor = MatrixChangeCursor()
     val bveResume = BveResume()
-    val bceCursor = MatrixChangeCursor()
     val bceResume = ClauseSweepResume()
-    val probeOpenCursor = MatrixChangeCursor()
     val probeOpenResume = PassResume()
-    val probeCursor = MatrixChangeCursor()
     val probeResume = PassResume()
     val probeRealResume = PassResume()
-    val symmetryCursor = MatrixChangeCursor()
-    val objSymmetryCursor = MatrixChangeCursor()
     var clausalSymmetryPosted = false
 
     fun hasAffineWork(matrix: PresolveMatrix?, control: ExecutionControl): Boolean {
         val m = matrix ?: return true
-        if (m.columns.relaxesRows && m.numRealVars > 0) {
-            if (!realAffineCursor.hasVisitedSlots ||
-                !m.changeLog.unchangedSince(realAffineCursor, bools = true, ints = true, reals = true)
-            ) {
-                return true
-            }
-        }
+        if (m.columns.relaxesRows && m.numRealVars > 0 &&
+            !m.changeLog.unchangedSince(realAffineCursor, bools = true, ints = true, reals = true)
+        ) return true
         if (m.numIntVars == 0) return false
+        val affineCursor = cursor(PresolvePass.ELIMINATE_AFFINE_SINGLETONS)
         if (!affineCursor.hasVisitedSlots) return true
         if (m.changeLog.hasPendingIntCols(affineCursor)) return true
         if (!m.changeLog.hasPendingSlots(affineCursor)) return false
         val saved = affineCursor.copy()
         val touched = m.drainChangedSlotIds(affineCursor, control) ?: return true
         for (slot in touched) {
-            if (!m.isLive(slot)) {
-                affineCursor.restoreFrom(saved)
-                return true
-            }
-            val row = m.rowOrNull(slot) ?: continue
-            if (isAffineDefinition(row, m.columns)) {
+            if (!m.isLive(slot) || m.rowOrNull(slot)?.let { isAffineDefinition(it, m.columns) } == true) {
                 affineCursor.restoreFrom(saved)
                 return true
             }
@@ -359,35 +338,25 @@ enum class PresolvePass(
             }
         }
 
-        STRENGTHEN_COEFFICIENTS -> {
-            val options = RowSweepOptions(
-                foldFixed = true,
-                tightenActivity = true,
-                strengthenCoefficients = true,
-                reduceDiophantine = state.hasDiophantine,
-                carveSmallDomains = state.isFinite,
-            )
-            MatrixRowSweep.sweep(matrix, state.sweepCursor, options, control)
-        }
-
-        REDUCE_DIOPHANTINE -> {
-            if (state.hasStrengthen &&
+        STRENGTHEN_COEFFICIENTS, REDUCE_DIOPHANTINE -> {
+            val strengthen = this == STRENGTHEN_COEFFICIENTS || state.hasStrengthen
+            if (this == REDUCE_DIOPHANTINE && strengthen &&
                 matrix.changeLog.unchangedSince(state.sweepCursor, bools = true, ints = true, reals = true)
             ) {
                 MatrixPassResult.UNCHANGED
             } else {
                 val options = RowSweepOptions(
-                    foldFixed = state.hasStrengthen,
-                    tightenActivity = state.hasStrengthen,
-                    strengthenCoefficients = state.hasStrengthen,
-                    reduceDiophantine = true,
+                    foldFixed = strengthen,
+                    tightenActivity = strengthen,
+                    strengthenCoefficients = strengthen,
+                    reduceDiophantine = this == REDUCE_DIOPHANTINE || state.hasDiophantine,
                     carveSmallDomains = state.isFinite,
                 )
                 MatrixRowSweep.sweep(matrix, state.sweepCursor, options, control)
             }
         }
 
-        DERIVE_XOR_UNITS -> XorUnits.deriveOnMatrix(matrix, state.xorCursor, control)
+        DERIVE_XOR_UNITS -> XorUnits.deriveOnMatrix(matrix, state.cursor(this), control)
 
         REMOVE_REDUNDANT -> {
             val p12 = state.parallelRows.reconcile(matrix, control)
@@ -411,7 +380,7 @@ enum class PresolvePass(
             val intRes = if (matrix.numIntVars > 0) {
                 AffineSingletons.eliminateOnMatrix(
                     matrix,
-                    state.affineCursor,
+                    state.cursor(this),
                     AffineMatrixOptions(
                         objectiveIntVars = ctx.objectiveIntVars,
                         objective = ctx.linearObjective,
@@ -437,21 +406,21 @@ enum class PresolvePass(
         }
 
         AGGREGATE_SUB_SUMS -> LinearSubSumAggregation.aggregateOnMatrix(
-            matrix, state.aggregateCursor, control, state.aggregateResume,
+            matrix, state.cursor(this), control, state.aggregateResume,
         )
 
         SPARSIFY_LINEAR_ROWS -> LinearSubSumAggregation.sparsifyOnMatrix(
-            matrix, state.sparsifyCursor, control, state.sparsifyResume,
+            matrix, state.cursor(this), control, state.sparsifyResume,
         )
 
         DROP_DEPENDENT_EQUALITIES -> DependentEqualities.dropImpliedOnMatrix(
-            matrix, state.dependentCursor, control, state.exactEqualityEchelon,
+            matrix, state.cursor(this), control, state.exactEqualityEchelon,
         )
 
         REDUCE_STRUCTURAL -> {
             val r = StructuralReduction.reduceOnMatrix(
                 matrix,
-                state.structuralCursor,
+                state.cursor(this),
                 isFinite = state.isFinite,
                 control = control,
             )
@@ -463,7 +432,7 @@ enum class PresolvePass(
 
         FOLD_COMPARISON_CLAUSES -> ComparisonClauseFold.foldOnMatrix(
             matrix,
-            state.comparisonCursor,
+            state.cursor(this),
             ctx.objectiveBoolVars,
             ctx.keepBinaryComparisons,
             ctx.objectiveIntVars,
@@ -471,20 +440,14 @@ enum class PresolvePass(
             foldImplied = !ctx.solutionCoverage,
         )
 
-        MERGE_DUPLICATE_COLUMNS -> {
-            DuplicateColumns.mergeOnMatrix(
-                matrix,
-                state.dupColumnsCursor,
-                ctx.objectiveIntVars,
-                isFinite = state.isFinite,
-                control = control,
-            )
-        }
+        MERGE_DUPLICATE_COLUMNS -> DuplicateColumns.mergeOnMatrix(
+            matrix, state.cursor(this), ctx.objectiveIntVars, isFinite = state.isFinite, control = control,
+        )
 
         PROJECT_SINGLETON_INEQUALITIES -> {
             val intRes = if (matrix.numIntVars > 0) {
                 SingletonInequalityProjection.projectOnMatrix(
-                    matrix, state.singletonCursor, ctx.objectiveIntVars, control,
+                    matrix, state.cursor(this), ctx.objectiveIntVars, control,
                 )
             } else {
                 MatrixPassResult.UNCHANGED
@@ -500,48 +463,32 @@ enum class PresolvePass(
             }
         }
 
-        BREAK_OBJECTIVE_SYMMETRIES -> {
-            val r = SymmetryBreaking.breakOnMatrix(
+        BREAK_SYMMETRIES, BREAK_OBJECTIVE_SYMMETRIES -> {
+            val useObjective = this == BREAK_OBJECTIVE_SYMMETRIES
+            val result = SymmetryBreaking.breakOnMatrix(
                 matrix,
-                state.objSymmetryCursor,
-                isFinite = true,
+                state.cursor(this),
+                isFinite = useObjective || state.isFinite,
                 objectiveIntVars = ctx.objectiveIntVars,
                 objectiveBoolVars = ctx.objectiveBoolVars,
                 objectiveRealVars = ctx.objectiveRealVars,
-                objective = ctx.linearObjective,
-                useObjectiveSymmetry = true,
+                objective = if (useObjective) ctx.linearObjective else null,
+                useObjectiveSymmetry = useObjective,
                 solutionSetSensitive = ctx.solutionSetSensitive,
                 modelBreaksSymmetry = ctx.modelBreaksSymmetry,
                 alreadyBroken = state.clausalSymmetryPosted,
                 control = control,
             )
-            if (r.postedClausalSymmetry) state.clausalSymmetryPosted = true
-            r.pass
-        }
-
-        BREAK_SYMMETRIES -> {
-            val r = SymmetryBreaking.breakOnMatrix(
-                matrix,
-                state.symmetryCursor,
-                isFinite = state.isFinite,
-                objectiveIntVars = ctx.objectiveIntVars,
-                objectiveBoolVars = ctx.objectiveBoolVars,
-                objectiveRealVars = ctx.objectiveRealVars,
-                solutionSetSensitive = ctx.solutionSetSensitive,
-                modelBreaksSymmetry = ctx.modelBreaksSymmetry,
-                alreadyBroken = state.clausalSymmetryPosted,
-                control = control,
-            )
-            if (r.postedClausalSymmetry) state.clausalSymmetryPosted = true
-            if (!state.isFinite && r.changed && r.clippedValueSets.isNotEmpty()) {
-                for ((v, dom) in r.clippedValueSets) matrix.restrictIntDomain(v, dom, control)
+            if (result.postedClausalSymmetry) state.clausalSymmetryPosted = true
+            if (!useObjective && !state.isFinite && result.changed) {
+                for ((v, dom) in result.clippedValueSets) matrix.restrictIntDomain(v, dom, control)
             }
-            r.pass
+            result.pass
         }
 
         DUAL_FIX -> DominatedVariables.fixOnMatrix(
             matrix = matrix,
-            cursor = state.dualFixCursor,
+            cursor = state.cursor(this),
             objectiveIntCoeffs = ctx.objectiveIntCoeffs,
             objectiveBoolCoeffs = ctx.objectiveBoolCoeffs,
             control = control,
@@ -550,27 +497,20 @@ enum class PresolvePass(
             allowRealReductions = ctx.allowRealColumnReductions,
         )
 
-        PROBE_OPEN_RANGES ->
-            Probing.probeIntervalOnMatrix(
-                matrix, state.probeOpenCursor, control, state.probeOpenResume,
-            )
-
-        PROBE -> {
+        PROBE_OPEN_RANGES, PROBE -> {
             val base = state.finiteBase
-            if (state.isFinite && base != null) {
-                Probing.probeFiniteOnMatrix(
-                    matrix, state.probeCursor, base, control, state.probeResume, state.probeRealResume,
-                )
+            val cursor = state.cursor(this)
+            val resume = if (this == PROBE) state.probeResume else state.probeOpenResume
+            if (this == PROBE && state.isFinite && base != null) {
+                Probing.probeFiniteOnMatrix(matrix, cursor, base, control, resume, state.probeRealResume)
             } else {
-                Probing.probeIntervalOnMatrix(
-                    matrix, state.probeCursor, control, state.probeResume,
-                )
+                Probing.probeIntervalOnMatrix(matrix, cursor, control, resume)
             }
         }
 
         IMPLICATION_GRAPH -> ImplicationGraph.reduceOnMatrix(
             matrix,
-            state.implicationCursor,
+            state.cursor(this),
             isFinite = state.isFinite,
             objectiveBoolVars = ctx.objectiveBoolVars,
             finiteProblem = state.finiteBase,
@@ -579,19 +519,19 @@ enum class PresolvePass(
         )
 
         ELIMINATE_BOOL_VARS -> BoundedVariableElimination.eliminateOnMatrix(
-            matrix, state.bveCursor, ctx.objectiveBoolVars, control, state.bveResume,
+            matrix, state.cursor(this), ctx.objectiveBoolVars, control, state.bveResume,
         )
 
         SUBSUME_CLAUSES -> OriginalClauseSubsumption.simplifyOnMatrix(
-            matrix, state.clauseSubsumeCursor, control, state.clauseSubsumeState,
+            matrix, state.cursor(this), control, state.clauseSubsumeState,
         )
 
         ELIMINATE_BLOCKED_CLAUSES -> BlockedClauseElimination.eliminateOnMatrix(
-            matrix, state.bceCursor, ctx.objectiveBoolVars, control, state.bceResume,
+            matrix, state.cursor(this), ctx.objectiveBoolVars, control, state.bceResume,
         )
 
         MERGE_AMO_CLIQUES ->
-            AmoCliqueMerge.mergeOnMatrix(matrix, state.amoCursor, source = !state.isFinite, control = control)
+            AmoCliqueMerge.mergeOnMatrix(matrix, state.cursor(this), source = !state.isFinite, control = control)
 
         else -> error("$name is a $stage pass and has no Stage.PROBLEM matrix hook")
     }
