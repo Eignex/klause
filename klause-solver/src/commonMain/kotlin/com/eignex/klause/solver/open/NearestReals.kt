@@ -22,8 +22,10 @@ import com.eignex.klause.util.numeric.approximateDouble
 // `undeterminedReals`. The exact values, and so any verdict, are unchanged. Only consumers that publish a binary64
 // value call this; the theories publish their exact witnesses as captured.
 @InternalKlauseApi
-fun Sample.withNearestReals(
-    control: ExecutionControl = publicationNarrowing(),
+fun Sample.withNearestReals(): Sample = withNearestReals(publicationNarrowing())
+
+internal fun Sample.withNearestReals(
+    control: ExecutionControl,
     limits: PolynomialLimits = PolynomialLimits(),
 ): Sample {
     val original = algebraicReals ?: return this
