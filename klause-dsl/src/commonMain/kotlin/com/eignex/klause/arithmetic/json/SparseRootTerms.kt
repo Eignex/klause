@@ -1,8 +1,9 @@
 package com.eignex.klause.arithmetic.json
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealValue
+import com.eignex.klause.util.real.RationalInterval
 import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.klause.util.real.SparseCoefficients
 import com.eignex.util.collections.MutableIntObjectMap
@@ -27,8 +28,13 @@ internal class SparseRootTerms {
     }
 }
 
-internal fun decodedRational(value: BigFraction): ExactRealExpression =
-    ExactRealExpression.Algebraic(AlgebraicArithmetic().rational(value))
+internal fun decodedRational(value: BigFraction): ExactRealExpression = ExactRealExpression.Algebraic(
+    AlgebraicReal(
+        RationalPolynomial(listOf(value.negated(), BigFraction.ONE)),
+        1,
+        RationalInterval(value, value),
+    ),
+)
 
 internal fun decodedRoot(coefficients: List<BigFraction>, index: Int): ExactRealExpression.Root {
     require(index > 0) { "root index must be positive" }

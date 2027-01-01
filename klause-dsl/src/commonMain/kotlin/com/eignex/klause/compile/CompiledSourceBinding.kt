@@ -1,5 +1,6 @@
 package com.eignex.klause.compile
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticVariable
@@ -8,30 +9,25 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lowering.FloatRepresentation
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.affineObjectiveOrNull
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
-import com.eignex.klause.solver.source.SourceAttachment
-import com.eignex.klause.solver.validation.finite.verifyOpenWitness
-import com.eignex.klause.util.ExecutionControl
 
-internal class CompiledSourceBinding(
+@InternalKlauseApi
+class CompiledSourceBinding internal constructor(
     val originalProblem: Problem,
     integerNames: Map<String, Int>,
     realNames: Map<String, Int>,
     representations: Map<String, FloatRepresentation> = emptyMap(),
 ) {
-    val integerNames = integerNames.toMap()
-    val realNames = realNames.toMap()
+    internal val integerNames = integerNames.toMap()
+    internal val realNames = realNames.toMap()
     private val declaredRepresentations = representations.toMap()
 
-    fun attachment(): SourceAttachment = SourceAttachment(originalProblem)
+    internal fun floatRepresentations(): Map<String, FloatRepresentation> = declaredRepresentations.toMap()
 
-    fun floatRepresentations(): Map<String, FloatRepresentation> = declaredRepresentations.toMap()
-
-    fun isOriginal(sample: Sample): Boolean {
+    internal fun isOriginal(sample: Sample): Boolean {
         val frame = sample.coordinateFrame
         if (frame === originalProblem) return true
         require(frame == null) {
@@ -40,16 +36,7 @@ internal class CompiledSourceBinding(
         return false
     }
 
-    fun bindOriginalSample(sample: Sample, cancellation: ExecutionControl): Sample? {
-        val frame = sample.coordinateFrame
-        require(frame == null || frame === originalProblem) { "source assignment retains a foreign coordinate frame" }
-        if (cancellation()) return null
-        if (verifyOpenWitness(originalProblem, sample, cancellation) !is Verification.Accepted) return null
-        if (cancellation()) return null
-        return sample.withCoordinateFrame(originalProblem)
-    }
-
-    fun paired(objective: LinearObjective): LinearObjective {
+    internal fun paired(objective: LinearObjective): LinearObjective {
         val integers = List<QuadraticVariable?>(originalProblem.numIntVars) { QuadraticVariable.Int(SourceIntId(it)) }
         val reals = List<QuadraticVariable?>(originalProblem.numRealVars) { QuadraticVariable.Real(SourceRealId(it)) }
         val booleans = List<QuadraticVariable?>(originalProblem.numBoolVars) {

@@ -33,7 +33,7 @@ import com.eignex.klause.model.TableConstraint
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.schema.BoolHandle
-import com.eignex.klause.schema.CampaignSchema
+import com.eignex.klause.schema.FloatHandle
 import com.eignex.klause.schema.NominalHandle
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.abs
@@ -42,10 +42,12 @@ import com.eignex.klause.schema.atLeast
 import com.eignex.klause.schema.atMost
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.iff
+import com.eignex.klause.schema.implies
 import com.eignex.klause.schema.le
 import com.eignex.klause.schema.lexLeq
 import com.eignex.klause.schema.minus
 import com.eignex.klause.schema.nValueOpt
+import com.eignex.klause.schema.not
 import com.eignex.klause.schema.plus
 import com.eignex.klause.schema.times
 import com.eignex.klause.schema.valuePrecede
@@ -78,10 +80,10 @@ class CompilerTest {
         val result = BacktrackSolver.withLp(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0))
         val sample = assertIs<SolveResult.Sat>(result).assignment
 
-        val exactId = compiled.realVarIdByName.getValue("exact")
+        val exactId = requireNotNull(compiled.sourceRealId(FloatHandle("exact", 0.0, 1.0))).index
         val rational = requireNotNull(sample.exactReals)[exactId]
         assertEquals(BigFraction.ONE, rational * BigFraction.ofLong(3))
-        val grid = sample.approximateRealValue(compiled.realVarIdByName.getValue("grid"))
+        val grid = compiled.decode(FloatHandle("grid", 0.0, 1.0), sample)
         assertTrue(grid > 0.25 && grid <= 1.0)
     }
 
@@ -125,7 +127,11 @@ class CompilerTest {
 
     @Test
     fun `an end to end solve should decode valid assignments`() {
-        val schema = CampaignSchema()
+        val schema = object : VariableSchema() {
+            val premium by boolVar()
+            val type by nominal("a", "b", "c")
+            val noPremiumForA by constraint { (type eq "a") implies !premium }
+        }
         val compiled = schema.compile()
         val solver = LocalSearchSolver(
             compiled.problem.bake(),

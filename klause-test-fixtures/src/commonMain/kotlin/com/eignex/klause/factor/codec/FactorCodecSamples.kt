@@ -6,6 +6,7 @@ import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.DivisionConvention
+import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
@@ -45,6 +46,12 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.ExactRealExpression
+import com.eignex.klause.util.ExactRealFunction
+import com.eignex.klause.util.ExactRealValue
+import com.eignex.klause.util.real.RationalInterval
+import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -53,7 +60,7 @@ import com.eignex.util.numbers.shl
 
 // One factor or more per built-in codec, over 6 Booleans, 6 integers in [-10, 10] and 4 reals in [-5, 5].
 
-internal val sampleWide = bigIntOf(1) shl 100
+val sampleWide = bigIntOf(1) shl 100
 
 private val wide = sampleWide
 
@@ -61,9 +68,22 @@ private fun lit(variable: Int, positive: Boolean = true) = Lit.make(variable, po
 
 private fun ratio(num: Long, den: Long) = BigFraction.of(bigIntOf(num), bigIntOf(den))
 
-internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
-    "exactRealEquality" to com.eignex.klause.factor.arithmetic.ExactRealEquality(
-        SourceRealId(0), com.eignex.klause.arithmetic.json.ExactRealJson.decodeFromString("""{"exp":"1"}"""),
+fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
+    "exactRealEquality" to ExactRealEquality(
+        SourceRealId(0),
+        ExactRealValue(
+            ExactRealExpression.Function(
+                ExactRealFunction.EXP,
+                ExactRealExpression.Algebraic(
+                    AlgebraicReal(
+                        RationalPolynomial(listOf(BigFraction.ONE.negated(), BigFraction.ONE)),
+                        1,
+                        RationalInterval(BigFraction.ONE, BigFraction.ONE),
+                    ),
+                ),
+            ),
+            certified = false,
+        ),
     ),
     "clause" to Clause(intArrayOf(lit(0), lit(1, false))),
     "cardinality" to Cardinality(intArrayOf(lit(0), lit(1), lit(2)), 1, 2),

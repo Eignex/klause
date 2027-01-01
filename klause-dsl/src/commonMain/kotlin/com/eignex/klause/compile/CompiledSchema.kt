@@ -1,5 +1,6 @@
 package com.eignex.klause.compile
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.ir.Problem
@@ -46,7 +47,8 @@ class CompiledSchema internal constructor(
     floatRepresentations: Map<String, FloatRepresentation> = emptyMap(),
     sourceBinding: CompiledSourceBinding? = null,
 ) {
-    internal val sourceBinding = sourceBinding ?: CompiledSourceBinding(problem, intVarIdByName, realVarIdByName,
+    @InternalKlauseApi
+    val sourceBinding = sourceBinding ?: CompiledSourceBinding(problem, intVarIdByName, realVarIdByName,
         representations = floatRepresentations)
 
     /** Original source declarations and relations. */

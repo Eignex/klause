@@ -83,6 +83,7 @@ internal object ComparisonProvenance {
         "klause",
         "klause-core",
         "klause-cp",
+        "klause-dsl",
         "klause-exact-linear",
         "klause-localsearch",
         "klause-lp",

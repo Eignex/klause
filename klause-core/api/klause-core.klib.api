@@ -7548,6 +7548,10 @@ open class <#A: com.eignex.klause.engine/SolverParams> com.eignex.klause.engine/
     open fun solve(#A): com.eignex.klause.result/SolveResult // com.eignex.klause.engine/StatelessSession.solve|solve(1:0){}[0]
 }
 
+open class com.eignex.klause.formats/FormatException : kotlin/RuntimeException { // com.eignex.klause.formats/FormatException|null[0]
+    constructor <init>(kotlin/String, kotlin/String, kotlin/Throwable? = ...) // com.eignex.klause.formats/FormatException.<init>|<init>(kotlin.String;kotlin.String;kotlin.Throwable?){}[0]
+}
+
 open class com.eignex.klause.ir/LinearObjectiveCoefficients { // com.eignex.klause.ir/LinearObjectiveCoefficients|null[0]
     final val boolWeights // com.eignex.klause.ir/LinearObjectiveCoefficients.boolWeights|{}boolWeights[0]
         final fun <get-boolWeights>(): kotlin/LongArray // com.eignex.klause.ir/LinearObjectiveCoefficients.boolWeights.<get-boolWeights>|<get-boolWeights>(){}[0]
