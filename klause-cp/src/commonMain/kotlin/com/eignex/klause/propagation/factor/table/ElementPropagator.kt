@@ -421,7 +421,15 @@ internal class ElementPropagator(
         ) {
             return false
         }
-        if (!filterResultHoles(state, positions)) return false
+        val tightened = state.intDomains[result]
+        tightened.spanOrNull(DEFAULT_DOMAIN_WALK_CAP)?.let { span ->
+            val covered = (0 until positions.size).any { k ->
+                charge(state)
+                val cell = state.intDomains[arr[positions[k]].toInt()]
+                cell.holeCount == 0L && cell.min <= tightened.min && cell.max >= tightened.max
+            }
+            if (!covered && !filterResultHoles(state, positions, span, tightened.holeCount == 0L)) return false
+        }
 
         val d = state.intDomains[idx]
         if (d.min == d.max) {
@@ -436,19 +444,11 @@ internal class ElementPropagator(
     private suspend fun SequenceScope<FinitePropagationInterrupted>.filterResultHoles(
         state: PropagationState,
         positions: IntArrayList,
+        span: IntSpan,
+        contiguous: Boolean,
     ): Boolean {
-        val tightenedRes = state.intDomains[result]
-        // A wide result gets bounds filtering until it narrows enough to enumerate.
-        val span = tightenedRes.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) ?: return true
-        for (k in 0 until positions.size) {
-            charge(state)
-            val cellDom = state.intDomains[arr[positions[k]].toInt()]
-            if (cellDom.holeCount == 0L && cellDom.min <= tightenedRes.min && cellDom.max >= tightenedRes.max) {
-                return true
-            }
-        }
         // Index by result ordinal: two adjacent candidates can be a whole signed word apart.
-        val pending = PendingResults(span.size, tightenedRes.holeCount == 0L)
+        val pending = PendingResults(span.size, contiguous)
         pending.initialize(span) { charge(state) }
         val seenCells = IntHashSet()
         for (k in 0 until positions.size) {
