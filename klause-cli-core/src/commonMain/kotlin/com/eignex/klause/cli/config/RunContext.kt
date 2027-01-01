@@ -51,7 +51,7 @@ fun presolveWorkFor(budgetMs: Long): Long = if (budgetMs > Long.MAX_VALUE / PRES
 }
 
 // A script query inherits the invocation's clock deadline but owns its polling countdown.
-private class ClockDeadline(clock: RunClock, limitMs: Long) : Cancellation by clock.deadline(limitMs)
+private class ClockDeadline(val predicate: Cancellation) : Cancellation by predicate
 
 // Per-run live execution state derived from immutable `CliOptions`.
 // Holds invocation-scoped deadlines, budgets, cancellation tokens, diagnostics, and timing observations.
@@ -95,7 +95,7 @@ class RunContext(
     var frontendRouting: CliRoutingStats? = null
 
     val invocationDeadline: Cancellation = deadline
-        ?: options.timeLimitMs?.let { ClockDeadline(clock, it) }
+        ?: options.timeLimitMs?.let { ClockDeadline(clock.deadline(it)) }
         ?: Cancellation.Never
 
     // Asks the deadline itself, which the stop of a reproducible run does not expose.
@@ -105,10 +105,7 @@ class RunContext(
     fun budgetSpent(backendTimedOut: Boolean): Boolean = backendTimedOut || timeLimitPassed
 
     val invocationStop: ExecutionControl = run {
-        val raw = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = invocationDeadline.isCancelled()
-            override fun deadline() = invocationDeadline.deadline()
-        }
+        val raw = ExecutionControl((invocationDeadline as? ClockDeadline)?.predicate ?: invocationDeadline)
         if (params.reproducible) ExecutionControl.workScheduled(raw) else raw
     }
 
