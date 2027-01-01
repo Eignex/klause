@@ -39,10 +39,10 @@ fun SourceSetup.execute(
     ) return invocation.declined(TerminationReason.Unsupported)
     val kind = validateSourceExecution(request)
     if (request.prepareOnly && kind == SourceExecutionKind.LINEAR) return prepareSourceExecution(request)
-    val validation = request.invocation.source.takeIf {
+    val validation = invocation.source.takeIf {
         kind != SourceExecutionKind.FINITE && it.witnessValidators.isNotEmpty()
     }?.let {
-        val controls = listOfNotNull(request.invocation.cancellation, request.theory.cancellation,
+        val controls = listOfNotNull(invocation.cancellation, request.theory.cancellation,
             request.theory.timeout, request.polynomial.cancellation, request.polynomial.timeout,
             request.transcendental?.cancellation, request.transcendental?.timeout,
             request.nonlinearInteger?.polynomial?.cancellation, request.nonlinearInteger?.polynomial?.timeout)
@@ -74,15 +74,15 @@ fun SourceSetup.execute(
     ): SourceExecutionResult {
         if (kind == SourceExecutionKind.FUNCTIONS && invocation.operation == ExecutionOperation.OPTIMIZE) {
             return SourceRouteRun(
-                invocation.route, bound, observed, validation, bindScope,
+                bound, observed, validation, bindScope,
             ).executeRoute()
         }
         val result = SourceRouteRun(
-            invocation.route, bound, validation?.callbacks(observed) ?: observed, null, bindScope,
+            bound, validation?.callbacks(observed) ?: observed, null, bindScope,
         ).executeRoute()
         return validation?.qualify(result) ?: result
     }
-    val result = if (request.invocation.linearSource != null) {
+    val result = if (invocation.linearSource != null) {
         executeLinearSource(executionRequest, callbacks, ::executeValidated)
     } else executeValidated(executionRequest, callbacks, null)
     if (kind == SourceExecutionKind.FINITE) return result

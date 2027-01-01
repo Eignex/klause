@@ -13,7 +13,7 @@ import com.eignex.klause.util.ExecutionControl
 
 // The searches the source brings to an exact run of the mixed portfolio for one solution or the best one. They know
 // neither assumptions nor the hooks of the caller, so a run that has any goes without them.
-internal fun SourceRouteRun<*>.exactSourceArms(strategy: PolynomialStrategyParams): List<SourceSolveArm> {
+internal fun SourceRouteRun.exactSourceArms(strategy: PolynomialStrategyParams): List<SourceSolveArm> {
     val hosted = request.sourceArm && invocation.operation != ExecutionOperation.ENUMERATE &&
         invocation.arithmetic == SourceArithmetic.EXACT && invocation.linearSource == null &&
         invocation.request.engine == FiniteEngine.MIXED && strategy.supportsBlockDecomposition

@@ -84,12 +84,15 @@ internal fun OpenTheoryExecution.Optimize.numericalResult(
             invocation, answer, NativeEvidence.Open(this), preparationStats = preparationStats,
         )
     }
-    val quadratic = asQuadraticExecution(invocation, answer)
-    return SourceExecutionResult(
-        invocation, quadratic.result.sourceAnswer(invocation), NativeEvidence.Quadratic(quadratic),
-        preparationStats = preparationStats,
-    )
+    return asQuadraticExecution(invocation, answer).quadraticResult(invocation, preparationStats)
 }
+
+internal fun QuadraticOptimizationExecution.quadraticResult(
+    invocation: PreparedSourceInvocation,
+    preparationStats: PresolveStats? = null,
+): SourceExecutionResult = SourceExecutionResult(
+    invocation, result.sourceAnswer(invocation), NativeEvidence.Quadratic(this), preparationStats = preparationStats,
+)
 
 internal fun OpenTheoryExecution.Optimize.asQuadraticExecution(
     invocation: PreparedSourceInvocation,
