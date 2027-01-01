@@ -467,7 +467,7 @@ internal class ElementPropagator(
         ) { ant -> state.excludeIntValues(result, ex.toLongArray(), ant) }
     }
 
-    // Each covered ordinal points forward to the next candidate. Compress jumps across overlapping
+    // Covered ordinals point strictly forward, so zero marks a pending result. Compress jumps across overlapping
     // cells, and skip gaps in a sparse cell by seeking directly to its next present value.
     private class PendingResults(size: Int, private val contiguous: Boolean) {
         private val values = LongArray(size)
@@ -479,19 +479,18 @@ internal class ElementPropagator(
             var i = 0
             span.forEachValue {
                 checkWork()
-                values[i] = it
-                next[i] = i
-                i++
+                values[i++] = it
             }
-            next[i] = i
         }
 
         private inline fun pendingFrom(start: Int, checkWork: () -> Unit): Int {
             var i = start
-            while (next[i] != i) {
+            while (next[i] != 0) {
                 checkWork()
-                next[i] = next[next[i]]
-                i = next[i]
+                val jump = next[next[i]]
+                if (jump == 0) return next[i]
+                next[i] = jump
+                i = jump
             }
             return i
         }
