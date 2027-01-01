@@ -106,9 +106,9 @@ class SingletonInequalityProjectionTest {
                     alreadyFolded = true,
                 )
                 val matrix = if (lane == PresolveLane.FINITE) {
-                    assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+                    assertNotNull(PresolveMatrixCodec.loadFinite(problem))
                 } else {
-                    assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+                    assertNotNull(PresolveMatrixCodec.load(problem))
                 }
                 // Stop after column 0 has been projected (before column 1).
                 val budget = PresolveBudget(40L)
@@ -136,7 +136,7 @@ class SingletonInequalityProjectionTest {
 
     @Test
     fun `source projection should pin a column whose relaxing side is closed`() {
-        val matrix = assertNotNull(PresolveMatrixCodec.load(sourceModel(openBelow = false), foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(sourceModel(openBelow = false)))
         val res = SingletonInequalityProjection.projectOnMatrix(matrix, matrix.newCursor(), emptySet())
         val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix))
         val ints = longArrayOf(0, 8)
@@ -156,7 +156,7 @@ class SingletonInequalityProjectionTest {
             listOf(Linear(longArrayOf(1, coefficient), intArrayOf(0, 1), LinearOp.LE, 10)),
         )
 
-        val matrix = assertNotNull(PresolveMatrixCodec.load(source, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(source))
         val res = SingletonInequalityProjection.projectOnMatrix(matrix, matrix.newCursor(), setOf(1))
         val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix))
 
@@ -168,7 +168,7 @@ class SingletonInequalityProjectionTest {
 
     @Test
     fun `source projection should drop the row of a column free on its relaxing side`() {
-        val matrix = assertNotNull(PresolveMatrixCodec.load(sourceModel(openBelow = true), foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(sourceModel(openBelow = true)))
         val res = SingletonInequalityProjection.projectOnMatrix(matrix, matrix.newCursor(), emptySet())
         val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix))
         val ints = longArrayOf(0, 15)
@@ -204,7 +204,7 @@ class SingletonInequalityProjectionTest {
             arrayOf(IntDomain(0, 5), IntDomain(0, 20)),
             Linear(longArrayOf(2, 1), intArrayOf(0, 1), LinearOp.LE, 10),
         ).bake()
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(p, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(p))
         assertFalse(SingletonInequalityProjection.projectOnMatrix(matrix, matrix.newCursor(), setOf(0, 1)).changed)
     }
 
@@ -215,7 +215,7 @@ class SingletonInequalityProjectionTest {
             Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
             Linear(longArrayOf(1, 1), intArrayOf(0, 2), LinearOp.LE, 10),
         ).bake()
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(p, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(p))
         val res = SingletonInequalityProjection.projectOnMatrix(matrix, matrix.newCursor(), emptySet())
         assertTrue(res.changed)
         val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix))
@@ -232,7 +232,7 @@ class SingletonInequalityProjectionTest {
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 4),
         ).bake()
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(model, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(model))
         val cursor = matrix.newCursor()
         assertEquals(2, matrix.occurrences.intDegree(0))
         matrix.tombstone(1)
@@ -256,7 +256,7 @@ class SingletonInequalityProjectionTest {
                 Linear(LongArray(count) { it + 1L }, IntArray(count) { it }, LinearOp.LE, bound),
             ),
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(model, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(model))
         val budget = PresolveBudget(1_000_000L)
 
         val result = SingletonInequalityProjection.projectOnMatrix(

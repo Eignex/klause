@@ -233,21 +233,7 @@ object BinaryColumnSubstitution {
         lowered: List<Factor>,
         implied: Boolean,
         control: ExecutionControl,
-    ): Boolean {
-        for (factor in lowered) {
-            PresolveMatrixCodec.ingestFactor(
-                matrix = matrix,
-                factor = factor,
-                isImplied = implied,
-                scan = control,
-                foldSingleVar = false,
-                markAsModified = true,
-            ) {
-                return false
-            }
-        }
-        return true
-    }
+    ): Boolean = lowered.all { PresolveMatrixCodec.ingestFactor(matrix, it, implied, control) }
 
     fun substitutableColumnsOnMatrix(
         matrix: PresolveMatrix,

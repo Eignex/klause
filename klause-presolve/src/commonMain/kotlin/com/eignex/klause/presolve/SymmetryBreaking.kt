@@ -230,14 +230,12 @@ object SymmetryBreaking {
         }
 
         val sourceBoolVars = matrix.numBoolVars
-        var ingestWork = if (plan.addedBools > 0) {
+        val columnWork = if (plan.addedBools > 0) {
             saturatedAdd(sourceBoolVars.toLong(), plan.addedBools.toLong())
         } else {
             0L
         }
-        for (f in extra) {
-            ingestWork = saturatedAdd(ingestWork, PresolveMatrixCodec.ingestWork(f, markAsModified = true))
-        }
+        val ingestWork = PresolveMatrixCodec.replacementWork(extra, columnWork)
         if (!control.fitsOrStop(ingestWork)) {
             return SymmetryBreakingResult.INTERRUPTED
         }
@@ -247,16 +245,7 @@ object SymmetryBreaking {
             }
             matrix.pushRebuild(SourceRebuilds(emptyList(), sourceBoolVars = sourceBoolVars))
         }
-        for (f in extra) {
-            PresolveMatrixCodec.ingestReservedFactor(
-                matrix = matrix,
-                factor = f,
-                isImplied = false,
-                scan = control,
-                foldSingleVar = false,
-                markAsModified = true,
-            )
-        }
+        PresolveMatrixCodec.ingestReservedFactors(matrix, extra, isImplied = false, scan = control)
         matrix.syncCursor(cursor)
         return SymmetryBreakingResult(
             MatrixPassResult(changed = true, infeasible = matrix.infeasible),

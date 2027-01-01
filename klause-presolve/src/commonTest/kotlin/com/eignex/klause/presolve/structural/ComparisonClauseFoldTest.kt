@@ -50,7 +50,7 @@ class ComparisonClauseFoldTest {
         objectiveBoolVars: Set<Int> = emptySet(),
         keepBinary: Boolean = false,
     ): FoldOutcome {
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val res = ComparisonClauseFold.foldOnMatrix(
             matrix, matrix.newCursor(), objectiveBoolVars = objectiveBoolVars, keepBinary = keepBinary,
         )
@@ -62,7 +62,7 @@ class ComparisonClauseFoldTest {
         objectiveBoolVars: Set<Int> = emptySet(),
         keepBinary: Boolean = false,
     ): FoldOutcome {
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem))
         val res = ComparisonClauseFold.foldOnMatrix(
             matrix, matrix.newCursor(), objectiveBoolVars = objectiveBoolVars, keepBinary = keepBinary,
         )
@@ -369,7 +369,7 @@ class ComparisonClauseFoldTest {
     @Test
     fun `an indicator that only implies its comparison should stay when every solution must remain reachable`() {
         val model = impliedPair(implying = true, claused = true)
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(model.bake(), foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(model.bake()))
 
         val result = ComparisonClauseFold.foldOnMatrix(
             matrix, matrix.newCursor(), objectiveBoolVars = emptySet(), foldImplied = false,
@@ -398,7 +398,7 @@ class ComparisonClauseFoldTest {
                 extra,
             ),
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(model, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(model))
         val cursor = matrix.newCursor()
 
         assertFalse(ComparisonClauseFold.foldOnMatrix(matrix, cursor).changed)
@@ -421,7 +421,7 @@ class ComparisonClauseFoldTest {
             Array(2) { IntDomain(0, 10) },
             fillers + listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))),
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(model, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(model))
         val cursor = matrix.newCursor()
         assertFalse(ComparisonClauseFold.foldOnMatrix(matrix, cursor).changed)
 
@@ -445,7 +445,7 @@ class ComparisonClauseFoldTest {
                     Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
                 ),
             )
-            val matrix = assertNotNull(PresolveMatrixCodec.load(model, foldSingleVar = false))
+            val matrix = assertNotNull(PresolveMatrixCodec.load(model))
             matrix.pinBool(0, pinned)
 
             val res = ComparisonClauseFold.foldOnMatrix(matrix, matrix.newCursor())
@@ -465,7 +465,7 @@ class ComparisonClauseFoldTest {
     @Test
     fun `a pinned implied indicator should not fold and must keep its fixed constraint`() {
         val model = impliedPair(implying = true, claused = true)
-        val matrix = assertNotNull(PresolveMatrixCodec.load(model, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(model))
         matrix.pinBool(0, true)
 
         val res = ComparisonClauseFold.foldOnMatrix(matrix, matrix.newCursor())

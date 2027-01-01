@@ -50,7 +50,7 @@ class MatrixParallelRowsTest {
             realUpper = doubleArrayOf(10.0, 10.0),
             semantics = semantics,
         )
-        return assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        return assertNotNull(PresolveMatrixCodec.load(problem))
     }
 
     @Test
@@ -66,7 +66,7 @@ class MatrixParallelRowsTest {
             Cardinality(intArrayOf(b0, b1), min = 0, max = 1),
             PseudoBoolean(longArrayOf(2L, 2L), intArrayOf(nb0, nb1), PbOp.LE, 2L),
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val parallel = MatrixParallelRows()
 
         val result = parallel.reconcile(matrix)
@@ -181,7 +181,7 @@ class MatrixParallelRowsTest {
             Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.LE, 5),
         )
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 5) }, factors.asList())
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val parallel = MatrixParallelRows()
         val budget = PresolveBudget(Long.MAX_VALUE)
         val token = budget.orSpent(ExecutionControl.Never)
@@ -461,7 +461,7 @@ class MatrixParallelRowsTest {
             Increasing(intArrayOf(0, 1, 2), strict = false),
             Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.NE, 0),
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
         val result = MatrixParallelRows().reconcile(matrix)
         val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
@@ -487,7 +487,7 @@ class MatrixParallelRowsTest {
             ),
         )
         for (skipClauses in listOf(true, false)) {
-            val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+            val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
             assertTrue(MatrixParallelRows(skipClauses).reconcile(matrix).changed)
             assertEquals(if (skipClauses) 2 else 1, matrix.liveClauseCount)
             assertEquals(1, matrix.liveRowCount)
@@ -500,7 +500,7 @@ class MatrixParallelRowsTest {
         val clauses = List(8) { i -> Clause(intArrayOf(pos(2 * i), pos(2 * i + 1))) } +
             Clause(intArrayOf(pos(0), pos(1)))
         val problem = Problem(16, 0, emptyArray(), clauses)
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val parallel = MatrixParallelRows(skipClauses = true)
         assertFalse(parallel.reconcile(matrix).changed)
         assertEquals(clauses.size, matrix.liveClauseCount)
@@ -521,7 +521,7 @@ class MatrixParallelRowsTest {
             Clause(intArrayOf(pos(0), pos(1)))
         val problem = Problem(128, 0, emptyArray(), clauses)
 
-        val skippedMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val skippedMatrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val skippedBudget = PresolveBudget(Long.MAX_VALUE)
         val skipped = PresolvePass.REMOVE_REDUNDANT.applyMatrix(
             skippedMatrix,
@@ -532,7 +532,7 @@ class MatrixParallelRowsTest {
         assertFalse(skipped.changed)
         assertEquals(clauses.size, skippedMatrix.liveClauseCount)
 
-        val dedupedMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val dedupedMatrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val dedupedBudget = PresolveBudget(Long.MAX_VALUE)
         val deduped = PresolvePass.REMOVE_REDUNDANT.applyMatrix(
             dedupedMatrix,

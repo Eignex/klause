@@ -142,7 +142,7 @@ class DominatedVariablesTest {
     @Test
     fun `an unfunded safety scan should leave the source column unpinned`() {
         val problem = openAbove(0L, Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7))
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val budget = PresolveBudget(12L)
 
         val result = DominatedVariables.fixOnMatrix(

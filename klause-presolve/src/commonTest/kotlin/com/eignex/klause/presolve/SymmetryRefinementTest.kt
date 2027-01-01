@@ -103,7 +103,7 @@ class SymmetryRefinementTest {
             arrayOf(manyRuns, manyRuns),
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 7),
         ).bake()
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem))
         val columns = SymmetryColumns(matrix)
         val held = columns.held(emptySet(), emptySet(), emptySet())
         val budget = PresolveBudget(100L)
@@ -121,7 +121,7 @@ class SymmetryRefinementTest {
             arrayOf(manyRuns, manyRuns),
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 7),
         ).bake()
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem))
         val columns = SymmetryColumns(matrix)
         val held = columns.held(emptySet(), emptySet(), emptySet())
         var polls = 0

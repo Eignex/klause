@@ -221,7 +221,7 @@ class SymmetryBreakingObjectiveTest {
     fun `an interrupted objective symmetry scan should post no break`() {
         val problem = Problem(0, 3, Array(3) { IntDomain(0, 3) }, listOf(AllDifferent(intArrayOf(0, 1, 2)))).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, objective = objective, foldSingleVar = false))
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, objective = objective))
         val budget = PresolveBudget(1)
 
         val result = SymmetryBreaking.breakOnMatrix(

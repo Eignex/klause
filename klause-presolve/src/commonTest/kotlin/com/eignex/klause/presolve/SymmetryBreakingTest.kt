@@ -52,7 +52,7 @@ class SymmetryBreakingTest {
     @Test
     fun `an interrupted active column scan should post no symmetry break`() {
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 2) }, listOf(AllDifferent(intArrayOf(1, 3)))).bake()
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem))
         val budget = PresolveBudget(4)
 
         val result = SymmetryBreaking.breakOnMatrix(
@@ -387,7 +387,7 @@ class SymmetryBreakingTest {
             factors = listOf(AllDifferent(IntArray(n) { it })),
             openIntHi = BooleanArray(n) { true },
         )
-        val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = checkNotNull(PresolveMatrixCodec.load(problem))
         val res = SymmetryBreaking.breakOnMatrix(matrix, matrix.newCursor(), isFinite = false)
 
         assertTrue(res.changed)
@@ -395,7 +395,7 @@ class SymmetryBreakingTest {
         val reduced = checkNotNull(PresolveMatrixCodec.materialize(matrix))
         assertEquals(n - 1, reduced.factors.filterIsInstance<Linear>().size)
 
-        val tightMatrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val tightMatrix = checkNotNull(PresolveMatrixCodec.load(problem))
         val tight = PresolveBudget(50L)
         val stopped = SymmetryBreaking.breakOnMatrix(
             tightMatrix, tightMatrix.newCursor(), isFinite = false, control = tight.orSpent(ExecutionControl.Never),
@@ -456,7 +456,7 @@ class SymmetryBreakingTest {
             factors = factors,
         ).bake()
 
-        val fundedMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val fundedMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem))
         val fundedBudget = PresolveBudget(Long.MAX_VALUE)
         val funded = SymmetryBreaking.breakOnMatrix(
             fundedMatrix,
@@ -473,7 +473,7 @@ class SymmetryBreakingTest {
         assertEquals(n, precedes.single().xs.size)
 
         val tightLimit = fundedBudget.spent() - 10L
-        val tightMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val tightMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem))
         val tightBudget = PresolveBudget(tightLimit)
         val tight = SymmetryBreaking.breakOnMatrix(
             tightMatrix,
@@ -498,7 +498,7 @@ class SymmetryBreakingTest {
             domain,
             domain,
         ).bake()
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem))
         var polls = 0
         var cancelled = false
         val control = ExecutionControl(
@@ -532,7 +532,7 @@ class SymmetryBreakingTest {
             factors.add(Clause(intArrayOf(Lit.make(base + 1, false), Lit.make(base + 2, false))))
         }
         val problem = Problem(components * 3, 0, emptyArray(), factors).bake()
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem))
         val budget = PresolveBudget(500_000L)
 
         val result = SymmetryBreaking.breakOnMatrix(

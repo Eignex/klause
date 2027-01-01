@@ -10,7 +10,7 @@ import com.eignex.klause.util.ExecutionControl
 object PresolveClauseEliminator : ClausePrimalEliminator {
     override fun eliminate(problem: Problem, control: ExecutionControl): ClauseEliminationResult? {
         val matrix = PresolveMatrixCodec.load(
-            problem, control = control, foldSingleVar = false, seedUnitClauses = false,
+            problem, control = control, seedUnitClauses = false,
         ) ?: return null
         val cursor = matrix.newCursor()
         for (round in 0 until 2) {

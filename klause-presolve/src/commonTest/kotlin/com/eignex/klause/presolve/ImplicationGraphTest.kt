@@ -136,7 +136,7 @@ class ImplicationGraphTest {
             Clause(intArrayOf(Lit.make(6, false), Lit.make(7, true))),
             Clause(intArrayOf(Lit.make(7, false), Lit.make(6, true))),
         ).bake()
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem))
 
         val result = ImplicationGraph.reduceOnMatrix(
             matrix, matrix.newCursor(), isFinite = true, finiteProblem = problem,
@@ -155,7 +155,7 @@ class ImplicationGraphTest {
             pairs.map { (a, b) -> Clause(intArrayOf(Lit.make(a, false), Lit.make(b, true))) },
         )
         for (allowance in listOf(1611L, 1661L, 1711L)) {
-            val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+            val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
             val budget = PresolveBudget(allowance)
 
             val result = ImplicationGraph.reduceOnMatrix(
@@ -180,7 +180,7 @@ class ImplicationGraphTest {
             Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
             Clause(intArrayOf(Lit.make(1, false), Lit.make(0, true))),
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         var polls = 0
         val token = ExecutionControl { ++polls == 5 }
 
@@ -202,7 +202,7 @@ class ImplicationGraphTest {
             Clause(intArrayOf(Lit.make(target + 1, false), Lit.make(target, true))),
         )
         val baked = Problem(target + 2, 0, emptyArray(), clauses).bake()
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(baked))
 
         val result = ImplicationGraph.reduceOnMatrix(matrix, matrix.newCursor(), isFinite = true, finiteProblem = baked)
 
@@ -220,7 +220,7 @@ class ImplicationGraphTest {
             Clause(intArrayOf(Lit.make(17, false), Lit.make(16, true))),
         )
         val baked = Problem(18, 0, emptyArray(), clauses).bake()
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(baked))
         val cursor = matrix.newCursor()
         val resume = ImplicationResume()
 

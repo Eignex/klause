@@ -261,7 +261,7 @@ class ComponentRootBakeTest {
             intDomains = Array(baseVar + 2) { IntDomain(0L, 4L) },
             factors = factors,
         ).bake()
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(base, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(base))
         matrix.tightenIntLower(baseVar, 3L)
 
         val baked = matrix.materializeBaked(base)
@@ -278,7 +278,7 @@ class ComponentRootBakeTest {
             Array(2) { IntDomain(0L, 4L) },
             Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.EQ, 4L),
         ).bake()
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(base, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(base))
         matrix.markInfeasible()
 
         val refuted = matrix.materializeBaked(base)

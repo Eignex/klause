@@ -36,37 +36,20 @@ internal class FactorExpansion(
     }
 
     // Swaps the emitted factors in for `original` once their commit work, `workOf` each, fits the scan.
-    inline fun commit(original: Factor, workOf: (Factor) -> Long): ExpansionOutcome {
-        var work = baseCommitWork(original)
-        for (factor in emitted) {
-            work = saturatedAdd(
-                work,
-                maxOf(workOf(factor), PresolveMatrixCodec.ingestWork(factor, markAsModified = true)),
-            )
-        }
-        return commit(work)
-    }
+    inline fun commit(original: Factor, workOf: (Factor) -> Long): ExpansionOutcome =
+        commit(PresolveMatrixCodec.replacementWork(emitted, baseCommitWork(original), workOf))
 
-    internal fun baseCommitWork(original: Factor): Long = saturatedAdd(
+    private fun baseCommitWork(original: Factor): Long = saturatedAdd(
         addedBools.toLong(),
         maxOf(2L + original.boolVars.size + original.intVars.size, PresolveMatrixCodec.tombstoneWork(matrix, slot)),
     )
 
-    fun commit(work: Long): ExpansionOutcome {
+    private fun commit(work: Long): ExpansionOutcome {
         if (!scan.fitsPresolveWork(work) || scan.isCancelled()) return ExpansionOutcome.INTERRUPTED
         val wasImplied = matrix.isImplied(slot)
         if (addedBools > 0) matrix.appendBoolColumns(addedBools, scan)
         matrix.tombstone(slot, scan)
-        for (factor in emitted) {
-            PresolveMatrixCodec.ingestReservedFactor(
-                matrix = matrix,
-                factor = factor,
-                isImplied = wasImplied,
-                scan = scan,
-                foldSingleVar = false,
-                markAsModified = true,
-            )
-        }
+        PresolveMatrixCodec.ingestReservedFactors(matrix, emitted, wasImplied, scan)
         if (addedBools > 0) matrix.pushRebuild(SourceRebuilds(emptyList(), sourceBoolVars = sourceBoolVars))
         return ExpansionOutcome.EXPANDED
     }

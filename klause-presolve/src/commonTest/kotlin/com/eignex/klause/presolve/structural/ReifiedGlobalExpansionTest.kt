@@ -33,7 +33,7 @@ class ReifiedGlobalExpansionTest {
             intDomains = Array(2) { IntDomain(0, 1) },
             factors = arrayOf(factor),
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem.bake(), foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem.bake()))
         matrix.pinBool(0, false)
 
         ReifiedGlobalExpansion.expandOnMatrix(matrix, 0, factor, PresolveScan(ExecutionControl.Never))

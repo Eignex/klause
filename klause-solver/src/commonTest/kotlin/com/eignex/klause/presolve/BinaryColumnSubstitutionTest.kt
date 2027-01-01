@@ -146,7 +146,7 @@ class BinaryColumnSubstitutionTest {
 
     private fun substitute(problem: Problem, objectiveIntVars: Set<Int> = emptySet()): Substituted? {
         val baked = problem.bake()
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked))
         val res = BinaryColumnSubstitution.substituteOnMatrix(matrix, objectiveIntVars = objectiveIntVars)
         if (!res.changed) return null
         val transformed = matrix.materializeBaked(baked)

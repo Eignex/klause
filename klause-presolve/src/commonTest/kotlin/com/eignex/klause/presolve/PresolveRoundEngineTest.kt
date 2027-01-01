@@ -27,7 +27,7 @@ class PresolveRoundEngineTest {
                     return PassOutcome.CHANGED
                 }
                 val outcome = if (eligible && pass.namespaceEligible(problem)) {
-                    val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+                    val matrix = checkNotNull(PresolveMatrixCodec.load(problem))
                     val state = MatrixPassState(isFinite = false, passes = listOf(pass))
                     val res = pass.applyMatrix(matrix, state, PresolveContext.EMPTY, ExecutionControl.Never)
                     if (res.changed) {

@@ -177,7 +177,7 @@ private fun Problem.openPresolveRows(
     cancellation: ExecutionControl,
     numericalLp: Boolean,
 ): OpenPresolveRows {
-    val matrix = PresolveMatrixCodec.load(this, foldSingleVar = false, control = cancellation)
+    val matrix = PresolveMatrixCodec.load(this, control = cancellation)
         ?: return OpenPresolveRows(emptyList(), infeasible = false)
     val cols = matrix.columns
     for (slot in 0 until matrix.slotCount) {

@@ -11,7 +11,7 @@ class MatrixReadBatchTest {
     @Test
     fun `an interrupted proposal leaves its candidate pending after a completed miss`() {
         val problem = Problem(3, 0, emptyArray(), listOf(clause(pos(0)), clause(pos(1)), clause(pos(2))))
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val batch = MatrixReadBatch(matrix)
         var stopped = false
 
@@ -35,7 +35,7 @@ class MatrixReadBatchTest {
     @Test
     fun `an edit during analysis prevents publication of a stale proposal`() {
         val problem = Problem(2, 0, emptyArray(), listOf(clause(pos(0)), clause(pos(1))))
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
         assertFailsWith<IllegalStateException> {
             MatrixReadBatch(matrix).scan<Unit>(

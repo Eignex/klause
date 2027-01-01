@@ -62,9 +62,9 @@ class RedundantConstraintsTest {
     ): SubsumeOutcome {
         val matrix = assertNotNull(
             if (finite) {
-                PresolveMatrixCodec.loadFinite(problem.bake(), foldSingleVar = false)
+                PresolveMatrixCodec.loadFinite(problem.bake())
             } else {
-                PresolveMatrixCodec.load(problem, foldSingleVar = false)
+                PresolveMatrixCodec.load(problem)
             },
         )
         val p12 = MatrixParallelRows().reconcile(matrix, control)
@@ -100,7 +100,7 @@ class RedundantConstraintsTest {
                 if (shared) loose else le(2, 0, 1, 1, 1),
                 tight,
             ))
-            val matrix = assertNotNull(PresolveMatrixCodec.load(original, foldSingleVar = false))
+            val matrix = assertNotNull(PresolveMatrixCodec.load(original))
             val parallel = MatrixParallelRows()
 
             val r1 = parallel.reconcile(matrix)
@@ -131,7 +131,7 @@ class RedundantConstraintsTest {
     fun `an interrupted duplicate rebuild should recover its occurrence index`() {
         val clause = Clause(intArrayOf(pos(0), pos(1)))
         val problem = Problem(2, 0, emptyArray(), listOf(clause, clause))
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val parallel = MatrixParallelRows()
 
         val stopped = parallel.reconcile(matrix, ExecutionControl { true })
@@ -472,7 +472,7 @@ class RedundantConstraintsTest {
 
     @Test
     fun `clique implied knapsack check should stop within tight budget and drop the knapsack once funded`() {
-        val tightMatrix = assertNotNull(PresolveMatrixCodec.load(cliqueImpliedKnapsack(), foldSingleVar = false))
+        val tightMatrix = assertNotNull(PresolveMatrixCodec.load(cliqueImpliedKnapsack()))
         val tightCliqueCursor = tightMatrix.newCursor()
         // Enough to collect base cliques (~7_342 work) while declining conflict-graph funding (+2_880 work).
         val tightBudget = PresolveBudget(8_500L)
@@ -503,7 +503,7 @@ class RedundantConstraintsTest {
 
     @Test
     fun `clique implied knapsack check should skip a round that changed no clique`() {
-        val fullMatrix = assertNotNull(PresolveMatrixCodec.load(cliqueImpliedKnapsack(), foldSingleVar = false))
+        val fullMatrix = assertNotNull(PresolveMatrixCodec.load(cliqueImpliedKnapsack()))
         val cliqueCursor = fullMatrix.newCursor()
         val subsetCursor = fullMatrix.newCursor()
         val globalCursor = fullMatrix.newCursor()

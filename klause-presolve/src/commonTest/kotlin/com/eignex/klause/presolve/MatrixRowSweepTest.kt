@@ -38,7 +38,7 @@ class MatrixRowSweepTest {
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         ).withSourceSemantics(mpsSemantics.resolve())
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
         MatrixRowSweep.sweep(matrix, matrix.newCursor())
 
@@ -53,7 +53,7 @@ class MatrixRowSweepTest {
             Linear(intArrayOf(1, 1), intArrayOf(4, 5), LinearOp.LE, 5),
         )
         val problem = Problem(0, 6, Array(6) { IntDomain(0, 4) }, factors.asList())
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val cursor = matrix.newCursor()
         val budget = PresolveBudget(Long.MAX_VALUE)
         val token = budget.orSpent(ExecutionControl.Never)
@@ -106,7 +106,7 @@ class MatrixRowSweepTest {
             ind2,
             numBoolVars = 1,
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val cursor = matrix.newCursor()
 
         val result = MatrixRowSweep.sweep(matrix, cursor)
@@ -136,7 +136,7 @@ class MatrixRowSweepTest {
             ),
             numBoolVars = 2,
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
         val result = MatrixRowSweep.sweep(matrix, matrix.newCursor())
 
@@ -166,7 +166,7 @@ class MatrixRowSweepTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
         val result = MatrixRowSweep.sweep(matrix, matrix.newCursor())
 
@@ -185,7 +185,7 @@ class MatrixRowSweepTest {
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
         )
-        val feasibleMatrix = assertNotNull(PresolveMatrixCodec.load(feasible, foldSingleVar = false))
+        val feasibleMatrix = assertNotNull(PresolveMatrixCodec.load(feasible))
 
         val feasibleResult = MatrixRowSweep.sweep(feasibleMatrix, feasibleMatrix.newCursor())
 
@@ -200,7 +200,7 @@ class MatrixRowSweepTest {
             realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
         )
-        val infeasibleMatrix = assertNotNull(PresolveMatrixCodec.load(infeasible, foldSingleVar = false))
+        val infeasibleMatrix = assertNotNull(PresolveMatrixCodec.load(infeasible))
 
         val infeasibleResult = MatrixRowSweep.sweep(infeasibleMatrix, infeasibleMatrix.newCursor())
 
@@ -222,7 +222,7 @@ class MatrixRowSweepTest {
             realUpper = doubleArrayOf(1.0, 1.0),
             semantics = semantics,
         )
-        val m1 = assertNotNull(PresolveMatrixCodec.load(feasibleWithinTol, foldSingleVar = false))
+        val m1 = assertNotNull(PresolveMatrixCodec.load(feasibleWithinTol))
         assertTrue(m1.columns.relaxesRows)
         val r1 = MatrixRowSweep.sweep(m1, m1.newCursor())
         assertFalse(r1.infeasible)
@@ -239,7 +239,7 @@ class MatrixRowSweepTest {
             realUpper = doubleArrayOf(1.0, 1.0),
             semantics = semantics,
         )
-        val m2 = assertNotNull(PresolveMatrixCodec.load(violated, foldSingleVar = false))
+        val m2 = assertNotNull(PresolveMatrixCodec.load(violated))
         val r2 = MatrixRowSweep.sweep(m2, m2.newCursor())
         assertTrue(r2.infeasible)
 
@@ -259,7 +259,7 @@ class MatrixRowSweepTest {
             realUpper = doubleArrayOf(0.3333333333333333),
             semantics = semantics,
         )
-        val m3 = assertNotNull(PresolveMatrixCodec.load(scaledRow, foldSingleVar = false))
+        val m3 = assertNotNull(PresolveMatrixCodec.load(scaledRow))
         val r3 = MatrixRowSweep.sweep(m3, m3.newCursor())
         assertFalse(r3.infeasible)
     }
@@ -287,11 +287,11 @@ class MatrixRowSweepTest {
     @Test
     fun `indivisible equality refutes and indivisible disequality tombstones during sweep`() {
         val unsat = intProblem(Array(2) { IntDomain(0, 5) }, Linear(intArrayOf(2, 4), intArrayOf(0, 1), LinearOp.EQ, 3))
-        val mUnsat = assertNotNull(PresolveMatrixCodec.load(unsat, foldSingleVar = false))
+        val mUnsat = assertNotNull(PresolveMatrixCodec.load(unsat))
         assertTrue(MatrixRowSweep.sweep(mUnsat, mUnsat.newCursor()).infeasible)
 
         val taut = intProblem(Array(2) { IntDomain(0, 5) }, Linear(intArrayOf(2, 4), intArrayOf(0, 1), LinearOp.NE, 3))
-        val mTaut = assertNotNull(PresolveMatrixCodec.load(taut, foldSingleVar = false))
+        val mTaut = assertNotNull(PresolveMatrixCodec.load(taut))
         val res = MatrixRowSweep.sweep(mTaut, mTaut.newCursor())
         assertTrue(res.changed)
         assertFalse(res.infeasible)
@@ -305,7 +305,7 @@ class MatrixRowSweepTest {
             Linear(intArrayOf(2, 4), intArrayOf(0, 1), LinearOp.LE, 5),
             Linear(intArrayOf(2, 4), intArrayOf(2, 3), LinearOp.LE, 5),
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val cursor = matrix.newCursor()
 
         val stopped = MatrixRowSweep.sweep(matrix, cursor, control = ExecutionControl { true })
@@ -325,7 +325,7 @@ class MatrixRowSweepTest {
             Array(2) { IntDomain(0, 2) },
             Linear(longArrayOf(100_000_000L, 100_000_000L), intArrayOf(0, 1), LinearOp.EQ, 100_000_001L),
         ).withSourceSemantics(mpsSemantics.resolve())
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
         val res = MatrixRowSweep.sweep(
             matrix, matrix.newCursor(),
@@ -342,7 +342,7 @@ class MatrixRowSweepTest {
             realLower = doubleArrayOf(2.0, 0.0),
             realUpper = doubleArrayOf(10.0, Double.POSITIVE_INFINITY),
         ).withSourceSemantics(mpsSemantics.resolve())
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
         val res = MatrixRowSweep.sweep(matrix, matrix.newCursor())
 
@@ -360,7 +360,7 @@ class MatrixRowSweepTest {
             realLower = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0),
             realUpper = doubleArrayOf(10.0, 10.0, 10.0, 10.0, 10.0),
         ).withSourceSemantics(mpsSemantics.resolve())
-        val mSlack = assertNotNull(PresolveMatrixCodec.load(slackFeasible, foldSingleVar = false))
+        val mSlack = assertNotNull(PresolveMatrixCodec.load(slackFeasible))
 
         val rSlack = MatrixRowSweep.sweep(mSlack, mSlack.newCursor())
 
@@ -387,7 +387,7 @@ class MatrixRowSweepTest {
             realUpper = doubleArrayOf(0.0, 0.0),
             semantics = mpsSemantics.resolve(),
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
         val res = MatrixRowSweep.sweep(matrix, matrix.newCursor())
 
@@ -408,7 +408,7 @@ class MatrixRowSweepTest {
             verifyCapturedRealTolerance(problem, sample, policy, ExecutionControl.Never),
         )
 
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         MatrixRowSweep.sweep(matrix, matrix.newCursor())
         val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
 
@@ -425,7 +425,7 @@ class MatrixRowSweepTest {
             arrayOf(xDomain, IntDomain(-yBound, yBound)),
             Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.EQ, 0),
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
         val res = MatrixRowSweep.sweep(
             matrix, matrix.newCursor(),

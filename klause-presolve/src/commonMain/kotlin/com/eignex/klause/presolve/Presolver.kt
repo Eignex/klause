@@ -169,21 +169,9 @@ private class MatrixRoundHost(
         }
         val spentBefore = budget?.spent() ?: 0L
         val loaded = if (isFinite && finiteBase != null) {
-            PresolveMatrixCodec.loadFinite(
-                finiteBase,
-                objective = ctx.linearObjective,
-                control = token,
-                foldSingleVar = false,
-                tuning = tuning,
-            )
+            PresolveMatrixCodec.loadFinite(finiteBase, ctx.linearObjective, token, tuning)
         } else {
-            PresolveMatrixCodec.load(
-                problem,
-                objective = ctx.linearObjective,
-                control = token,
-                foldSingleVar = false,
-                tuning = tuning,
-            )
+            PresolveMatrixCodec.load(problem, ctx.linearObjective, token, tuning = tuning)
         }
         if (loaded == null) {
             if (stop()) {

@@ -49,9 +49,9 @@ class StructuralReductionTest {
         val matrix = assertNotNull(
             if (finite) {
                 val baked = problem as? BakedProblem ?: problem.bake()
-                PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false)
+                PresolveMatrixCodec.loadFinite(baked)
             } else {
-                PresolveMatrixCodec.load(problem, foldSingleVar = false)
+                PresolveMatrixCodec.load(problem)
             },
         )
         val result = StructuralReduction.reduceOnMatrix(
