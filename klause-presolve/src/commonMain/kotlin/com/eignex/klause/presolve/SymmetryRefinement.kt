@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearStorage
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.forEachVariable
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntSpan
@@ -309,11 +310,8 @@ internal class SymmetryIncidence private constructor(val problem: Problem) {
     var arcs = 0
         private set
 
-    inline fun forEachVertex(factor: Factor, action: (Int) -> Unit) {
-        for (v in factor.intVars) action(v)
-        for (v in factor.boolVars) action(nInt + v)
-        for (r in factor.variables.reals) action(discreteCount + r)
-    }
+    inline fun forEachVertex(factor: Factor, action: (Int) -> Unit) =
+        factor.forEachVariable({ action(nInt + it) }, action, { action(discreteCount + it) })
 
     private inline fun forEachVertexWithPortKey(factor: Factor, action: (vertex: Int, portKey: Long) -> Unit): Boolean {
         when (factor) {
