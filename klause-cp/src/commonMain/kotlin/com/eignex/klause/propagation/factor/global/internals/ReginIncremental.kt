@@ -636,7 +636,7 @@ private fun reginSccReachPrune(
         var rawRank: IntArray? = null
         var sccCount = 0
         if (dirtyLabels == null) {
-            val tarjan = relabelAllScc(state, adj, inc)
+            val tarjan = relabelScc(state, inc, adj, total, state.dirtyScratch(total)) { it }
             rawRank = tarjan.sccId
             sccCount = tarjan.count
             inc.labelsValid.set(1)
@@ -687,7 +687,7 @@ private fun recomputeDirtySccFromRows(
             if (holder >= 0 && inc.sccId[holder] == uScc) sub[c].add(compact[holder])
         }
     }
-    val tarjan = relabelDirtyNodes(state, inc, sub, dirtyNodes, scratch)
+    val tarjan = relabelScc(state, inc, sub, d, scratch) { dirtyNodes[it] }
     return DirtySccResult(dirtyNodes, tarjan.sccId, tarjan.count)
 }
 
@@ -707,24 +707,20 @@ private fun collectDirtyNodes(
     }
 }
 
-// Splits the dirty components by `sub`, the graph over positions in `dirtyNodes`.
-private fun relabelDirtyNodes(
+private inline fun relabelScc(
     state: PropagationState,
     inc: ReginIncrementalState,
-    sub: Array<IntArrayList>,
-    dirtyNodes: IntArrayList,
+    adj: Array<IntArrayList>,
+    count: Int,
     scratch: ReginDirtyScratch?,
+    nodeAt: (Int) -> Int,
 ): ReginTarjanScratch {
-    val d = dirtyNodes.size
-    val tarjan = state.reginTarjanComponents(sub, d)
+    val tarjan = state.reginTarjanComponents(adj, count)
     val raw = tarjan.sccId
-    val canonical = scratch?.canonical ?: IntArray(d)
-    canonical.fill(Int.MAX_VALUE, 0, d)
-    for (c in 0 until d) {
-        val r = raw[c]
-        if (dirtyNodes[c] < canonical[r]) canonical[r] = dirtyNodes[c]
-    }
-    for (c in 0 until d) inc.sccId[dirtyNodes[c]] = canonical[raw[c]]
+    val canonical = scratch?.canonical ?: IntArray(count)
+    // Both graphs list nodes in ascending order, so the last write leaves each component's minimum.
+    for (i in count - 1 downTo 0) canonical[raw[i]] = nodeAt(i)
+    for (i in 0 until count) inc.sccId[nodeAt(i)] = canonical[raw[i]]
     return tarjan
 }
 
@@ -750,22 +746,6 @@ private fun orientForwardMatchedGraph(
 ) = forEachMatchedArc(inc.n, valuesPerVar, { inc.matchVar[it] }) { from, to ->
     state.finiteWork.check()
     adj[from].add(to)
-}
-
-// Canonical min-node labels are written reversibly, a no-op for unchanged components.
-private fun relabelAllScc(
-    state: PropagationState,
-    adj: Array<IntArrayList>,
-    inc: ReginIncrementalState,
-): ReginTarjanScratch {
-    val total = inc.total
-    val tarjan = state.reginTarjanComponents(adj, total)
-    val raw = tarjan.sccId
-    val canon = state.dirtyScratch(total)?.canonical ?: IntArray(total)
-    canon.fill(Int.MAX_VALUE, 0, total)
-    for (node in 0 until total) if (node < canon[raw[node]]) canon[raw[node]] = node
-    for (node in 0 until total) inc.sccId[node] = canon[raw[node]]
-    return tarjan
 }
 
 private fun hasUnsupportedEdge(
