@@ -221,8 +221,6 @@ interface LpSolver : AutoCloseable {
     // Null unless the last `solve` returned null on an unbounded candidate whose iterate and ray the engine kept.
     val floatRecession: FloatLpRecession? get() = null
 
-    val scalingMetrics: LpScalingMetrics get() = LpScalingMetrics(decline = LpScalingDecline.DISABLED)
-
     // For the exact ray solve a model with an unbounded column needs. Null on an engine that keeps no basis;
     // certification then falls back to rounding `infeasibleRay`.
     val infeasibleBasis: Basis? get() = null

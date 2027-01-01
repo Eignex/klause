@@ -608,7 +608,7 @@ class DualSimplexPhaseTest {
             val result = assertNotNull(solver.solve())
 
             assertTrue(result.optimal)
-            assertTrue(solver.scalingMetrics.sourcePrimalResidual <= SIMPLEX_FEASIBILITY_TOLERANCE)
+            assertTrue(solver.sourcePrimalResidual <= SIMPLEX_FEASIBILITY_TOLERANCE)
             assertEquals(1.0, result.primal[0], 1e-9)
             assertEquals(1.0, result.primal[1], 1e-9)
             assertEquals(3.0, result.objective, 1e-9)

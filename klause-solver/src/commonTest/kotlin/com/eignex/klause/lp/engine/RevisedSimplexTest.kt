@@ -353,7 +353,7 @@ class RevisedSimplexTest {
             assertNull(solver.solve())
             assertEquals(LpFloatTermination.UNBOUNDED_CANDIDATE, solver.lastTermination)
             assertNotNull(solver.floatRecession)
-            assertTrue(solver.scalingMetrics.applied)
+            assertTrue(solver.scalingApplied)
         }
     }
 
