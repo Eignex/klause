@@ -583,8 +583,8 @@ private class CompactScan(
             }
             val a = c * min
             val b = c * max
-            val lo = if (a <= b) a else b
-            val hi = if (a <= b) b else a
+            val lo = minOf(a, b)
+            val hi = maxOf(a, b)
             maxSpan = maxOf(maxSpan, (hi - lo).toULong())
             loOv = loOv or addOverflows(loSum, lo)
             hiOv = hiOv or addOverflows(hiSum, hi)
@@ -756,8 +756,8 @@ private inline fun sumCompactFast(
         }
         val a = c * min
         val b = c * max
-        val lo = if (a <= b) a else b
-        val hi = if (a <= b) b else a
+        val lo = minOf(a, b)
+        val hi = maxOf(a, b)
         widest = maxOf(widest, (hi - lo).toULong())
         loOverflow = loOverflow or addOverflows(sumLo, lo)
         hiOverflow = hiOverflow or addOverflows(sumHi, hi)
@@ -1349,8 +1349,8 @@ private fun CompactScan.excludeNotEqualValues(
         val d = state.intDomains[v]
         val a = c * d.min
         val b = c * d.max
-        val loTerm = if (a <= b) a else b
-        val hiTerm = if (a <= b) b else a
+        val loTerm = minOf(a, b)
+        val hiTerm = maxOf(a, b)
         if (subOverflows(sumLo, loTerm) || subOverflows(sumHi, hiTerm)) {
             return excludeWideValue(state, coeffs, vars, bound, extraLit, includeExtraLit)
         }
@@ -1539,8 +1539,8 @@ private fun tightenLinearTerms(
         val d = state.intDomains[v]
         val a = c * d.min
         val b = c * d.max
-        val loTerm = if (a <= b) a else b
-        val hiTerm = if (a <= b) b else a
+        val loTerm = minOf(a, b)
+        val hiTerm = maxOf(a, b)
         if (hasUpper && !subOverflows(sumLo, loTerm) && !subOverflows(upper, sumLo - loTerm)) {
             val slack0 = upper - (sumLo - loTerm)
             if (slack0 < hiTerm) {
