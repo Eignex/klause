@@ -105,19 +105,11 @@ inline fun findCircularWatchReplacement(
     scanStart: Int,
     isFalse: (Int) -> Boolean,
 ): Int {
-    val end = start + len
-    val mid = start + scanStart
-    val posA = start + watchA
-    val posB = start + watchB
-    var p = mid
-    while (p < end) {
-        if (p != posA && p != posB && !isFalse(literals[p])) return p - start
-        p++
+    for (i in scanStart until len) {
+        if (i != watchA && i != watchB && !isFalse(literals[start + i])) return i
     }
-    p = start
-    while (p < mid) {
-        if (p != posA && p != posB && !isFalse(literals[p])) return p - start
-        p++
+    for (i in 0 until scanStart) {
+        if (i != watchA && i != watchB && !isFalse(literals[start + i])) return i
     }
     return -1
 }
