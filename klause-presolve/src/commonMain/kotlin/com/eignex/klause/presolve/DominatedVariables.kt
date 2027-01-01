@@ -9,7 +9,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.work.ScanMeter
-import com.eignex.util.numbers.addExactOrNull
+import com.eignex.util.numbers.checkedAdd
 
 // Dual fixing on PresolveMatrix: pins dominated integer and Boolean columns directly into matrix.columns
 // (including Boolean cover column dominance via CoverColumnDominance), with zero private occurrence index.
@@ -248,7 +248,7 @@ internal object DominatedVariables {
         for (k in 0 until size) {
             if (!scan.visit(visitWork)) return null
             val c = coefficient(k)
-            if (c != 0L && (c > 0L) == upper) extreme = addExactOrNull(extreme, c) ?: return false
+            if (c != 0L && (c > 0L) == upper) extreme = checkedAdd(extreme, c) { return false }
         }
         return if (upper) extreme <= bound else extreme >= bound
     }
