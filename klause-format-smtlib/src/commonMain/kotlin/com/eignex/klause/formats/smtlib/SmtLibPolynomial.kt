@@ -16,33 +16,19 @@ import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 
 @InternalKlauseApi
-class SmtLibPolynomialProblem(
+class SmtLibPolynomialProblem internal constructor(
     private val capturedFormula: PolynomialRealFormula,
     val realCount: Int,
     val boolCount: Int,
-    val sourceRealCount: Int,
-    val sourceBoolCount: Int,
-    val hasNonlinearTerms: Boolean,
-    intVarNames: Map<String, Int> = emptyMap(),
+    intVarNames: Map<String, Int>,
     realVarNames: Map<String, Int>,
     boolVarNames: Map<String, Int>,
-    checkpoint: () -> Unit = {},
-    val objective: QuadraticObjectiveSpec? = null,
-    val objectiveSense: ObjectiveSense = ObjectiveSense.MINIMIZE,
-    val transcendental: TranscendentalProblem? = null,
+    val objective: QuadraticObjectiveSpec?,
+    val objectiveSense: ObjectiveSense,
+    val transcendental: TranscendentalProblem?,
 ) {
-    init {
-        require(sourceRealCount in 0..realCount && sourceBoolCount in 0..boolCount) {
-            "invalid polynomial source count"
-        }
-        require((realVarNames.values + intVarNames.values).toSet() == (0 until sourceRealCount).toSet()) {
-            "invalid polynomial real source map"
-        }
-        require(boolVarNames.values.toSet() == (0 until sourceBoolCount).toSet()) {
-            "invalid polynomial Boolean source map"
-        }
-        capturedFormula.requireVariableCounts(boolCount, realCount, checkpoint)
-    }
+    val sourceRealCount = intVarNames.size + realVarNames.size
+    val sourceBoolCount = boolVarNames.size
 
     val formula: PolynomialRealFormula get() {
         check(transcendental == null) { "a function source cannot be read as a polynomial source" }
@@ -76,32 +62,32 @@ fun SmtLibPolynomialProblem.realSource(semantics: EffectiveSourceSemantics = smt
 fun parseSmtPolynomial(
     text: String,
     cancellation: ExecutionControl = ExecutionControl.Never,
-): SmtLibPolynomialProblem {
-    val commands = SExprReader(text).readAll().map(::scalarCommand)
-    val declared = commands.filterIsInstance<SmtScalarCommand.Declaration>().map { smtSymbol(it.spelling) }
-    return captureSmtFormula(commands, cancellation, smtLibSemantics.resolve(), declared.toSet())
-}
+): SmtLibPolynomialProblem = captureSmtFormula(
+    SExprReader(text).readAll().map(::scalarCommand), cancellation, smtLibSemantics.resolve(),
+)
 
 internal fun captureSmtFormula(
-    commands: List<SmtScalarCommand>,
+    commands: List<SExpr.SList>,
     cancellation: ExecutionControl,
     semantics: EffectiveSourceSemantics,
-    semanticDeclarations: Set<String>,
+    script: SmtReduction? = null,
     objectiveOnly: Boolean = false,
 ): SmtLibPolynomialProblem {
-    val compiler = SmtLibPolynomialCompiler(cancellation, semantics, semanticDeclarations)
-    for (command in commands) {
-        cancellation.polynomialSourceCheckpoint(1)
-        if (objectiveOnly && (command is SmtScalarCommand.Assertion || command is SmtScalarCommand.Control)) continue
-        compiler.accept(command)
+    val declared = script?.let {
+        it.constantNames(SmtSort.Int, cancellation) + it.constantNames(SmtSort.Real, cancellation)
     }
+    val compiler = SmtLibPolynomialCompiler(cancellation, semantics, declared)
+    for (command in commands) compiler.accept(command, objectiveOnly)
     return compiler.build()
 }
 
-internal class SmtLibPolynomialCompiler(
+private val AFTER_QUERY = setOf("get-model", "get-objectives", "exit", "set-info", "set-option")
+private val OBJECTIVE_COMMANDS = setOf("declare-const", "declare-fun", "define-fun", "minimize", "maximize")
+
+private class SmtLibPolynomialCompiler(
     private val cancellation: ExecutionControl,
     private val semantics: EffectiveSourceSemantics,
-    private val semanticDeclarations: Set<String>,
+    private val semanticDeclarations: Set<String>?,
 ) {
     private var functionSyntax = false
     private val bindings = SmtBindings<PolynomialValue, Sort>()
@@ -115,38 +101,26 @@ internal class SmtLibPolynomialCompiler(
     private var objective: Pair<SExpr, Int>? = null
     private var objectiveSense = ObjectiveSense.MINIMIZE
 
-    fun accept(command: SmtScalarCommand) {
+    fun accept(command: SExpr.SList, objectiveOnly: Boolean) {
+        cancellation.polynomialSourceCheckpoint(1)
+        val head = command.polynomialHead()
+        if (objectiveOnly && head !in OBJECTIVE_COMMANDS) return
         cancellation.polynomialSourceCheckpoint()
         if (exited) smtUnsupported("polynomial command after exit")
-        if (querySeen && (command !is SmtScalarCommand.Control ||
-                command.head !in setOf("get-model", "get-objectives", "exit", "set-info", "set-option"))
-        ) smtUnsupported("multiple or incremental polynomial queries are unsupported")
-        when (command) {
-            is SmtScalarCommand.Declaration -> declare(smtSymbol(command.spelling), command.sort)
-            is SmtScalarCommand.Definition -> {
-                observeFunctions(command.body)
-                define(command)
-            }
-            is SmtScalarCommand.Assertion -> {
-                observeFunctions(command.term)
-                assertions.add(command.term to bindings.size)
-            }
-            is SmtScalarCommand.Objective -> {
-                if (objective != null) smtUnsupported("multiple polynomial objectives are unsupported")
-                observeFunctions(command.term)
-                objective = command.term to bindings.size
-                objectiveSense = if (command.maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
-            }
-            is SmtScalarCommand.Control -> control(command.head, command.syntax)
+        if (querySeen && head !in AFTER_QUERY) {
+            smtUnsupported("multiple or incremental polynomial queries are unsupported")
         }
-    }
-
-    private fun observeFunctions(term: SExpr) {
-        if (!functionSyntax) functionSyntax = term.hasFunctionSyntax(cancellation)
-    }
-
-    private fun control(head: String, command: SExpr.SList) {
         when (head) {
+            "declare-const", "declare-fun" -> declare(command.polynomialName(1), command.scalarSort())
+            "define-fun" -> define(command)
+            "assert" -> assertTerm(command.items[1])
+            "minimize", "maximize" -> {
+                if (objective != null) smtUnsupported("multiple polynomial objectives are unsupported")
+                val term = command.items[1]
+                observeFunctions(term)
+                objective = term to bindings.size
+                objectiveSense = if (head == "maximize") ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
+            }
             "set-logic" -> {
                 command.polynomialSize(2)
                 command.polynomialName(1)
@@ -159,10 +133,7 @@ internal class SmtLibPolynomialCompiler(
             "check-sat-assuming" -> {
                 command.polynomialSize(2)
                 val assumptions = command.items[1] as? SExpr.SList ?: smtUnsupported("malformed polynomial assumptions")
-                for (assumption in assumptions.items) {
-                    observeFunctions(assumption)
-                    assertions.add(assumption to bindings.size)
-                }
+                assumptions.items.forEach(::assertTerm)
                 querySeen = true
             }
             "get-model" -> command.polynomialSize(1)
@@ -177,89 +148,82 @@ internal class SmtLibPolynomialCompiler(
         }
     }
 
+    private fun observeFunctions(term: SExpr) {
+        if (!functionSyntax) functionSyntax = term.hasFunctionSyntax(cancellation)
+    }
+
+    private fun assertTerm(term: SExpr) {
+        observeFunctions(term)
+        assertions.add(term to bindings.size)
+    }
+
     fun build(): SmtLibPolynomialProblem {
+        fun declared(names: Map<String, Int>) =
+            if (semanticDeclarations == null) names.values else names.filterKeys { it in semanticDeclarations }.values
+        val bounds = smtPolynomialDeclarationBounds(semantics, declared(intNames), declared(realNames), cancellation)
+        return lower(bounds, functionSyntax)
+    }
+
+    private fun lower(bounds: List<PolynomialRealFormula>, withFunctions: Boolean): SmtLibPolynomialProblem {
         val conditionals = ArrayList<PolynomialConditional>()
         var functions: FunctionSourceLowering? = null
-        val captureConditional: ((PolynomialConditional) -> Unit)? =
-            if (objective == null && !functionSyntax) null else { conditional ->
-                conditionals.add(conditional)
-                functions?.capture(conditional)
-            }
-        var lowering = PolynomialRealLowering(numericCount, captureConditional)
-        if (functionSyntax) functions = FunctionSourceLowering(lowering, numericCount, boolNames.size, cancellation)
-        var evaluator = SmtLibPolynomialEvaluator(
-            bindings, lowering, cancellation = cancellation, functions = functions,
-        )
-        val declarationBounds = smtPolynomialDeclarationBounds(
-            semantics, intNames.filterKeys { it in semanticDeclarations }.values,
-            realNames.filterKeys { it in semanticDeclarations }.values, cancellation,
-        )
-        var formulas = assertions.map { (expression, visible) ->
+        fun capture(conditional: PolynomialConditional) {
+            conditionals.add(conditional)
+            functions?.capture(conditional)
+        }
+        val lowering = PolynomialRealLowering(numericCount, if (objective != null || withFunctions) ::capture else null)
+        if (withFunctions) functions = FunctionSourceLowering(lowering, numericCount, boolNames.size, cancellation)
+        val evaluator = SmtLibPolynomialEvaluator(bindings, lowering,
+            cancellation = cancellation, functions = functions)
+        val formulas = assertions.map { (expression, visible) ->
             evaluator.evaluate(expression, visible).boolean()
-        } + declarationBounds
-        var objectiveValue = objective?.let { (expression, visible) ->
-            evaluator.evaluate(expression, visible) as? PolynomialValue.Real
+        } + bounds
+        val cost = objective?.let { (expression, visible) ->
+            (evaluator.evaluate(expression, visible) as? PolynomialValue.Real)?.expression
                 ?: smtUnsupported("polynomial objective must be numeric")
         }
-        val sourceFunctions = functions
-        if (sourceFunctions?.hasFunctions == true) {
-            val source = TranscendentalProblem(
-                sourceFunctions.formula(PolynomialRealFormula.And(formulas)), intNames, realNames, boolNames,
-                objectiveValue?.let { sourceFunctions.expression(it.expression) }, objectiveSense, semantics,
-            )
-            return SmtLibPolynomialProblem(
-                lowering.formula(formulas), lowering.realCount, sourceFunctions.boolCount, numericCount, boolNames.size,
-                true, intNames, realNames, boolNames, { cancellation.polynomialSourceCheckpoint() },
-                transcendental = source,
-            )
+        val source = functions?.let {
+            // A helper shadowing a function name needs ordinary polynomial simplification.
+            if (!it.hasFunctions) return lower(bounds, withFunctions = false)
+            TranscendentalProblem(it.formula(PolynomialRealFormula.And(formulas)), intNames, realNames, boolNames,
+                cost?.let(it::expression), objectiveSense, semantics)
         }
-        // Named helpers can shadow function names; their polynomial source keeps its ordinary complete route.
-        if (functions != null) {
-            functions = null
-            conditionals.clear()
-            lowering = PolynomialRealLowering(numericCount, captureConditional)
-            evaluator = SmtLibPolynomialEvaluator(bindings, lowering, cancellation = cancellation)
-            formulas = assertions.map { (expression, visible) ->
-                evaluator.evaluate(expression, visible).boolean()
-            } + declarationBounds
-            objectiveValue = objective?.let { (expression, visible) ->
-                evaluator.evaluate(expression, visible) as? PolynomialValue.Real
-                    ?: smtUnsupported("polynomial objective must be numeric")
-            }
-        }
-        val captured = objectiveValue?.let {
-            SmtLibQuadraticObjective.capture(
-                it.expression, intNames, realNames, boolNames.size, lowering.realCount, conditionals, cancellation,
-            )
-        }
-        return SmtLibPolynomialProblem(
-            lowering.formula(formulas), lowering.realCount, boolNames.size, numericCount, boolNames.size,
-            evaluator.hasNonlinearTerms, intNames, realNames, boolNames, { cancellation.polynomialSourceCheckpoint() },
-            captured, objectiveSense,
-        )
+        val quadratic = if (source == null && cost != null) SmtLibQuadraticObjective.capture(
+            cost, intNames, realNames, boolNames.size, lowering.realCount, conditionals, cancellation,
+        ) else null
+        val formula = lowering.formula(formulas)
+        val boolCount = functions?.boolCount ?: boolNames.size
+        formula.requireVariableCounts(boolCount, lowering.realCount) { cancellation.polynomialSourceCheckpoint() }
+        return SmtLibPolynomialProblem(formula, lowering.realCount, boolCount, intNames, realNames, boolNames,
+            quadratic, if (source == null) objectiveSense else ObjectiveSense.MINIMIZE, source)
     }
 
     private fun declare(name: String, sort: Sort) {
         unusedName(name)
-        val value = when (sort) {
-            Sort.REAL -> PolynomialValue.Real.variable(numericCount).also { realNames[name] = numericCount }
-            Sort.INT ->
-                PolynomialValue.Real.variable(numericCount, integer = true).also { intNames[name] = numericCount }
-            Sort.BOOL -> PolynomialValue.Boolean.variable(boolNames.size).also { boolNames[name] = boolNames.size }
+        val index = if (sort == Sort.BOOL) boolNames.size else numericCount
+        when (sort) {
+            Sort.REAL -> realNames[name] = index
+            Sort.INT -> intNames[name] = index
+            Sort.BOOL -> boolNames[name] = index
         }
-        bindings[name] = SmtBinding(value)
+        bindings[name] = SmtBinding(sort.variable(index))
     }
 
-    private fun define(command: SmtScalarCommand.Definition) {
-        val name = smtSymbol(command.spelling)
+    private fun define(command: SExpr.SList) {
+        val body = command.items[4]
+        observeFunctions(body)
+        val name = command.polynomialName(1)
         unusedName(name)
-        val names = command.parameters.map(::smtSymbol)
-        val sorts = command.sorts
-        val macro = SmtMacro(names, sorts, command.result, command.body, bindings.size)
-        val parametersForValidation = names.mapIndexed { index, parameter ->
-            parameter to if (sorts[index] == Sort.BOOL) PolynomialValue.Boolean.variable(index)
-            else PolynomialValue.Real.variable(index, integer = sorts[index] == Sort.INT)
-        }.toMap()
+        val names = ArrayList<String>()
+        val sorts = ArrayList<Sort>()
+        command.forEachParameter {
+            names.add(it.polynomialAtom(0))
+            sorts.add(it.scalarSort())
+        }
+        val macro = SmtMacro(names, sorts, command.scalarSort(3), body, bindings.size)
+        val parametersForValidation = names.indices.associate { index ->
+            names[index] to sorts[index].variable(index)
+        }
         val validationLowering = PolynomialRealLowering(numericCount + names.size)
         val validationFunctions = if (functionSyntax) FunctionSourceLowering(
             validationLowering, numericCount + names.size, boolNames.size + names.size, cancellation,
@@ -285,11 +249,51 @@ internal class SmtLibPolynomialCompiler(
     }
 }
 
-internal fun polynomialSort(sort: String): Sort = when (sort) {
+private fun SExpr.SList.scalarSort(index: Int = items.lastIndex): Sort = when (val sort = polynomialAtom(index)) {
     "Bool" -> Sort.BOOL
     "Real" -> Sort.REAL
     "Int" -> Sort.INT
     else -> smtUnsupported("unsupported polynomial sort '$sort'")
+}
+
+private inline fun SExpr.SList.forEachParameter(visit: (SExpr.SList) -> Unit) {
+    val params = items[2] as? SExpr.SList ?: smtUnsupported("malformed define-fun parameters")
+    for (pair in params.items) {
+        if (pair !is SExpr.SList || pair.items.size != 2) smtUnsupported("malformed define-fun parameter")
+        visit(pair)
+    }
+}
+
+internal fun scalarCommand(expression: SExpr): SExpr.SList {
+    val command = expression as? SExpr.SList ?: smtUnsupported("expected a parenthesized command")
+    when (val head = command.polynomialHead()) {
+        "declare-const", "declare-fun" -> {
+            command.polynomialSize(if (head == "declare-const") 3 else 4)
+            if (head == "declare-fun") {
+                val args = command.items[2] as? SExpr.SList ?: smtUnsupported("malformed declare-fun arguments")
+                if (args.items.isNotEmpty()) smtUnsupported("scalar lowering requires a nullary declaration")
+            }
+            command.scalarSort()
+            command.polynomialName(1)
+        }
+        "define-fun" -> {
+            command.polynomialSize(5)
+            val seen = HashSet<String>()
+            command.forEachParameter { pair ->
+                if (!seen.add(pair.polynomialName(0))) {
+                    smtUnsupported("duplicate parameter '${(pair.items[0] as SExpr.Atom).text}'")
+                }
+                pair.scalarSort()
+            }
+            command.polynomialName(1)
+            command.scalarSort(3)
+        }
+        "assert", "minimize", "maximize" -> command.polynomialSize(2)
+        "set-logic", "set-info", "set-option", "check-sat", "check-sat-assuming", "get-model", "get-objectives",
+        "exit" -> Unit
+        else -> smtUnsupported("unsupported command '$head'")
+    }
+    return command
 }
 
 internal fun SExpr.SList.polynomialAtom(index: Int): String =
@@ -332,7 +336,7 @@ private fun SExpr.hasFunctionSyntax(cancellation: ExecutionControl): Boolean {
             is SExpr.Atom -> if (node.text == "pi") return true
             is SExpr.SList -> {
                 val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
-                if (head in setOf("exp", "log", "sin", "cos", "pi")) return true
+                if (head in REAL_FUNCTIONS) return true
             }
         }
     }

@@ -17,7 +17,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 class SmtLibPolynomialTest {
     @Test
@@ -47,7 +46,6 @@ class SmtLibPolynomialTest {
             ),
             atom.left,
         )
-        assertTrue(parsed.hasNonlinearTerms)
         assertEquals(mapOf("x" to 0, "y" to 1), parsed.realVarNames)
     }
 
@@ -351,7 +349,6 @@ class SmtLibPolynomialTest {
         assertEquals(mapOf("x" to 0, "y" to 2), parsed.intVarNames)
         assertEquals(mapOf("r" to 1), parsed.realVarNames)
         assertEquals(3, parsed.sourceRealCount)
-        assertTrue(parsed.hasNonlinearTerms)
     }
 
     @Test
@@ -378,8 +375,7 @@ class SmtLibPolynomialTest {
             "(declare-const x Int) (assert (= $expression 0))",
         )
 
-        assertEquals(mapOf("x" to 0), parsed.intVarNames)
-        assertTrue(parsed.hasNonlinearTerms)
+        assertIs<PolynomialExpression.Product>(assertIs<PolynomialRealFormula.Atom>(parsed.formula).left)
     }
 
     @Test

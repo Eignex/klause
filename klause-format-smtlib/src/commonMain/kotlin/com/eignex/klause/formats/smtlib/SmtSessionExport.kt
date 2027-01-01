@@ -59,12 +59,13 @@ internal fun exportSmtProblem(
     val hasBitVector = script.original?.hasBitVector == true
     val hasRealFunction = script.original?.hasRealFunction == true
     val commands = withAssumptionsAsserted(script.commands)
-    if (!holdsTheories && !hasBitVector && hasRealFunction) {
-        captureScalarTranscendental(script, commands, settings, cancellation, semantics)?.let { return it }
-    }
-    val scalarObjective = if (!holdsTheories && !hasBitVector && !hasRealFunction) {
-        captureScalarObjective(script, commands, cancellation, semantics)
+    val scalar = if (!holdsTheories && !hasBitVector) {
+        captureScalar(script, commands, cancellation, semantics, objectiveOnly = !hasRealFunction)
     } else null
+    if (hasRealFunction && scalar?.transcendental != null) {
+        return scalar.transcendental.boundTo(script, commands, settings, cancellation)
+    }
+    val scalarObjective = scalar?.takeIf { !hasRealFunction && it.objective != null }
     val recorder = ProblemRecorder(cancellation)
     val constants = ExportedConstants(cancellation)
     var refuted = false
@@ -202,71 +203,39 @@ internal fun exportSmtProblem(
     return scalarObjective?.bindObjective(bound, cancellation) ?: bound
 }
 
-// Captures a pure scalar real-function script directly as a [TranscendentalProblem] without auxiliary factor
-// coordinates so exact transcendental simplification sees equations like `exp(x) = exp(1)` intact.
-private fun captureScalarTranscendental(
+// Preserve real function identities and quadratic objectives over the declared coordinates.
+private fun captureScalar(
+    script: SmtReduction,
+    commands: List<SExpr>,
+    cancellation: ExecutionControl,
+    semantics: EffectiveSourceSemantics,
+    objectiveOnly: Boolean,
+): SmtLibPolynomialProblem? {
+    if (objectiveOnly && commands.none { it.headText == "minimize" || it.headText == "maximize" }) return null
+    val scalar = try {
+        commands.map(::scalarCommand)
+    } catch (_: UnsupportedSmtException) {
+        return null
+    }
+    return try {
+        captureSmtFormula(scalar, cancellation, semantics, script, objectiveOnly)
+    } catch (unsupported: UnsupportedSmtException) {
+        if (objectiveOnly && "objective must be quadratic" in unsupported.message.orEmpty()) throw unsupported
+        null
+    }
+}
+
+private fun TranscendentalProblem.boundTo(
     script: SmtReduction,
     commands: List<SExpr>,
     settings: ProblemSettings,
     cancellation: ExecutionControl,
-    semantics: EffectiveSourceSemantics,
-): SmtLibProblem? {
-    val scalarCommands = try {
-        commands.map(::scalarCommand)
-    } catch (_: UnsupportedSmtException) {
-        return null
-    }
-    val declared = script.constantNames(SmtSort.Int, cancellation) + script.constantNames(SmtSort.Real, cancellation)
-    val captured = try {
-        captureSmtFormula(scalarCommands, cancellation, semantics, declared)
-    } catch (_: UnsupportedSmtException) {
-        return null
-    }
-    val functions = captured.transcendental ?: return null
+): SmtLibProblem {
     val spellings = commands.mapNotNull(::declaredConstant).associateBy(::smtSymbol)
-    val integers = functions.intVarNames.mapKeys { (key, _) -> spellings[key] ?: key }
-    val booleans = functions.boolVarNames.mapKeys { (key, _) -> spellings[key] ?: key }
-    val reals = functions.realVarNames.mapKeys { (key, _) -> spellings[key] ?: key }
-    val source = SmtLibProblem(
-        SourceAttachment(functions, settings),
-        objective = null,
-        intVarNames = integers,
-        boolVarNames = booleans,
-        realVarNames = reals,
-        sense = functions.objectiveSense,
+    fun original(names: Map<String, Int>) = names.mapKeys { (key, _) -> spellings[key] ?: key }
+    return SmtLibProblem(SourceAttachment(this, settings), objective = null, sense = objectiveSense).boundTo(
+        script, original(intVarNames), original(boolVarNames), original(realVarNames), cancellation,
     )
-    return source.boundTo(
-        script,
-        integers = integers,
-        booleans = booleans,
-        reals = reals,
-        cancellation = cancellation,
-    )
-}
-
-// Captures a polynomial or quadratic scalar objective over declared coordinates so quadratic optimization sees the
-// original variables directly without auxiliary objective product factors.
-private fun captureScalarObjective(
-    script: SmtReduction,
-    commands: List<SExpr>,
-    cancellation: ExecutionControl,
-    semantics: EffectiveSourceSemantics,
-): SmtLibPolynomialProblem? {
-    if (commands.none { it.headText == "minimize" || it.headText == "maximize" }) return null
-    val scalarCommands = try {
-        commands.map(::scalarCommand)
-    } catch (_: UnsupportedSmtException) {
-        return null
-    }
-    val declared = script.constantNames(SmtSort.Int, cancellation) + script.constantNames(SmtSort.Real, cancellation)
-    return try {
-        captureSmtFormula(scalarCommands, cancellation, semantics, declared, objectiveOnly = true).takeIf {
-            it.transcendental == null && it.objective != null
-        }
-    } catch (unsupported: UnsupportedSmtException) {
-        if ("objective must be quadratic" in unsupported.message.orEmpty()) throw unsupported
-        null
-    }
 }
 
 private fun senseOf(maximize: Boolean): ObjectiveSense =
