@@ -18,7 +18,7 @@ import com.eignex.util.numbers.BigFraction
 internal data class OpenIncumbentValue(val source: BigFraction, val execution: BigFraction)
 
 internal class OpenSourceObjective(
-    private val execution: LinearObjective,
+    val execution: LinearObjective,
     val original: LinearObjective = execution,
     val maximize: Boolean = false,
     val context: SourceProofContext? = null,

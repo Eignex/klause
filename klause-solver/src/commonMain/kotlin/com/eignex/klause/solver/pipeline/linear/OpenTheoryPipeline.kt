@@ -88,7 +88,6 @@ internal object OpenTheoryPipeline {
     private fun heuristicExecution(
         model: Problem,
         params: TheoryParams,
-        objective: LinearObjective?,
         engine: FiniteEngine,
         cores: Int,
         values: OpenSourceObjective?,
@@ -96,20 +95,17 @@ internal object OpenTheoryPipeline {
         prepared: PreparedSourcePlan,
         tuning: EngineTuning,
     ): OpenTheoryExecution {
-        when (engine) {
-            FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> return unsupportedExecution(objective)
-            FiniteEngine.ALNS -> return linearNeighborhoodInvocation(
-                model, params, objective, cores, prepared, values, publication, tuning.lp,
-            )
-            FiniteEngine.MIXED, FiniteEngine.LOCAL_SEARCH -> Unit
+        val stop = when (engine) {
+            FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> return unsupportedExecution(values?.execution)
+            FiniteEngine.ALNS -> params.cancellation or params.timeout
+            FiniteEngine.MIXED, FiniteEngine.LOCAL_SEARCH -> params.cancellation.includingStop(params.timeout).also {
+                params.startRefusal(prepared, it)?.let { reason ->
+                    return incompleteOpenExecution(values?.execution, reason)
+                }
+            }
         }
-        val stop = params.cancellation.includingStop(params.timeout)
-        params.startRefusal(prepared, stop)?.let { return incompleteOpenExecution(objective, it) }
-        val portfolio = OpenPortfolio(model, request = null, params, lanes = cores,
-            searchesContinuousOnly = engine == FiniteEngine.LOCAL_SEARCH, sourceObjective = values,
-            publication = publication, preparedSource = prepared, tuning = tuning)
-        if (objective == null) return OpenTheoryExecution.Satisfy(portfolio.solve(stop))
-        return OpenTheoryExecution.Optimize(portfolio.minimize(objective, minimizer = null, stop))
+        return OpenPortfolio(model, request = null, params, cores = cores, engine = engine, sourceObjective = values,
+            publication = publication, preparedPlan = prepared, tuning = tuning).execute(stop)
     }
 
     // Execute request the way engine asks: FiniteEngine.MIXED on the open portfolio, the theory beside local
@@ -144,24 +140,13 @@ internal object OpenTheoryPipeline {
             )?.let { return@observed it }
         }
         val whole = when {
-            engine == FiniteEngine.MIXED || (engine == FiniteEngine.BACKTRACK && cores > 1) -> {
-                val portfolio = OpenPortfolio(
-                    request.model, request, params, seed = params.randomSeed, lanes = cores,
-                    sourceObjective = values, publication = publication,
-                    completeOnly = engine == FiniteEngine.BACKTRACK,
-                    tuning = tuning, sourceArms = sourceArms,
-                )
-                if (request.objective == null) {
-                    OpenTheoryExecution.Satisfy(portfolio.solve(stop))
-                } else {
-                    val minimizer = OpenTheoryMinimizer(request, tuning.lp)
-                    portfolio.minimize(minimizer.objective, minimizer, stop).withEvidence(portfolio.provedLimit)
-                }
-            }
+            engine == FiniteEngine.MIXED || (engine == FiniteEngine.BACKTRACK && cores > 1) ->
+                OpenPortfolio(request.model, request, params, cores = cores, engine = engine, sourceObjective = values,
+                    publication = publication, tuning = tuning, sourceArms = sourceArms).execute(stop)
             engine == FiniteEngine.FIXED || engine == FiniteEngine.BACKTRACK ->
                 executeDirect(request, params, values, publication, tuning)
             else -> heuristicExecution(
-                request.model, params, request.minimizedObjective, engine, cores, values, publication,
+                request.model, params, engine, cores, values, publication,
                 request.preparedPlan, tuning,
             )
         }
@@ -205,7 +190,7 @@ internal object OpenTheoryPipeline {
             if (cancellation()) return incompleteOpenExecution(cost, controls.preparationStopReason(cancellation))
             val operation = if (cost == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE
             if (!plan.capabilities.admission(engine, operation).runnable) return unsupportedExecution(cost)
-            return heuristicExecution(problem, controls, cost, engine, cores, source, publication, plan, tuning)
+            return heuristicExecution(problem, controls, engine, cores, source, publication, plan, tuning)
         }
 
         if (engine.isWitnessOnly || preparedSource.componentPlan?.theoryPipeline != ProblemPipeline.UNSUPPORTED_OPEN) {
@@ -259,13 +244,6 @@ internal object OpenTheoryPipeline {
         }
     }
 
-    // `limit` is the unattained infimum the run proved.
-    private fun OpenTheoryOptimum.withEvidence(limit: BigFraction? = null): OpenTheoryExecution =
-        OpenTheoryExecution.Optimize(this, OpenEvidence(
-            recessionDirection = (this as? OpenTheoryOptimum.Unbounded)?.direction?.ifEmpty { null },
-            limitBound = limit,
-        ))
-
     private inline fun <T : Any> driveToCompletion(step: () -> T?): T {
         while (true) step()?.let { return it }
     }
@@ -292,3 +270,10 @@ internal object OpenTheoryPipeline {
         return published.withSourceSemantics(semantics)
     }
 }
+
+// `limit` is the unattained infimum the run proved.
+internal fun OpenTheoryOptimum.withEvidence(limit: BigFraction? = null): OpenTheoryExecution =
+    OpenTheoryExecution.Optimize(this, OpenEvidence(
+        recessionDirection = (this as? OpenTheoryOptimum.Unbounded)?.direction?.ifEmpty { null },
+        limitBound = limit,
+    ))
