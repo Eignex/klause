@@ -55,6 +55,7 @@ class ContinuousPresolveTest {
     fun `a productive interrupted elimination can finish without another writer`() = executionScope(2) { scope ->
         val count = 64
         val model = Problem(2 * count, 0, emptyArray(), List(count) { i -> clause(pos(2 * i), pos(2 * i + 1)) })
+        val base = model.bake()
         val passes = listOf(PresolvePass.ELIMINATE_BOOL_VARS)
         val probe = assertNotNull(PresolveMatrixCodec.load(model))
         val full = PresolveBudget(Long.MAX_VALUE)
@@ -65,10 +66,10 @@ class ContinuousPresolveTest {
             val budget = PresolveBudget(1_000_000L)
             val stop = budget.orSpent(ExecutionControl.Never)
             val ctx = PresolveContext(presolveBudget = budget)
-            val host = MatrixRoundHost(model, false, passes, ctx, stop)
+            val host = MatrixRoundHost(model, true, passes, ctx, stop, base)
             val input = assertNotNull(host.ensureMatrix(stop))
             val grant = input.snapshotWork() + full.spent() * 9 / 10
-            ContinuousPresolve(host, passes, null, budget, scope, stop, PresolveTuning.DEFAULT, grant)
+            ContinuousPresolve(host, passes, base, budget, scope, stop, PresolveTuning.DEFAULT, grant)
                 .run(passes, maxRounds = rounds)
             return assertNotNull(host.matrix)
         }

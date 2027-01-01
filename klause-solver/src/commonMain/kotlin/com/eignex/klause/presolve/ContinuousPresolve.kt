@@ -81,8 +81,8 @@ internal class ContinuousPresolve(
     }
 
     private fun next(): Trial? {
-        // Elimination cannot replay its resolvents. Spend its one retry after the competing
-        // writers drain so another publication cannot invalidate the same work twice.
+        // A source pass gets another opportunity on the finite root. There, protect the
+        // final elimination retry from competing writers since resolvents cannot replay.
         val elimination = PresolvePass.ELIMINATE_BOOL_VARS
         val pass = pending.firstOrNull { !(deferredElimination && it == elimination) && mayStart(it) }
             ?: elimination.takeIf { deferredElimination && active.isEmpty() && host.isEligible(it) }
@@ -235,16 +235,13 @@ internal class ContinuousPresolve(
                 retry = stale && (changed || task.obsolete) && !covered && retries.add(pass)
                 if (retry) {
                     pending.add(pass)
-                    if (pass == PresolvePass.ELIMINATE_BOOL_VARS) deferredElimination = true
+                    if (base != null && pass == PresolvePass.ELIMINATE_BOOL_VARS) deferredElimination = true
                 } else {
                     visits[pass] = (visits[pass] ?: 0) + 1
                     if (covered || visits.getValue(pass) >= maxVisits) pending.remove(pass)
-                    // A productive partial sweep has more candidates even without a new writer.
-                    // Fund one continuation from the same lane budget once other passes drain.
-                    if (pass == PresolvePass.ELIMINATE_BOOL_VARS && !extendedElimination &&
-                        !stale && current.liveSlotCount < previous.liveSlotCount &&
-                        result.interrupted && task.state.bveResume.hasPending && visits.getValue(pass) < maxVisits
-                    ) {
+                    // A partial sweep that meets the normal rerun threshold can earn one
+                    // continuation from the remaining root budget without another writer.
+                    if (!stale && result.interrupted && canContinueElimination(task)) {
                         deferredElimination = true
                         extendedElimination = true
                     }
@@ -304,6 +301,13 @@ internal class ContinuousPresolve(
         // A successful writer must wait for changes by other passes.
         val after = if (retained) host.changedUnits() else task.startUnits
         cooldown.record(pass, outcome, parent.lastInvocation, task.share, task.size, after, task.input.numBoolVars)
+    }
+
+    private fun canContinueElimination(task: Trial): Boolean {
+        if (base == null || task.pass != PresolvePass.ELIMINATE_BOOL_VARS || extendedElimination) return false
+        if (!task.state.bveResume.hasPending || visits.getValue(task.pass) >= maxVisits) return false
+        val removed = task.input.liveSlotCount - current.liveSlotCount
+        return removed > 0 && removed >= tuning.rerunChangeFraction * task.size
     }
 
     private fun wake(previous: PresolveMatrix, writer: PresolvePass) {
