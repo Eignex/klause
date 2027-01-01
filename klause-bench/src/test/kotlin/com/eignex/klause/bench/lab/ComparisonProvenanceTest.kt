@@ -103,6 +103,7 @@ class ComparisonProvenanceTest {
             "solver-lp",
             "solver-numerical",
             "solver-polynomial",
+            "solver-presolve",
             "solver-simplex",
             "solver-simplex-exact",
             "solver-smt",
@@ -135,6 +136,7 @@ class ComparisonProvenanceTest {
         val solverLp = root.resolve("klause-lp-jvm-SNAPSHOT.jar")
         val solverNumerical = root.resolve("klause-numerical-jvm-SNAPSHOT.jar")
         val solverPolynomial = root.resolve("klause-polynomial-jvm-SNAPSHOT.jar")
+        val solverPresolve = root.resolve("klause-presolve-jvm-SNAPSHOT.jar")
         val solverSimplex = root.resolve("klause-simplex-jvm-SNAPSHOT.jar")
         val solverSimplexExact = root.resolve("klause-simplex-exact-jvm-SNAPSHOT.jar")
         val solverSmt = root.resolve("klause-smt-jvm-SNAPSHOT.jar")
@@ -149,7 +151,7 @@ class ComparisonProvenanceTest {
         val classpath = listOf(
             harness, library, solver, solverCore, solverCp, solverDsl, solverExactLinear, solverFormatDiscrete,
             solverFormatFlatzinc, solverFormatMath, solverFormatSmtlib, solverLocalSearch, solverLp, solverNumerical,
-            solverPolynomial, solverSimplex, solverSimplexExact, solverSmt, solverOrchestrator,
+            solverPolynomial, solverPresolve, solverSimplex, solverSimplexExact, solverSmt, solverOrchestrator,
             solverTranscendental, solverCli, solverCliCore, solverCliMinizinc, solverCliMip, solverCliSat, solverCliSmt,
         )
         for (file in classpath) {
@@ -175,6 +177,7 @@ class ComparisonProvenanceTest {
             "solver-lp" -> solverLp
             "solver-numerical" -> solverNumerical
             "solver-polynomial" -> solverPolynomial
+            "solver-presolve" -> solverPresolve
             "solver-simplex" -> solverSimplex
             "solver-simplex-exact" -> solverSimplexExact
             "solver-smt" -> solverSmt
@@ -221,6 +224,7 @@ class ComparisonProvenanceTest {
             "solver-lp",
             "solver-numerical",
             "solver-polynomial",
+            "solver-presolve",
             "solver-simplex",
             "solver-simplex-exact",
             "solver-smt",
@@ -255,6 +259,7 @@ class ComparisonProvenanceTest {
                 "lib/klause-lp-jvm-SNAPSHOT.jar" to "solver-lp",
                 "lib/klause-numerical-jvm-SNAPSHOT.jar" to "solver-numerical",
                 "lib/klause-polynomial-jvm-SNAPSHOT.jar" to "solver-polynomial",
+                "lib/klause-presolve-jvm-SNAPSHOT.jar" to "solver-presolve",
                 "lib/klause-simplex-jvm-SNAPSHOT.jar" to "solver-simplex",
                 "lib/klause-simplex-exact-jvm-SNAPSHOT.jar" to "solver-simplex-exact",
                 "lib/klause-smt-jvm-SNAPSHOT.jar" to "solver-smt",
@@ -286,6 +291,7 @@ class ComparisonProvenanceTest {
             "solver-lp" -> "lib/klause-lp-jvm-SNAPSHOT.jar"
             "solver-numerical" -> "lib/klause-numerical-jvm-SNAPSHOT.jar"
             "solver-polynomial" -> "lib/klause-polynomial-jvm-SNAPSHOT.jar"
+            "solver-presolve" -> "lib/klause-presolve-jvm-SNAPSHOT.jar"
             "solver-simplex" -> "lib/klause-simplex-jvm-SNAPSHOT.jar"
             "solver-simplex-exact" -> "lib/klause-simplex-exact-jvm-SNAPSHOT.jar"
             "solver-smt" -> "lib/klause-smt-jvm-SNAPSHOT.jar"

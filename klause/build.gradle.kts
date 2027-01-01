@@ -12,6 +12,7 @@ kotlin {
         commonMain.dependencies {
             api(project(":klause-core"))
             api(project(":klause-cp"))
+            api(project(":klause-presolve"))
             api(project(":klause-dsl"))
             api(project(":klause-format-discrete"))
             api(project(":klause-format-math"))

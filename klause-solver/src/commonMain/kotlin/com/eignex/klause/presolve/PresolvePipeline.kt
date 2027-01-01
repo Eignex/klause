@@ -61,6 +61,7 @@ object PresolvePipeline {
     // Source-safe presolve, the single phase every route is planned from, so it runs once per solve. Limited
     // to `PresolvePass.Capability.SOURCE`: passes that read finite domains or root deductions stay behind
     // the bake. `finiteLane` marks a phase that `run` continues, so it applies the finite lane's policy.
+    @Suppress("LongParameterList")
     internal fun prepareSource(
         problem: Problem,
         config: PresolveConfig = PresolveConfig.DEFAULT,
@@ -71,57 +72,18 @@ object PresolvePipeline {
         finiteLane: Boolean = false,
         solutionCoverage: Boolean = false,
         allowRealColumnReductions: Boolean = finiteLane && !solutionSetSensitive && !solutionCoverage,
-    ): PreparedSource {
-        // An already-baked model reached this boundary through a finite preparation that ran the phase,
-        // so running it again would re-derive the same fixpoint at full cost.
-        val rewriteObjective = (finiteLane || allowRealColumnReductions) && !solutionSetSensitive
-        if (problem is BakedProblem) {
-            return PreparedSource.unchanged(problem, presolveBudget, rewriteObjective, solutionCoverage)
-        }
-        val tuning = config.tuning
-        presolveBudget?.tuning = tuning
-        val mark = TimeSource.Monotonic.markNow()
-        val context = PresolveContext.of(
-            linearObjective,
-            solutionSetSensitive,
-            problem.hasSymmetryBreaking,
-            transformObjective = rewriteObjective,
-            solutionCoverage = solutionCoverage,
-        )
-            .withRealColumnReductions(
-                allow = allowRealColumnReductions && !solutionSetSensitive && !solutionCoverage,
-                realCoeffs = linearObjective?.realCoefficientValues?.takeIf { it.isNotEmpty() },
-            )
-            .withPresolveBudget(presolveBudget)
-            .withKeepBinaryComparisons(config.keepsBinaryComparisons(finiteLane))
-        val phaseControl = phaseCancellation(cancellation, presolveBudget)
-        val hasDiscrete = problem.numBoolVars > 0 || problem.numIntVars > 0
-        val sourceControl = if (finiteLane && hasDiscrete && presolveBudget != null) {
-            val remaining = presolveBudget.remaining()
-            // Reserve at least half the presolve budget for the finite root bake and finite rounds so a
-            // heavy source pass cannot starve root propagation; unspent source allowance remains available.
-            val sourceAllowance = if (remaining <= 0L) 0L else maxOf(1L, remaining / 2)
-            presolveBudget.sliceWithoutStopObservation(sourceAllowance) or phaseControl
-        } else {
-            phaseControl
-        }
-        val presolved = Presolver.runSource(problem, config, context, sourceControl)
-        return PreparedSource(
-            source = problem,
-            problem = presolved.problem,
-            infeasible = presolved.infeasible,
-            objective = refit(presolved.objective ?: linearObjective, presolved.problem),
-            passesFired = presolved.passesFired,
-            rebuild = presolved.rebuild,
-            budget = presolveBudget,
-            config = config,
-            elapsed = mark.elapsedNow(),
-            transformObjective = rewriteObjective,
-            solutionCoverage = solutionCoverage,
-            sourceFactorIds = presolved.sourceFactorIds,
-            objectiveAdjustment = presolved.objectiveAdjustment,
-        )
-    }
+    ): PreparedSource = Presolver.prepareSource(
+        problem = problem,
+        config = config,
+        linearObjective = linearObjective,
+        solutionSetSensitive = solutionSetSensitive,
+        cancellation = cancellation,
+        presolveBudget = presolveBudget,
+        finiteLane = finiteLane,
+        solutionCoverage = solutionCoverage,
+        allowRealColumnReductions = allowRealColumnReductions,
+        exactEqualityEchelon = BareissExactEqualityEchelon,
+    )
 
     /**
      * Run presolve over [problem] with [config], resolving effort against [linearObjective] and
@@ -379,6 +341,7 @@ object PresolvePipeline {
                 runBinarySubstitution = round == 1 && runBinarySub,
                 materializationCancellation = if (optionalMaterialization) cancellation else solveCancellation,
                 admitMaterialization = optionalMaterialization,
+                exactEqualityEchelon = BareissExactEqualityEchelon,
             )
             currentObjective = refit(pre.objective ?: currentObjective, pre.problem)
             context = context.withObjective(currentObjective)

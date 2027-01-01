@@ -33,6 +33,7 @@ plugins {
 val publishedLibraryModules = listOf(
     ":klause-core",
     ":klause-cp",
+    ":klause-presolve",
     ":klause-dsl",
     ":klause-format-discrete",
     ":klause-format-math",
