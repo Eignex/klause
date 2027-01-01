@@ -45,7 +45,7 @@ class ComponentLpSolver(
     private var activeStaging: LpComponentStaging? = null
     private var solveStarted = false
     var queryAllowance: LpFloatAllowance? = null
-    private val certificationKey = if (model.exactState == null) exactLpStateKey(model) else null
+    private val certificationKey = LpStateKey.capture(model)
     private var blockResults: List<FloatLpResult?>? = null
     private var solveOrder = smallestFirst(parts)
     private var metrics = LpSolveMetrics()
@@ -716,7 +716,7 @@ class ComponentLpSolver(
     private fun currentAuthority(): Boolean = !isClosed && activeSolve == null && if (model.exactState != null) {
         solvedExactState === model.exactState
     } else {
-        certificationKey?.let { exactLpStateKey(model)?.contentEquals(it) } == true
+        certificationKey?.matches(model) == true
     }
 
     override fun tableauCuts(request: TableauCutRequest): TableauCuts {

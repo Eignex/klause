@@ -208,12 +208,11 @@ class LpExactContinuationTest {
 
     @Test
     fun `unkeyed large models should invalidate cached continuation instead of declining`() {
-        // 300 columns without exactState exceeds MAX_EXACT_STATE_KEY_VALUES so exactLpStateKey returns null.
         val model = LpBuilder().apply {
             val vars = IntArray(300) { addVar(0L, 10L) }
             addRow(intArrayOf(vars[0]), longArrayOf(1L), Relation.GE, 2L)
         }.build(Sense.MINIMIZE)
-        assertNull(exactLpStateKey(model))
+        assertNull(LpStateKey.capture(model))
         val basis = Basis(intArrayOf(300), Array(301) { if (it == 300) VarStatus.BASIC else VarStatus.AT_LOWER })
         val cache = LpExactContinuationCache()
 

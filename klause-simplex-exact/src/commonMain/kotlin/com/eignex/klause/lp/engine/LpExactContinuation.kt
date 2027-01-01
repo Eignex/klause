@@ -20,7 +20,7 @@ import kotlin.time.TimeSource
 @InternalKlauseApi
 class LpExactContinuationCache {
     internal var state: LpExactState? = null
-    internal var key: ByteArray? = null
+    internal var key: LpStateKey? = null
     internal var headings: List<Int>? = null
     internal var statuses: List<VarStatus>? = null
     internal var allowStrict: Boolean = false
@@ -419,7 +419,7 @@ private fun selectContinuation(
             val size = model.stateKeySize { budget.step() }
             val capped = minOf(size, MAX_EXACT_STATE_KEY_VALUES)
             budget.step(capped * 4L, capped * 64L)
-            exactLpStateKey(model)
+            LpStateKey.capture(model, cache.key)
         } else {
             null
         }
@@ -429,7 +429,7 @@ private fun selectContinuation(
         val sameAuthority = if (model.exactState != null) {
             cache.state === model.exactState
         } else {
-            key != null && cache.key?.contentEquals(key) == true
+            key != null && cache.key === key
         }
         val matching = sameAuthority && cache.headings == headings && cache.statuses == statuses &&
             cache.allowStrict == allowStrict
