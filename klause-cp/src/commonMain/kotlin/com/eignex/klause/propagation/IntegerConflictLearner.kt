@@ -11,6 +11,7 @@ import com.eignex.klause.propagation.factor.arithmetic.internals.linearLazyReaso
 import com.eignex.klause.propagation.factor.bool.ClausePropagator
 import com.eignex.klause.propagation.factor.bool.PseudoBooleanPropagator
 import com.eignex.klause.propagation.factor.table.ElementPropagator
+import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntObjectMap
@@ -25,6 +26,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     private val initialWork = state.work
     private val sources = GuardedIntegerSource(state, budget)
     private var eagerMarkers: MutableIntObjectMap<Any>? = null
+    private var priorities = emptyLongArray()
 
     // One bit per [IntegerEndpointDecline] an endpoint of the current discovery reached.
     private var endpointCauses = 0
@@ -234,7 +236,6 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
 
     private fun reason(row: IntegerConflictRow, used: LongHashSet?): BoundEvent? {
         endpointCauses = 0
-        var candidates: LongArray? = null
         var count = 0
         for (index in row.variables.indices) {
             budget.spend()
@@ -273,14 +274,13 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 endpointDecline(IntegerEndpointDecline.Used)
                 continue
             }
-            val priorities = candidates ?: run {
+            if (count == 0) {
                 budget.spend(bytes = row.variables.size.toLong() * Long.SIZE_BYTES)
-                LongArray(row.variables.size).also { candidates = it }
+                if (priorities.size < row.variables.size) priorities = LongArray(row.variables.size)
             }
             // Signed high words order trails; complemented low words prefer the earlier coordinate on ties.
             priorities[count++] = (trail.toLong() shl Int.SIZE_BITS) or (index.toLong().inv() and 0xFFFF_FFFFL)
         }
-        val priorities = candidates ?: return null
         fun later(left: Long, right: Long): Boolean {
             budget.spend()
             return left > right
