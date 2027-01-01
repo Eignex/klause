@@ -31,6 +31,7 @@ fun encoderRoleBinding(
         select = provider::select,
         remap = { encoder, mapping -> encoder.remapped(mapping) },
         uniformFastPath = if (builtIn) clauseFastPath else null,
+        hasRequirements = { it.requiredBooleans.isNotEmpty() || it.requiredIntegers.isNotEmpty() },
     )
 }
 

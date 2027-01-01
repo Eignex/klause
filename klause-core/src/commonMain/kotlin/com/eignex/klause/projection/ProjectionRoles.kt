@@ -84,6 +84,7 @@ class ProjectionKeyedRoleBinding<K : Any, D : Any>(
     val select: (Factor, K) -> D,
     val remap: ((D, VarRemap) -> D)? = null,
     val uniformFastPath: UniformFactorFastPath? = null,
+    val hasRequirements: ((D) -> Boolean)? = null,
 ) {
     @Suppress("UNCHECKED_CAST")
     internal fun selectValue(factor: Factor, subKey: Any): Any = select(factor, subKey as K)
@@ -93,6 +94,10 @@ class ProjectionKeyedRoleBinding<K : Any, D : Any>(
         val mapper = remap ?: return descriptor
         return mapper(descriptor as D, mapping)
     }
+
+    @Suppress("UNCHECKED_CAST")
+    internal fun hasRequirementsValue(descriptor: Any?): Boolean =
+        hasRequirements?.invoke(descriptor as D) == true
 }
 
 @InternalKlauseApi

@@ -1,6 +1,6 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.BacktrackTuning
@@ -93,13 +93,13 @@ internal data class AlnsWorkerConfig(
         val completion = if (scorer == null && problem.numRealVars > 0) {
             LeafRealCompletion(
                 problem, objective, toleranceCheck, numericalLp, lpTuning.engine,
-                realArithmetic = ::TranscendentalArithmetic,
+                realArithmetic = site.realArithmetic,
             )
         } else null
         val local = LocalSearchSolver(
             problem, definitionalSweep = sweep, perMoveInvariants = sweep != null, completion = completion,
         ).withTuning(localSearchTuning)
-            .withContinuousSupport(DefaultContinuousLocalSupport(::TranscendentalArithmetic)).apply {
+            .withContinuousSupport(DefaultContinuousLocalSupport(site.realArithmetic)).apply {
                 if (scorer == null) engine.sharedRootLpPoint = pools?.rootLpPoint
                 reuse(pools?.localSearchProjection, pools?.localSearchInvariants)
             }
@@ -112,7 +112,7 @@ internal data class AlnsWorkerConfig(
                 pools?.rootLpPoint?.let { add(DestroyOperator.rins(it)) }
             },
             repairOperators = BacktrackRepair.Defaults,
-            backtrack = repairSolver(problem, pools),
+            backtrack = repairSolver(problem, pools, site.realArithmetic),
             backtrackParams = if (meter == null) {
                 BacktrackParams(randomSeed = seed, nodeBudget = nodeBudget, toleranceCheck = toleranceCheck)
             } else {
@@ -128,6 +128,7 @@ internal data class AlnsWorkerConfig(
                     DiffnOrderScope.hasMultipleVariableFactors(problem.factors)
             }?.let { LpBacktrackConfig(lpConfig = it) },
             rng = Random(seed),
+            realArithmetic = site.realArithmetic,
         )
         return worker(alns, site, scorer ?: objective, lsObjective)
             .alsoClose(completion)
@@ -157,7 +158,7 @@ internal data class AlnsWorkerConfig(
             backtrackTuning,
             lpTuning,
             clauseEliminator = PresolveClauseEliminator,
-            realArithmetic = ::TranscendentalArithmetic,
+            realArithmetic = site.realArithmetic,
         )
         val context = WeightedAlns(sourceObjective, occurrences, relaxation, local, repair, cancellation)
         val alns = Alns(
@@ -173,6 +174,7 @@ internal data class AlnsWorkerConfig(
             pooledIncumbents = pools?.solutions,
             rng = Random(seed),
             weighted = context,
+            realArithmetic = site.realArithmetic,
         ).also { it.incumbentToleranceCheck = toleranceCheck }
         return worker(alns, site, relaxation.objective, null)
             .bindEvidence(ModelIdentity.of(sourceObjective.source), provesResults = false).also {
@@ -207,14 +209,18 @@ internal data class AlnsWorkerConfig(
         return hasLinear
     }
 
-    private fun repairSolver(problem: BakedProblem, pools: SharedPools?): BacktrackSolver = BacktrackSolver.withLp(
+    private fun repairSolver(
+        problem: BakedProblem,
+        pools: SharedPools?,
+        realArithmetic: (ExecutionControl) -> ExactRationalArithmetic,
+    ): BacktrackSolver = BacktrackSolver.withLp(
         problem,
         LpSolveContext.forProblem(problem, numericalLp, tuning = lpTuning.engine),
         pools?.nativeProjection,
         backtrackTuning,
         lpTuning,
         clauseEliminator = PresolveClauseEliminator,
-        realArithmetic = ::TranscendentalArithmetic,
+        realArithmetic = realArithmetic,
     ).apply {
         sharedPropagationIndexes = pools?.propagationIndexes
     }

@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.localsearch.LocalSearchPreparation
@@ -22,6 +23,7 @@ internal class WeightedClauseWorkers(
     private val scenario: PortfolioScenario,
     private val hasCompletePeers: Boolean,
     private val cancellation: ExecutionControl,
+    private val realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::ExactRationalArithmetic,
     completePools: (WeightedClauseRelaxation) -> SharedPools?,
 ) {
     val objective = WeightedClauseObjective(source)
@@ -48,7 +50,7 @@ internal class WeightedClauseWorkers(
         onEvent: ((String, SearchEvent) -> Unit)?,
     ): PortfolioWorker {
         fun site(problem: BakedProblem, pools: SharedPools?) =
-            WorkerSite(problem, index, armId, seed, onEvent = onEvent, pools = pools)
+            WorkerSite(problem, index, armId, seed, onEvent = onEvent, pools = pools, realArithmetic = realArithmetic)
         if (config is LocalSearchWorkerConfig && config.recipe.feasibleDescent != FeasibleDescent.RatchetAsConstraint) {
             val occurrences = scorer ?: return cancelled(config, armId)
             val share = scenario.engine != EngineMix.LOCAL_SEARCH && hasCompletePeers

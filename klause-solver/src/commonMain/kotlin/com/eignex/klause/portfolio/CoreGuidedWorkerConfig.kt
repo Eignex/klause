@@ -1,6 +1,5 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.BacktrackTuning
@@ -91,7 +90,7 @@ internal data class CoreGuidedWorkerConfig(
                 LpBacktrackRelaxationProvider(
                     LpSolveContext.forProblem(problem, numericalLp, tuning = lpTuning.engine),
                     lpTuning,
-                    ::TranscendentalArithmetic,
+                    site.realArithmetic,
                 ),
                 maximumWork,
                 maximumMillis,

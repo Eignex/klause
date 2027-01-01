@@ -10,9 +10,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
-import com.eignex.klause.lp.IntervalBounds
-import com.eignex.klause.lp.propagateRow
-import com.eignex.klause.lp.rowRefuted
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
@@ -25,7 +22,10 @@ import com.eignex.klause.util.numeric.termDown
 import com.eignex.klause.util.numeric.termUp
 import com.eignex.klause.util.numeric.unroundedDown
 import com.eignex.klause.util.numeric.unroundedUp
+import com.eignex.klause.util.rows.IntervalBounds
 import com.eignex.klause.util.rows.RowActivityEnd
+import com.eignex.klause.util.rows.propagateRow
+import com.eignex.klause.util.rows.rowRefuted
 import com.eignex.klause.util.work.PollStride
 import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayDeque

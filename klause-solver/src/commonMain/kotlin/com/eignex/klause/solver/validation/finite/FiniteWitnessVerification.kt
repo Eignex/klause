@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.validation.finite
 
-import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Assumptions
@@ -24,13 +24,17 @@ internal fun finiteWitnessVerifier(
     cancellation: ExecutionControl = ExecutionControl.Never,
     toleranceCheck: ((Sample) -> Boolean)? = null,
     assumptions: Assumptions = Assumptions.None,
+    realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::ExactRationalArithmetic,
 ): CandidateVerifier<Sample, Double?> {
     val points = FinitePointCheck(problem)
     return CandidateVerifier { candidate ->
-        verifyFiniteWitness(problem, objective, assumptions, cancellation, toleranceCheck, points, candidate)
+        verifyFiniteWitness(
+            problem, objective, assumptions, cancellation, toleranceCheck, points, realArithmetic, candidate,
+        )
     }
 }
 
+@Suppress("LongParameterList")
 private fun verifyFiniteWitness(
     problem: BakedProblem,
     objective: LinearObjective?,
@@ -38,6 +42,7 @@ private fun verifyFiniteWitness(
     cancellation: ExecutionControl,
     toleranceCheck: ((Sample) -> Boolean)?,
     points: FinitePointCheck,
+    realArithmetic: (ExecutionControl) -> ExactRationalArithmetic,
     candidate: Candidate<Sample, Double?>,
 ): Verification<Sample, Double?> {
     val sample = candidate.assignment
@@ -57,7 +62,8 @@ private fun verifyFiniteWitness(
     ) {
         return Verification.Rejected("assignment does not cover finite real coordinates")
     }
-    checkSourceObligations(problem, sample, assumptions, cancellation, toleranceCheck, points)?.let { return it }
+    checkSourceObligations(problem, sample, assumptions, cancellation, toleranceCheck, points, realArithmetic)
+        ?.let { return it }
     if (claimed != null && !claimed.isFinite()) {
         return Verification.Rejected("non-finite objective $claimed")
     }
@@ -74,6 +80,7 @@ private fun verifyFiniteWitness(
     }
 }
 
+@Suppress("LongParameterList")
 private fun checkSourceObligations(
     problem: BakedProblem,
     sample: Sample,
@@ -81,6 +88,7 @@ private fun checkSourceObligations(
     cancellation: ExecutionControl,
     toleranceCheck: ((Sample) -> Boolean)?,
     points: FinitePointCheck,
+    realArithmetic: (ExecutionControl) -> ExactRationalArithmetic,
 ): Verification<Nothing, Nothing>? {
     points.check(Candidate(sample, Unit), cancellation, assumptions).refusal()?.let { return it }
     if (problem.numRealVars > 0 && toleranceCheck != null) {
@@ -88,7 +96,7 @@ private fun checkSourceObligations(
         if (cancellation()) return Verification.Indeterminate("source tolerance check cancelled")
         if (!admitted) return Verification.Rejected("source tolerance check refutes the assignment")
     } else {
-        verifyRealCoordinates(problem, sample, realArithmetic = ::TranscendentalArithmetic).refusal()?.let { return it }
+        verifyRealCoordinates(problem, sample, realArithmetic = realArithmetic).refusal()?.let { return it }
     }
     return null
 }

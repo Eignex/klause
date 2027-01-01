@@ -5,6 +5,7 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Publication
+import com.eignex.klause.solver.pipeline.polynomial.algebraic
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.numbers.BigFraction

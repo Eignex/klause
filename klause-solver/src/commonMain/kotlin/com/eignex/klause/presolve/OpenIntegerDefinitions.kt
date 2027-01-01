@@ -8,10 +8,10 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lowering.powerBounds
 import com.eignex.klause.lowering.productBounds
-import com.eignex.klause.lp.IntervalBounds
 import com.eignex.klause.lp.OpenIntBounds
-import com.eignex.klause.lp.propagateRow
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.rows.IntervalBounds
+import com.eignex.klause.util.rows.propagateRow
 import com.eignex.klause.util.work.ScanMeter
 import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayDeque

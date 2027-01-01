@@ -89,6 +89,15 @@ class PreparedFactorProjections @InternalKlauseApi constructor(
     fun <D : Any> roleDescriptor(key: ProjectionRoleKey<D>, factorId: Int): D? =
         roleTables[key]?.get(factorId) as D?
 
+    @InternalKlauseApi
+    val hasKeyedRoleRequirements: Boolean
+        get() = keyedRoleTables.any { (key, tables) ->
+            val binding = providers.keyedRoles[key]
+            binding?.hasRequirements != null && tables.values.any { table ->
+                !table.all { !binding.hasRequirementsValue(it) }
+            }
+        }
+
     @Suppress("UNCHECKED_CAST")
     @InternalKlauseApi
     fun <K : Any, D : Any> keyedRoleTables(

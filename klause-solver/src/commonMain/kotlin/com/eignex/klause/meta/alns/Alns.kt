@@ -1,5 +1,6 @@
 package com.eignex.klause.meta.alns
 
+import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRelaxationConfig
 import com.eignex.klause.backtrack.BacktrackSolver
@@ -104,6 +105,7 @@ internal class Alns(
     private val connectedRepairRelaxation: BacktrackRelaxationConfig? = null,
     private val weighted: WeightedAlns? = null,
     private val scored: ScoredAlns? = null,
+    private val realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::ExactRationalArithmetic,
 ) : ResumableOptimizer<LocalSearchParams>, ResumableSolver<LocalSearchParams> {
 
     init {
@@ -189,7 +191,9 @@ internal class Alns(
         // A caller-supplied starting point is outside every engine, so it is the one seed checked against the source.
         private fun accepts(sample: Sample, current: Sample?, cancellation: ExecutionControl): Boolean {
             // The candidate claims no value, so the check reads no objective.
-            val checked = finiteWitnessVerifier(problem, null, cancellation, toleranceCheck, assumptions)
+            val checked = finiteWitnessVerifier(
+                problem, null, cancellation, toleranceCheck, assumptions, realArithmetic = realArithmetic,
+            )
                 .verify(Candidate(sample, null))
             return checked is Verification.Accepted && !cancellation() && improves(sample, current, cancellation)
         }
