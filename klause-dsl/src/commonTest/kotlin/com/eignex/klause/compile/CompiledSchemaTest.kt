@@ -2,6 +2,10 @@ package com.eignex.klause.compile
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.ir.QuadraticObjectiveTerm
+import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
@@ -14,6 +18,7 @@ import com.eignex.klause.schema.NominalHandle
 import com.eignex.klause.solution.Sample
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class CompiledSchemaTest {
@@ -76,5 +81,41 @@ class CompiledSchemaTest {
 
         assertNull(compiled.sourceRealId(FloatHandle("bucket", 0.0, 1.0)))
         assertEquals(SourceRealId(0), compiled.sourceRealId(FloatHandle("real", 0.0, 1.0)))
+    }
+
+    @Test
+    fun `copied and negated helpers should preserve integers beyond binary64 precision`() {
+        val compiled = CompiledSchema(
+            Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray()),
+            emptyMap(), mapOf("x" to 0), emptyMap(), emptyMap(),
+        )
+        val helper = compiled.minimize(IntHandle("x", 0, 2))
+
+        val copied = helper.copy(intCoefficients = longArrayOf(-9007199254740993L, 0), constant = -Long.MAX_VALUE)
+            .negated().copy()
+
+        assertEquals(
+            QuadraticObjectiveSpec(
+                listOf(QuadraticObjectiveTerm(SemanticRational.ofLong(9007199254740993L),
+                    QuadraticVariable.Int(SourceIntId(0)))),
+                SemanticRational.ofLong(Long.MAX_VALUE),
+            ),
+            compiled.sourceObjective(copied),
+        )
+    }
+
+    @Test
+    fun `a copied helper can pad its weights but cannot name a new source variable`() {
+        val compiled = CompiledSchema(
+            Problem(1, 0, emptyArray(), emptyArray()),
+            mapOf("b" to 0), emptyMap(), emptyMap(), emptyMap(),
+        )
+        val helper = compiled.minimize(BoolHandle("b"))
+
+        assertFailsWith<IllegalArgumentException> {
+            compiled.sourceObjective(helper.copy(boolWeights = longArrayOf(1, 2)))
+        }
+        assertEquals(compiled.sourceObjective(helper),
+            compiled.sourceObjective(helper.copy(boolWeights = longArrayOf(1, 0))))
     }
 }

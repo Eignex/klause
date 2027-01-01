@@ -23,10 +23,13 @@ import com.eignex.klause.schema.OptIntHandle
 import com.eignex.klause.schema.OptNominalHandle
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.affineObjectiveOrNull
 import com.eignex.klause.solver.objective.maximizeBool
 import com.eignex.klause.solver.objective.maximizeInt
 import com.eignex.klause.solver.objective.minimizeBool
 import com.eignex.klause.solver.objective.minimizeInt
+import com.eignex.klause.solver.objective.toLinearObjective
+import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 
 /**
  * Result of compiling a [com.eignex.klause.schema.VariableSchema] to a solver-side `Problem`,
@@ -40,20 +43,18 @@ class CompiledSchema internal constructor(
     intVarIdByName: Map<String, Int>,
     nominalIndicators: Map<String, Map<String, Int>>,
     floatDecoders: Map<String, FloatSpec>,
-    internal val setLayouts: Map<String, SetLayout> = emptyMap(),
+    setLayouts: Map<String, SetLayout> = emptyMap(),
     // Universe-index order per nominal-set var.
     setNominalLabels: Map<String, List<String>> = emptyMap(),
     realVarIdByName: Map<String, Int> = emptyMap(),
     floatRepresentations: Map<String, FloatRepresentation> = emptyMap(),
-    sourceBinding: CompiledSourceBinding? = null,
 ) {
-    @InternalKlauseApi
-    val sourceBinding = sourceBinding ?: CompiledSourceBinding(problem, intVarIdByName, realVarIdByName,
-        representations = floatRepresentations)
-
     /** Original source declarations and relations. */
-    val problem: Problem get() = sourceBinding.originalProblem
+    val problem: Problem = problem
 
+    private val objectiveOwner = Any()
+    private val realIds = realVarIdByName.toMap()
+    private val declaredRepresentations = floatRepresentations.toMap()
     private val booleanIds: Map<String, Int> = boolVarIdByName.toMap()
 
     /** Boolean variable id by schema name (a defensive copy). */
@@ -74,13 +75,14 @@ class CompiledSchema internal constructor(
     /** Per-float declarations by schema name (a defensive copy). */
     val floatDecoders: Map<String, FloatSpec> get() = floatSpecs.toMap()
 
+    private val setLayouts = setLayouts.toMap()
     private val setLabels: Map<String, List<String>> = setNominalLabels.mapValues { it.value.toList() }
 
     /** Label order of each nominal-set variable (a defensive copy). */
     val setNominalLabels: Map<String, List<String>> get() = setLabels.mapValues { it.value.toList() }
 
     /** Per-component float representation by source name (a defensive copy). */
-    val floatRepresentations: Map<String, FloatRepresentation> get() = sourceBinding.floatRepresentations()
+    val floatRepresentations: Map<String, FloatRepresentation> get() = declaredRepresentations.toMap()
 
     /** Source Boolean location for a compiled schema handle. */
     fun sourceId(handle: BoolHandle): SourceBoolId = SourceBoolId(
@@ -93,7 +95,7 @@ class CompiledSchema internal constructor(
     )
 
     /** Original real location. */
-    fun sourceRealId(handle: FloatHandle): SourceRealId? = sourceBinding.realNames[handle.name]?.let(::SourceRealId)
+    fun sourceRealId(handle: FloatHandle): SourceRealId? = realIds[handle.name]?.let(::SourceRealId)
 
     /** General-purpose branching params, [BacktrackPresets.conflictDriven]. */
     fun backtrackParams(): BacktrackParams = BacktrackPresets.conflictDriven()
@@ -102,11 +104,39 @@ class CompiledSchema internal constructor(
      * Resolve a helper's exact original-coordinate objective for source execution or evidence capture.
      * An unbound objective uses original source coordinates; a helper from another compilation rejects.
      */
-    fun sourceObjective(objective: LinearObjective): QuadraticObjectiveSpec = sourceBinding.originalObjective(objective)
+    fun sourceObjective(objective: LinearObjective): QuadraticObjectiveSpec {
+        val owner = objective.sourceOwner
+        if (owner != null) {
+            require(owner === objectiveOwner) { "objective belongs to a different compiled source" }
+        } else {
+            require(objective.boolWeightValues.size <= problem.numBoolVars &&
+                objective.intCoefficientValues.size <= problem.numIntVars &&
+                objective.realCoefficientValues.size <= problem.numRealVars) {
+                "unbound objective does not use original source coordinates"
+            }
+        }
+        return objective.toQuadraticObjectiveSpec()
+    }
+
+    @InternalKlauseApi
+    fun openObjective(objective: LinearObjective): LinearObjective? {
+        val original = sourceObjective(objective)
+        if (objective.sourceOwner == null) return objective
+        return with(problem) { original.affineObjectiveOrNull(numBoolVars, numIntVars, numRealVars) }
+            ?.toLinearObjective()
+    }
+
+    private fun paired(objective: LinearObjective): LinearObjective = objective.paired(objectiveOwner, problem)
+
+    private fun requireFrame(sample: Sample) {
+        require(sample.coordinateFrame == null || sample.coordinateFrame === problem) {
+            "assignment belongs to a different compiled coordinate frame"
+        }
+    }
 
     /** Decode [handle]'s Boolean value from [sample]. */
     fun decode(handle: BoolHandle, sample: Sample): Boolean {
-        sourceBinding.isOriginal(sample)
+        requireFrame(sample)
         return sample.boolValue(idOf(handle))
     }
 
@@ -117,11 +147,11 @@ class CompiledSchema internal constructor(
         integerIds[handle.name] ?: error("No integer variable named '${handle.name}'")
 
     private fun idOf(handle: FloatHandle): Int =
-        sourceBinding.realNames[handle.name] ?: error("No float variable named '${handle.name}'")
+        realIds[handle.name] ?: error("No float variable named '${handle.name}'")
 
     /** Decode [handle]'s label from [sample]. */
     fun decode(handle: NominalHandle, sample: Sample): String {
-        sourceBinding.isOriginal(sample)
+        requireFrame(sample)
         val map = nominalIds[handle.name]
             ?: error("No nominal variable named '${handle.name}'")
         return map.entries.firstOrNull { sample.boolValue(it.value) }?.key
@@ -130,7 +160,7 @@ class CompiledSchema internal constructor(
 
     /** Decode [handle]'s integer value from [sample]. */
     fun decode(handle: IntHandle, sample: Sample): Long {
-        sourceBinding.isOriginal(sample)
+        requireFrame(sample)
         return sample.intValue(idOf(handle))
     }
 
@@ -160,50 +190,50 @@ class CompiledSchema internal constructor(
 
     /** Decode [handle]'s selected universe elements from [sample]. */
     fun decode(handle: IntSetHandle, sample: Sample): Set<Int> {
-        sourceBinding.isOriginal(sample)
+        requireFrame(sample)
         val layout = setLayouts[handle.name]
             ?: error("No set variable named '${handle.name}'")
         if (handle.name in setLabels) {
             error("set '${handle.name}' is a nominal-set var; use `decode(NominalSetHandle, ...)` instead")
         }
-        val out = LinkedHashSet<Int>()
-        for (i in 0 until layout.size) {
-            if (sample.boolValue(layout.indicatorBoolIds[i])) out.add(layout.universe[i])
-        }
-        return out
+        return layout.selected(sample) { layout.universe[it] }
     }
 
     /** Decode [handle]'s selected labels from [sample]. */
     fun decode(handle: NominalSetHandle, sample: Sample): Set<String> {
-        sourceBinding.isOriginal(sample)
+        requireFrame(sample)
         val layout = setLayouts[handle.name]
             ?: error("No nominal-set variable named '${handle.name}'")
         val labels = setLabels[handle.name]
             ?: error("set '${handle.name}' is not a nominal-set var; use `decode(IntSetHandle, ...)` instead")
-        val out = LinkedHashSet<String>()
-        for (i in 0 until layout.size) {
-            if (sample.boolValue(layout.indicatorBoolIds[i])) out.add(labels[i])
+        return layout.selected(sample) { labels[it] }
+    }
+
+    private inline fun <T> SetLayout.selected(sample: Sample, element: (Int) -> T): Set<T> {
+        val out = LinkedHashSet<T>()
+        for (i in indicatorBoolIds.indices) {
+            if (sample.boolValue(indicatorBoolIds[i])) out.add(element(i))
         }
         return out
     }
 
     /** Decode [handle] from the assignment's real coordinates. */
     fun decode(handle: FloatHandle, sample: Sample): Double {
-        sourceBinding.isOriginal(sample)
+        requireFrame(sample)
         return sample.approximateRealValue(idOf(handle))
     }
 
     /** A [LinearObjective] that minimises [handle], resolving its compiled variable id. */
-    fun minimize(handle: IntHandle): LinearObjective = sourceBinding.paired(problem.minimizeInt(idOf(handle)))
+    fun minimize(handle: IntHandle): LinearObjective = paired(problem.minimizeInt(idOf(handle)))
 
     /** A [LinearObjective] that maximises [handle]. */
-    fun maximize(handle: IntHandle): LinearObjective = sourceBinding.paired(problem.maximizeInt(idOf(handle)))
+    fun maximize(handle: IntHandle): LinearObjective = paired(problem.maximizeInt(idOf(handle)))
 
     /** A [LinearObjective] that minimises [handle]. */
-    fun minimize(handle: BoolHandle): LinearObjective = sourceBinding.paired(problem.minimizeBool(idOf(handle)))
+    fun minimize(handle: BoolHandle): LinearObjective = paired(problem.minimizeBool(idOf(handle)))
 
     /** A [LinearObjective] that maximises [handle]. */
-    fun maximize(handle: BoolHandle): LinearObjective = sourceBinding.paired(problem.maximizeBool(idOf(handle)))
+    fun maximize(handle: BoolHandle): LinearObjective = paired(problem.maximizeBool(idOf(handle)))
 
     /** A [LinearObjective] that minimises [handle]. */
     fun minimize(handle: FloatHandle): LinearObjective = realObjective(idOf(handle), maximize = false)
@@ -215,6 +245,6 @@ class CompiledSchema internal constructor(
     private fun realObjective(realId: Int, maximize: Boolean): LinearObjective {
         val coeffs = DoubleArray(problem.numRealVars)
         coeffs[realId] = if (maximize) -1.0 else 1.0
-        return sourceBinding.paired(LinearObjective(realCoefficients = coeffs))
+        return paired(LinearObjective(realCoefficients = coeffs))
     }
 }

@@ -22,6 +22,7 @@ import com.eignex.util.numbers.toLongExact
  * Boolean terms denote true source coordinates. Objective direction belongs to the invocation.
  */
 fun LinearObjective.toQuadraticObjectiveSpec(): QuadraticObjectiveSpec {
+    sourcePairing?.let { return it.original(this) }
     val terms = buildList {
         boolWeightValues.forEachIndexed { id, weight ->
             if (weight != 0L) add(QuadraticObjectiveTerm(
@@ -42,11 +43,7 @@ fun LinearObjective.toQuadraticObjectiveSpec(): QuadraticObjectiveSpec {
             ))
         }
     }
-    val native = QuadraticObjectiveSpec(terms, SemanticRational.ofLong(constant))
-    val pairing = sourcePairing ?: return native
-    val original = pairing.original(this)
-    require(original == native) { "private compiled objectives require CompiledSchema.sourceObjective" }
-    return original
+    return QuadraticObjectiveSpec(terms, SemanticRational.ofLong(constant))
 }
 
 /** Capture lowered affine coefficients without changing source namespaces or binary64 authority. */
