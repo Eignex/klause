@@ -36,7 +36,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.rows.ExactRationalInequality
 import com.eignex.util.linalg.SparseMatrix
 import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BigFraction
 import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.Path
@@ -240,7 +239,6 @@ internal object BasisTraceCapture {
         )
     }
 
-    // Integer columns are measured from their finite lower bound; real bounds keep their binary64 input.
     private fun exactSourceModel(source: Problem): ExactLpModel {
         val zero = ExactLpNumber.of(0L)
         val structural = List(source.numRealVars + source.numIntVars) { column ->
@@ -250,12 +248,13 @@ internal object BasisTraceCapture {
                 val bounds = ExactLpBounds(side(source.realLower[column]), side(source.realUpper[column]))
                 ExactLpColumn(bounds, integral = false, tag = column)
             } else {
-                val lower = source.intBounds.lowerAsBigInteger(integer)?.asFraction()
-                val origin = lower ?: BigFraction.ZERO
+                val lower = source.intBounds.lowerAsBigInteger(integer)
                 val upper = source.intBounds.upperAsBigInteger(integer)
-                    ?.let { ExactLpSide(ExactLpNumber.of(it.asFraction() - origin)) }
-                ExactLpColumn(ExactLpBounds(lower?.let { ExactLpSide(zero) }, upper), ExactLpNumber.of(origin),
-                    tag = column)
+                val bounds = ExactLpBounds(
+                    lower?.let { ExactLpSide(ExactLpNumber.of(it.asFraction())) },
+                    upper?.let { ExactLpSide(ExactLpNumber.of(it.asFraction())) },
+                )
+                ExactLpColumn(bounds, tag = column)
             }
         }
         val rows = ArrayList<ExactRationalInequality>()
@@ -273,11 +272,7 @@ internal object BasisTraceCapture {
                 if (!coefficient.isZero) matrix[column] += ExactLpEntry(index, ExactLpNumber.of(coefficient))
             }
         }
-        val rhs = rows.map { row ->
-            ExactLpNumber.of(row.columns.foldIndexed(row.rhs) { entry, bound, column ->
-                bound - row.coefficients[entry] * structural[column].origin.value
-            })
-        }
+        val rhs = rows.map { ExactLpNumber.of(it.rhs) }
         val slacks = rows.map { row ->
             ExactLpColumn(ExactLpBounds(ExactLpSide(zero)), integral = row.rhs.isInteger &&
                 row.coefficients.all { it.isInteger } && row.columns.all { structural[it].integral })
@@ -306,14 +301,12 @@ internal object BasisTraceCapture {
                 BasisColumnKind.BOOLEAN, BasisColumnKind.INTEGER -> relaxation.colVarId[column]
                 else -> -1
             }
-            val lower = model.loShiftD(column)
-            val upper = if (model.hasFiniteUpper(column)) lower + model.upperD(column) else null
             BasisColumnOrigin(
                 kind,
                 sourceId,
                 relaxation.colRealSign[column],
-                lower.toRawBits(),
-                upper?.toRawBits(),
+                if (model.hasFiniteLower(column)) model.lowerD(column).toRawBits() else null,
+                if (model.hasFiniteUpper(column)) model.upperD(column).toRawBits() else null,
                 model.costD(column).toRawBits(),
             )
         }
@@ -543,7 +536,8 @@ private fun rootStateHash(model: LpModel): String {
         putLong(model.costD(column).toRawBits())
         putLong(model.upperD(column).toRawBits())
         digest.update(if (model.hasFiniteUpper(column)) 1.toByte() else 0.toByte())
-        if (column < model.n) putLong(model.loShiftD(column).toRawBits())
+        putLong(model.lowerD(column).toRawBits())
+        digest.update(if (model.hasFiniteLower(column)) 1.toByte() else 0.toByte())
     }
     return digest.digest().joinToString("") { "%02x".format(it) }
 }

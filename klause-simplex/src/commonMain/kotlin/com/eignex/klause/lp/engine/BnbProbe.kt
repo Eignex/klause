@@ -2,7 +2,6 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
 
 @InternalKlauseApi
 data class LpProbeSide(
@@ -42,13 +41,8 @@ fun LpScopedSolver.probeColumn(
     fun probeSide(upper: Boolean, endpoint: Long): LpProbeSide? {
         if (!push(stop)) return null
         return try {
-            val origin = state.model.column(column).origin.value
-            val shifted = if (origin.isZero) {
-                ExactLpNumber.of(endpoint)
-            } else {
-                ExactLpNumber.of(BigFraction.ofLong(endpoint) - origin)
-            }
-            if (!assertBound(column, upper, ExactLpSide(shifted), nextWitness(), stop)) return null
+            val side = ExactLpSide(ExactLpNumber.of(endpoint))
+            if (!assertBound(column, upper, side, nextWitness(), stop)) return null
             if (state.conflict != null) return LpProbeSide(objective = null, infeasible = true, iterations = 0)
             val warm = warmBasis(state.model)
             val work = workAllowance() ?: return null

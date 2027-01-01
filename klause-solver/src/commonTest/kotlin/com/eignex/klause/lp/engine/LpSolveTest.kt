@@ -167,14 +167,11 @@ class LpSolveTest {
     @Test
     fun `native continuation should preserve constant objective bounds in minimized source units`() {
         val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
         val constant = BigFraction.ofLong(7L) * BigFraction.ofLong(3L).reciprocal()
         val external = BigFraction.ofLong(5L) * BigFraction.ofLong(4L).reciprocal()
         for (sense in Sense.entries) {
             val source = exactModel(
-                listOf(
-                    ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), origin = ExactLpNumber.of(7L)),
-                ),
+                listOf(exactColumn(7L, 8L)),
                 objective = ExactLpObjective(
                     listOf(zero), ExactLpNumber.of(constant), ExactLpNumber.of(2L), ExactLpNumber.of(external), sense,
                 ),
@@ -277,13 +274,12 @@ class LpSolveTest {
     }
 
     @Test
-    fun `exact objective units and source origins should survive certification`() {
+    fun `exact objective units and fractional bounds should survive certification`() {
         val third = BigFraction.of(BIG_ONE, bigIntOf(3))
         val model = exactModel(
             listOf(
                 ExactLpColumn(
                     ExactLpBounds(ExactLpSide(ExactLpNumber.of(third)), ExactLpSide(ExactLpNumber.of(2L))),
-                    origin = ExactLpNumber.of(10L),
                     integral = false,
                     tag = 17,
                 ),
@@ -300,7 +296,7 @@ class LpSolveTest {
         val result = solveAndCertify(assertNotNull(LpExactState(model).toWorkingModel()))
 
         assertEquals(LpVerdict.ATTAINED_OPTIMUM, result.verdict)
-        assertEquals(BigFraction.ofLong(10L) + third, assertNotNull(result.exactPrimal).single())
+        assertEquals(third, assertNotNull(result.exactPrimal).single())
         assertEquals(BigFraction.ofLong(7L) + third + third, result.lowerBound)
         assertNull(result.certificate)
         assertEquals(Sense.MAXIMIZE, assertNotNull(result.bound?.support).state.model.objective.sense)

@@ -181,7 +181,7 @@ class LpExactState private constructor(
     private val boundPredecessor: Any?
     private val changedBounds: IntArray
 
-    // Whether every right-hand side, cost, bound and origin projects to a finite double; null until checked.
+    // Whether every right-hand side, cost and bound projects to a finite double; null until checked.
     private var scalarsProjectable: Boolean? = null
 
     val assertions: List<LpBoundAssertion> get() = activeAssertions.toList()
@@ -699,7 +699,7 @@ class LpExactState private constructor(
         for (j in 0 until model.numVars) {
             val column = model.column(j)
             val old = previous.model.column(j)
-            if (column.origin != old.origin || column.tag != old.tag || column.integral != old.integral) return
+            if (column.tag != old.tag || column.integral != old.integral) return
         }
         deriveVectors(previous, (0 until model.numVars).filter {
             model.column(it).bounds != previous.model.column(it).bounds
@@ -785,7 +785,6 @@ class LpExactState private constructor(
             cost = layout.cost,
             upper = layout.upper,
             hasUpper = hasUpper,
-            loShift = layout.origins,
             objConstant = 0L,
             sense = model.objective.sense,
             tag = layout.tag,
@@ -805,7 +804,6 @@ class LpExactState private constructor(
                     projected.upper.toDoubleArray(),
                     hasUpper,
                     projected.constant,
-                    projected.origins.copyOf(),
                     lower = projected.lower.toDoubleArray(),
                     hasLower = hasLower,
                 )
@@ -821,7 +819,6 @@ class LpExactState private constructor(
                     upper = projected.upper,
                     hasUpper = projected.hasUpper,
                     objConstant = projected.constant,
-                    loShift = projected.origins,
                 )
             },
             exactState = this,
@@ -850,8 +847,7 @@ class LpExactState private constructor(
         val hasLower = BooleanArray(model.numVars)
         val uppers = DoubleArray(model.numVars)
         val hasUpper = BooleanArray(model.numVars)
-        val origins = DoubleArray(model.n)
-        val constant = projectScalars(meter, rhs, costs, lowers, hasLower, uppers, hasUpper, origins) ?: return null
+        val constant = projectScalars(meter, rhs, costs, lowers, hasLower, uppers, hasUpper) ?: return null
         val nonzero = LpProjectionNonzero(model)
         meter.poll()
         return LpVectorProjection(
@@ -862,7 +858,6 @@ class LpExactState private constructor(
             LpDoubleVector.fromOwned(uppers),
             LpBitVector.of(hasUpper),
             constant,
-            origins,
             LpProjectionLayout(model),
             nonzero,
         ).also {
@@ -890,7 +885,6 @@ class LpExactState private constructor(
         hasLower: BooleanArray? = null,
         uppers: DoubleArray? = null,
         hasUpper: BooleanArray? = null,
-        origins: DoubleArray? = null,
     ): Double? {
         for (i in 0 until model.m) {
             meter.poll()
@@ -914,11 +908,6 @@ class LpExactState private constructor(
                 if (upper.isNaN()) return null
                 if (uppers != null) uppers[j] = upper
                 if (hasUpper != null) hasUpper[j] = true
-            }
-            if (j < model.n) {
-                val origin = model.column(j).origin.project()
-                if (origin.isNaN()) return null
-                if (origins != null) origins[j] = origin
             }
         }
         val constant = model.objective.projectConstant() ?: return null
@@ -1119,7 +1108,6 @@ private class LpProjectionLayout(model: ExactLpModel) {
     val hasLower = BooleanArray(model.numVars)
     val upper = LongArray(model.numVars)
     val hasUpper = BooleanArray(model.numVars)
-    val origins = LongArray(model.n)
     val tag = IntArray(model.n) { model.column(it).tag }
     val rowGlobal = BooleanArray(model.m) { model.row(it).global }
     val rowStrict = BooleanArray(model.m) { model.row(it).strict }
@@ -1130,14 +1118,12 @@ private class LpProjectionLayout(model: ExactLpModel) {
 private class LpProjectionNonzero(
     val rhs: IntArray,
     val costs: IntArray,
-    val origins: IntArray,
     val lowerBounds: LpBitVector,
     val upperBounds: LpBitVector,
 ) {
     constructor(model: ExactLpModel) : this(
         (0 until model.m).filter { !model.rhs(it).value.isZero }.toIntArray(),
         (0 until model.numVars).filter { !model.objective.cost(it).value.isZero }.toIntArray(),
-        (0 until model.n).filter { !model.column(it).origin.value.isZero }.toIntArray(),
         LpBitVector.build(model.numVars) { model.column(it).bounds.lower?.number?.value?.isZero == false },
         LpBitVector.build(model.numVars) { model.column(it).bounds.upper?.number?.value?.isZero == false },
     )
@@ -1167,7 +1153,7 @@ private class LpProjectionNonzero(
             nextUpper = upperBounds.withSorted(columns, uppers, reserve)
         }
         if (nextLower === lowerBounds && nextUpper === upperBounds) return this
-        return LpProjectionNonzero(rhs, costs, origins, nextLower, nextUpper)
+        return LpProjectionNonzero(rhs, costs, nextLower, nextUpper)
     }
 
     fun withCosts(model: ExactLpModel, columns: IntArray, meter: LpProjectionMeter): LpProjectionNonzero {
@@ -1198,7 +1184,7 @@ private class LpProjectionNonzero(
                 next[position++] = costs[old++]
             }
         }
-        return LpProjectionNonzero(rhs, next, origins, lowerBounds, upperBounds)
+        return LpProjectionNonzero(rhs, next, lowerBounds, upperBounds)
     }
 }
 
@@ -1212,14 +1198,12 @@ private class LpVectorProjection(
     val upper: LpDoubleVector,
     val hasUpper: LpBitVector,
     val constant: Double,
-    val origins: DoubleArray,
     val layout: LpProjectionLayout,
     private val nonzero: LpProjectionNonzero,
 ) {
     fun lostNonzero(model: LpModel): Boolean {
         for (i in nonzero.rhs) if (model.rhsD(i) == 0.0) return true
         for (j in nonzero.costs) if (model.costD(j) == 0.0) return true
-        for (j in nonzero.origins) if (model.loShiftD(j) == 0.0) return true
         if (!nonzero.lowerBounds.forEachSetBit { j -> model.lowerD(j) != 0.0 }) return true
         if (!nonzero.upperBounds.forEachSetBit { j -> model.upperD(j) != 0.0 }) return true
         return false
@@ -1248,7 +1232,6 @@ private class LpVectorProjection(
             updated.upper,
             updated.hasUpper,
             constant,
-            origins,
             layout,
             nextNonzero,
         )
@@ -1338,7 +1321,7 @@ private class LpVectorProjection(
         }
         val nextConstant = model.objective.projectConstant() ?: return null
         meter.poll()
-        return LpVectorProjection(rhs, nextCost, lower, hasLower, upper, hasUpper, nextConstant, origins, layout,
+        return LpVectorProjection(rhs, nextCost, lower, hasLower, upper, hasUpper, nextConstant, layout,
             nonzero.withCosts(model, columns, meter))
     }
 }

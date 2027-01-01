@@ -203,7 +203,6 @@ private fun integralObjectiveAfterRow(
         if (!source.column(column).integral ||
             ExactLpNumber.of(meter.multiply(cost, scale.reciprocal())).exactLong() == null
         ) return false
-        constant = meter.add(constant, meter.multiply(cost, model.exactShift(column)).negated())
     }
     constant = meter.add(meter.multiply(constant, scale.reciprocal()), source.objective.externalConstant.value)
     return ExactLpNumber.of(constant).exactLong() != null

@@ -544,7 +544,7 @@ class ComponentLpSolver(
             recessionDirection ?: DoubleArray(model.n).also { recessionDirection = it }
         for (j in isolated) {
             val c = model.costD(j)
-            val shifted = if (numericalDeductions || model.exactState == null) {
+            val value = if (numericalDeductions || model.exactState == null) {
                 val lower = if (model.hasFiniteLower(j)) model.lowerD(j) else Double.NEGATIVE_INFINITY
                 val upper = if (model.hasFiniteUpper(j)) model.upperD(j) else Double.POSITIVE_INFINITY
                 when {
@@ -555,7 +555,7 @@ class ComponentLpSolver(
                             val ray = if (numericalDeductions) isolatedRay() else liftedRay()
                             ray[j] = if (c < 0.0) 1.0 else -1.0
                         }
-                        (-model.loShiftD(j)).coerceIn(lower, upper)
+                        0.0.coerceIn(lower, upper)
                     }
                 }
             } else {
@@ -567,12 +567,12 @@ class ComponentLpSolver(
             status[j] = when {
                 model.fixed(j) -> VarStatus.FIXED
                 c < 0.0 && model.hasFiniteUpper(j) -> VarStatus.AT_UPPER
-                model.hasFiniteLower(j) && shifted == model.lowerD(j) -> VarStatus.AT_LOWER
-                model.hasFiniteUpper(j) && shifted == model.upperD(j) -> VarStatus.AT_UPPER
+                model.hasFiniteLower(j) && value == model.lowerD(j) -> VarStatus.AT_LOWER
+                model.hasFiniteUpper(j) && value == model.upperD(j) -> VarStatus.AT_UPPER
                 else -> VarStatus.FREE
             }
-            primal[j] = shifted + model.loShiftD(j)
-            objective += c * shifted
+            primal[j] = value
+            objective += c * value
         }
         for (k in solveOrder) {
             val part = parts[k]

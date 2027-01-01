@@ -391,8 +391,8 @@ class LpBoundTrail(initial: LpExactState) {
         if (!source.integral) return true
         val lower = source.bounds.lower ?: return true
         val upper = source.bounds.upper ?: return true
-        val lo = lower.number.value + source.origin.value
-        val hi = upper.number.value + source.origin.value
+        val lo = lower.number.value
+        val hi = upper.number.value
         var minimum = lo.ceilInteger()
         var maximum = hi.floorInteger()
         if (lower.strict && lo.isInteger) minimum += BIG_ONE

@@ -172,7 +172,7 @@ class LpExactStateProjectionTest {
             listOf(listOf(ExactLpEntry(0, third))),
             listOf(third),
             listOf(
-                ExactLpColumn(ExactLpBounds(upper = ExactLpSide(third, strict = true)), third, false, 42),
+                ExactLpColumn(ExactLpBounds(upper = ExactLpSide(third, strict = true)), integral = false, tag = 42),
                 exactColumn(0L, 0L),
             ),
             listOf(ExactLpRow(false, true, premises)),
@@ -188,7 +188,6 @@ class LpExactStateProjectionTest {
         assertNotNull(state.conflict)
         assertEquals(1.0 / 3.0, working.costD(0))
         assertEquals(1.0 / 3.0, working.rhsD(0))
-        assertEquals(1.0 / 3.0, working.loShiftD(0))
         assertEquals(0L, working.cost[0])
         assertEquals(0L, working.rhs[0])
         assertEquals(0L, working.csc.colVal[0])
@@ -216,7 +215,6 @@ class LpExactStateProjectionTest {
 
         assertFalse(state.sameMatrix(LpExactState(ieee)))
         assertFalse(state.sameMatrix(LpExactState(model.copy(rows = listOf(ExactLpRow(global = false))))))
-        assertTrue(state.sameMatrix(LpExactState(model.recentered(listOf(one)))))
         assertTrue(state.sameMatrix(LpExactState(model.copy(objective = ExactLpObjective(listOf(one, one))))))
     }
 

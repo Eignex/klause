@@ -252,9 +252,7 @@ private fun projectRowBound(
             (contribution == residual && (!strict || previous.strict))
         ) return null
     }
-    val normalized = meter.read(residual * meter.read(term.coefficient.reciprocal()))
-    val origin = meter.read(state.model.column(term.column).origin.value)
-    val value = meter.read(normalized + origin)
+    val value = meter.read(residual * meter.read(term.coefficient.reciprocal()))
     meter.reserve(96L)
     return LpRowBound(state, row, term.column, upper, value, strict, minimum, terms,
         companionRow = companionRow, definingRows = definingRows)

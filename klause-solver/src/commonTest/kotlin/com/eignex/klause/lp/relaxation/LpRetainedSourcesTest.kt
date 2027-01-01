@@ -194,7 +194,7 @@ class LpRetainedSourcesTest {
     }
 
     @Test
-    fun `retained template imports should preserve wide exact origins and open sides`() {
+    fun `retained template imports should preserve wide exact bounds and open sides`() {
         val modes = listOf(false to false, true to false, true to true)
         for ((templates, metadata) in modes) {
             for (open in listOf(false, true)) {
@@ -220,7 +220,6 @@ class LpRetainedSourcesTest {
                         BigFraction.ofLong(origin),
                         assertNotNull(owner.state.model.column(0).bounds.lower).number.value,
                     )
-                    assertEquals(BigFraction.ZERO, owner.state.model.column(0).origin.value)
                     assertEquals(open, owner.state.model.column(1).bounds.upper == null)
                     if (templates) assertSame(assertNotNull(consumer.preparationTemplates).bounds.getValue(0).column,
                         owner.state.model.column(0))
@@ -300,7 +299,7 @@ class LpRetainedSourcesTest {
     }
 
     @Test
-    fun `live integer bounds should preserve exact origins and earlier snapshots through nested pops`() {
+    fun `live integer bounds should preserve exact endpoints and earlier snapshots through nested pops`() {
         for (origin in listOf(5L, Long.MIN_VALUE + 1L, Long.MAX_VALUE - 5L)) {
             val problem = Problem(0, 1, arrayOf(IntDomain(origin, origin + 4L)), emptyArray())
             val session = PropagationSession(problem)
@@ -527,7 +526,6 @@ class LpRetainedSourcesTest {
             val relaxation = sources.relaxation(owner.state, domains)
             val column = relaxation.intColOf[0]
             assertEquals(2, owner.state.model.n)
-            assertEquals(BigFraction.ZERO, owner.state.model.column(column).origin.value)
             assertEquals(BigFraction.ONE, owner.state.model.objective.cost(column).value)
             assertEquals(null, owner.state.model.objective.cost(column).ieeeBits)
             assertTrue(owner.state.model.entries(column).all { it.number.ieeeBits != null })

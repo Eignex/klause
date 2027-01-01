@@ -372,13 +372,7 @@ private class IntegerTableauInput(
             for (column in 0 until model.n) {
                 if (!integers.integralColumn(column) || model.colContinuous[column]) return null
                 val lower = integers.lower(column) ?: return null
-                val origin = integers.origin(column) ?: return null
-                val shiftedOrigin = Int128().also {
-                    it.addLong(lower)
-                    it.addLong(origin)
-                }
-                if (!shiftedOrigin.fitsLong()) return null
-                origins[column] = shiftedOrigin.toLong()
+                origins[column] = lower
                 if (!integers.forEachCoefficient(column) { row, coefficient ->
                         product.clear()
                         product.addProduct(coefficient, lower)
@@ -681,9 +675,6 @@ fun mixedIntegerTableauCuts(
         basis.status.size != model.numVars || basis.basicVars.any { it !in 0 until model.numVars }
     ) {
         return MixedTableauCuts.EMPTY
-    }
-    for (j in 0 until n) {
-        if (model.loShiftD(j) != 0.0) return MixedTableauCuts.EMPTY
     }
     val exactModel = if (!numericalMode) model.exactState?.model else null
     if (!numericalMode && exactModel == null) return MixedTableauCuts.EMPTY

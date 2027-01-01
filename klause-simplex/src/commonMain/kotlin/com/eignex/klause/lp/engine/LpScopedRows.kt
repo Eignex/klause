@@ -185,7 +185,7 @@ class LpScopedRow(
 
     fun withId(id: Long): LpScopedRow = LpScopedRow(id, terms, rhs, logical, metadata, cost)
 
-    fun validFor(structuralColumns: Int): Boolean = id >= 0L && logical.origin.value.isZero &&
+    fun validFor(structuralColumns: Int): Boolean = id >= 0L &&
         terms.validColumns(structuralColumns) &&
         (!metadata.strict || logical.bounds.lower?.number?.value?.isZero == true)
 

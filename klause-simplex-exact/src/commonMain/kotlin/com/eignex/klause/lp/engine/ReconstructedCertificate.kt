@@ -79,12 +79,7 @@ private class ReconstructionVerifier(
                 else meter.fraction(logical)
             }
         }
-        val sourcePrimal = List(a.n) {
-            if (a.origins[it].isZero) {
-                meter.step()
-                coordinates[it]
-            } else meter.fraction(plus(x[it], from(a.origins[it])))
-        }
+        val sourcePrimal = if (compact) coordinates else coordinates.take(a.n)
         return ReconstructedPoint(a.witness(sourcePrimal, meter.fraction(sourceObjective)), coordinates)
     }
 
@@ -485,9 +480,7 @@ private fun reconstructCandidates(
         )
         run = current
         meter.storage((primalSize.toLong() + dualSize + raySize) * 24L)
-        val x = primal?.let { values ->
-            values(meter).mapIndexed { j, value -> meter.fraction(value - authority.origins[j]) }
-        }
+        val x = primal?.invoke(meter)
         fun checkPoint() {
             if (x == null) return
             current.point(x)
@@ -748,9 +741,7 @@ private inline fun verifyRationalCertificate(
         run = current
         meter.storage(((sourcePrimal?.size ?: 0).toLong() + (duals?.size ?: 0) + (ray?.size ?: 0)) * 24L)
         sourcePrimal?.let { values ->
-            current.point(
-                values.mapIndexed { j, value -> meter.fraction(meter.fraction(value) - authority.origins[j]) },
-            )
+            current.point(values.map { meter.fraction(it) })
         }
         duals?.let { current.dual(it.map { value -> meter.fraction(value) }, ray = false) }
         if (ray != null && current.point == null) {

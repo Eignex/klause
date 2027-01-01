@@ -5,8 +5,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.numbers.addExact
-import com.eignex.util.numbers.mulExact
 
 // The rows a breadth-first walk of the column/row graph reaches from the seed columns before the row cap, plus every
 // structural column they touch. Only whole rows are dropped, so the sub-model is a relaxation: any bound proved on it
@@ -174,12 +172,6 @@ fun LpModel.restrictTo(
     val rowIdx = restrictedRows(csc.colPtr, csc.rowIdx, takenCols, rowMap, colPtr) { from, to ->
         colVal[to] = csc.colVal[from]
     }
-    var subObjConstant = 0L
-    if (copyCosts) {
-        for (c in 0 until subN) {
-            subObjConstant = addExact(subObjConstant, mulExact(cost[taken[c]], loShift[taken[c]]))
-        }
-    }
     val dv = doubleView?.let { view ->
         // The double view carries its own sparsity (real rows contribute entries the Long core lacks),
         // so it is restricted by its own pattern, not the Long side's layout.
@@ -188,15 +180,13 @@ fun LpModel.restrictTo(
         val dRowIdx = restrictedRows(view.colPtr, view.rowIdx, takenCols, rowMap, dColPtr) { from, to ->
             dColVal[to] = view.colVal[from]
         }
-        var dObjConstant = 0.0
-        if (copyCosts) for (c in 0 until subN) dObjConstant += view.cost[taken[c]] * view.loShift[taken[c]]
         LpDoubleView(
             colPtr = dColPtr, rowIdx = dRowIdx, colVal = dColVal,
             rhs = DoubleArray(subM) { view.rhs[orderedRows[it]] },
             cost = DoubleArray(subVars) { if (copyCosts) view.cost[taken[it]] else 0.0 },
             upper = DoubleArray(subVars) { view.upper[taken[it]] },
             hasUpper = BooleanArray(subVars) { view.hasUpper[taken[it]] },
-            objConstant = dObjConstant, loShift = DoubleArray(subN) { view.loShift[taken[it]] },
+            objConstant = 0.0,
             inexactCoefficients = view.inexactCoefficients,
             shifts = restrictedShifts(view.shifts, orderedRows, takenCols, n),
             lower = DoubleArray(subVars) { view.lower[taken[it]] },
@@ -210,14 +200,13 @@ fun LpModel.restrictTo(
         cost = LongArray(subVars) { if (copyCosts) cost[taken[it]] else 0L },
         upper = LongArray(subVars) { upper[taken[it]] },
         hasUpper = BooleanArray(subVars) { hasUpper[taken[it]] },
-        loShift = LongArray(subN) { loShift[taken[it]] }, objConstant = subObjConstant, sense = sense,
+        objConstant = 0L, sense = sense,
         tag = IntArray(subN) { tag[taken[it]] },
         lower = LongArray(subVars) { lower[taken[it]] },
         hasLower = BooleanArray(subVars) { hasLower[taken[it]] },
         rowGlobal = BooleanArray(subM) { rowGlobal[orderedRows[it]] },
         rowStrict = BooleanArray(subM) { rowStrict[orderedRows[it]] },
         rowPremises = Array(subM) { rowPremises[orderedRows[it]] },
-        flippedRhs = LongArray(subM) { flippedRhs[orderedRows[it]] },
         colContinuous = BooleanArray(subN) { colContinuous[taken[it]] }, doubleView = dv,
     )
     // Hand a borrowed buffer back in the state it arrived in.
@@ -330,9 +319,8 @@ fun LpNeighborhood.rebindExact(
         val old = previous.model.column(local)
         val declared = previous.baseModel.column(local)
         val cost = source.objective.cost(original)
-        if (column.origin != old.origin) return null
         if (column != old || cost != previous.model.objective.cost(local)) changed = true
-        if (column.origin != declared.origin || column.integral != declared.integral || column.tag != declared.tag ||
+        if (column.integral != declared.integral || column.tag != declared.tag ||
             cost != previous.baseModel.objective.cost(local)
         ) boundsOnly = false
     }
@@ -358,7 +346,7 @@ fun LpNeighborhood.rebindExact(
         rows.size - 1L,
     )
     val columns = List(model.numVars) { source.column(parentColumn(it, source.n)) }
-    // Checked origins and unchanged metadata let this owned column list preserve the other immutable witnesses.
+    // Unchanged metadata lets this owned column list preserve the other immutable witnesses.
     val rebound = if (boundsOnly) previous.baseModel.withBoundColumns(columns) else previous.baseModel.copy(
         rhs = rows.map { source.rhs(it) },
         columns = columns,

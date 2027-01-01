@@ -400,22 +400,21 @@ fun checkedLpWitness(
     fun multiply(a: BigFraction, b: BigFraction): BigFraction = meter?.pointMultiply(a, b) ?: a * b
     fun subtract(a: BigFraction, b: BigFraction): BigFraction =
         if (b.isZero) a else add(a, meter?.number(b.negated()) ?: b.negated())
-    val shifted = primal.mapIndexed { j, value -> subtract(value, model.exactShift(j)) }
-    for (j in shifted.indices) {
+    for (j in primal.indices) {
         meter?.charge()
-        if (!model.withinExactBounds(j, shifted[j], meter)) return null
+        if (!model.withinExactBounds(j, primal[j], meter)) return null
     }
     val activity = MutableList(model.m) { BigFraction.ZERO }
     for (j in 0 until model.n) {
         model.forEachRationalColumn(j) { row, a ->
             meter?.charge()
-            activity[row] = add(activity[row], multiply(a, shifted[j]))
+            activity[row] = add(activity[row], multiply(a, primal[j]))
         }
     }
     var objective = model.exactConstant()
     for (j in 0 until model.n) {
         meter?.charge()
-        objective = add(objective, multiply(model.exactCost(j), shifted[j]))
+        objective = add(objective, multiply(model.exactCost(j), primal[j]))
     }
     for (row in 0 until model.m) {
         meter?.charge()
@@ -487,7 +486,7 @@ fun checkedLpUnboundedness(
             var slackPoint = model.exactRhs(row)
             for (j in point.primal.indices) {
                 model.forEachRationalColumn(j) { i, a ->
-                    if (i == row) slackPoint -= a * (point.primal[j] - model.exactShift(j))
+                    if (i == row) slackPoint -= a * point.primal[j]
                 }
             }
             if (!slackPoint.isInteger) return null

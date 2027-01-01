@@ -9,7 +9,7 @@ import com.eignex.util.numbers.BigFraction
 @InternalKlauseApi
 fun LpModel.authoritativeModel(): ExactLpModel? = authoritativeModel(ExecutionControl.Never)
 
-// Stored normalized Long/IEEE data is authoritative; probe sides are absent, origins stay finite.
+// Stored normalized Long/IEEE data is authoritative; probe sides are absent.
 @InternalKlauseApi
 fun LpModel.authoritativeModel(
     cancellation: ExecutionControl = ExecutionControl.Never,
@@ -48,11 +48,6 @@ fun LpModel.authoritativeModel(
             // The adapter validates prepared columns against this normalized layout before import.
             (if (column < n && dv == null) structuralColumn?.invoke(column) else null) ?: ExactLpColumn(
                 authoritativeBounds(column),
-                origin = if (column >= n) {
-                    ExactLpNumber.of(0L)
-                } else {
-                    dv?.let { ExactLpNumber.ofIeee(it.loShift[column]) } ?: ExactLpNumber.of(loShift[column])
-                },
                 integral = if (column < n) !colContinuous[column] else integralRows[column - n],
                 tag = if (column < n) tag[column] else -1,
             )
@@ -67,14 +62,7 @@ fun LpModel.authoritativeModel(
         },
         ExactLpObjective(
             dv?.cost?.map(ExactLpNumber::ofIeee) ?: List(numVars) { requireNotNull(compactScalars).value(cost[it]) },
-            dv?.let { view ->
-                val exact = view.exactObjConstant()
-                if (exact == exactDouble(view.objConstant)) {
-                    ExactLpNumber.ofIeee(view.objConstant)
-                } else {
-                    ExactLpNumber.of(exact)
-                }
-            } ?: ExactLpNumber.of(objConstant),
+            dv?.let { ExactLpNumber.ofIeee(it.objConstant) } ?: ExactLpNumber.of(objConstant),
             sense = sense,
         ),
     ).takeUnless { cancellation() }
@@ -96,7 +84,7 @@ private fun LpModel.logicalIntegrality(cancellation: ExecutionControl): BooleanA
     val stride = if (cancellation === ExecutionControl.Never) null else PollStride()
     val integral = BooleanArray(m) { true }
     if (doubleView == null) {
-        // Integral coefficients, RHS and shifts leave only continuous participation to check.
+        // With integral coefficients and right-hand sides, only continuous columns can break integrality.
         for (column in 0 until n) {
             if (stride?.due() == true && cancellation()) return null
             if (!colContinuous[column]) continue
@@ -107,18 +95,14 @@ private fun LpModel.logicalIntegrality(cancellation: ExecutionControl): BooleanA
         }
         return integral
     }
-    val rowOrigins = MutableList(m) { exactRhs(it) }
     for (column in 0 until n) {
         if (stride?.due() == true && cancellation()) return null
         forEachRationalColumn(column) { row, value ->
             if (stride?.due() == true && cancellation()) return null
-            if (!value.isZero) {
-                if (colContinuous[column] || !value.isInteger) integral[row] = false
-                rowOrigins[row] += value * exactShift(column)
-            }
+            if (!value.isZero && (colContinuous[column] || !value.isInteger)) integral[row] = false
         }
     }
-    for (row in 0 until m) integral[row] = integral[row] && rowOrigins[row].isInteger
+    for (row in 0 until m) integral[row] = integral[row] && exactRhs(row).isInteger
     return integral
 }
 
@@ -145,11 +129,6 @@ private fun LpModel.authoritativeBounds(column: Int): ExactLpBounds = ExactLpBou
 )
 
 @InternalKlauseApi
-fun LpModel.exactShift(j: Int): BigFraction = exactState?.model?.column(j)?.origin?.value
-    ?: doubleView?.let { exactDouble(it.loShift[j]) }
-    ?: BigFraction.ofLong(loShift[j])
-
-@InternalKlauseApi
 fun LpModel.exactCost(j: Int): BigFraction = exactState?.model?.objective?.cost(j)?.value
     ?: doubleView?.let { exactDouble(it.cost[j]) }
     ?: BigFraction.ofLong(cost[j])
@@ -166,7 +145,7 @@ fun LpModel.exactRhs(i: Int): BigFraction = exactState?.model?.rhs(i)?.value
 
 @InternalKlauseApi
 fun LpModel.exactConstant(): BigFraction = exactState?.model?.objective?.constant?.value
-    ?: doubleView?.exactObjConstant()
+    ?: doubleView?.let { exactDouble(it.objConstant) }
     ?: BigFraction.ofLong(objConstant)
 
 @InternalKlauseApi
@@ -211,7 +190,7 @@ fun LpModel.finiteExactInput(cancellation: ExecutionControl = ExecutionControl.N
     if (exactState != null) return exactState.model.n == n && exactState.model.m == m
     if (n < 0 || m < 0 || n > Int.MAX_VALUE - m) return false
     if (colContinuous.size != n ||
-        rowStrict.size != m || rowGlobal.size != m || rowPremises.size != m || tag.size != n || flippedRhs.size != m
+        rowStrict.size != m || rowGlobal.size != m || rowPremises.size != m || tag.size != n
     ) {
         return false
     }
@@ -241,14 +220,14 @@ fun LpModel.finiteExactInput(cancellation: ExecutionControl = ExecutionControl.N
     }
     if (dv == null) {
         return rhs.size == m && cost.size == numVars && lower.size == numVars && hasLower.size == numVars &&
-            upper.size == numVars && hasUpper.size == numVars && loShift.size == n &&
+            upper.size == numVars && hasUpper.size == numVars &&
             (0 until numVars).all { !(hasLower[it] && hasUpper[it]) || lower[it] <= upper[it] }
     }
     if (dv.inexactCoefficients) return false
     return dv.rhs.size == m && dv.cost.size == numVars && dv.lower.size == numVars && dv.hasLower.size == numVars &&
-        dv.upper.size == numVars && dv.hasUpper.size == numVars && dv.loShift.size == n &&
+        dv.upper.size == numVars && dv.hasUpper.size == numVars &&
         dv.colVal.all { it.isFinite() } && dv.rhs.all { it.isFinite() } && dv.cost.all { it.isFinite() } &&
-        dv.loShift.all { it.isFinite() } && dv.objConstant.isFinite() &&
+        dv.objConstant.isFinite() &&
         dv.lower.indices.all { !dv.hasLower[it] || dv.lower[it].isFinite() } &&
         dv.upper.indices.all { !dv.hasUpper[it] || dv.upper[it].isFinite() } &&
         (0 until numVars).all { !(dv.hasLower[it] && dv.hasUpper[it]) || dv.lower[it] <= dv.upper[it] }
@@ -284,22 +263,19 @@ fun LpModel.hasIntegralObjective(): Boolean {
     if (!finiteExactInput()) return false
     exactState?.model?.let { source ->
         val scale = source.objective.scale.value.reciprocal()
-        var constant = source.objective.constant.value * scale + source.objective.externalConstant.value
+        val constant = source.objective.constant.value * scale + source.objective.externalConstant.value
         for (j in 0 until numVars) {
             val c = source.objective.cost(j).value * scale
             if (c.isZero) continue
             if (j >= n || !source.column(j).integral || !c.isInteger) return false
-            constant -= c * source.column(j).origin.value
         }
         return constant.isInteger
     }
     if (doubleView == null) return cost.indices.all { cost[it] == 0L || (it < n && !colContinuous[it]) }
-    var sourceConstant = exactConstant()
     for (j in 0 until numVars) {
         val c = exactCost(j)
         if (c.isZero) continue
         if (j >= n || colContinuous[j] || !c.isInteger) return false
-        sourceConstant -= c * exactShift(j)
     }
-    return sourceConstant.isInteger
+    return exactConstant().isInteger
 }

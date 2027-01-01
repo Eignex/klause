@@ -78,9 +78,8 @@ class LpModelTest {
             assertEquals(expectedLower[column], bounds[column].lower?.number?.value)
             assertEquals(expectedUpper[column], bounds[column].upper?.number?.value)
             val normalized = model.exactBounds(column)
-            val origin = model.exactShift(column)
-            assertEquals(expectedLower[column], normalized.lower?.let { it.number.value + origin })
-            assertEquals(expectedUpper[column], normalized.upper?.let { it.number.value + origin })
+            assertEquals(expectedLower[column], normalized.lower?.number?.value)
+            assertEquals(expectedUpper[column], normalized.upper?.number?.value)
         }
     }
 
@@ -102,7 +101,6 @@ class LpModelTest {
         assertContentEquals(doubleArrayOf(-3.0, 0.5, 0.0, 0.0), view.cost)
         assertContentEquals(doubleArrayOf(2.0, -1.0, 0.0, 0.0), view.lower)
         assertContentEquals(doubleArrayOf(7.0, 2.5, 0.0, 0.0), view.upper)
-        assertContentEquals(doubleArrayOf(0.0, 0.0), view.loShift)
         assertEquals(0.0, view.objConstant)
     }
 
@@ -234,7 +232,7 @@ class LpModelTest {
     }
 
     @Test
-    fun `integer rhs shifts should follow canonical column order regardless of map order`() {
+    fun `fixed integer columns should leave the right hand side unchanged`() {
         val builder = LpBuilder().apply {
             val positive = addVar(1L, 1L)
             val negative = addVar(-1L, -1L)
@@ -252,19 +250,18 @@ class LpModelTest {
         val third = ExactLpNumber.of(BigFraction.of(BIG_ONE, bigIntOf(3)))
         val huge = ExactLpNumber.of(BigFraction.ofInteger(BIG_ONE shl 80))
         for (value in listOf(third, huge, ExactLpNumber.ofIeee(0.1))) {
-            for (slot in 0..5) {
+            for (slot in 0..4) {
                 val model = ExactLpModel(
                     listOf(listOf(ExactLpEntry(0, if (slot == 0) value else ExactLpNumber.of(1L)))),
                     listOf(if (slot == 1) value else zero),
                     listOf(
                         ExactLpColumn(
                             ExactLpBounds(ExactLpSide(zero), ExactLpSide(if (slot == 2) value else zero)),
-                            if (slot == 3) value else zero,
                         ),
                         exactColumn(0L),
                     ),
                     listOf(ExactLpRow()),
-                    ExactLpObjective(listOf(if (slot == 4) value else zero, zero), if (slot == 5) value else zero),
+                    ExactLpObjective(listOf(if (slot == 3) value else zero, zero), if (slot == 4) value else zero),
                 )
 
                 assertNotNull(exactLpStateKey(assertNotNull(LpExactState(model).toWorkingModel())), "slot $slot")
@@ -285,11 +282,6 @@ class LpModelTest {
             model.copy(objective = ExactLpObjective(listOf(zero, zero), scale = ExactLpNumber.of(2L))),
             model.copy(objective = ExactLpObjective(listOf(zero, zero), externalConstant = ExactLpNumber.of(1L))),
             model.copy(objective = ExactLpObjective(listOf(zero, zero), sense = Sense.MAXIMIZE)),
-            exactModel(
-                listOf(model.column(0).copy(origin = ExactLpNumber.ofIeee(-0.0)), model.column(1)),
-                rhs = longArrayOf(0L),
-                objective = model.objective,
-            ),
         )
 
         for (variant in variants) assertFalse(model.sameAuthority(variant))

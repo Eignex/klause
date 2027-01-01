@@ -374,7 +374,6 @@ class LpExactStateTest {
         assertTrue(scopedRowTrail.append(LpScopedRow(11L, listOf(0 to one), one, exactColumn()), scoped = true))
         val withScoped = scopedRowTrail.state
         assertTrue(scopedRowTrail.pop(0))
-        val recentered = root.model.recentered(List(root.model.n) { if (it == 0) one else ExactLpNumber.of(0L) })
         val deactivatedTrail = LpBoundTrail(afterAppend)
         assertTrue(deactivatedTrail.pop(0))
         assertTrue(deactivatedTrail.deactivate(10L))
@@ -387,7 +386,6 @@ class LpExactStateTest {
             Triple("appended column", withCol.state, afterAppend),
             Triple("popped scoped row against the root", scopedRowTrail.state, root),
             Triple("popped scoped row against its scope", scopedRowTrail.state, withScoped),
-            Triple("recentered columns", LpExactState(recentered), root),
             Triple("deactivated row", deactivated, afterAppend),
             Triple("compacted rows", deactivatedTrail.state, afterAppend),
         )

@@ -340,14 +340,12 @@ internal class LpCheckedDirectionalHistory(
             val after = model.column(index)
             work += CHECKED_HISTORY_BOUND_WORK
             if (before === after) return@all true
-            val comparing = compareWork(before.origin, after.origin) +
-                compareWork(before.bounds.lower?.number, after.bounds.lower?.number) +
+            val comparing = compareWork(before.bounds.lower?.number, after.bounds.lower?.number) +
                 compareWork(before.bounds.upper?.number, after.bounds.upper?.number)
             val reserved = CHECKED_HISTORY_BOUND_WORK * (model.numVars - 1 - index)
             if (comparing + reserved > allowance - work) return@all false
             work += comparing
-            before.origin == after.origin &&
-                sameSide(before.bounds.lower, after.bounds.lower) && sameSide(before.bounds.upper, after.bounds.upper)
+            sameSide(before.bounds.lower, after.bounds.lower) && sameSide(before.bounds.upper, after.bounds.upper)
         }
         charge(work)
         probeWork += work

@@ -422,17 +422,14 @@ class BnbNodeLpDriver(
     }
 
     private fun buildBoundAssertions(bounds: List<BnbBoundChange>): List<LpBoundAssertion> {
-        val model = solver.state.model
         val depth = solver.state.depth
         val assertions = ArrayList<LpBoundAssertion>(bounds.size)
         for (change in bounds) {
-            val origin = model.column(change.column).origin.value
-            val shifted = ExactLpNumber.of(if (origin.isZero) change.bound else change.bound - origin)
             assertions.add(
                 LpBoundAssertion(
                     column = change.column,
                     upper = change.upper,
-                    side = ExactLpSide(shifted, change.strict),
+                    side = ExactLpSide(ExactLpNumber.of(change.bound), change.strict),
                     witness = witnessSeq++,
                     depth = depth,
                 ),

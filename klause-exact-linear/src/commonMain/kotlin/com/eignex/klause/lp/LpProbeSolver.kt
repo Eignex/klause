@@ -12,7 +12,6 @@ import com.eignex.klause.lp.engine.RetainedLpSolver
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.newRetainedLpSolver
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
 
 internal class LpProbeSolver(
@@ -33,8 +32,7 @@ internal class LpProbeSolver(
         val zero = ExactLpNumber.of(0L)
         val costs = MutableList(source.numVars) { zero }
         costs[column] = ExactLpNumber.of(sign)
-        val constant = source.column(column).origin.value * BigFraction.ofLong(sign)
-        if (!trail.replaceObjective(ExactLpObjective(costs, ExactLpNumber.of(constant)), cancellation)) return null
+        if (!trail.replaceObjective(ExactLpObjective(costs), cancellation)) return null
         val state = trail.state
         val model = state.ownerWorkingModel() ?: return null
         val retained = owner

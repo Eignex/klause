@@ -426,13 +426,12 @@ class LpExactContinuationTest {
     }
 
     @Test
-    fun `strict interior witnesses should retain original coordinate origins`() {
-        val zero = ExactLpNumber.of(0L)
+    fun `strict interior witnesses should respect nonzero strict bounds`() {
+        val lower = ExactLpNumber.of(10L)
         val source = exactModel(
             listOf(
                 ExactLpColumn(
-                    ExactLpBounds(ExactLpSide(zero, strict = true), ExactLpSide(ExactLpNumber.of(1L))),
-                    origin = ExactLpNumber.of(10L),
+                    ExactLpBounds(ExactLpSide(lower, strict = true), ExactLpSide(ExactLpNumber.of(11L))),
                 ),
             ),
         )

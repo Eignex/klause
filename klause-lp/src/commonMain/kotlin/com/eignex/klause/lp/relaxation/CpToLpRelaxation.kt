@@ -61,7 +61,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntLongMap
-import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.subExact
 import kotlin.time.TimeSource
@@ -891,7 +890,7 @@ class CpToLpRelaxation(
             val presence = colPresence.toList()
             val cutSources = if (region == null && extraCuts.any { it.provenance?.conclusion != null }) {
                 cpCutSources(problem, colVarIds, kinds, reals, signs, emptyMap(), presence, auxiliarySources, domains) {
-                    builder.sourceBounds(it) to BigFraction.ZERO
+                    builder.sourceBounds(it)
                 }
             } else {
                 null

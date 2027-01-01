@@ -41,7 +41,7 @@ internal fun rowLatticeBounds(
     }
     meter.reserve(terms.size.toLong() * 32L + 256L)
     val integers = ArrayList<LpRowBoundTerm>()
-    var rhs = meter.add(state.model.rhs(row).value, lower.number.value.negated())
+    val rhs = meter.add(state.model.rhs(row).value, lower.number.value.negated())
     var realMinimum = BigFraction.ZERO
     var realMaximum = BigFraction.ZERO
     var minimumStrict = false
@@ -56,9 +56,6 @@ internal fun rowLatticeBounds(
             val coefficient = term.integerCoefficient ?: return emptyList()
             if (coefficient == Long.MIN_VALUE) return emptyList()
             integers.add(term)
-            if (!column.origin.value.isZero) {
-                rhs = meter.add(rhs, meter.multiply(term.coefficient, column.origin.value))
-            }
         } else {
             val positive = term.coefficient.signum() > 0
             val minimizing = if (positive) lo else hi
@@ -182,8 +179,8 @@ private fun targetInterval(
     val lower = source.bounds.lower ?: return null
     val upper = source.bounds.upper ?: return null
     meter.reserve(256L)
-    var first = integerEndpoint(meter.add(lower.number.value, source.origin.value), lower.strict, false) ?: return null
-    var last = integerEndpoint(meter.add(upper.number.value, source.origin.value), upper.strict, true) ?: return null
+    var first = integerEndpoint(meter.read(lower.number.value), lower.strict, false) ?: return null
+    var last = integerEndpoint(meter.read(upper.number.value), upper.strict, true) ?: return null
     ordinary?.forEach { bound ->
         meter.step()
         meter.read(bound.value)
