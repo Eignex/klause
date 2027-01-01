@@ -39,7 +39,6 @@ internal class EngineInvocation(
     val hasSourceObjective: Boolean get() = sourceObjective != null || preparedPlan.sourceLinearObjective != null
     val sense: ObjectiveSense get() = if (preparedPlan.maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
     val sourceModel: ModelIdentity = ModelIdentity.of(preparedPlan.originalSource, sourceObjective)
-    val hasUncapturedSourceRestrictions: Boolean get() = !sourcePins.deductions.isEmpty
     val assumptions: Assumptions get() = executionPins.snapshot()
 
     init {

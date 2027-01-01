@@ -256,13 +256,6 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         writePosting(lit, index, entry, cap)
     }
 
-    // Replacing a blocker keeps the handle and its prefix count.
-    fun refreshBlocker(lit: Int, index: Int, entry: Long): Long {
-        val work = if (prefixWriteScratchBytes(lit, index) == 0L) 0L else 1L
-        writePosting(lit, index, entry, capacity(lit))
-        return work
-    }
-
     private fun writePosting(lit: Int, index: Int, entry: Long, capacity: Int) {
         if (index < capacity) setInitial(lit, seed.start(lit) + index, entry)
         else overflow[lit]!![index - capacity] = entry

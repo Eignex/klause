@@ -131,13 +131,6 @@ class ExactRowForm(
 ) {
     val hasBooleanTerms get() = booleanLiterals.isNotEmpty()
 
-    fun sameNumericInputs(previous: List<BigFraction>, current: List<BigFraction>, visit: () -> Boolean): Boolean {
-        for (column in ordered.columns) {
-            if (!visit() || previous[column] != current[column]) return false
-        }
-        return true
-    }
-
     fun hintComparison(
         booleanValue: (Int) -> Boolean?,
         admit: (BigFraction) -> Boolean,

@@ -29,7 +29,6 @@ data class LpScopedMetrics(
     val componentScalarAdoptions: Long = 0L,
 ) {
     val editDeclines: Long get() = editAttempts - editSuccesses
-    val preparationDeclines: Long get() = preparationAttempts - preparationSuccesses
     val currentOwners: Long get() = createdOwners - closedOwners
     val measuredPreparationWork: Long
         get() = if (preparationWork == Long.MAX_VALUE || reservedConstructionWork == Long.MAX_VALUE ||

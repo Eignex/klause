@@ -3737,7 +3737,6 @@ public final class com/eignex/klause/solution/DeducedRestrictions {
 	public final fun withIntHole (IJ)Lcom/eignex/klause/solution/DeducedRestrictions;
 	public final fun withTightenedMax (IJ)Lcom/eignex/klause/solution/DeducedRestrictions;
 	public final fun withTightenedMin (IJ)Lcom/eignex/klause/solution/DeducedRestrictions;
-	public final fun withoutBounds (I)Lcom/eignex/klause/solution/DeducedRestrictions;
 	public final fun withoutSetRestrictions ()Lcom/eignex/klause/solution/DeducedRestrictions;
 }
 

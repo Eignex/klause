@@ -1,9 +1,6 @@
 package com.eignex.klause.propagation.factor.global.internals
 
 import com.eignex.klause.factor.global.internals.REGIN_COMPACT_VALUE_RANGE
-import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.forEachValue
-import com.eignex.klause.ir.values
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
@@ -55,18 +52,5 @@ internal class ValueIds {
             ids.put(value, id)
         }
         return id
-    }
-
-    // The ids of the values of `domain` in ascending value order, written over `reuse` when the size matches. `step`
-    // runs before each value.
-    inline fun idsOf(domain: IntDomain, reuse: IntArray = emptyIntArray(), step: () -> Unit = {}): IntArray {
-        val span = domain.values
-        val row = if (reuse.size == span.size) reuse else IntArray(span.size)
-        var index = 0
-        span.forEachValue {
-            step()
-            row[index++] = idFor(it)
-        }
-        return row
     }
 }
