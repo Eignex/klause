@@ -132,9 +132,10 @@ class SourceSetupRequest private constructor(
     )
 
     init {
+        val formula = source.formula
         require(!linearToleranceEnvelope ||
             source.deferredSource != null ||
-            (source.formula is AttachedSourceFormula.Linear && source.formula.quadratic == null)
+            (formula is AttachedSourceFormula.Linear && formula.quadratic == null)
         ) {
             "linear tolerance envelopes require a linear source"
         }

@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.open
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.solution.Sample
 
@@ -13,7 +14,8 @@ data class SourceIncumbentPublication(
     val value: SourceValue,
 )
 
-internal class SourcePublicationObserver(callback: ((SourceIncumbentPublication) -> Unit)?) {
+@InternalKlauseApi
+class SourcePublicationObserver(callback: ((SourceIncumbentPublication) -> Unit)?) {
     private val observer = IncumbentPublicationObserver(callback)
 
     val latest: SourceIncumbentPublication? get() = observer.latest

@@ -1,12 +1,13 @@
 package com.eignex.klause.solver.open
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.evaluate
 
 /** An original-source checked assignment with exact transcendental expression coordinates. */
-class TranscendentalAssignment internal constructor(
+class TranscendentalAssignment @InternalKlauseApi constructor(
     /** Owned sample, carrying the symbolic real coordinates. */
     val sample: Sample,
 ) : OpenTheoryAssignment {
@@ -31,7 +32,8 @@ fun OpenTheoryAssignment.symbolicRealValue(id: Int): ExactRealValue? = when (thi
 /** Render the exact expression using its algebraic leaves and named functions. */
 fun ExactRealValue.toExactString(): String = expression.exactRealText()
 
-internal fun ExactRealExpression.exactRealText(): String = evaluate({}) { node, operands ->
+@InternalKlauseApi
+fun ExactRealExpression.exactRealText(): String = evaluate({}) { node, operands ->
     when (node) {
         is ExactRealExpression.Algebraic -> node.value.toExactString()
         is ExactRealExpression.Root -> node.toExactString()

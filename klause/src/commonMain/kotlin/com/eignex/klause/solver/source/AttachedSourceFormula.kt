@@ -1,44 +1,19 @@
 package com.eignex.klause.solver.source
 
-import com.eignex.klause.ir.LinearSourceProblem
-import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.PolynomialRealProblem
-import com.eignex.klause.ir.QuadraticSourceProblem
-import com.eignex.klause.ir.SourceSemanticsOwner
-import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.projection.FactorProjectionProviders
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
 import com.eignex.klause.solver.open.PolynomialTheoryRequest
 import com.eignex.klause.solver.open.TranscendentalTheoryRequest
 import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
 
-internal sealed interface AttachedSourceFormula {
-    val source: SourceSemanticsOwner
-
-    class Linear(val problem: LinearSourceProblem, val quadratic: QuadraticSourceProblem? = null) :
-        AttachedSourceFormula {
-        override val source: SourceSemanticsOwner get() = quadratic ?: problem
-    }
-
-    class Polynomial(val problem: PolynomialRealProblem) : AttachedSourceFormula {
-        override val source: SourceSemanticsOwner get() = problem
-    }
-
-    class IntegerPolynomial(val problem: NonlinearIntegerProblem) : AttachedSourceFormula {
-        override val source: SourceSemanticsOwner get() = problem
-    }
-
-    class Functions(val problem: TranscendentalProblem) : AttachedSourceFormula {
-        override val source: SourceSemanticsOwner get() = problem
-    }
-
-    class Session(val session: SourceNativeSession) : AttachedSourceFormula {
-        override val source: SourceSemanticsOwner get() = session
-    }
-}
+internal val SourceAttachment.providers: FactorProjectionProviders
+    get() = (factorProblem as? BakedProblem)?.projectionProviders ?: FactorProjectionProviders.default()
 
 internal fun prepareNativeSource(
     request: SourceSetupRequest,

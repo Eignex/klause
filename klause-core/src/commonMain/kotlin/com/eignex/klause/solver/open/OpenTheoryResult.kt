@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.open
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.requireMatchingSemantics
 import com.eignex.klause.result.TerminationReason
@@ -36,7 +37,8 @@ sealed interface OpenTheoryResult {
     ) : OpenTheoryResult
 }
 
-internal fun OpenTheoryResult.withSourceSemantics(semantics: EffectiveSourceSemantics): OpenTheoryResult {
+@InternalKlauseApi
+fun OpenTheoryResult.withSourceSemantics(semantics: EffectiveSourceSemantics): OpenTheoryResult {
     requireMatchingSemantics("result", this.semantics, semantics)
     if (this.semantics === semantics) return this
     return when (this) {
@@ -46,7 +48,8 @@ internal fun OpenTheoryResult.withSourceSemantics(semantics: EffectiveSourceSema
     }
 }
 
-internal fun OpenTheoryResult.withStats(stats: SolveStats): OpenTheoryResult = when (this) {
+@InternalKlauseApi
+fun OpenTheoryResult.withStats(stats: SolveStats): OpenTheoryResult = when (this) {
     is OpenTheoryResult.Sat -> copy(stats = stats)
     is OpenTheoryResult.Unsat -> copy(stats = stats)
     is OpenTheoryResult.Unknown -> copy(stats = stats)

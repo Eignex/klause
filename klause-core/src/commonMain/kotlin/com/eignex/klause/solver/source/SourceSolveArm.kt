@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.source
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchAdvance
@@ -11,8 +12,8 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 
-/** A search a source brings itself, which decides the unlowered source beside the engines of its route. */
-internal interface SourceSolveArm {
+@InternalKlauseApi
+interface SourceSolveArm {
     /** Id for progress and telemetry. */
     val label: String
 
@@ -50,14 +51,14 @@ internal interface SourceSolveArm {
     fun restrictedTo(blocks: List<SourceColumns>, stop: ExecutionControl): List<SourceSolveArm?>
 }
 
-/** A search for the best solution of a source. */
-internal interface SourceMinimization : ResumableSearch {
+@InternalKlauseApi
+interface SourceMinimization : ResumableSearch {
     /** Once done, the cost that solutions of the source approach without end and none reaches, or null. */
     val provedLimit: BigFraction?
 }
 
-/** The portfolio a [SourceMinimization] runs in. A cost is a value of the source objective, negated to maximize it. */
-internal class SourcePool(
+@InternalKlauseApi
+class SourcePool(
     /** The best assignment so far, or null before the first one. */
     val standing: () -> Sample?,
     /** Exact cost of an assignment, or null when it has no rational one. */
@@ -66,18 +67,18 @@ internal class SourcePool(
     val reportedValueOf: (Sample) -> Double,
 )
 
-/** Some columns of a source, by id. */
-internal class SourceColumns(val bools: IntArray, val ints: IntArray, val reals: IntArray)
+@InternalKlauseApi
+class SourceColumns(val bools: IntArray, val ints: IntArray, val reals: IntArray)
 
-/** The values a search found for some source columns, by column id. */
-internal class SourcePoint(
+@InternalKlauseApi
+class SourcePoint(
     val bools: Map<Int, Boolean>,
     val ints: Map<Int, BigInt>,
     val reals: Map<Int, BigFraction>,
 )
 
-/** Extends a partial point to a checked assignment of the problem its search runs beside. */
-internal interface SourcePointCompletion : AutoCloseable {
+@InternalKlauseApi
+interface SourcePointCompletion : AutoCloseable {
     /** Work spent on all points so far. */
     val work: Long
 
@@ -85,14 +86,14 @@ internal interface SourcePointCompletion : AutoCloseable {
     fun complete(point: SourcePoint, stop: ExecutionControl): SourceCompletion
 }
 
-/** What came of extending a point. */
-internal sealed interface SourceCompletion {
-    /** A checked assignment of every column of that problem. */
+@InternalKlauseApi
+sealed interface SourceCompletion {
+    @InternalKlauseApi
     class Completed(val sample: Sample) : SourceCompletion
 
-    /** The stop fired first. Asking again continues with what this attempt learned. */
+    @InternalKlauseApi
     data object Stopped : SourceCompletion
 
-    /** No assignment was found, and asking again would not find one. */
+    @InternalKlauseApi
     data object Withheld : SourceCompletion
 }

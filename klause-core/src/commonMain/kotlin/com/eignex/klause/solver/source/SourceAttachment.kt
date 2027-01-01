@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.source
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.DefinitionHint
@@ -15,24 +16,27 @@ import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.WeightedClauseSource
-import com.eignex.klause.projection.FactorProjectionProviders
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.plan.SourceDefinitionReferences
-import com.eignex.klause.solver.plan.default
 
 /** Borrowed canonical source structure with owned invocation metadata. */
 class SourceAttachment private constructor(
     private val factorSource: Problem?,
-    internal val formula: AttachedSourceFormula?,
+    @InternalKlauseApi
+    val formula: AttachedSourceFormula?,
     definitionHints: List<DefinitionHint>,
     searchHints: SearchHints?,
     /** Immutable source storage and preparation policy captured by the caller. */
     val settings: ProblemSettings,
-    internal val definitionReferences: SourceDefinitionReferences? = null,
-    internal val witnessValidators: List<SourceWitnessValidator> = emptyList(),
-    internal val weightedClauses: WeightedClauseSource? = null,
-    internal val deferredSource: DeferredSource? = null,
-    internal val solveArms: List<SourceSolveArm> = emptyList(),
+    @InternalKlauseApi
+    val definitionReferences: SourceDefinitionReferences? = null,
+    @InternalKlauseApi
+    val witnessValidators: List<SourceWitnessValidator> = emptyList(),
+    @InternalKlauseApi
+    val weightedClauses: WeightedClauseSource? = null,
+    @InternalKlauseApi
+    val deferredSource: DeferredSource? = null,
+    @InternalKlauseApi
+    val solveArms: List<SourceSolveArm> = emptyList(),
 ) : SourceSemanticsOwner {
     /** Attach the canonical factor model and its neutral construction hints. */
     constructor(
@@ -80,7 +84,8 @@ class SourceAttachment private constructor(
     constructor(problem: TranscendentalProblem, settings: ProblemSettings) :
         this(null, AttachedSourceFormula.Functions(problem), emptyList(), null, settings)
 
-    internal constructor(session: SourceNativeSession, settings: ProblemSettings) :
+    @InternalKlauseApi
+    constructor(session: SourceNativeSession, settings: ProblemSettings) :
         this(null, AttachedSourceFormula.Session(session), emptyList(), null, settings)
 
     /** Attach a parsed source whose lowering runs during budgeted source preparation. */
@@ -89,10 +94,11 @@ class SourceAttachment private constructor(
         settings: ProblemSettings = KlauseConfig.current.problemSettings(),
     ) : this(null, null, emptyList(), null, settings, deferredSource = source)
 
-    internal val problem: Problem get() = requireNotNull(factorSource) { "source attachment contains a native formula" }
-    internal val factorProblem: Problem? get() = factorSource
-    internal val providers: FactorProjectionProviders get() = (factorSource as? BakedProblem)?.projectionProviders
-        ?: FactorProjectionProviders.default()
+    @InternalKlauseApi
+    val problem: Problem get() = requireNotNull(factorSource) { "source attachment contains a native formula" }
+
+    @InternalKlauseApi
+    val factorProblem: Problem? get() = factorSource
     private val definitions = definitionHints.toList()
     private val search = searchHints?.captured()
 
@@ -117,22 +123,20 @@ class SourceAttachment private constructor(
     /** Independent branching-intent containers in original source coordinates. */
     val searchHints: SearchHints? get() = search?.captured()
 
-    /** Add an original-source witness check, preserving this attachment and its source identity. */
-    internal fun withWitnessValidator(validator: SourceWitnessValidator): SourceAttachment = SourceAttachment(
+    @InternalKlauseApi
+    fun withWitnessValidator(validator: SourceWitnessValidator): SourceAttachment = SourceAttachment(
         factorSource, formula, definitions, search, settings, definitionReferences, witnessValidators + validator,
         weightedClauses, deferredSource, solveArms,
     )
 
-    /**
-     * Add searches of the original source, whose points name columns of the attached factor problem or formula. A run
-     * that takes only some of them takes the first.
-     */
-    internal fun withSolveArms(arms: List<SourceSolveArm>): SourceAttachment = SourceAttachment(
+    @InternalKlauseApi
+    fun withSolveArms(arms: List<SourceSolveArm>): SourceAttachment = SourceAttachment(
         factorSource, formula, definitions, search, settings, definitionReferences, witnessValidators,
         weightedClauses, deferredSource, solveArms + arms,
     )
 
-    internal fun withFactorProblem(
+    @InternalKlauseApi
+    fun withFactorProblem(
         certified: Problem,
         references: SourceDefinitionReferences? = definitionReferences,
     ): SourceAttachment = SourceAttachment(

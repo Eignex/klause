@@ -18,6 +18,7 @@ kotlin {
             api(project(":klause-core"))
             api(project(":klause-cp"))
             api(project(":klause-dsl"))
+            api(project(":klause-format-discrete"))
             api(project(":klause-localsearch"))
             api(project(":klause-simplex"))
             api(project(":klause-simplex-exact"))

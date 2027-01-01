@@ -1,9 +1,11 @@
 package com.eignex.klause.formats
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.util.collections.MutableIntObjectMap
 
 // Compare character ranges directly so repeated names allocate nothing.
-internal class NameIds {
+@InternalKlauseApi
+class NameIds {
     private class Entry(val name: String, val id: Int, val next: Entry?)
     private val byHash = MutableIntObjectMap<Entry>()
     var size = 0

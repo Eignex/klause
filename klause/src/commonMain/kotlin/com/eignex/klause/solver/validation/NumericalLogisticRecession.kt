@@ -17,8 +17,6 @@ import kotlin.math.ln
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 
-internal class CheckedLogisticSourceRay(val base: LinearSourceWitness, val anchor: DoubleArray)
-
 internal class NumericalLogisticRecession private constructor(
     private val source: QuadraticSourceProblem,
     private val functions: List<SourceLogisticFunction>,

@@ -10,10 +10,6 @@ import com.eignex.klause.solver.search.SearchExactAlgebraicRealValue
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchExactRealExpressionValue
 import com.eignex.klause.solver.search.SearchExactRealValue
-import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.ExactRealValue
-import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.BigInt
 
 internal class SourceWitnessAssembler(
     private val source: Problem,
@@ -46,41 +42,4 @@ internal class SourceWitnessAssembler(
         }
         return mapping.lift(SourceCoordinateWitness(bools, ints, reals))
     }
-}
-
-internal sealed interface SourceRealCoordinate {
-    val rational: BigFraction?
-    val algebraic: AlgebraicReal? get() = null
-
-    class Rational(override val rational: BigFraction) : SourceRealCoordinate
-
-    class Algebraic(override val algebraic: AlgebraicReal) : SourceRealCoordinate {
-        override val rational: BigFraction? get() = algebraic.rational
-    }
-
-    class Expression(val value: ExactRealValue) : SourceRealCoordinate {
-        override val rational: BigFraction? get() = value.rational
-        override val algebraic: AlgebraicReal? get() = value.algebraic
-    }
-}
-
-internal class SourceCoordinateWitness(
-    bools: BooleanArray,
-    ints: Array<BigInt>,
-    reals: List<SourceRealCoordinate>,
-) : OpenTheoryAssignment {
-    private val bools = bools.copyOf()
-    private val ints = ints.copyOf()
-    private val reals = reals.toList()
-
-    override fun boolValue(id: Int): Boolean = bools[id]
-    override fun intValue(id: Int): String = ints[id].toString()
-    override fun realValue(id: Int): String = when (val value = reals[id]) {
-        is SourceRealCoordinate.Rational -> value.rational.toString()
-        is SourceRealCoordinate.Algebraic -> value.algebraic.toExactString()
-        is SourceRealCoordinate.Expression -> value.value.expression.exactRealText()
-    }
-
-    fun integer(id: Int): BigInt = ints[id]
-    fun real(id: Int): SourceRealCoordinate = reals[id]
 }

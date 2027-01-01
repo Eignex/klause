@@ -1,6 +1,9 @@
 package com.eignex.klause.solver.open
 
-internal class IncumbentPublicationObserver<P>(
+import com.eignex.klause.InternalKlauseApi
+
+@InternalKlauseApi
+class IncumbentPublicationObserver<P>(
     private val callback: ((P) -> Unit)?,
 ) {
     var latest: P? = null

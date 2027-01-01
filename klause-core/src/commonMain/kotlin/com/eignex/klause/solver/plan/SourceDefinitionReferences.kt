@@ -1,11 +1,13 @@
 package com.eignex.klause.solver.plan
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.util.ExecutionControl
 
-internal class SourceDefinitionReferences(definedVars: IntArray, boolFolds: List<BoolFoldDefinition>) {
+@InternalKlauseApi
+class SourceDefinitionReferences(definedVars: IntArray, boolFolds: List<BoolFoldDefinition>) {
     val integers = definedVars.copyOf()
     val folds = boolFolds.toList()
 
@@ -34,7 +36,8 @@ internal class SourceDefinitionReferences(definedVars: IntArray, boolFolds: List
     }
 }
 
-internal inline fun BoolFoldDefinition.remapped(
+@InternalKlauseApi
+inline fun BoolFoldDefinition.remapped(
     coordinates: VarRemap,
     cancellation: ExecutionControl,
     onStop: () -> Nothing,

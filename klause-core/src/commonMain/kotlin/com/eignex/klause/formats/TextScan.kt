@@ -1,7 +1,10 @@
 package com.eignex.klause.formats
 
+import com.eignex.klause.InternalKlauseApi
+
 // A character scan rather than a `\s` regex is deterministic across Kotlin targets and compiles no pattern.
-internal fun String.splitWhitespace(): List<String> {
+@InternalKlauseApi
+fun String.splitWhitespace(): List<String> {
     val out = ArrayList<String>()
     val n = length
     var i = 0
@@ -17,7 +20,8 @@ internal fun String.splitWhitespace(): List<String> {
 
 // The signed 64-bit integer that [from, to) starts with, digits running up to [stoppedAt]. [invalid] answers a missing
 // digit or a value out of range. Accumulates negatively, which reaches both ends of the range.
-internal inline fun scanLong(
+@InternalKlauseApi
+inline fun scanLong(
     from: Int,
     to: Int,
     charAt: (Int) -> Char,
