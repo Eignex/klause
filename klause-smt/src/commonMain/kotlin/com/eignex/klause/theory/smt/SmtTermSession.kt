@@ -2220,7 +2220,7 @@ class SmtTermSession @InternalKlauseApi constructor(
         for ((key, coefficient) in affine.terms) activity[cell.column(key.varId, key.isReal)] = coefficient
         sharer.arrange(cell)
         nonlinear.linearize(cell, activity.keys)
-        return cell.toBranchCell(activity, affine.constant)
+        return BranchCell(cell.constraints, cell.point, cell.realColumns, activity, affine.constant)
     }
 
     internal fun captureModelSnapshot(boolVals: BooleanArray): SmtTermModel {
