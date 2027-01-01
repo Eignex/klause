@@ -12,14 +12,11 @@ import com.eignex.klause.bnb.BnbNode
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.BnbProbeResult
 import com.eignex.klause.bnb.BnbPropagationOutcome
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.BranchSelection
 import com.eignex.klause.bnb.closesExactGap
 import com.eignex.klause.bnb.refutationOutcome
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.evidence.SourceProofContext
-import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.bnb.BnbNodeCutSchedule
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.result.TerminationReason
@@ -31,17 +28,14 @@ import com.eignex.util.numbers.BigFraction
 @Suppress("TooManyFunctions")
 @InternalKlauseApi
 class NumericalLinearAdapter(
-    private val source: SourceProofContext,
-    private val budget: SourceLpBudget,
-    private val cancellation: ExecutionControl,
     private val search: NumericalLinearSearch,
-    private val incumbent: () -> BigFraction?,
+    private val cancellation: ExecutionControl,
     private val onNodeCheck: () -> Boolean = { true },
-    private val tuning: BnbTuning = BnbTuning.DEFAULT,
 ) : BnbLpAdapter, AutoCloseable {
+    private val source = search.source.context
     private val booleans = source.coordinates.asSequence()
         .filter { it.kind == SourceCoordinate.Kind.Boolean }.map { it.id }.sorted().toList().toIntArray()
-    private val nodeCutSchedule = BnbNodeCutSchedule(tuning)
+    private val nodeCutSchedule = BnbNodeCutSchedule(search.bnbTuning)
     private var activeCondition: SourceCondition = source.scope.condition
     private var pending = 1L
     private var peakPending = 1L
@@ -72,15 +66,15 @@ class NumericalLinearAdapter(
     override val numericalMode: Boolean get() = true
 
     override fun columnKind(column: Int): BnbColumnKind = search.columnKind(column)
-    override fun columnLower(column: Int): Double = search.columnLower(activeCondition, column)
-    override fun columnUpper(column: Int): Double = search.columnUpper(activeCondition, column)
+    override fun columnLower(column: Int): Double = search.columnBound(activeCondition, column, upper = false)
+    override fun columnUpper(column: Int): Double = search.columnBound(activeCondition, column, upper = true)
 
     private fun conditionOf(node: BnbNode): SourceCondition =
         node.adapterState as? SourceCondition ?: source.scope.condition
 
     override fun syncToNode(node: BnbNode, stop: ExecutionControl): BnbPropagationOutcome {
         if (stop() || cancellation()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
-        if (budget.funding?.exhausted == true) return BnbPropagationOutcome.Paused
+        if (search.budget.funding?.exhausted == true) return BnbPropagationOutcome.Paused
         val condition = conditionOf(node)
         activeCondition = condition
         search.rejectsBooleanPrefix(condition, stop).refutationOutcome(stop)?.let { return it }
@@ -119,7 +113,7 @@ class NumericalLinearAdapter(
         initial: BnbNodeLpResult.Optimal,
         stop: ExecutionControl,
     ): BnbNodeLpResult = if (nodeCutSchedule.shouldSeparate(node.depth)) {
-        search.separateNodeCutsForBnb(initial, tuning.nodeCutMaxCuts, stop)
+        search.separateNodeCutsForBnb(initial, search.bnbTuning.nodeCutMaxCuts, stop)
     } else {
         initial
     }
@@ -139,11 +133,11 @@ class NumericalLinearAdapter(
         cutoff: Double,
         stop: ExecutionControl,
     ): BnbPropagationOutcome {
-        val outcome = search.applyReducedCostFixingForBnb(activeCondition, result, cutoff, stop)
-        if (outcome.infeasible) return BnbPropagationOutcome.Infeasible()
-        if (outcome.boundChanges.isEmpty()) return BnbPropagationOutcome.Consistent()
-        outcome.condition?.let { activeCondition = it }
-        return BnbPropagationOutcome.Consistent(boundChanges = outcome.boundChanges, dualBoundCap = cutoff)
+        val outcome = search.applyReducedCostFixingForBnb(result, cutoff, stop)
+        if (outcome is BnbPropagationOutcome.Consistent && outcome.boundChanges.isNotEmpty()) {
+            activeCondition = tightened(outcome.boundChanges)
+        }
+        return outcome
     }
 
     override fun checkPrimalPoint(
@@ -196,16 +190,19 @@ class NumericalLinearAdapter(
     override fun applyDomainTightenings(node: BnbNode, boundChanges: List<BnbBoundChange>): BnbBranchChild =
         BnbBranchChild(
             boundChanges = boundChanges,
-            adapterState = boundChanges.fold(activeCondition) { condition, change ->
-                condition.bound(search.coordinateForColumn(change.column), change.bound, upper = change.upper)
-            },
+            adapterState = tightened(boundChanges),
             preferred = true,
             dualBoundCap = node.dualBoundCap,
         )
 
-    override fun externalIncumbentCutoff(): Double = incumbent()?.toDouble() ?: Double.POSITIVE_INFINITY
+    private fun tightened(changes: List<BnbBoundChange>): SourceCondition =
+        changes.fold(activeCondition) { condition, change ->
+            condition.bound(search.coordinateForColumn(change.column), change.bound, upper = change.upper)
+        }
 
-    override fun externalIncumbentExactCutoff(): BigFraction? = incumbent()
+    override fun externalIncumbentCutoff(): Double = search.best?.value?.toDouble() ?: Double.POSITIVE_INFINITY
+
+    override fun externalIncumbentExactCutoff(): BigFraction? = search.best?.value
 
     override fun isSatisfactionComplete(): Boolean {
         if (!search.satisfactionComplete) return false
