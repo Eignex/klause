@@ -93,15 +93,11 @@ private class RefinementRun(
         if (preferBasis && basis != null && !(feasibleOnly && skipStrictBasisCheck) &&
             sourceModel.m <= meter.basisLimits().factor.dimension
         ) {
-            meter.diagnostic?.stage = LpRefinementStage.SOURCE_BASIS
             checkBasis(sourceModel, basis, sourceFactors, candidate, primalOnly = feasibleOnly)
-            meter.diagnostic?.stage = LpRefinementStage.RUN
             if (candidate.attained || candidate.conflict != null || (feasibleOnly && candidate.point != null)) return
         }
         if (known != null) {
-            meter.diagnostic?.stage = LpRefinementStage.KNOWN_POINT
             candidate.accept(check(source, known.primal, null, null, false))
-            meter.diagnostic?.stage = LpRefinementStage.RUN
         }
         if (feasibleOnly) {
             if (candidate.point == null && needPoint && meter.limits.maxAuxiliaries > 0) {
@@ -345,10 +341,7 @@ private class RefinementRun(
         anchor: LpWorkingScope?,
         block: (LpWorkingScope, LpFloatAllowance) -> T,
     ): T {
-        val previousStage = meter.diagnostic?.stage
-        meter.diagnostic?.stage = LpRefinementStage.CHILD_ADMISSION
         val allowance = meter.allowance(true)
-        previousStage?.let { meter.diagnostic.stage = it }
         return if (anchor == null) {
             request.source.withWorkingModel(working, meter.token, allowance) { block(it, allowance) }
         } else {
@@ -509,7 +502,6 @@ private class RefinementRun(
     }
 
     private fun strictFeasibility() {
-        meter.diagnostic?.stage = LpRefinementStage.STRICT_MARGIN
         val started = TimeSource.Monotonic.markNow()
         val before = meter.spentWork
         meter.metrics = meter.metrics.copy(strictAttempts = meter.metrics.strictAttempts + 1)
@@ -769,7 +761,6 @@ fun refineLp(
     preferBasis: Boolean = false,
     preferredBasisCache: ExactBasisCache? = null,
     additionalSourceWork: Long = 0L,
-    diagnostic: LpRefinementPath? = null,
     claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
     grant: LpCertificationGrant? = null,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
@@ -785,7 +776,7 @@ fun refineLp(
                 saturatedAdd(saturatedAdd(cache.allocation, directAllocation), it.allocation)),
         )
     } ?: allowed
-    val meter = RefinementMeter(limits, cache, cancellation, diagnostic = diagnostic)
+    val meter = RefinementMeter(limits, cache, cancellation)
     var run: RefinementRun? = null
     var reason: LpRefinementDecline? = LpRefinementDecline.FAILURE
     var metrics: LpRefinementMetrics
@@ -803,14 +794,8 @@ fun refineLp(
         cache.lastLimits = limits
         cache.lastClaim = claim
         if (witness == null) cache.attemptedUnseeded = true else cache.attemptedSeeded = true
-        diagnostic?.beforePrior = meter.diagnosticBudget()
-        diagnostic?.stage = LpRefinementStage.PRIOR
         meter.prior(directWork, directAllocation, directElapsed)
-        diagnostic?.afterPrior = meter.diagnosticBudget()
-        diagnostic?.stage = LpRefinementStage.ENTRY_CHARGE
         meter.charge()
-        diagnostic?.runEntry = meter.diagnosticBudget()
-        diagnostic?.stage = LpRefinementStage.RUN
         meter.metrics = meter.metrics.copy(eligible = true)
         val factors = preferredBasisCache?.takeIf { preferBasis && basis != null } ?: ExactBasisCache()
         val current = RefinementRun(request, meter, model, factors, tuning)
@@ -820,7 +805,6 @@ fun refineLp(
             claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION,
             skipStrictBasisCheck = skipStrictBasisCheck,
         )
-        diagnostic?.stage = LpRefinementStage.COMPLETION
         meter.poll()
         reason = if (current.candidate.attained || current.candidate.conflict != null ||
             current.unboundedness != null || meter.metrics.strictWitnesses > 0 ||
@@ -839,7 +823,6 @@ fun refineLp(
             run = null
         }
         metrics = meter.finish(reason)
-        diagnostic?.decline = reason
     }
     val candidate = run?.candidate
     metrics = metrics.copy(

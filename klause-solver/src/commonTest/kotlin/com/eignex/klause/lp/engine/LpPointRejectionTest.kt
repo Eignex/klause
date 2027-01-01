@@ -8,7 +8,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-class LpRejectionPairingTest {
+class LpPointRejectionTest {
     @Test
     fun `the first coordinate rejection should distinguish strict endpoints from ordinary violations`() {
         for ((value, lowerStrict, expected) in listOf(

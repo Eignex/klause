@@ -41,14 +41,14 @@ class LpCertificationSession(private val context: LpSolveContext, private val pr
                 (claim == LpClaim.ATTAINED_OPTIMUM || claim == LpClaim.FEASIBLE_COMPLETION)
             ) {
                 acceptFloat(result, cancellation, observation, floatAccept)?.let { float ->
-                    return@observedClaim CertifiedLpResult(float, null, null, null, null, false, { null },
+                    return@observedClaim CertifiedLpResult(float,
                         floatOptimum = float)
                 }
             }
             val unbounded = if (claim == LpClaim.ATTAINED_OPTIMUM && acceptFloatInfeasibility && floatAccept != null) {
                 numericalLpUnboundedness(model, solver, result, floatAccept, cancellation, observation)
             } else null
-            return@observedClaim unbounded ?: CertifiedLpResult(null, null, null, null, null, false, { null })
+            return@observedClaim unbounded ?: CertifiedLpResult()
         }
         val ladderTimer = LpPhaseTimer(observation, LpSolvePhase.EXACT_LADDER)
         val certWork = solveCertificationWork(workLimit, solver.lastMetrics.workOps, cancellation)
@@ -149,7 +149,7 @@ fun numericalLpRefutation(
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     citeRay: Boolean = true,
 ): CertifiedLpResult? {
-    if (cancellation()) return CertifiedLpResult(null, null, null, null, null, false, { null })
+    if (cancellation()) return CertifiedLpResult()
     if (result != null || (model.exactState != null && solver.solvedExactState !== model.exactState)) return null
     val ray = solver.infeasibleRay ?: return null
     val timer = LpPhaseTimer(observer, LpSolvePhase.FLOAT_REFUTATION)
@@ -159,7 +159,7 @@ fun numericalLpRefutation(
         LongArray(0)
     }
     timer.finish(if (refutation == null) "CANCELLED" else "ACCEPTED")
-    return CertifiedLpResult(null, null, null, null, null, false, { null }, floatInfeasibility = refutation)
+    return CertifiedLpResult(floatInfeasibility = refutation)
 }
 
 // Under numerical deductions an LP the engine stops on as unbounded under its own scaled tolerances is unbounded, as
@@ -184,6 +184,6 @@ fun numericalLpUnboundedness(
     val accepted = floatRecedes(model, recession.direction) && floatAccept(recession.point) && !cancellation()
     timer.finish(if (accepted) "ACCEPTED" else "REFUSED")
     return if (accepted) {
-        CertifiedLpResult(null, null, null, null, null, false, { null }, floatUnboundedness = recession)
+        CertifiedLpResult(floatUnboundedness = recession)
     } else null
 }

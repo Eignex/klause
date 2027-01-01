@@ -776,8 +776,9 @@ private inline fun observedCertificate(
 ): ReconstructedCertificate {
     val observation = observer?.takeUnless { it is LpClaimObservation }?.let { LpClaimObservation(claim, it) }
     val checked = check(observation ?: observer)
-    observation?.finish(CertifiedLpResult(null, checked.bound, null, null, checked.conflict,
-        false, { null }, reconstruction = checked.metrics))
+    observation?.finish(
+        CertifiedLpResult(null, checked.bound, null, null, checked.conflict, reconstruction = checked.metrics),
+    )
     return checked
 }
 

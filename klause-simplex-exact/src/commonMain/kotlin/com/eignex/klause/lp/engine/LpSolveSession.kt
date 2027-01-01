@@ -42,7 +42,7 @@ class LpSolveSession(
         return releasingOnFailure {
             val previous = solver
             val current = prepare(model, cancellation, workLimit)
-                ?: return CertifiedLpResult(null, null, null, null, null, false, { null })
+                ?: return CertifiedLpResult()
             observeQuery(model, workLimit)
             val result = try {
                 if (current === previous) current.resolveBounds(LpFloatAllowance(workLimit, 0)) else current.solve()
@@ -197,7 +197,7 @@ class LpSolveSession(
 
     private fun cancelledResult(): CertifiedLpResult {
         releaseSolvers()
-        return CertifiedLpResult(null, null, null, null, null, false, { null })
+        return CertifiedLpResult()
     }
 
     private fun prepare(model: LpModel, cancellation: ExecutionControl, workLimit: Long): RetainedLpSolver? {
