@@ -10,7 +10,6 @@ import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.RevIntArray
 import com.eignex.klause.propagation.RevLong
 import com.eignex.klause.propagation.boundLiteral
-import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
 
@@ -173,7 +172,7 @@ internal class SingleValueCountPropagator(factor: GlobalCardinality) : Propagato
         private var paused = false
         private var membershipReady = false
         private var nextInput = 0
-        private var dirty = emptyIntArray()
+        private val dirty = IntArrayList()
         private var nextDirty = 0
         private var upperPruning: Pruning? = null
         private var lowerPruning: Pruning? = null
@@ -197,7 +196,7 @@ internal class SingleValueCountPropagator(factor: GlobalCardinality) : Propagato
             paused = false
             membershipReady = false
             nextInput = 0
-            dirty = emptyIntArray()
+            dirty.clear()
             nextDirty = 0
             upperPruning = null
             lowerPruning = null
@@ -220,9 +219,10 @@ internal class SingleValueCountPropagator(factor: GlobalCardinality) : Propagato
                     val i = indices.getOrDefault(dirty[nextDirty++], -1)
                     if (i >= 0) update(state, i)
                 }
-                dirty = state.drainIntEventDirtyVars(factorId)
+                dirty.clear()
+                state.consumeIntEventDirtyVars(factorId) { dirty.addAll(it) }
                 nextDirty = 0
-            } while (dirty.isNotEmpty())
+            } while (dirty.size > 0)
             membershipReady = true
         }
 
