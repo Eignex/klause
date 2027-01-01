@@ -807,7 +807,7 @@ class SmtLibSession private constructor(
         }
 
         /**
-         * Run commands incrementally on a persistent [com.eignex.klause.theory.smt.SmtTermSession]
+         * Run commands incrementally on a persistent `SmtTermSession`
          * via the solver pipeline for supported ground EUF, linear arithmetic, and extensional array
          * scripts, objectives included, falling back to [fallbackSolve] for transcendental functions and products
          * the session cannot settle.
