@@ -328,9 +328,9 @@ private fun PropagationState.buildLazyReason(marker: IntArray): IntArray? {
     val fid = marker[1]
     return if (fid == EXTENDED) {
         val count = marker[HEADER]
-        val extra = marker.copyOfRange(HEADER + 1, HEADER + 1 + count)
-        val base = reasonOf(marker.copyOfRange(HEADER + 1 + count, marker.size)) ?: return null
-        base + extra
+        val baseStart = HEADER + 1 + count
+        val base = reasonOf(marker.copyOfRange(baseStart, marker.size)) ?: return null
+        marker.copyInto(base.copyOf(base.size + count), base.size, HEADER + 1, baseStart)
     } else if (fid == PREMISES) {
         premiseLiterals(marker, LAZY_PAYLOAD)
     } else if (fid == OBJECTIVE_CUTOFF) {
