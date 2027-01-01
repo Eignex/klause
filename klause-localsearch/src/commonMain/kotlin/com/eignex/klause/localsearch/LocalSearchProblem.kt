@@ -5,6 +5,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.objective.ObjectiveBoundFactor
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.factor.table.internals.TableGroupCache
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -17,6 +18,10 @@ import com.eignex.klause.util.work.paused
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
+
+// Occurrences count every literal. Scoring needs distinct variables when both polarities occur.
+internal inline fun <T> Factor.withBooleanScope(distinct: Boolean, read: (IntArray, Boolean) -> T): T =
+    if (this is Clause && (!distinct || !tautological)) read(literals, true) else read(boolVars, false)
 
 @InternalKlauseApi
 class LocalSearchOccurrences(val bools: Array<IntArray>, val ints: Array<IntArray>, val reals: Array<IntArray>)
@@ -188,7 +193,7 @@ class LocalSearchProblem private constructor(
                     if (!cancellation.visitOccurrence()) return null
                     if (!include(fid, true)) continue
                     val factor = problem.factors[fid]
-                    if (!visitBooleans(problem, fid, null, cancellation) { bools.append(it, fid) }) return null
+                    if (!visitBooleans(factor, fid, null, cancellation) { bools.append(it, fid) }) return null
                     if (!visitVariables(factor.intVars, null, fid, cancellation) { ints.append(it, fid) }) return null
                     if (reals.isNotEmpty() && !visitVariables(factor.variables.reals, null, fid, cancellation) {
                             reals.append(it, fid)
@@ -271,7 +276,7 @@ class LocalSearchProblem private constructor(
                         if (!cancellation.visitOccurrence()) return false
                         if (!include(fid, rows == null)) continue
                         val factor = problem.factors[fid]
-                        if (!visitBooleans(problem, fid, boolSeen, cancellation) {
+                        if (!visitBooleans(factor, fid, boolSeen, cancellation) {
                                 boolCounts.record(it, fid, rows?.bools)
                             }) return false
                         if (!visitVariables(factor.intVars, intSeen, fid, cancellation) {
@@ -311,19 +316,13 @@ class LocalSearchProblem private constructor(
         }
 
         private suspend inline fun <T> SequenceScope<T?>.visitBooleans(
-            problem: Problem,
+            factor: Factor,
             id: Int,
             seen: IntArray?,
             cancellation: ExecutionControl,
             action: (Int) -> Unit,
-        ): Boolean {
-            val factor = problem.factors[id]
-            // Clause scopes are decoded on access. Read the stored literals directly.
-            return if (factor is Clause) {
-                visitVariables(factor.literals, seen, id, cancellation, literals = true, action = action)
-            } else {
-                visitVariables(factor.boolVars, seen, id, cancellation, action = action)
-            }
+        ): Boolean = factor.withBooleanScope(distinct = false) { scope, literals ->
+            visitVariables(scope, seen, id, cancellation, literals, action)
         }
 
         private suspend inline fun <T> SequenceScope<T?>.visitVariables(
