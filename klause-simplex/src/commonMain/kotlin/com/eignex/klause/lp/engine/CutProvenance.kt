@@ -28,7 +28,7 @@ class CutExpression private constructor(
     val terms: Map<CutSource, BigFraction> get() = coefficients.toMap()
 
     override fun equals(other: Any?): Boolean =
-        other is CutExpression && coefficients == other.coefficients && constant == other.constant
+        other is CutExpression && hash == other.hash && coefficients == other.coefficients && constant == other.constant
 
     override fun hashCode(): Int = hash
 
