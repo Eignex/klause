@@ -17,7 +17,14 @@ fun interface RunPredicate {
 }
 
 @InternalKlauseApi
-abstract class AbstractIntDomain(val storage: DomainStorageSettings) : IntDomain {
+abstract class AbstractIntDomain(
+    final override val min: Long,
+    final override val max: Long,
+    val storage: DomainStorageSettings,
+) : IntDomain {
+    init {
+        require(min <= max) { "Empty domain: $min..$max" }
+    }
 
     abstract fun forEachRunWhile(action: RunPredicate): Boolean
 
