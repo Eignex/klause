@@ -54,8 +54,6 @@ class CompiledSchema internal constructor(
     /** Original source declarations and relations. */
     val problem: Problem get() = sourceBinding.originalProblem
 
-    internal val realVarIdByName: Map<String, Int> get() = sourceBinding.realNames.toMap()
-
     private val booleanIds: Map<String, Int> = boolVarIdByName.toMap()
 
     /** Boolean variable id by schema name (a defensive copy). */

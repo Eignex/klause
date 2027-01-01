@@ -24,7 +24,6 @@ import com.eignex.klause.model.IntDomainSpec
 import com.eignex.klause.model.IntExpr
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.IntMul
-import com.eignex.klause.model.IntPower
 import com.eignex.klause.model.IntRef
 import com.eignex.klause.model.IntScale
 import com.eignex.klause.model.IntSpec
@@ -47,12 +46,9 @@ import com.eignex.klause.schema.gt
 import com.eignex.klause.schema.ifThenElse
 import com.eignex.klause.schema.iff
 import com.eignex.klause.schema.max
-import com.eignex.klause.schema.min
 import com.eignex.klause.schema.ne
-import com.eignex.klause.schema.plus
 import com.eignex.klause.schema.rem
 import com.eignex.klause.schema.times
-import com.eignex.klause.schema.unaryMinus
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.open.OpenTheoryResult

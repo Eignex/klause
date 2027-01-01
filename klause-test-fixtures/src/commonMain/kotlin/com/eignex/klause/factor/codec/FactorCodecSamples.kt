@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.codec
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.factor.Reified
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
@@ -60,6 +61,7 @@ import com.eignex.util.numbers.shl
 
 // One factor or more per built-in codec, over 6 Booleans, 6 integers in [-10, 10] and 4 reals in [-5, 5].
 
+@InternalKlauseApi
 val sampleWide = bigIntOf(1) shl 100
 
 private val wide = sampleWide
@@ -68,6 +70,7 @@ private fun lit(variable: Int, positive: Boolean = true) = Lit.make(variable, po
 
 private fun ratio(num: Long, den: Long) = BigFraction.of(bigIntOf(num), bigIntOf(den))
 
+@InternalKlauseApi
 fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
     "exactRealEquality" to ExactRealEquality(
         SourceRealId(0),
