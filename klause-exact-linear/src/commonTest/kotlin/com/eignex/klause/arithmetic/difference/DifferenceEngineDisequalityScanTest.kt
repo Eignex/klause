@@ -9,7 +9,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-class DifferenceLaneDisequalityScanTest {
+class DifferenceEngineDisequalityScanTest {
     @Test
     fun `scc disequality scan stops on matching zero bound across empty and consistent nodes`() {
         val edges = listOf(

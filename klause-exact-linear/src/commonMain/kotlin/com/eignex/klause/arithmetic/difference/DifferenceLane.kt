@@ -1,6 +1,5 @@
 package com.eignex.klause.arithmetic.difference
 
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
@@ -117,41 +116,6 @@ internal sealed class DifferenceLane(protected var strict: BooleanArray, val pot
         restoreLimitValueFrom(paths)
     }
 
-    // Both components must match. Check the cheaper mismatch first in each lane.
-    abstract fun matchesDisequalityBound(from: Int, to: Int, index: Int): Boolean
-
-    // Scans active disequality chains over `sccNodes[nodePos until sccEnd)` across unmetered steps
-    // while each entry stays consistent with the current SCCs and potentials.
-    // Returns packed `(nextNodePos shl 32) or (nextDiseq and 0xFFFF_FFFF)`.
-    @Suppress("LongParameterList")
-    abstract fun advanceConsistentSccDisequalities(
-        scc: Int,
-        sccEnd: Int,
-        nodePos: Int,
-        diseq: Int,
-        hasStrictEdge: Boolean,
-        sccId: IntArray,
-        sccNodes: IntArray?,
-        activeDiseqBySourceHead: IntArray,
-        activeDiseqBySourceNext: IntArray,
-        diseqTarget: IntArray,
-        stop: ExecutionControl,
-    ): Long
-
-    // Scans `activeDiseq[start until end)` across unmetered steps while each entry stays consistent
-    // with the current SCCs and potentials. Returns the first unchecked or matching index.
-    @Suppress("LongParameterList")
-    abstract fun advanceConsistentActiveDisequalities(
-        start: Int,
-        end: Int,
-        hasStrictEdge: Boolean,
-        sccId: IntArray,
-        activeDiseq: IntArrayList,
-        diseqSource: IntArray,
-        diseqTarget: IntArray,
-        stop: ExecutionControl,
-    ): Int
-
     // `potential(node) - potential(base)` in the unit of the source, without its eps.
     abstract fun difference(node: Int, base: Int): BigFraction
 
@@ -163,7 +127,6 @@ internal sealed class DifferenceLane(protected var strict: BooleanArray, val pot
         edgeCount: Int,
         strict: BooleanArray,
         exactEdgeBound: (Int) -> BigFraction,
-        exactDiseqBound: (Int) -> BigFraction,
     ): DifferenceLane?
 
     abstract fun appendEdge(index: Int, bound: BigFraction, newStrict: BooleanArray, room: Long): Boolean
@@ -207,6 +170,7 @@ internal class LongDifferenceLane(
     private val denominator = scale.denominator
     private var disequalityBounds = scale.disequalityBounds
     private var allDisequalityBoundsZero = scale.disequalityBounds.all { it == 0L }
+    val scanBounds: LongArray? get() = if (allDisequalityBoundsZero) null else disequalityBounds
     private var reduced = 0L
     private var sum = 0L
     private var limit = 0L
@@ -236,63 +200,9 @@ internal class LongDifferenceLane(
         limit = paths.longLimit
     }
 
-    override fun matchesDisequalityBound(from: Int, to: Int, index: Int): Boolean =
+    fun matchesDisequalityBound(from: Int, to: Int, index: Int): Boolean =
         matchesScaledBound(potential[from], potential[to], disequalityBounds[index]) &&
             potentialEps[to] == potentialEps[from]
-
-    @Suppress("LongParameterList")
-    override fun advanceConsistentSccDisequalities(
-        scc: Int,
-        sccEnd: Int,
-        nodePos: Int,
-        diseq: Int,
-        hasStrictEdge: Boolean,
-        sccId: IntArray,
-        sccNodes: IntArray?,
-        activeDiseqBySourceHead: IntArray,
-        activeDiseqBySourceNext: IntArray,
-        diseqTarget: IntArray,
-        stop: ExecutionControl,
-    ): Long {
-        val potential = this.potential
-        val bounds = if (allDisequalityBoundsZero) null else disequalityBounds
-        val eps = potentialEps
-        return scanComponent(
-            scc, sccEnd, nodePos, diseq, sccNodes, activeDiseqBySourceHead, activeDiseqBySourceNext, diseqTarget, stop,
-            sourceValue = { potential[it] },
-            sourceEps = { if (hasStrictEdge) eps[it] else 0L },
-        ) { source, sourceEps, target, d ->
-            matchesScaledBound(source, potential[target], bounds?.get(d) ?: 0L) &&
-                sccId[target] == scc && (!hasStrictEdge || eps[target] == sourceEps)
-        }
-    }
-
-    @Suppress("LongParameterList")
-    override fun advanceConsistentActiveDisequalities(
-        start: Int,
-        end: Int,
-        hasStrictEdge: Boolean,
-        sccId: IntArray,
-        activeDiseq: IntArrayList,
-        diseqSource: IntArray,
-        diseqTarget: IntArray,
-        stop: ExecutionControl,
-    ): Int {
-        val potential = this.potential
-        val bounds = if (allDisequalityBoundsZero) null else disequalityBounds
-        val eps = potentialEps
-        return if (!hasStrictEdge && bounds == null) {
-            scanActive(start, end, activeDiseq, diseqSource, diseqTarget, stop) { s, t, _ ->
-                potential[s] == potential[t] && sccId[s] == sccId[t]
-            }
-        } else {
-            scanActive(start, end, activeDiseq, diseqSource, diseqTarget, stop) { s, t, d ->
-                sccId[s] == sccId[t] &&
-                    matchesScaledBound(potential[s], potential[t], bounds?.get(d) ?: 0L) &&
-                    (!hasStrictEdge || eps[s] == eps[t])
-            }
-        }
-    }
 
     override fun difference(node: Int, base: Int): BigFraction {
         val value = potential[node] - potential[base]
@@ -309,11 +219,9 @@ internal class LongDifferenceLane(
         edgeCount: Int,
         strict: BooleanArray,
         exactEdgeBound: (Int) -> BigFraction,
-        exactDiseqBound: (Int) -> BigFraction,
     ): DifferenceLane = ExactDifferenceLane(
         edgeCount,
         exactEdgeBound,
-        exactDiseqBound,
         strict,
         potentialEps,
         Array(potential.size) { BigFraction.of(potential[it], denominator) },
@@ -391,10 +299,9 @@ internal class LongDifferenceLane(
 internal class ExactDifferenceLane(
     edgeCount: Int,
     exactEdgeBound: (Int) -> BigFraction,
-    private val exactDiseqBound: (Int) -> BigFraction,
     strict: BooleanArray,
     potentialEps: LongArray,
-    private val potential: Array<BigFraction>,
+    val potential: Array<BigFraction>,
 ) : DifferenceLane(strict, potentialEps) {
     private var weights = Array(edgeCount) { exactEdgeBound(it) }
 
@@ -432,57 +339,12 @@ internal class ExactDifferenceLane(
         limit = paths.exactLimit
     }
 
-    override fun matchesDisequalityBound(from: Int, to: Int, index: Int): Boolean =
-        potentialEps[to] == potentialEps[from] && difference(to, from) == exactDiseqBound(index)
-
-    @Suppress("LongParameterList")
-    override fun advanceConsistentSccDisequalities(
-        scc: Int,
-        sccEnd: Int,
-        nodePos: Int,
-        diseq: Int,
-        hasStrictEdge: Boolean,
-        sccId: IntArray,
-        sccNodes: IntArray?,
-        activeDiseqBySourceHead: IntArray,
-        activeDiseqBySourceNext: IntArray,
-        diseqTarget: IntArray,
-        stop: ExecutionControl,
-    ): Long {
-        val eps = potentialEps
-        return scanComponent(
-            scc, sccEnd, nodePos, diseq, sccNodes, activeDiseqBySourceHead, activeDiseqBySourceNext, diseqTarget, stop,
-            sourceValue = { potential[it] },
-            sourceEps = { eps[it] },
-        ) { source, sourceEps, target, d ->
-            sccId[target] == scc && eps[target] == sourceEps && potential[target] - source == exactDiseqBound(d)
-        }
-    }
-
-    @Suppress("LongParameterList")
-    override fun advanceConsistentActiveDisequalities(
-        start: Int,
-        end: Int,
-        hasStrictEdge: Boolean,
-        sccId: IntArray,
-        activeDiseq: IntArrayList,
-        diseqSource: IntArray,
-        diseqTarget: IntArray,
-        stop: ExecutionControl,
-    ): Int {
-        val eps = potentialEps
-        return scanActive(start, end, activeDiseq, diseqSource, diseqTarget, stop) { s, t, d ->
-            sccId[s] == sccId[t] && eps[t] == eps[s] && potential[t] - potential[s] == exactDiseqBound(d)
-        }
-    }
-
     override fun difference(node: Int, base: Int): BigFraction = potential[node] - potential[base]
     override fun work(a: BigFraction, b: BigFraction): Long = exactWorkUnits(a, b)
     override fun promoted(
         edgeCount: Int,
         strict: BooleanArray,
         exactEdgeBound: (Int) -> BigFraction,
-        exactDiseqBound: (Int) -> BigFraction,
     ): DifferenceLane? = null
 
     override fun appendEdge(index: Int, bound: BigFraction, newStrict: BooleanArray, room: Long): Boolean {
@@ -556,78 +418,7 @@ internal class ExactDifferenceLane(
     override fun recenterValues(): Boolean = true
 }
 
-// An implicit singleton has no entry in the packed node array. The component id is its only source.
-// Inline both lane operations so a source potential is loaded once per chain and stays unboxed.
-@Suppress("LongParameterList")
-private inline fun <T> scanComponent(
-    scc: Int,
-    sccEnd: Int,
-    nodePos: Int,
-    diseq: Int,
-    sccNodes: IntArray?,
-    headBySource: IntArray,
-    nextBySource: IntArray,
-    targetByDiseq: IntArray,
-    stop: ExecutionControl,
-    sourceValue: (Int) -> T,
-    sourceEps: (Int) -> Long,
-    matches: (T, Long, Int, Int) -> Boolean,
-): Long {
-    val budget = stop.unmeteredSteps()
-    if (budget <= 0 || nodePos >= sccEnd) return packSccCursor(nodePos, diseq)
-    var pos = nodePos
-    var d = diseq
-    var remaining = budget
-    while (pos < sccEnd && remaining > 0) {
-        val source = sccNodes?.get(pos) ?: scc
-        if (d < 0) {
-            val head = headBySource[source]
-            if (head < 0) {
-                pos++
-                remaining--
-                continue
-            }
-            d = head
-        }
-        val value = sourceValue(source)
-        val eps = sourceEps(source)
-        while (d >= 0 && remaining > 0) {
-            val target = targetByDiseq[d]
-            if (matches(value, eps, target, d)) break
-            d = nextBySource[d]
-            remaining--
-        }
-        if (d >= 0) break
-        pos++
-    }
-    if (budget != remaining) stop.consumeUnmeteredSteps(budget - remaining)
-    return packSccCursor(pos, d)
-}
-
-@Suppress("LongParameterList")
-private inline fun scanActive(
-    start: Int,
-    end: Int,
-    active: IntArrayList,
-    source: IntArray,
-    target: IntArray,
-    stop: ExecutionControl,
-    matches: (Int, Int, Int) -> Boolean,
-): Int {
-    val budget = stop.unmeteredSteps()
-    if (budget <= 0 || start >= end) return start
-    val limit = start + minOf(end - start, budget)
-    var pos = start
-    while (pos < limit) {
-        val d = active[pos]
-        if (matches(source[d], target[d], d)) break
-        pos++
-    }
-    if (pos > start) stop.consumeUnmeteredSteps(pos - start)
-    return pos
-}
-
-private fun matchesScaledBound(sourcePotential: Long, targetPotential: Long, bound: Long): Boolean =
+internal fun matchesScaledBound(sourcePotential: Long, targetPotential: Long, bound: Long): Boolean =
     sourcePotential + bound == targetPotential && !addOverflows(sourcePotential, bound)
 
 internal fun packSccCursor(nodePos: Int, diseq: Int): Long =
