@@ -255,7 +255,7 @@ class StrictFeasibilityTest {
                 }
                 val spent = owner.refinementCache.work
                 assertEquals(owner.refinementCache.lastMetrics.observedPivots, owner.refinementCache.pivots)
-                assertEquals(0L, assertNotNull(owner.lastWorkingMetrics).owners.currentOwners)
+                assertEquals(0L, assertNotNull(owner.lastWorkingMetrics).currentOwners)
                 fail = false
 
                 assertNotNull(owner.solve(refinementLimits = LpRefinementLimits(maxWork = 2_000_000))?.witness)

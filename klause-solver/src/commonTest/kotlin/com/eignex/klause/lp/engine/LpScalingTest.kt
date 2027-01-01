@@ -180,7 +180,7 @@ class LpScalingTest {
             assertSame(trail.state, pushed.source.exactState)
             val lower = ExactLpSide(ExactLpNumber.of(1L))
             val upper = ExactLpSide(ExactLpNumber.of(6L))
-            val working = LpWorkingModel.overrides(
+            val working = workingModel(
                 trail.state,
                 objective = ExactLpObjective(List(trail.state.model.numVars) { ExactLpNumber.of(4L) }),
                 bounds = List(trail.state.model.numVars) { ExactLpBounds(lower, if (it == 1) null else upper) },

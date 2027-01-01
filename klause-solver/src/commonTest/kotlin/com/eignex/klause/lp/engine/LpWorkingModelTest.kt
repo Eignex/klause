@@ -21,12 +21,12 @@ class LpWorkingModelTest {
         LpScopedSolver(source).use { owner ->
             val original = assertNotNull(owner.solve())
             val sourceSolver = assertNotNull(owner.solveFloat()).first
-            val auxiliary = LpWorkingModel.overrides(
+            val auxiliary = workingModel(
                 source,
                 ExactLpObjective(listOf(zero, one), scale = ExactLpNumber.of(2L), externalConstant = one),
             )
             owner.withWorkingModel(auxiliary) { scope ->
-                val result = assertNotNull(scope.solve())
+                val result = assertNotNull(scope.solver.solve())
 
                 assertEquals(listOf(BigFraction.ofLong(3L)), result.exactPrimal)
                 assertEquals(BigFraction.ONE, result.lowerBound)
@@ -44,12 +44,12 @@ class LpWorkingModelTest {
         val source = boxedSource()
         LpScopedSolver(source).use { owner ->
             var escaped: LpWorkingScope? = null
-            owner.withWorkingModel(LpWorkingModel.overrides(source)) { scope ->
+            owner.withWorkingModel(workingModel(source)) { scope ->
                 escaped = scope
                 assertFailsWith<IllegalStateException> { owner.solve() }
             }
 
-            assertFailsWith<IllegalStateException> { assertNotNull(escaped).solve() }
+            assertFailsWith<IllegalStateException> { assertNotNull(escaped).solver.solve() }
         }
     }
 
@@ -60,16 +60,16 @@ class LpWorkingModelTest {
         val one = ExactLpNumber.of(1L)
         val three = ExactLpNumber.of(3L)
         LpScopedSolver(source).use { owner ->
-            owner.withWorkingModel(LpWorkingModel.overrides(source)) { scope ->
-                val nested = LpWorkingModel.overrides(
-                    scope.state,
+            owner.withWorkingModel(workingModel(source)) { scope ->
+                val nested = workingModel(
+                    scope.solver.state,
                     ExactLpObjective(listOf(one, zero)),
                     listOf(ExactLpBounds(ExactLpSide(one), ExactLpSide(three)), ExactLpBounds(ExactLpSide(zero))),
                     listOf(ExactLpNumber.of(2L)),
                 )
-                scope.withWorkingModel(nested) { inner ->
-                    assertFailsWith<IllegalStateException> { scope.solve() }
-                    val point = assertNotNull(inner.solve())
+                scope.solver.withWorkingModel(nested) { inner ->
+                    assertFailsWith<IllegalStateException> { scope.solver.solve() }
+                    val point = assertNotNull(inner.solver.solve())
 
                     assertEquals(listOf(BigFraction.ONE), point.exactPrimal)
                     assertEquals(BigFraction.ONE, point.lowerBound)
@@ -102,9 +102,9 @@ class LpWorkingModelTest {
                 ),
             )
             owner.withWorkingModel(auxiliary) { scope ->
-                val conflict = assertNotNull(scope.solve())
+                val conflict = assertNotNull(scope.solver.solve())
                 assertEquals(LpVerdict.INFEASIBLE, conflict.verdict)
-                assertSame(scope.state, assertNotNull(conflict.conflictSupport).state)
+                assertSame(scope.solver.state, assertNotNull(conflict.conflictSupport).state)
             }
             val checked = verifyExactBasis(model, basis, cache = cache)
             assertEquals(0, checked.metrics.factoryCalls)
@@ -143,7 +143,7 @@ class LpWorkingModelTest {
             LpScopedSolver(source, context = LpSolveContext(engineFactory = factory)).use { owner ->
                 assertNotNull(owner.solve())
                 val failure = assertFailsWith<IllegalStateException> {
-                    owner.withWorkingModel(LpWorkingModel.overrides(source)) { it.solve() }
+                    owner.withWorkingModel(workingModel(source)) { it.solver.solve() }
                 }
                 assertSame(primary, failure)
                 assertSame(cleanup, failure.suppressedExceptions.single())
@@ -197,7 +197,7 @@ class LpWorkingModelTest {
                 }
             }
             assertEquals(ContinuationDecline.WORK, result.continuation?.decline)
-            owner.withWorkingModel(LpWorkingModel.overrides(source)) { assertNotNull(it.solve()) }
+            owner.withWorkingModel(workingModel(source)) { assertNotNull(it.solver.solve()) }
             val exhausted = assertNotNull(owner.solve(continuationLimits = limits))
             assertEquals(ContinuationDecline.WORK, exhausted.continuation?.decline)
             assertEquals(0, exhausted.continuation?.builds)
@@ -211,6 +211,31 @@ class LpWorkingModelTest {
             matrix = listOf(exactEntries(1L)),
             rhs = longArrayOf(3L),
             costs = longArrayOf(1L, 0L),
+        ),
+    )
+}
+
+internal fun workingModel(
+    source: LpExactState,
+    objective: ExactLpObjective = source.model.objective,
+    bounds: List<ExactLpBounds> = List(source.model.numVars) { source.model.column(it).bounds },
+    rhs: List<ExactLpNumber> = List(source.model.m) { source.model.rhs(it) },
+): LpWorkingModel {
+    val model = source.model
+    require(bounds.size == model.numVars && rhs.size == model.m && objective.size == model.numVars)
+    require(
+        (0 until model.m).all {
+            source.rows.row(it).active || objective.cost(model.n + it).value.isZero
+        },
+    ) { "inactive logical costs require explicit auxiliary authority" }
+    return LpWorkingModel(
+        source,
+        ExactLpModel(
+            List(model.n) { model.entries(it) },
+            rhs,
+            List(model.numVars) { model.column(it).copy(bounds = bounds[it]) },
+            List(model.m) { model.row(it) },
+            objective,
         ),
     )
 }

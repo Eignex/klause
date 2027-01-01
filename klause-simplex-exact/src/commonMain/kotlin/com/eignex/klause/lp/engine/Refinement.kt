@@ -222,10 +222,10 @@ private class RefinementRun(
                     meter.poll()
                     meter.stop(LpRefinementDecline.ADOPTION)
                 }
-                val attempt = numerical(scope, if (round == 1) basis else null, firstAllowance, round == 1)
+                val attempt = numerical(scope.solver, if (round == 1) basis else null, firstAllowance, round == 1)
                 val float = attempt?.second ?: run {
                     meter.poll()
-                    val reason = when (scope.lastFloatTermination) {
+                    val reason = when (scope.solver.lastFloatTermination) {
                         LpFloatTermination.WORK -> LpRefinementDecline.WORK
                         LpFloatTermination.PIVOTS -> LpRefinementDecline.PIVOTS
                         LpFloatTermination.CANCELLED -> LpRefinementDecline.CANCELLED
@@ -233,7 +233,7 @@ private class RefinementRun(
                     }
                     meter.stop(reason)
                 }
-                val correction = RefinementAuthority(scope.state, meter)
+                val correction = RefinementAuthority(scope.solver.state, meter)
                 val dx = correction.seed(float.primal, float.basis)
                 x = x.indices.map { meter.add(x[it], meter.multiply(dx[it], residual.primalScale.reciprocal())) }
                 y = y.indices.map {
@@ -287,50 +287,50 @@ private class RefinementRun(
     }
 
     private fun numerical(
-        scope: LpWorkingScope,
+        solver: LpScopedSolver,
         warm: Basis?,
         firstAllowance: LpFloatAllowance,
         first: Boolean,
     ): Pair<LpSolver, FloatLpResult?>? {
         val allowance = if (first) firstAllowance else meter.allowance(false)
-        scope.restrictPreparation(LpCertificationGrant(meter.remainingWork, meter.remainingAllocation))
-        val beforeSetup = scope.metrics.owners
+        solver.restrictPreparation(LpCertificationGrant(meter.remainingWork, meter.remainingAllocation))
+        val beforeSetup = solver.metrics
         val beforeWork = meter.spentWork
         val prepared = try {
-            scope.prepareFloat(allowance.work)
+            solver.prepare(solver.cancellation, allowance.work)
         } finally {
-            chargePreparation(beforeSetup, scope.metrics.owners)
+            chargePreparation(beforeSetup, solver.metrics)
         }
         if (!prepared) return null
         val remaining = minOf(allowance.work - (meter.spentWork - beforeWork), meter.remainingWork)
         if (remaining <= 0L) meter.stop(LpRefinementDecline.WORK)
-        val before = scope.metrics
+        val before = solver.metrics
         return try {
-            scope.solveRefinementFloat(warm, allowance.copy(work = remaining))
+            solver.solveRefinementFloat(warm, solver.cancellation, allowance.copy(work = remaining))
         } finally {
-            val after = scope.metrics
-            val preparation = after.solves.preparationOps - before.solves.preparationOps
-            val work = after.solves.workOps - before.solves.workOps
-            val pivots = after.solves.pivots - before.solves.pivots
-            chargePreparation(before.owners, after.owners)
+            val result = solver.lastMetrics
+            val preparation = result.preparationOps
+            val work = result.workOps
+            val pivots = result.pivots
+            chargePreparation(before, solver.metrics)
             meter.completed(saturatedAdd(preparation, work), pivots = pivots)
             meter.metrics = meter.metrics.copy(
                 floatWork = saturatedAdd(meter.metrics.floatWork, work),
                 preparationWork = saturatedAdd(meter.metrics.preparationWork, preparation),
-                floatFactors = meter.metrics.floatFactors + after.solves.refactorizations -
-                    before.solves.refactorizations,
+                floatFactors = meter.metrics.floatFactors + result.refactorizations,
                 observedPivots = meter.metrics.observedPivots + pivots,
             )
         }
     }
 
     private fun replaceResidual(scope: LpWorkingScope, working: LpWorkingModel): Boolean {
-        val before = scope.metrics.owners
-        scope.restrictPreparation(LpCertificationGrant(meter.remainingWork, meter.remainingAllocation))
+        val solver = scope.solver
+        val before = solver.metrics
+        solver.restrictPreparation(LpCertificationGrant(meter.remainingWork, meter.remainingAllocation))
         return try {
             scope.replaceState(working)
         } finally {
-            chargePreparation(before, scope.metrics.owners)
+            chargePreparation(before, solver.metrics)
         }
     }
 
@@ -352,7 +352,7 @@ private class RefinementRun(
         return if (anchor == null) {
             request.source.withWorkingModel(working, meter.token, allowance) { block(it, allowance) }
         } else {
-            anchor.withWorkingModel(working, allowance) { block(it, allowance) }
+            anchor.solver.withWorkingModel(working, allowance = allowance) { block(it, allowance) }
         }
     }
 
@@ -518,8 +518,8 @@ private class RefinementRun(
             meter.metrics = meter.metrics.copy(auxiliaries = meter.metrics.auxiliaries + 1)
             val output = RefinedCandidate()
             withChild(refinementWorking(source.state, strict.model, meter), null) { scope, allowance ->
-                val attempt = numerical(scope, null, allowance, true) ?: return@withChild
-                val a = RefinementAuthority(scope.state, meter)
+                val attempt = numerical(scope.solver, null, allowance, true) ?: return@withChild
+                val a = RefinementAuthority(scope.solver.state, meter)
                 val result = attempt.second
                 if (result == null) {
                     val checked = reconstructCertificate(
@@ -635,9 +635,9 @@ private class RefinementRun(
         meter.metrics = meter.metrics.copy(auxiliaries = meter.metrics.auxiliaries + 1)
         val output = RefinedCandidate()
         withChild(refinementWorking(source.state, model, meter), null) { scope, allowance ->
-            val attempt = numerical(scope, null, allowance, true)
+            val attempt = numerical(scope.solver, null, allowance, true)
             val result = attempt?.second ?: return@withChild
-            val a = RefinementAuthority(scope.state, meter)
+            val a = RefinementAuthority(scope.solver.state, meter)
             val factors = ExactBasisCache()
             // A checked unit point can be mapped back to the source after a correction changes its basis.
             improve(a, result.primal, result.duals, result.basis, scope, output, factors,

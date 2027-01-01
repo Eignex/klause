@@ -188,7 +188,7 @@ private class LpScopedExactState(tuning: LpEngineTuning) : LpScopedExactAttachme
     var failedDirectDual: FailedDirectDual? = null
     var failedTargetDual: FailedTargetDual? = null
     var lastResult: CertifiedLpResult? = null
-    var lastWorkingMetrics: LpWorkingMetrics? = null
+    var lastWorkingMetrics: LpScopedMetrics? = null
 
     override fun onClearResult() {
         lastResult = null
@@ -242,7 +242,7 @@ val LpScopedSolver.lastResult: CertifiedLpResult?
     get() = (exactAttachment as? LpScopedExactState)?.lastResult
 
 @InternalKlauseApi
-val LpScopedSolver.lastWorkingMetrics: LpWorkingMetrics?
+val LpScopedSolver.lastWorkingMetrics: LpScopedMetrics?
     get() = (exactAttachment as? LpScopedExactState)?.lastWorkingMetrics
 
 @InternalKlauseApi
@@ -488,7 +488,7 @@ fun <T> LpScopedSolver.withWorkingModel(
         trackDegeneracy, maxRetainedRows, pricing, childSplit,
         componentAdmission.takeIf { childSplit }, childMonolithicPreparationWork, solveWorkLimit,
     )
-    val scope = LpWorkingScope(working, child, scopeToken)
+    val scope = LpWorkingScope(working.source, child)
     workingActive = true
     exact.lastResult = null
     exact.lastWorkingMetrics = null
@@ -496,7 +496,7 @@ fun <T> LpScopedSolver.withWorkingModel(
         try {
             scope.close()
         } finally {
-            exact.lastWorkingMetrics = scope.metrics
+            exact.lastWorkingMetrics = child.metrics
             exact.lastResult = null
             workingActive = false
         }

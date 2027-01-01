@@ -302,10 +302,10 @@ class RefinementLifecycleTest {
             }
         }
         LpScopedSolver(state, context = LpSolveContext(engineFactory = factory)).use { owner ->
-            owner.withWorkingModel(LpWorkingModel.overrides(state), allowance = LpFloatAllowance(10000L, 10)) { scope ->
-                assertNotNull(scope.solveFloat())
+            owner.withWorkingModel(workingModel(state), allowance = LpFloatAllowance(10000L, 10)) { scope ->
+                assertNotNull(scope.solver.solveFloat())
                 fail = true
-                val next = LpWorkingModel.overrides(state, objective = ExactLpObjective(listOf(ExactLpNumber.of(-1L))))
+                val next = workingModel(state, objective = ExactLpObjective(listOf(ExactLpNumber.of(-1L))))
 
                 assertSame(failure, assertFailsWith<IllegalStateException> { scope.replaceState(next) })
             }
