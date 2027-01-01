@@ -227,7 +227,6 @@ class EngineTuningTest {
             "lp.ladder-warmup=0",
             "lp.work-budget-degenerate-share=1.5",
             "lp.gated-update-limit=0",
-            "lp.min-row-generation-batch=0",
             "lp.cut-pool-min-orthogonality=1.5",
             "lp.cut-activity-decay=0.0",
             "lp.cut-activity-decay=1.5",

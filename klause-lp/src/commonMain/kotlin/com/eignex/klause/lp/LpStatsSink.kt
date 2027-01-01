@@ -212,23 +212,6 @@ class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) : LpStatsColle
             outcomes = mapOf(outcome to 1L)))
     }
 
-    @Suppress("LongParameterList") // One observation carries the loop's complete counters.
-    fun observeRootRowGeneration(
-        outcome: String,
-        solves: Int,
-        scans: Int,
-        installedRows: Int,
-        rows: Int,
-        nanos: Long,
-        work: Long,
-    ) {
-        recordPhase("ROW_GENERATION_ROOT", LpPhaseStats(calls = 1L, nanos = nanos, work = work,
-            steps = solves.toLong(), outcomes = mapOf(
-                outcome to 1L, "SOLVES_SUM" to solves.toLong(), "SCANS_SUM" to scans.toLong(),
-                "INSTALLED_ROWS_SUM" to installedRows.toLong(), "ROWS_SUM" to rows.toLong(),
-            )))
-    }
-
     fun observeComponentAdmission(outcome: String, blocks: Int, modeledBytes: Long, basisEntries: Long = 0L) {
         recordPhase("COMPONENT_ADMISSION_${probeRoute.name}", LpPhaseStats(calls = 1L, outcomes = mapOf(
             outcome to 1L, "BLOCKS_SUM" to blocks.toLong(), "MODELED_BYTES_SUM" to modeledBytes,
