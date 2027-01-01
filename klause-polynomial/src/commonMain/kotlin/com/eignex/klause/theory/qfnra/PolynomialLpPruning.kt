@@ -44,8 +44,6 @@ class PolynomialLpPruning(
     private var pendingProposal: List<BigFraction>? = null
     private var initialized = false
     private var closed = false
-    private var lastQueries = 0L
-    private var lastRefinements = 0L
     private var lastRefutations = 0L
 
     fun advance(allowance: Long): PolynomialLpStep = work.envelope(allowance, ::advanceAdmitted) ?: unavailable()
@@ -109,7 +107,7 @@ class PolynomialLpPruning(
         val current = spatial ?: return unavailable()
         pendingProposal = null
         val terminal = current.advance()
-        syncStats(current.adapter)
+        syncRefutations(current.adapter)
         if (work()) arithmetic.checkpoint()
         if (terminal == BnbTerminal.Infeasible) {
             if (lastRefutations == 0L) {
@@ -126,18 +124,7 @@ class PolynomialLpPruning(
         }
     }
 
-    private fun syncStats(current: ExactSpatialBnbAdapter) {
-        val qDelta = current.lpQueries - lastQueries
-        if (qDelta > 0L) {
-            work.envelopeQueries += qDelta
-            lastQueries = current.lpQueries
-        }
-        val refCuts = current.tangentCutsAdded + current.initialEstimatorCutsAdded + current.fbbtConflicts
-        val rDelta = refCuts - lastRefinements
-        if (rDelta > 0L) {
-            work.envelopeRefinements += rDelta
-            lastRefinements = refCuts
-        }
+    private fun syncRefutations(current: ExactSpatialBnbAdapter) {
         val refTotal = current.lpRefutations + current.fbbtConflicts
         val fDelta = refTotal - lastRefutations
         if (fDelta > 0L) {
