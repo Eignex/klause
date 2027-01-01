@@ -547,7 +547,6 @@ class FlatLearnedClauseStore(
         cancelled: () -> Boolean = { false },
         trailSize: Int = -1,
         meter: WorkMeter? = activeMeter(),
-        trail: SearchTrail? = null,
     ): ComponentResult {
         if (isRetired(id)) return ComponentResult.Consistent
         if (!isAttached(id)) return attach(id, host, cancelled, trailSize, meter)
@@ -559,21 +558,15 @@ class FlatLearnedClauseStore(
             meter?.charge(1L)
             watchVisits++
             val lit = literals[start]
-            val truth = if (trail != null) trail.literalTruth(lit) else host.truth(lit)?.let { if (it) 1 else 0 } ?: -1
-            return when (truth) {
-                1 -> ComponentResult.Consistent
-                0 -> conflict(id, host)
-                else -> imply(id, lit, host)
+            return when (host.truth(lit)) {
+                true -> ComponentResult.Consistent
+                false -> conflict(id, host)
+                null -> imply(id, lit, host)
             }
         }
         val old0 = literals[start]
         val old1 = literals[start + 1]
-        val watchesValid = if (trail != null) {
-            !trail.isFalseLiteral(old0) && !trail.isFalseLiteral(old1)
-        } else {
-            host.truth(old0) != false && host.truth(old1) != false
-        }
-        if (watchesValid) {
+        if (host.truth(old0) != false && host.truth(old1) != false) {
             meter?.charge(1L)
             watchVisits++
             return ComponentResult.Consistent
@@ -656,7 +649,6 @@ class FlatLearnedClauseStore(
         host: ClauseWatchHost,
         cancelled: () -> Boolean = { false },
         meter: WorkMeter? = activeMeter(),
-        trail: SearchTrail? = null,
     ): ComponentResult {
         var steps = 0
         while (unitRead < unitClauses.size) {
@@ -666,7 +658,7 @@ class FlatLearnedClauseStore(
             if (id >= 0 && !isRetired(id)) {
                 val lit = clauses.literalAt(id, 0)
                 if (host.truth(lit) != true || host.levelOf(lit) != 0) {
-                    result = recheck(id, host, cancelled = cancelled, meter = meter, trail = trail)
+                    result = recheck(id, host, cancelled = cancelled, meter = meter)
                     if (result is ComponentResult.Indeterminate) return result
                     if (result is ComponentResult.Conflict || host.truth(lit) != true || host.levelOf(lit) != 0) {
                         unitClauses[unitWrite++] = id

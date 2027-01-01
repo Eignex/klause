@@ -245,20 +245,18 @@ class SearchLearning(
         return result
     }
 
-    @Suppress("LongParameterList")
     private fun assertClause(
         id: Int,
         host: ClauseWatchHost,
         cancelled: () -> Boolean = { false },
         trailSize: Int = -1,
         meter: WorkMeter? = activeMeter(),
-        trail: SearchTrail? = null,
     ): ComponentResult {
         if (store.markAsserted(id)) {
             meter?.charge(4L)
             lifecycle.note(LearnedKind.Clause, LearnedStage.Asserted)
         }
-        return store.recheck(id, host, preserveReason, cancelled, trailSize, meter, trail)
+        return store.recheck(id, host, preserveReason, cancelled, trailSize, meter)
     }
 
     private fun deferRecheck(id: Int, host: ClauseWatchHost) {
@@ -295,20 +293,20 @@ class SearchLearning(
         val attached = pendingAttach.drain(
             host, meter, cancelled,
             pending = { store.isPendingAttach(it) },
-            admit = { assertClause(it, host, cancelled, boolTrail.size, meter, trail) },
+            admit = { assertClause(it, host, cancelled, boolTrail.size, meter) },
             settle = { store.clearPendingAttach(it) },
         )
         if (attached !is ComponentResult.Consistent) return attached
         val rechecked = pendingRecheck.drain(
             host, meter, cancelled,
             pending = { store.isPendingRecheck(it) },
-            admit = { store.recheck(it, host, preserveReason, cancelled, boolTrail.size, meter, trail) },
+            admit = { store.recheck(it, host, preserveReason, cancelled, boolTrail.size, meter) },
             settle = { store.clearPendingRecheck(it) },
         )
         if (rechecked !is ComponentResult.Consistent) return rechecked
         if (unitsPending) {
             unitsPending = false
-            val result = store.propagateUnits(host, cancelled, meter, trail)
+            val result = store.propagateUnits(host, cancelled, meter)
             if (result !is ComponentResult.Consistent) {
                 unitsPending = true
                 return result
