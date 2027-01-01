@@ -49,7 +49,7 @@ import com.eignex.klause.lp.engine.newLpSolver
 import com.eignex.klause.lp.engine.singleRealRowLp
 import com.eignex.klause.lp.engine.singleRowLp
 import com.eignex.klause.lp.engine.solveAndCertify
-import com.eignex.klause.lp.relaxation.leafRealFeasibility
+import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
@@ -308,12 +308,9 @@ class LpDeclineDisciplineTest {
         val harness = harness()
         val component = object : SearchComponent {
             override fun check(context: SearchContext): ComponentCheck = when (
-                leafRealFeasibility(
-                    finiteMpsProblem,
-                    objective = null,
-                    sample = Sample(booleanArrayOf(), longArrayOf()),
-                    context = harness.context,
-                ).verdict
+                LeafRealSolver(finiteMpsProblem, null, context = harness.context).use {
+                    it.solve(Sample(booleanArrayOf(), longArrayOf())).verdict
+                }
             ) {
                 LpVerdict.ATTAINED_OPTIMUM,
                 LpVerdict.TOLERANCE_OPTIMUM,
@@ -330,18 +327,16 @@ class LpDeclineDisciplineTest {
         val declined = BacktrackSolver(terminalProblem).solve(
             BacktrackParams(randomSeed = 0L, componentFactory = { listOf(component) }),
         )
-        val accepted = leafRealFeasibility(
-            finiteMpsProblem,
-            objective = null,
-            sample = Sample(booleanArrayOf(), longArrayOf()),
-        )
+        val accepted = LeafRealSolver(finiteMpsProblem, null).use {
+            it.solve(Sample(booleanArrayOf(), longArrayOf()))
+        }
 
         assertEquals(LpVerdict.ATTAINED_OPTIMUM, accepted.verdict)
         val result = assertIs<SolveResult.Unknown>(declined)
         assertEquals(TerminationReason.RepresentationDeclined, result.reason)
         assertTrue(harness.policy.observedSuccess(LpCertifier.EXACT_BASIS))
         assertEquals(
-            harness.factory.calls.count { it == DeclineCall.GENERAL },
+            harness.factory.calls.count { it == DeclineCall.PERSISTENT || it == DeclineCall.COMPONENT },
             harness.factory.calls.count { it == DeclineCall.CLOSE },
         )
     }

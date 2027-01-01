@@ -3,7 +3,6 @@ package com.eignex.klause.arithmetic.difference
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -30,12 +29,9 @@ class DifferencePathsTest {
         assertIs<DifferenceActivation.Consistent>(engine.activateEdge(0, 0, ExecutionControl.Never))
         assertIs<DifferenceActivation.Consistent>(engine.activateEdge(1, 0, ExecutionControl.Never))
         val paths = DifferencePathScratch(engine.numNodes)
-        val open = IntArrayList().apply { add(2) }
-        val violated = IntArrayList()
-        assertEquals(
-            DifferencePathCompletion.Completed,
-            engine.shortestPathsForOpenBucket(engine.target[2], open, violated, paths, ExecutionControl.Never),
-        )
+        engine.prepareOpenBucket(engine.target[2], paths)
+        assertTrue(engine.recordOpenBucketEdge(2, paths, ExecutionControl.Never))
+        assertEquals(DifferencePathCompletion.Completed, engine.resumeOpenBucketPaths(paths, ExecutionControl.Never))
         val expected = assertNotNull(paths.pathTo(engine.source[2], engine.source))
 
         var work = 0L
@@ -63,12 +59,9 @@ class DifferencePathsTest {
             assertIs<DifferenceActivation.Consistent>(engine.activateEdge(i, 0, ExecutionControl.Never))
         }
         val paths = DifferencePathScratch(engine.numNodes)
-        val open = IntArrayList().apply { add(length) }
-        val violated = IntArrayList()
-        assertEquals(
-            DifferencePathCompletion.Completed,
-            engine.shortestPathsForOpenBucket(engine.target[length], open, violated, paths, ExecutionControl.Never),
-        )
+        engine.prepareOpenBucket(engine.target[length], paths)
+        assertTrue(engine.recordOpenBucketEdge(length, paths, ExecutionControl.Never))
+        assertEquals(DifferencePathCompletion.Completed, engine.resumeOpenBucketPaths(paths, ExecutionControl.Never))
         var work = 0L
         val shortGrant = ExecutionControl(Cancellation { work >= 16L }, WorkMeter { work += it })
 

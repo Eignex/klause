@@ -14,7 +14,7 @@ import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
-import com.eignex.klause.lp.relaxation.leafRealFeasibility
+import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
@@ -43,7 +43,7 @@ class BacktrackSolverRealTest {
         val row = Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0 / 3.0), intArrayOf(0), LinearOp.EQ, 3L)
         val p = problem(0, emptyArray(), 7.0, 10.0, row)
 
-        val result = leafRealFeasibility(p, objective = null, sample = Sample(booleanArrayOf(), longArrayOf()))
+        val result = LeafRealSolver(p, null).use { it.solve(Sample(booleanArrayOf(), longArrayOf())) }
 
         assertEquals(LpVerdict.ATTAINED_OPTIMUM, result.verdict)
         assertEquals(9.0, result.reals[0], absoluteTolerance = 1e-9)
@@ -228,7 +228,7 @@ class BacktrackSolverRealTest {
         assertIs<SolveResult.Unsat>(BacktrackSolver.withLp(fromBounds.bake()).solve(BacktrackParams(randomSeed = 0L)))
         assertEquals(
             LpVerdict.INFEASIBLE,
-            leafRealFeasibility(fromBounds, objective = null, sample = Sample(booleanArrayOf(), longArrayOf())).verdict,
+            LeafRealSolver(fromBounds, null).use { it.solve(Sample(booleanArrayOf(), longArrayOf())).verdict },
         )
     }
 }

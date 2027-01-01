@@ -17,7 +17,6 @@ import com.eignex.klause.lp.engine.LpLayoutRemap
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.lp.rootDomainOf
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.DomainView
 import com.eignex.klause.util.work.CONSTRUCTION_BATCH_SIZE
@@ -243,12 +242,6 @@ class RootDomains(private val problem: Problem) : RelaxationDomains {
 class SessionDomains(private val session: DomainView) : RelaxationDomains {
     override fun intDomain(varId: Int): IntDomain = session.intDomain(varId)
     override fun boolValue(varId: Int): Boolean? = session.boolValue(varId)
-}
-
-@InternalKlauseApi
-class SampleDomains(private val sample: Sample) : RelaxationDomains {
-    override fun intDomain(varId: Int): IntDomain = sample.intValue(varId).let { IntDomain(it, it) }
-    override fun boolValue(varId: Int): Boolean = sample.boolValue(varId)
 }
 
 @InternalKlauseApi

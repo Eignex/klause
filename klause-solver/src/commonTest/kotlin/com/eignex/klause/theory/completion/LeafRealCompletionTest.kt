@@ -21,7 +21,7 @@ import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
-import com.eignex.klause.lp.relaxation.leafRealFeasibility
+import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solution.Sample
@@ -195,7 +195,9 @@ class LeafRealCompletionTest {
         }
         val check: (Sample) -> Boolean = { linear.checkMpsWitness(values(it.ints, it.reals)) != null }
 
-        val cp = leafRealFeasibility(source.model, objective, sample, context = context, toleranceCheck = check)
+        val cp = LeafRealSolver(source.model, objective, context = context).use {
+            it.solve(sample, toleranceCheck = check)
+        }
         val completion = LeafRealCompletion(source.model, objective, check, context = context)
             .complete(sample, ExecutionControl.Never)
 
