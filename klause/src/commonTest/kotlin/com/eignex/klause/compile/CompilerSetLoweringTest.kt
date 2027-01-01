@@ -191,6 +191,17 @@ class CompilerSetLoweringTest {
     }
 
     @Test
+    fun `negated literal membership keeps gaps between consecutive runs`() {
+        val members = SetLiteral(listOf(7, 1, 0, 7, 3, 4))
+        val problem = SchemaDef<SchemaEntry>(
+            mapOf("x" to IntSpec(0, 7), "outside" to NamedConstraint(Not(SetIn(IntRef("x"), members)))),
+        ).compile().problem
+
+        val samples = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+        assertEquals(setOf(2L, 5L, 6L), samples.map { it.intValue(0) }.toSet())
+    }
+
+    @Test
     fun `negated set membership should stay exact outside the set universe`() {
         val outside = SchemaDef<SchemaEntry>(
             mapOf(

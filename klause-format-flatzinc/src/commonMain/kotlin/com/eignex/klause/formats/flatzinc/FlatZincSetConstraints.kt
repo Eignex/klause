@@ -1,19 +1,16 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.SetLayout
 import com.eignex.klause.lowering.addClause
 import com.eignex.klause.lowering.addKnownClause
-import com.eignex.klause.lowering.assertInInterval
 import com.eignex.klause.lowering.assertSetEquality
 import com.eignex.klause.lowering.assertSubset
 import com.eignex.klause.lowering.literal
+import com.eignex.klause.lowering.postIntervalMembership
 import com.eignex.klause.lowering.postSetMembership
-import com.eignex.klause.lowering.reifyInInterval
-import com.eignex.klause.lowering.reifyOrOfLits
 import com.eignex.klause.lowering.reifySetEquality
 import com.eignex.klause.lowering.reifySubset
 import com.eignex.klause.lowering.tseitinOr
@@ -151,7 +148,7 @@ private fun FlatZincCompiler.emitSetInCompactSet(elem: FznExpr, set: FlatZincInt
     if (reachable.isEmpty || reachable.covers(dom)) {
         postKnownResult(!reachable.isEmpty, rExpr?.let { resolveBoolLit(it) })
     } else {
-        emitSetInIntervals(xVar, dom, reachable, rExpr?.let { resolveBoolLit(it) })
+        postIntervalMembership(xVar, reachable.starts, reachable.ends, rExpr?.let { resolveBoolLit(it) })
     }
 }
 
@@ -185,28 +182,6 @@ internal fun FlatZincIntSet.restrictedTo(domain: IntDomain): FlatZincIntSet {
 
 internal fun FlatZincIntSet.covers(domain: IntDomain): Boolean =
     intervalCount == 1 && starts[0] <= domain.min && ends[0] >= domain.max
-
-internal fun FlatZincCompiler.emitSetInIntervals(
-    xVar: Int,
-    dom: IntDomain,
-    set: FlatZincIntSet,
-    target: Int?,
-) {
-    if (set.intervalCount == 1) {
-        if (target == null) {
-            assertInInterval(xVar, dom, set.starts[0], set.ends[0])
-        } else {
-            reifyInInterval(xVar, dom, set.starts[0], set.ends[0], target)
-        }
-        return
-    }
-    val intervalLits = IntArray(set.intervalCount) { i -> reifyInInterval(xVar, dom, set.starts[i], set.ends[i]) }
-    if (target == null) {
-        factors.add(Cardinality.atLeastOne(intervalLits))
-    } else {
-        reifyOrOfLits(intervalLits, target)
-    }
-}
 
 private fun FlatZincCompiler.emitSetInConst(xConst: Long, layout: SetLayout, rExpr: FznExpr?) {
     val inRange = xConst in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()

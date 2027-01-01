@@ -13,9 +13,12 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinRelation
+import com.eignex.klause.lowering.assertInterval
 import com.eignex.klause.lowering.intRelation
 import com.eignex.klause.lowering.intVariableTerm
+import com.eignex.klause.lowering.intervalLiteral
 import com.eignex.klause.lowering.linearDomain
+import com.eignex.klause.lowering.membershipLiteral
 import com.eignex.klause.lowering.namedComparison
 import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.reifyLinear
@@ -175,12 +178,7 @@ private fun Compiler.Builder.postSetCondition(term: IntComb, operand: String, ne
     }
     if (!negated && intervals.size == 1) {
         val interval = intervals.single()
-        if (interval.first == interval.last) {
-            postTermBound(term, LinearOp.EQ, interval.first.toLong())
-        } else {
-            postTermBound(term, LinearOp.GE, interval.first.toLong())
-            postTermBound(term, LinearOp.LE, interval.last.toLong())
-        }
+        assertInterval(interval.first.toLong(), interval.last.toLong()) { op, bound -> postTermBound(term, op, bound) }
         return
     }
     val members = setMemberLiterals(term, intervals)
@@ -195,21 +193,10 @@ private fun Compiler.Builder.setMemberLiterals(term: IntComb, intervals: List<In
     if (intervals.isEmpty()) return emptyList()
     val domain = linearDomain(term, domains)
     val subject = if (domain == null) term else intVariableTerm(materializeVar(term, domain))
-    return intervalLiterals(intervals) { op, bound -> reifyLinear(termBound(subject, op, bound)) }
-}
-
-internal inline fun Compiler.Builder.intervalLiterals(
-    intervals: List<IntRange>,
-    boundLiteral: (LinearOp, Long) -> Int,
-): List<Int> = intervals.map { interval ->
-    val lo = interval.first.toLong()
-    val hi = interval.last.toLong()
-    if (lo == hi) {
-        boundLiteral(LinearOp.EQ, lo)
-    } else {
-        val lower = boundLiteral(LinearOp.GE, lo)
-        val upper = boundLiteral(LinearOp.LE, hi)
-        tseitinAnd(listOf(lower, upper))
+    return intervals.map {
+        intervalLiteral(it.first.toLong(), it.last.toLong()) { op, bound, _ ->
+            reifyLinear(termBound(subject, op, bound))
+        }
     }
 }
 
@@ -494,12 +481,7 @@ internal fun Compiler.Builder.compileBool(e: FExpr): Int = when (e) {
 private fun Compiler.Builder.memberLit(e: FExpr.Call): Int {
     require(e.args.size == 2) { "${e.fn} expects 2 operands, got ${e.args.size}" }
     val intervals = setIntervals(e.args[1]) ?: throw UnsupportedXcsp3Exception("${e.fn}: right side is not a set")
-    val members = setMemberLiterals(linear(e.args[0]), intervals)
-    return when (members.size) {
-        0 -> Lit.negate(trueLit())
-        1 -> members.single()
-        else -> tseitinOr(members)
-    }
+    return membershipLiteral(setMemberLiterals(linear(e.args[0]), intervals))
 }
 
 // Null for a non-constant set operand, which the caller rejects.
