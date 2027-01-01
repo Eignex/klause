@@ -15,45 +15,31 @@ data class LpPricingOptions @JvmOverloads constructor(
 
 // Each `workLimit` bounds one solve in `LpWork` operations; 0 leaves it unbounded.
 @InternalKlauseApi
+class SolverRequest(
+    val model: LpModel,
+    val cancellation: ExecutionControl,
+    val workLimit: Long,
+    val pricing: LpPricingOptions,
+    val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+    val iterationLimit: Int = 0,
+    val trackDegeneracy: Boolean = false,
+    val refactorUpdateLimit: Int = LpEngineTuning.DEFAULT.defaultRefactorUpdateLimit,
+)
+
+@InternalKlauseApi
 interface LpEngineFactory {
-    fun newGeneralSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        workLimit: Long,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
-    ): LpSolver
+    fun newGeneralSolver(request: SolverRequest): LpSolver
 
     fun newComponentSolver(
-        model: LpModel,
+        request: SolverRequest,
         parts: List<LpNeighborhood>,
         solvers: List<LpSolver>,
         isolated: IntArray,
-        numericalDeductions: Boolean = false,
-        feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
-        queryAllowance: LpFloatAllowance? = null,
+        numericalDeductions: Boolean,
     ): RetainedComponentLpSolverCapability
 
-    fun newTableauSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
-    ): TableauCutSolver
-
-    fun newPersistentSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        refactorUpdateLimit: Int,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
-    ): PersistentLpSolver
+    fun newTableauSolver(request: SolverRequest): TableauCutSolver
+    fun newPersistentSolver(request: SolverRequest): PersistentLpSolver
 }
 
 @InternalKlauseApi
@@ -62,86 +48,49 @@ fun LpEngineFactory.withTuning(
     numericalMode: Boolean = false,
 ): LpEngineFactory = when {
     tuning == LpEngineTuning.DEFAULT && !numericalMode -> this
-    this === ProductionLpEngineFactory ->
-        ScalingLpEngineFactory(LpScalingOptions(numericalMode = numericalMode), tuning, numericalMode)
-    this is ScalingLpEngineFactory ->
-        if (tuning == this.tuning && numericalMode == this.numericalMode &&
-            scalingOptions.numericalMode == numericalMode
-        ) this else ScalingLpEngineFactory(
-            scalingOptions.copy(numericalMode = numericalMode), tuning, numericalMode,
-        )
+    this is ScalingLpEngineFactory && tuning == this.tuning && numericalMode == this.numericalMode -> this
+    this === ProductionLpEngineFactory || this is ScalingLpEngineFactory ->
+        ScalingLpEngineFactory(tuning, numericalMode)
     else -> this
 }
 
 @InternalKlauseApi
-object ProductionLpEngineFactory : LpEngineFactory by ScalingLpEngineFactory(LpScalingOptions()),
-    LpScalarAdoptionFactory
+object ProductionLpEngineFactory : LpEngineFactory by ScalingLpEngineFactory(), LpScalarAdoptionFactory
+
+private val exactScaling = LpScalingOptions()
+private val numericalScaling = LpScalingOptions(numericalMode = true)
 
 private class ScalingLpEngineFactory(
-    val scalingOptions: LpScalingOptions,
     val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
-    val numericalMode: Boolean = scalingOptions.numericalMode,
-) : LpEngineFactory,
-    LpScalarAdoptionFactory {
-    override fun newGeneralSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        workLimit: Long,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double,
-    ): LpSolver = newTableauSolver(
-        model, cancellation, iterationLimit = 0, workLimit, trackDegeneracy = false, pricing, feasibilityTolerance,
-    )
+    val numericalMode: Boolean = false,
+) : LpEngineFactory, LpScalarAdoptionFactory {
+    override fun newGeneralSolver(request: SolverRequest): LpSolver = newTableauSolver(request)
 
     override fun newComponentSolver(
-        model: LpModel,
+        request: SolverRequest,
         parts: List<LpNeighborhood>,
         solvers: List<LpSolver>,
         isolated: IntArray,
         numericalDeductions: Boolean,
-        feasibilityTolerance: Double,
-        queryAllowance: LpFloatAllowance?,
-    ): RetainedComponentLpSolverCapability =
-        ComponentLpSolver(model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance, tuning).also {
-            it.queryAllowance = queryAllowance
-        }
-
-    override fun newTableauSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double,
-    ): TableauCutSolver = newPersistentSolver(
-        model, cancellation, tuning.defaultRefactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
-        feasibilityTolerance,
+    ): RetainedComponentLpSolverCapability = ComponentLpSolver(
+        request.model, parts, solvers, isolated, numericalDeductions, request.feasibilityTolerance, tuning,
+        if (request.workLimit > 0L) LpFloatAllowance(request.workLimit, 0) else null,
     )
 
-    override fun newPersistentSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        refactorUpdateLimit: Int,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double,
-    ): RevisedSimplex {
-        val effectiveNumerical = numericalMode || pricing.numericalMode
+    override fun newTableauSolver(request: SolverRequest): TableauCutSolver =
+        request.simplex(tuning.defaultRefactorUpdateLimit)
+
+    override fun newPersistentSolver(request: SolverRequest): PersistentLpSolver =
+        request.simplex(request.refactorUpdateLimit)
+
+    private fun SolverRequest.simplex(updateLimit: Int): RevisedSimplex {
+        val numerical = numericalMode || pricing.numericalMode
         return RevisedSimplex(
-            model,
-            cancellation,
-            refactorUpdateLimit = refactorUpdateLimit,
-            iterationLimit = iterationLimit,
-            workLimit = workLimit,
-            trackDegeneracy = trackDegeneracy,
-            pricing = pricing,
-            scalingOptions = scalingOptions.copy(numericalMode = effectiveNumerical),
+            model, cancellation, updateLimit, iterationLimit, workLimit, trackDegeneracy, pricing = pricing,
+            scalingOptions = if (numerical) numericalScaling else exactScaling,
             feasibilityTolerance = feasibilityTolerance,
             tuning = tuning,
-            numericalMode = effectiveNumerical,
+            numericalMode = numerical,
         )
     }
 }
@@ -157,8 +106,12 @@ class LpQueryObservation(
     private var view: LpModel? = model
     val model: LpModel get() = checkNotNull(view) { "LP query observation is outside its callback" }
 
-    fun release() {
-        view = null
+    fun publishTo(observer: (LpQueryObservation) -> Unit) {
+        try {
+            observer(this)
+        } finally {
+            view = null
+        }
     }
 }
 
@@ -174,11 +127,7 @@ open class LpFloatSolveContext(
     open val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     val tunedEngineFactory: LpEngineFactory
-        get() = if (tuning == LpEngineTuning.DEFAULT && !numericalDeductions) {
-            engineFactory
-        } else {
-            engineFactory.withTuning(tuning, numericalDeductions)
-        }
+        get() = engineFactory.withTuning(tuning, numericalDeductions)
 
     @InternalKlauseApi
     companion object {

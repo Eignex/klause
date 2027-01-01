@@ -30,6 +30,7 @@ import com.eignex.klause.lp.engine.exactEntries
 import com.eignex.klause.lp.engine.exactModel
 import com.eignex.klause.lp.engine.hookedBasisSolvers
 import com.eignex.klause.lp.engine.persistentEngineFactory
+import com.eignex.klause.lp.engine.production
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpRetainedCuts
 import com.eignex.klause.lp.relaxation.LpRetainedSources

@@ -323,13 +323,7 @@ class LpLifecycleTest {
         )
         val model = LpBuilder().apply { addVar(0L, 1L) }.build(Sense.MINIMIZE)
         engine.nodeSimplex = factory.newPersistentSolver(
-            model,
-            ExecutionControl.Never,
-            50,
-            0,
-            0L,
-            false,
-            LpPricingOptions(),
+            SolverRequest(model, ExecutionControl.Never, 0L, LpPricingOptions(), refactorUpdateLimit = 50),
         )
         engine.gatedResidual(PropagationSession(problem))
 
