@@ -259,23 +259,20 @@ class SearchTrail {
         val changedLower = lower != prior?.lower
         val changedUpper = upper != prior?.upper
         if (!changedLower && !changedUpper) return ComponentResult.Consistent
-        // Repeated tightenings at this level share the fact restored on backtrack.
-        val firstAtLevel = prior?.level != decisionLevel
-        val candidate = IntFact(
-            decisionLevel,
-            if (firstAtLevel) prior else prior?.previous,
-            lower,
-            upper,
-            if (changedLower) lowerPremise else prior?.lowerPremise ?: SearchAtomPremise.Unavailable,
-            if (changedUpper) upperPremise else prior?.upperPremise ?: SearchAtomPremise.Unavailable,
-        )
-        if (candidate.lower != null && candidate.upper != null && candidate.lower > candidate.upper) {
-            return ComponentResult.Conflict(
-                context.explainAtoms(SearchAtomPremise.All(listOf(candidate.lowerPremise, candidate.upperPremise))),
-            )
+        val loReason = if (changedLower) lowerPremise else prior?.lowerPremise ?: SearchAtomPremise.Unavailable
+        val hiReason = if (changedUpper) upperPremise else prior?.upperPremise ?: SearchAtomPremise.Unavailable
+        if (lower != null && upper != null && lower > upper) {
+            return ComponentResult.Conflict(context.explainAtoms(SearchAtomPremise.All(listOf(loReason, hiReason))))
         }
-        if (firstAtLevel) intTrail.add(variable)
-        intFacts.put(variable, candidate)
+        // Only a new level needs a snapshot for backtracking.
+        val fact = prior?.takeIf { it.level == decisionLevel } ?: IntFact(decisionLevel, prior).also {
+            intTrail.add(variable)
+            intFacts.put(variable, it)
+        }
+        fact.lower = lower
+        fact.upper = upper
+        fact.lowerPremise = loReason
+        fact.upperPremise = hiReason
         onChange()
         return ComponentResult.Consistent
     }
@@ -344,10 +341,10 @@ class SearchTrail {
     private class IntFact(
         val level: Int,
         val previous: IntFact?,
-        val lower: Long?,
-        val upper: Long?,
-        val lowerPremise: SearchAtomPremise,
-        val upperPremise: SearchAtomPremise,
+        var lower: Long? = null,
+        var upper: Long? = null,
+        var lowerPremise: SearchAtomPremise = SearchAtomPremise.Unavailable,
+        var upperPremise: SearchAtomPremise = SearchAtomPremise.Unavailable,
     )
 
     private companion object {
