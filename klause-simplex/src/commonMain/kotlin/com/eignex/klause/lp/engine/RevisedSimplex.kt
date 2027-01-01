@@ -1148,21 +1148,20 @@ class RevisedSimplex(
         val minUpdates = if (nextState.depth == 0) 1 else tuning.optimalResidualCheckMinUpdates
         if (updates >= minUpdates && !basicValueCache.residualsChecked) return null
         val checkUnscaled = residualChecked || updates >= minUpdates
-        var checkedColumns = 0L
-        var maxChangedViolation = 0.0
-        val unchanged = nextState.checkChangedBounds(prevState) { col ->
-            checkedColumns++
-            if (status[col] == VarStatus.BASIC) {
+        val bounds = object : (Int) -> Boolean {
+            var checked = 0L
+            var maxViolation = 0.0
+
+            override fun invoke(col: Int): Boolean {
+                checked++
+                if (status[col] != VarStatus.BASIC) return changedNonbasicKeepsSeat(col, prevModel, prevNumerical)
                 val violation = changedBasicViolation(col, slots, beta, checkUnscaled)
-                if (violation < 0.0) false else {
-                    if (violation > maxChangedViolation) maxChangedViolation = violation
-                    true
-                }
-            } else {
-                changedNonbasicKeepsSeat(col, prevModel, prevNumerical)
+                if (violation > maxViolation) maxViolation = violation
+                return violation >= 0.0
             }
         }
-        work.add(checkedColumns + 1L)
+        val unchanged = nextState.checkChangedBounds(prevState, bounds)
+        work.add(bounds.checked + 1L)
         if (unchanged != true) return null
         basisLifecycle.kept = true
         solvedExactState = nextState
@@ -1171,7 +1170,7 @@ class RevisedSimplex(
         observations.warmStarted = true
         observations.termination = LpFloatTermination.OPTIMAL_CANDIDATE
         observations.sourcePrimalResidual = basicValueCache.sourcePrimalResidual
-        observations.sourceBoundViolation = maxOf(basicValueCache.sourceBoundViolation, maxChangedViolation)
+        observations.sourceBoundViolation = maxOf(basicValueCache.sourceBoundViolation, bounds.maxViolation)
         observations.sourceBasicDualResidual = basicValueCache.sourceBasicDualResidual
         val reused = FloatLpResult(
             cached.basis,
