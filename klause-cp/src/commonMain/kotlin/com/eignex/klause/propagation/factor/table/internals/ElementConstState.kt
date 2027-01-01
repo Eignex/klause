@@ -2,6 +2,7 @@ package com.eignex.klause.propagation.factor.table.internals
 
 import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.forEachRemovedValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.ReasonLiterals
@@ -74,7 +75,7 @@ internal class ElementConstState(
         if (valid.value == 1 && domRefIdx.value === idxDom && domRefResult.value === resDom) {
             return true
         }
-        val ok = if (valid.value == 0 || widened(idxDom, resDom)) rebuild(state) else delta(state)
+        val ok = if (valid.value == 0) rebuild(state) else delta(state)
         if (!ok) return false
         domRefIdx.set(state.intDomains[idx])
         domRefResult.set(state.intDomains[result])
@@ -97,23 +98,6 @@ internal class ElementConstState(
     }
 
     private fun idFor(value: Long): Int = idOfValue.getOrDefault(value, -1)
-
-    // A domain that gained a value since the last fire (a backtrack restored it) cannot be patched incrementally.
-    private fun widened(idxDom: IntDomain, resDom: IntDomain): Boolean =
-        gainedValue(idxDom, domRefIdx.value) || gainedValue(resDom, domRefResult.value)
-
-    private fun gainedValue(current: IntDomain, previous: IntDomain?): Boolean {
-        if (previous == null || current === previous) return false
-        // Neither widening detection nor the delta walk can touch a domain too large to walk.
-        if (current.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null ||
-            previous.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null
-        ) {
-            return true
-        }
-        var gained = false
-        current.values.forEach { v -> if (v !in previous) gained = true }
-        return gained
-    }
 
     private fun rebuild(state: PropagationState): Boolean {
         val idxDom = state.intDomains[idx]
@@ -176,16 +160,23 @@ internal class ElementConstState(
     }
 
     private fun delta(state: PropagationState): Boolean {
-        val idxRem = removedSince(domRefIdx.value, state.intDomains[idx])
-        val resRem = removedSince(domRefResult.value, state.intDomains[result])
-        return cascade(state, idxRem ?: LongArrayList(), resRem ?: LongArrayList())
+        val idxRem = removedSince(domRefIdx.value, state.intDomains[idx]) ?: return rebuild(state)
+        val resRem = removedSince(domRefResult.value, state.intDomains[result]) ?: return rebuild(state)
+        return cascade(state, idxRem, resRem)
     }
 
     private fun removedSince(prev: IntDomain?, cur: IntDomain): LongArrayList? {
-        if (prev == null || prev === cur) return null
+        if (prev == null || prev === cur) return EMPTY
+        if (cur.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null || prev.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null) {
+            return null
+        }
+        // A backtrack can restore values. Discard partial removals unless the new domain is a subset.
         val out = LongArrayList()
-        prev.values.forEach { v -> if (v !in cur) out.add(v) }
-        return out
+        val narrowed = prev.forEachRemovedValue(cur) { value ->
+            out.add(value)
+            true
+        }
+        return if (narrowed) out else null
     }
 
     private fun applyThenCascade(state: PropagationState, idxSeed: LongArrayList, resSeed: LongArrayList): Boolean {
