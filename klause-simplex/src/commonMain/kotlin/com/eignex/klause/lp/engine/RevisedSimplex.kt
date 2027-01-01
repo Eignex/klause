@@ -82,26 +82,9 @@ class RevisedSimplex(
 
     val lastTheorySelectedColumn: Int get() = observations.lastTheorySelectedColumn
 
-    fun enableProgressTrace(profile: Boolean = false) {
+    fun enableProgressTrace() {
         check(activeSolve == null)
-        progressTrace = SimplexProgressTrace(profile)
-    }
-
-    private var profileSink: ((LpSolveMetrics, SimplexProgressTrace) -> Unit)? = null
-
-    fun profileTo(sink: (LpSolveMetrics, SimplexProgressTrace) -> Unit) {
-        enableProgressTrace(profile = true)
-        profileSink = sink
-    }
-
-    private inline fun profiledCheckpoint(block: () -> Unit) {
-        val trace = progressTrace?.takeIf { it.profile } ?: return block()
-        val started = TimeSource.Monotonic.markNow()
-        try {
-            block()
-        } finally {
-            trace.checkpointNanos += started.elapsedNow().inWholeNanoseconds
-        }
+        progressTrace = SimplexProgressTrace()
     }
 
     val lastNumericalMetrics: SimplexNumericalMetrics get() = observations.numericalMetrics
@@ -248,19 +231,11 @@ class RevisedSimplex(
         val samples = progressTrace?.samples ?: return emptyMap()
         return buildMap {
             put("ProgressSamples", samples.size.toLong())
-            samples.firstOrNull()?.let { put("FirstViolatedBasics", it.violatedBasics.toLong()) }
             samples.lastOrNull()?.let {
                 put("LastViolatedBasics", it.violatedBasics.toLong())
                 put("ProgressPhase" + it.phase.name, 1L)
             }
-            progressTrace?.let {
-                put("DegenerateSteps", it.degenerateSteps.values.sumOf(Int::toLong))
-                put("BoundFlips", it.boundFlips.values.sumOf(Int::toLong))
-                put("PricedColumns", it.pricedColumns)
-            }
             put("NumericalWork", work.ops)
-            put("Pivots", lastPivots.toLong())
-            lastTermination?.let { put("Termination" + it.name, 1L) }
         }
     }
 
@@ -315,7 +290,7 @@ class RevisedSimplex(
     private suspend fun pauseNumerical() {
         val cursor = activeSolve ?: return
         solveControl.chargeWork()
-        profiledCheckpoint { cursor.checkpoint(work.ops) }
+        cursor.checkpoint(work.ops)
     }
 
     // An unenforced row's slack is pivoted into the basis and never leaves or re-enters, so the row only defines it.
@@ -546,22 +521,12 @@ class RevisedSimplex(
         progress: SolveProgress,
         block: suspend (reset: Boolean) -> FloatLpResult?,
     ): FloatLpResult? {
-        val previous = progressTrace?.takeIf { it.profile }
-        val checkpoints = previous?.checkpointNanos ?: 0L
-        val started = previous?.let { TimeSource.Monotonic.markNow() }
         try {
             return runChargedSolve(progress, block)
         } finally {
             observations.lastPreparationOps = saturatedAdd(observations.lastPreparationOps,
                 takePendingPreparationWork())
             solveControl.chargeWork()
-            val trace = progressTrace
-            if (started != null && trace != null) {
-                val excluded = trace.checkpointNanos - if (trace === previous) checkpoints else 0L
-                trace.recordPhase(SimplexProfilePhase.SOLVE,
-                    maxOf(0L, started.elapsedNow().inWholeNanoseconds - excluded))
-                profileSink?.invoke(lastMetrics, trace)
-            }
         }
     }
 
@@ -701,7 +666,7 @@ class RevisedSimplex(
 
     private fun resetSolveState(warmAttempted: Boolean) {
         refactorPolicy.startSolve(m, n)
-        progressTrace?.let { progressTrace = SimplexProgressTrace(it.profile) }
+        progressTrace?.let { progressTrace = SimplexProgressTrace() }
         solveStarted = true
         artificialBounds.clear()
         costPerturbation.clear()
@@ -1459,9 +1424,7 @@ class RevisedSimplex(
         }
     }
 
-    private fun optimal(beta: DoubleArray, checkedDuals: DoubleArray? = null): FloatLpResult = profiled(
-        SimplexProfilePhase.OUTPUT,
-    ) {
+    private fun optimal(beta: DoubleArray, checkedDuals: DoubleArray? = null): FloatLpResult {
         basisLifecycle.kept = true
         solvedExactState = model.exactState
         basicValueCache.retain(model, numerical, status, beta)
@@ -1475,11 +1438,10 @@ class RevisedSimplex(
         if (!deferUnscaledSourceDiagnostics || (numerical.applied && depth == 0)) {
             recordSourceResiduals(beta, y)
         } else if (numerical.applied) {
-            if (!obj.isFinite()) throw LpScalingArithmeticException()
-            for (v in primal) if (!v.isFinite()) throw LpScalingArithmeticException()
-            for (v in y) if (!v.isFinite()) throw LpScalingArithmeticException()
+            val finite = obj.isFinite() && primal.all { it.isFinite() } && y.all { it.isFinite() }
+            if (!finite) throw LpScalingArithmeticException()
         }
-        return@profiled floatResult(basis, obj, y, primal, optimal = true)
+        return floatResult(basis, obj, y, primal, optimal = true)
     }
 
     private fun floatResult(
@@ -1556,11 +1518,6 @@ class RevisedSimplex(
             observations.sourceResidualCalls++
             if (numerical.applied) observations.sourceResidualScaledCalls++
             observations.sourceResidualNanos += started.elapsedNow().inWholeNanoseconds
-            progressTrace?.let {
-                it.sourcePrimalResidual = observations.sourcePrimalResidual
-                it.sourceBoundViolation = observations.sourceBoundViolation
-                it.sourceBasicDualResidual = observations.sourceBasicDualResidual
-            }
         }
     }
 
@@ -1644,7 +1601,7 @@ class RevisedSimplex(
         beta: DoubleArray,
         checkedDuals: DoubleArray? = null,
         refresh: Boolean = false,
-    ): FloatLpResult = profiled(SimplexProfilePhase.OUTPUT) {
+    ): FloatLpResult {
         if (refresh) basicValues(beta)
         solvedExactState = model.exactState
         val obj = objectiveAt(beta)
@@ -1652,7 +1609,7 @@ class RevisedSimplex(
         val y = sourceDuals(checkedDuals)
         recordSourceResiduals(beta, y)
         val basis = captureBasis(captureEligible = basisCaptureEligible)
-        return@profiled floatResult(basis, obj, y, primal, optimal = false)
+        return floatResult(basis, obj, y, primal, optimal = false)
     }
 
     // The power-of-two scaling is linear, so a scaled ray maps to original coordinates as a point's offset does.
@@ -1944,28 +1901,26 @@ class RevisedSimplex(
     // Minimizes w = Σ max(0, l_i − β_i) + max(0, β_i − u_i) with phase-1 duals π = B⁻ᵀγ, γ the violation sign. The
     // ratio test passes crossings that leave a negative slope. FAILED with w > 0 is only an infeasibility candidate.
     private suspend fun primalPhase1(progress: SolveProgress): IterationResult =
-        profiled(SimplexProfilePhase.FEASIBILITY_REPAIR) {
-            when (primalPhases.repair(
-                model, numerical, progress, phaseOneLongSteps, phaseOneIncrementalValues, canRetryUnscaled(progress),
-            )) {
-                PrimalPhaseResult.COMPLETE -> IterationResult.CONTINUE
-                PrimalPhaseResult.RESTART -> IterationResult.RESTART
-                PrimalPhaseResult.BASIS_CHANGED -> IterationResult.BASIS_CHANGED
-                PrimalPhaseResult.INFEASIBLE -> {
-                    if (model.exactState != null) {
-                        infeasibleRay = DoubleArray(m) { numerical.sourceRayDual(it, workspace.phaseOneDuals[it]) }
-                        solvedExactState = model.exactState
-                        basisLifecycle.kept = true
-                        basicValueCache.retain(model, numerical, status, workspace.phaseOneBeta, unpriced = true)
-                    }
-                    IterationResult.FAILED
+        when (primalPhases.repair(
+            model, numerical, progress, phaseOneLongSteps, phaseOneIncrementalValues, canRetryUnscaled(progress),
+        )) {
+            PrimalPhaseResult.COMPLETE -> IterationResult.CONTINUE
+            PrimalPhaseResult.RESTART -> IterationResult.RESTART
+            PrimalPhaseResult.BASIS_CHANGED -> IterationResult.BASIS_CHANGED
+            PrimalPhaseResult.INFEASIBLE -> {
+                if (model.exactState != null) {
+                    infeasibleRay = DoubleArray(m) { numerical.sourceRayDual(it, workspace.phaseOneDuals[it]) }
+                    solvedExactState = model.exactState
+                    basisLifecycle.kept = true
+                    basicValueCache.retain(model, numerical, status, workspace.phaseOneBeta, unpriced = true)
                 }
-                PrimalPhaseResult.NUMERICAL_FAILURE -> {
-                    numericalFailure = true
-                    IterationResult.FAILED
-                }
-                PrimalPhaseResult.FAILED, PrimalPhaseResult.UNBOUNDED -> IterationResult.FAILED
+                IterationResult.FAILED
             }
+            PrimalPhaseResult.NUMERICAL_FAILURE -> {
+                numericalFailure = true
+                IterationResult.FAILED
+            }
+            PrimalPhaseResult.FAILED, PrimalPhaseResult.UNBOUNDED -> IterationResult.FAILED
         }
 
     // Phase 2 prices by Dantzig's rule, switching to Bland's after a degenerate stall (R. G. Bland, "New finite

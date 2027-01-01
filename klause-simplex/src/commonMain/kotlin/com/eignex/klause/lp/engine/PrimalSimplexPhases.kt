@@ -21,7 +21,6 @@ internal class PrimalSimplexPhases(
     private val phaseOneGradient = workspace.phaseOneGradient
     private val phaseOneDuals = workspace.phaseOneDuals
     private val work = control.work
-    private val progressTrace: SimplexProgressTrace? get() = kernel.progressTrace
     private var phaseOneRatio: PrimalPhaseOneRatio? = null
 
     // The improving ray of the last UNBOUNDED stop over all columns, scaled. A basic rate the ratio test read as no
@@ -97,26 +96,23 @@ internal class PrimalSimplexPhases(
             var q = -1
             var qAtLower = true
             var best = tolerance
-            kernel.profiled(SimplexProfilePhase.PRICING) {
-                val products = kernel.columnProducts(pi)
-                for (j in 0 until numVars) {
-                    if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
-                    progressTrace?.let { it.pricedColumns++ }
-                    kernel.chargeColumn(j)
-                    val pj = products[j]
-                    val atLower = status[j] == VarStatus.AT_LOWER || (status[j] == VarStatus.FREE && pj > 0.0)
-                    val gain = if (atLower) pj else -pj
-                    if (bland) {
-                        if (gain > tolerance) {
-                            q = j
-                            qAtLower = atLower
-                            break
-                        }
-                    } else if (gain > best) {
-                        best = gain
+            val products = kernel.columnProducts(pi)
+            for (j in 0 until numVars) {
+                if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
+                kernel.chargeColumn(j)
+                val pj = products[j]
+                val atLower = status[j] == VarStatus.AT_LOWER || (status[j] == VarStatus.FREE && pj > 0.0)
+                val gain = if (atLower) pj else -pj
+                if (bland) {
+                    if (gain > tolerance) {
                         q = j
                         qAtLower = atLower
+                        break
                     }
+                } else if (gain > best) {
+                    best = gain
+                    q = j
+                    qAtLower = atLower
                 }
             }
             if (q == -1) {
@@ -194,7 +190,6 @@ internal class PrimalSimplexPhases(
             }
             if (!canFlip && !tMax.isFinite()) return PrimalPhaseResult.FAILED // no blocker
             if (tMax <= tolerance) phaseOneDegenerate++ else phaseOneDegenerate = 0
-            progressTrace?.step(SimplexPhase.PRIMAL_FEASIBILITY, tMax, tolerance, flip = leaving == -1)
             if (leaving == -1) {
                 if (phaseOneIncrementalValues && tMax.isFinite()) advancePhaseOneValues(spike, beta, dir * tMax)
                 status[q] = if (qAtLower) VarStatus.AT_UPPER else VarStatus.AT_LOWER
@@ -244,27 +239,26 @@ internal class PrimalSimplexPhases(
         numerical: LpScalingView,
         beta: DoubleArray,
         gradient: DoubleArray,
-    ): Double =
-        kernel.profiled(SimplexProfilePhase.FEASIBILITY_SCAN) {
-            var violation = 0.0
-            for (i in 0 until model.m) {
-                val column = basicVar[i]
-                val lower = if (model.hasFiniteLower(column)) numerical.lowerD(column) else Double.NEGATIVE_INFINITY
-                val upper = if (model.hasFiniteUpper(column)) numerical.upperD(column) else Double.POSITIVE_INFINITY
-                gradient[i] = when {
-                    beta[i] < lower - feasibilityTolerance -> {
-                        violation += lower - beta[i]
-                        -1.0
-                    }
-                    beta[i] > upper + feasibilityTolerance -> {
-                        violation += beta[i] - upper
-                        1.0
-                    }
-                    else -> 0.0
+    ): Double {
+        var violation = 0.0
+        for (i in 0 until model.m) {
+            val column = basicVar[i]
+            val lower = if (model.hasFiniteLower(column)) numerical.lowerD(column) else Double.NEGATIVE_INFINITY
+            val upper = if (model.hasFiniteUpper(column)) numerical.upperD(column) else Double.POSITIVE_INFINITY
+            gradient[i] = when {
+                beta[i] < lower - feasibilityTolerance -> {
+                    violation += lower - beta[i]
+                    -1.0
                 }
+                beta[i] > upper + feasibilityTolerance -> {
+                    violation += beta[i] - upper
+                    1.0
+                }
+                else -> 0.0
             }
-            violation
         }
+        return violation
+    }
 
     private fun advancePhaseOneValues(
         spike: IndexedVector,
@@ -289,7 +283,6 @@ internal class PrimalSimplexPhases(
             work.add(1)
             beta[leaving] = enteringValue
         }
-        progressTrace?.let { it.primalValueUpdates++ }
     }
 
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount", "LongMethod", "LongParameterList")
@@ -363,13 +356,11 @@ internal class PrimalSimplexPhases(
 
                     PrimalPhaseRefactor.FAILED -> return PrimalPhaseResult.FAILED
                 }
-                kernel.profiled(SimplexProfilePhase.PRICING) {
-                    val products = kernel.columnProducts(freshDuals)
-                    for (j in 0 until numVars) {
-                        if (status[j] == VarStatus.BASIC || fixed[j]) continue
-                        kernel.chargeColumn(j)
-                        reducedCosts[j] = numerical.costD(j) - products[j]
-                    }
+                val products = kernel.columnProducts(freshDuals)
+                for (j in 0 until numVars) {
+                    if (status[j] == VarStatus.BASIC || fixed[j]) continue
+                    kernel.chargeColumn(j)
+                    reducedCosts[j] = numerical.costD(j) - products[j]
                 }
                 duals = freshDuals
                 dualUpdates = 0
@@ -378,27 +369,24 @@ internal class PrimalSimplexPhases(
             var qAtLower = true
             var bestScore = 0.0
             kernel.sample(SimplexPhase.PRIMAL_OBJECTIVE, beta)
-            kernel.profiled(SimplexProfilePhase.PRICING) {
-                for (j in 0 until numVars) {
-                    if (status[j] == VarStatus.BASIC || fixed[j]) continue
-                    progressTrace?.let { it.pricedColumns++ }
-                    if (!pricedFresh) work.add(1)
-                    val dj = reducedCosts[j]
-                    val atLower = status[j] == VarStatus.AT_LOWER || (status[j] == VarStatus.FREE && dj < 0.0)
-                    // From lower, increasing improves iff d_j < 0; from upper, decreasing improves iff d_j > 0.
-                    val gain = if (atLower) -dj else dj
-                    if (gain <= primalPricingTolerance) continue
-                    if (bland) {
-                        q = j // first (lowest-index) improving column
-                        qAtLower = atLower
-                        break
-                    }
-                    val score = if (primalWeights != null) gain * gain / primalWeights[j] else gain
-                    if (score > bestScore) {
-                        bestScore = score
-                        q = j
-                        qAtLower = atLower
-                    }
+            for (j in 0 until numVars) {
+                if (status[j] == VarStatus.BASIC || fixed[j]) continue
+                if (!pricedFresh) work.add(1)
+                val dj = reducedCosts[j]
+                val atLower = status[j] == VarStatus.AT_LOWER || (status[j] == VarStatus.FREE && dj < 0.0)
+                // From lower, increasing improves iff d_j < 0; from upper, decreasing improves iff d_j > 0.
+                val gain = if (atLower) -dj else dj
+                if (gain <= primalPricingTolerance) continue
+                if (bland) {
+                    q = j // first (lowest-index) improving column
+                    qAtLower = atLower
+                    break
+                }
+                val score = if (primalWeights != null) gain * gain / primalWeights[j] else gain
+                if (score > bestScore) {
+                    bestScore = score
+                    q = j
+                    qAtLower = atLower
                 }
             }
             if (q == -1) {
@@ -549,7 +537,6 @@ internal class PrimalSimplexPhases(
             }
             if (leaving == -1) {
                 // The entering variable reaches its opposite bound first: flip it, no basis change.
-                progressTrace?.step(SimplexPhase.PRIMAL_OBJECTIVE, tMax, tolerance, flip = true)
                 val carried = valueUpdates < tuning.primalRefreshInterval - 1 &&
                     carryPhaseTwoFlipValues(spike, beta, dir * tMax)
                 status[q] = if (qAtLower) VarStatus.AT_UPPER else VarStatus.AT_LOWER
@@ -577,7 +564,6 @@ internal class PrimalSimplexPhases(
                 return PrimalPhaseResult.NUMERICAL_FAILURE // numerically singular pivot
             }
             progress.primalDegenerate = if (tMax <= tolerance) progress.primalDegenerate + 1 else 0
-            progressTrace?.step(SimplexPhase.PRIMAL_OBJECTIVE, tMax, tolerance)
             val evicted = basicVar[leaving]
             val leavingSide = model.sideStatus(evicted, leavingToUpper)
             var computedPivotRow = false
@@ -592,12 +578,10 @@ internal class PrimalSimplexPhases(
                 }
                 epoch++
                 touchedCount = formPivotRow(epoch, pivotRow, rowPtr, rowCols, rowVals)
-                val advanced = kernel.profiled(SimplexProfilePhase.PRICING) {
-                    advancePhaseTwoDuals(
-                        fixed, checkNotNull(currentDuals), reducedCosts, pivotRow, epoch, touchedCount, q, evicted,
-                        spikePivot,
-                    )
-                }
+                val advanced = advancePhaseTwoDuals(
+                    fixed, checkNotNull(currentDuals), reducedCosts, pivotRow, epoch, touchedCount, q, evicted,
+                    spikePivot,
+                )
                 if (advanced) {
                     dualUpdates++
                 } else {
@@ -663,7 +647,6 @@ internal class PrimalSimplexPhases(
     private fun carryPhaseTwoFlipValues(spike: IndexedVector, beta: DoubleArray, delta: Double): Boolean {
         if (!delta.isFinite()) return false
         if (delta == 0.0) {
-            progressTrace?.let { it.primalValueUpdates++ }
             return true
         }
         return carryValues(spike, beta, delta)
@@ -698,7 +681,6 @@ internal class PrimalSimplexPhases(
         }
         if (!finite) return false
         spike.forEachStored { row, _ -> if (row != leaving) beta[row] = next[row] }
-        progressTrace?.let { it.primalValueUpdates++ }
         return true
     }
 
@@ -708,7 +690,7 @@ internal class PrimalSimplexPhases(
         rowPtr: IntArray,
         rowCols: IntArray,
         rowVals: DoubleArray,
-    ): Int = kernel.profiled(SimplexProfilePhase.PRICING) {
+    ): Int {
         var touchedCount = 0
         val entries = workspace.pivotRowEntries
         val epochs = workspace.columnEpochs
@@ -722,7 +704,7 @@ internal class PrimalSimplexPhases(
                 entries, epochs, epoch, touched, 0, touchedCount,
             )
         }
-        touchedCount
+        return touchedCount
     }
 
     // y' = y + step * rho with step = d(entering) / (rho * A(entering)), keeping reduced costs in sync.
