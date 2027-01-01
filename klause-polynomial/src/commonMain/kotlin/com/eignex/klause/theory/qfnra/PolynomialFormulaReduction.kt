@@ -241,7 +241,7 @@ class PolynomialFormulaReduction private constructor(
                     val atomCount = current.atoms.size
                     val table = PolynomialEliminationTable(
                         current.atoms.map { it.polynomial } + equations, realCount, arithmetic,
-                        isCounted = { it < atomCount },
+                        atomCount = atomCount,
                         isEquation = { it >= atomCount },
                         mayBecome = { slot, constant -> slot < atomCount || constant.isZero },
                     )

@@ -6,13 +6,13 @@ import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 
 // Polynomials indexed by variable, for eliminating variables through linear sections of the equations among them.
-// Each slot keeps its place, also when its polynomial becomes constant. Counted slots weigh the choice of the pivot.
+// Each slot keeps its place, also when its polynomial becomes constant. Only the initial atoms weigh the pivot choice.
 @Suppress("LongParameterList")
 internal class PolynomialEliminationTable(
     initial: List<Polynomial>,
     realCount: Int,
     private val arithmetic: PolynomialArithmetic,
-    private val isCounted: (slot: Int) -> Boolean,
+    private val atomCount: Int = initial.size,
     private val isEquation: (slot: Int) -> Boolean,
     private val mayBecome: (slot: Int, constant: Polynomial) -> Boolean,
     initialSources: List<IntArray>? = null,
@@ -33,7 +33,7 @@ internal class PolynomialEliminationTable(
         for ((slot, polynomial) in polynomials.withIndex()) {
             for (variable in polynomial.variables) {
                 arithmetic.step()
-                if (isCounted(slot)) pivots.changeOccurrences(variable, 1)
+                if (slot < atomCount) pivots.changeOccurrences(variable, 1)
                 byVariable[variable].add(slot)
             }
             if (isEquation(slot)) pivots.put(slot, polynomial)
@@ -94,7 +94,7 @@ internal class PolynomialEliminationTable(
     private fun replace(slot: Int, polynomial: Polynomial) {
         val previous = polynomials[slot]
         polynomials[slot] = polynomial
-        if (isCounted(slot)) {
+        if (slot < atomCount) {
             for (variable in previous.variables) {
                 arithmetic.step()
                 pivots.changeOccurrences(variable, -1)
@@ -102,7 +102,7 @@ internal class PolynomialEliminationTable(
         }
         for (variable in polynomial.variables) {
             arithmetic.step()
-            if (isCounted(slot)) pivots.changeOccurrences(variable, 1)
+            if (slot < atomCount) pivots.changeOccurrences(variable, 1)
             if (variable !in previous.variables) byVariable[variable].add(slot)
         }
         if (!isEquation(slot)) return

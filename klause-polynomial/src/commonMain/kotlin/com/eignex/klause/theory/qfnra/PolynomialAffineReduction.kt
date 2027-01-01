@@ -247,7 +247,6 @@ private fun List<PolynomialAtom>.eliminationTable(
     sources: List<IntArray>?,
 ): PolynomialEliminationTable = PolynomialEliminationTable(
     map { it.polynomial }, realCount, arithmetic,
-    isCounted = { true },
     isEquation = { this[it].relation == PolynomialRelation.EQ },
     mayBecome = { slot, constant -> PolynomialAtom(constant, this[slot].relation).constantTruth() },
     initialSources = sources,
