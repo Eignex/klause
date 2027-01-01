@@ -76,14 +76,14 @@ class PolynomialFormulaReduction private constructor(
 
     fun substituteForward(polynomial: Polynomial, arithmetic: PolynomialArithmetic): Polynomial {
         if (forwardFibres.isEmpty()) return polynomial
-        var current = polynomial
-        for (fibre in forwardFibres) {
-            arithmetic.step()
-            if (fibre.variable in current.variables) {
-                current = arithmetic.substitute(current, fibre.variable, fibre.replacement)
+        return arithmetic.execution.operation {
+            forwardFibres.fold(polynomial) { current, fibre ->
+                arithmetic.step()
+                if (fibre.variable in current.variables) {
+                    arithmetic.substitute(current, fibre.variable, fibre.replacement)
+                } else current
             }
         }
-        return current
     }
 
     fun reconstruct(
