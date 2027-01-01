@@ -145,28 +145,20 @@ fun normalizeBasisState(
     ownerColumns: IntArray = headings,
     ownerUnitRows: IntArray = IntArray(headings.size) { -1 },
 ): EngineBasisState? {
-    if (statuses.size != bounds.size || headings.distinct().size != headings.size ||
-        headings.any { it !in bounds.indices } || ownerColumns.size != headings.size ||
-        ownerUnitRows.size != headings.size
-    ) {
-        return null
-    }
-    val structuralColumns = bounds.size - headings.size
-    if (structuralColumns < 0 || headings.indices.any { slot ->
-            val column = ownerColumns[slot]
-            val unitRow = ownerUnitRows[slot]
-            val mapped = when {
-                column in bounds.indices && unitRow == -1 -> column
-                column == -1 && unitRow in headings.indices -> structuralColumns + unitRow
-                else -> return@any true
-            }
-            mapped != headings[slot]
+    val rows = headings.size
+    if (statuses.size != bounds.size || ownerColumns.size != rows || ownerUnitRows.size != rows) return null
+    val basic = basicColumnMask(headings, bounds.size) ?: return null
+    val structuralColumns = bounds.size - rows
+    for (slot in headings.indices) {
+        val column = ownerColumns[slot]
+        val unitRow = ownerUnitRows[slot]
+        val mapped = when {
+            column in bounds.indices && unitRow == -1 -> column
+            column == -1 && unitRow in headings.indices -> structuralColumns + unitRow
+            else -> return null
         }
-    ) {
-        return null
+        if (mapped != headings[slot]) return null
     }
-    val basic = BooleanArray(bounds.size)
-    headings.forEach { basic[it] = true }
     val normalized = Array(bounds.size) { column ->
         if (basic[column]) VarStatus.BASIC else normalizeNonbasicStatus(statuses[column], bounds[column])
     }

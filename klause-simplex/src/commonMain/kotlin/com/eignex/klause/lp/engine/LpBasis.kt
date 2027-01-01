@@ -45,11 +45,21 @@ inline fun VarStatus.fits(lower: Boolean, upper: Boolean, fixed: () -> Boolean):
 fun VarStatus.fits(bounds: ExactLpBounds): Boolean =
     fits(bounds.lower != null, bounds.upper != null) { bounds.fixed }
 
+internal fun basicColumnMask(headings: IntArray, columns: Int): BooleanArray? {
+    val basic = BooleanArray(columns)
+    for (column in headings) {
+        if (column !in basic.indices || basic[column]) return null
+        basic[column] = true
+    }
+    return basic
+}
+
 // Whether the headings are distinct and name every basic column.
 @InternalKlauseApi
-fun headingsMatchStatuses(headings: IntArray, statuses: Array<VarStatus>): Boolean =
-    headings.distinct().size == headings.size && statuses.count { it == VarStatus.BASIC } == headings.size &&
-        headings.all { it in statuses.indices && statuses[it] == VarStatus.BASIC }
+fun headingsMatchStatuses(headings: IntArray, statuses: Array<VarStatus>): Boolean {
+    val basic = basicColumnMask(headings, statuses.size) ?: return false
+    return basic.indices.all { basic[it] == (statuses[it] == VarStatus.BASIC) }
+}
 
 // Branch-and-bound only tightens bounds, so a parent basis stays dual-feasible and a child re-optimizes with a few
 // pivots instead of a cold solve.
