@@ -53,7 +53,7 @@ private fun PropagationState.generalCapPolicy(
     private var protected = false
     private fun retainedReason(index: Int): Boolean {
         if (learned.hasStage(index, LearnedRowStage.PURE_BOOL) ||
-            learned.store[index] === FlatLearnedClausePropagator
+            learned[index] === FlatLearnedClausePropagator
         ) {
             return learned.boolReasonsOf(index) > 0 ||
                 learned.hasStage(index, LearnedRowStage.PENDING_ATTACH or LearnedRowStage.RECHECK_QUEUED)
@@ -96,12 +96,12 @@ private fun PropagationState.generalCapPolicy(
         prop === FlatLearnedClausePropagator && (generalLearnedClauses?.literalCountOf(index) ?: 0) <= 1
     override fun keep(index: Int): Boolean {
         val retained = retain(index)
-        val prop = learned.store[index]
+        val prop = learned[index]
         return retained || protected || isUnitLearnedClause(index, prop) ||
             !learned.hasStage(index, LearnedRowStage.ASSERTED)
     }
     override fun retire(index: Int): Boolean {
-        val prop = learned.store[index]
+        val prop = learned[index]
         val pinned = if (prepared == index) protected else retainedReason(index)
         if (!mayDrop(index) || pinned || isUnitLearnedClause(index, prop) ||
             !learned.hasStage(index, LearnedRowStage.ASSERTED)

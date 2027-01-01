@@ -318,7 +318,7 @@ class PropagationSession private constructor(
 
     internal fun learnedClauseLiteralCount(index: Int): Int {
         state.nativeEngine?.let { return it.literalCountOf(index) }
-        val prop = state.learned.store[index]
+        val prop = state.learned[index]
         return when {
             prop === FlatLearnedClausePropagator -> state.generalLearnedClauses?.literalCountOf(index) ?: 0
             else -> 0
@@ -1644,7 +1644,7 @@ class PropagationSession private constructor(
     @InternalKlauseApi
     fun learnedClauseLiterals(learnedIndex: Int): IntArray {
         state.nativeEngine?.let { return it.literalsOf(learnedIndex) }
-        check(state.learnedClauses[learnedIndex] === FlatLearnedClausePropagator) {
+        check(state.learned[learnedIndex] === FlatLearnedClausePropagator) {
             "learned constraint at $learnedIndex is not a clause; vivification and glue export are clause-only"
         }
         return checkNotNull(state.generalLearnedClauses).literalsCopy(learnedIndex)
@@ -1691,7 +1691,7 @@ class PropagationSession private constructor(
 
     internal fun isLearnedClause(learnedIndex: Int): Boolean =
         !state.learnedPolicy.retiredOf(learnedIndex) &&
-            (state.nativeEngine != null || state.learnedClauses[learnedIndex] === FlatLearnedClausePropagator)
+            (state.nativeEngine != null || state.learned[learnedIndex] === FlatLearnedClausePropagator)
 
     internal fun learnedClauseTier(learnedIndex: Int): ClauseTier = state.learnedClauseTier(learnedIndex)
 

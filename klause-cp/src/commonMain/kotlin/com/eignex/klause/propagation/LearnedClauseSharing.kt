@@ -106,7 +106,7 @@ private fun PropagationState.exportGlueClauseAt(
         return if (proceed) tokens else null
     }
     if (learned.retiredOf(i)) return tokens
-    when (val prop = learnedClauses[i]) {
+    when (val prop = learned[i]) {
         FlatLearnedClausePropagator -> {
             val flat = checkNotNull(generalLearnedClauses)
             val length = flat.literalCountOf(i)

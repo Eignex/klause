@@ -91,12 +91,11 @@ internal fun PropagationState.prepareReclamation(
         budget.atomic(overflow.primitiveCapacityBytes + minOf(keys * keys, keys * OVERFLOW_KEY_REMAP_WORK + 16L),
             overflow.primitiveCapacityBytes * 2L + overflow.referenceCapacity.toLong() * Long.SIZE_BYTES * 2L)
         overflow.forEach({ budget.visit(it) }) { _, posting ->
-            val capacity = posting.capacity.toLong()
-            val columns = if (posting.advisorCapacity > 0) 3L else 1L
-            budget.atomic(capacity * columns, capacity * Int.SIZE_BYTES * columns)
+            val entries = posting.capacity * IntEventPosting.COLUMNS
+            budget.atomic(entries, entries * Int.SIZE_BYTES)
         }
     }
-    learned.store.prepareRemap(budget)
+    learned.rows.prepareRemap(budget)
     generalLearnedClauses?.prepareRemap(budget, retained)
     generalPbRows?.prepareRemap(budget)
     budget.atomic(learned.retiredBitWords)

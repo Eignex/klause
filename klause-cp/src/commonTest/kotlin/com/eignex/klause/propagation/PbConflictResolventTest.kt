@@ -184,7 +184,8 @@ class PbConflictResolventTest {
             assertIs<SearchResult.Satisfied>(shared.solve(booleanCount, SearchSolveParams(restart = restart),
                 booleanBranching = trueThenFalseBranching, observer = observer))
 
-            assertTrue(native.explanationState.learned.store.any { it is PseudoBooleanPropagator }, "mode=$mode")
+            val learned = native.explanationState.learned
+            assertTrue((0 until learned.size).any { learned[it] is PseudoBooleanPropagator }, "mode=$mode")
             assertTrue(consumed, "mode=$mode")
             if (mode == 3) {
                 assertTrue(restarted)

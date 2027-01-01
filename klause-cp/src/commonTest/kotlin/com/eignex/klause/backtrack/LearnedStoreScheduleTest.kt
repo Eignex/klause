@@ -212,9 +212,9 @@ class LearnedStoreScheduleTest {
 
         schedule.run(session, params, false, 0L)
 
-        assertTrue(session.explanationState.learned.store.hasRetiredRows)
+        assertTrue(session.explanationState.learned.rows.hasRetiredRows)
         schedule.run(session, params, false, 0L)
-        assertFalse(session.explanationState.learned.store.hasRetiredRows)
+        assertFalse(session.explanationState.learned.rows.hasRetiredRows)
     }
 
     // Idle local rows over disjoint variable pairs beside one model clause, so the session is eligible for either lane.
