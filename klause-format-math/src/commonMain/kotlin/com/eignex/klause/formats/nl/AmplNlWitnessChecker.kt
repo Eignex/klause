@@ -126,8 +126,8 @@ internal object AmplNlWitnessChecker {
         val jacobian = HashMap<Int, List<Pair<Int, BigFraction>>>()
         var objectiveExpr: DirectExpr? = null
         var gradient: List<Pair<Int, BigFraction>> = emptyList()
-        var rowBounds: List<DirectBound>? = null
-        var varBounds: List<DirectBound>? = null
+        var rowBounds: List<NlBounds>? = null
+        var varBounds: List<NlBounds>? = null
         var hasColumnCounts = false
 
         fun readTerms(count: Int, allowCommon: Boolean, jacOffsets: Boolean): List<Pair<Int, BigFraction>> =
@@ -137,27 +137,20 @@ internal object AmplNlWitnessChecker {
                 index to term.fraction(field, exactLiterals, ::checkpoint)
             }
 
-        fun readBoundBlock(count: Int, isRow: Boolean): List<DirectBound> {
-            val list = ArrayList<DirectBound>(count)
+        fun readBoundBlock(count: Int, isRow: Boolean): List<NlBounds> {
+            val list = ArrayList<NlBounds>(count)
             repeat(count) { index ->
                 checkpoint()
                 val record = records.read("bound", NlRecordKind.BOUND)
                 val code = record.count(0)
                 if (code == 5 && !isRow) return emptyList()
                 val bounds = record.readBounds(code, exactLiterals, ::checkpoint) ?: return emptyList()
-                val pair = bounds.complementarity
-                if (pair != null) {
-                    list += DirectBound.Complementarity(pair.column, pair.lower, pair.upper)
-                } else {
-                    list += if (!isRow && index in header.binaryColumns) {
-                        DirectBound.Range(
-                            bounds.lower?.let { maxOf(it, BigFraction.ZERO) } ?: BigFraction.ZERO,
-                            bounds.upper?.let { minOf(it, BigFraction.ONE) } ?: BigFraction.ONE,
-                        )
-                    } else {
-                        DirectBound.Range(bounds.lower, bounds.upper)
-                    }
-                }
+                list += if (!isRow && index in header.binaryColumns) {
+                    NlBounds(
+                        bounds.lower?.let { maxOf(it, BigFraction.ZERO) } ?: BigFraction.ZERO,
+                        bounds.upper?.let { minOf(it, BigFraction.ONE) } ?: BigFraction.ONE,
+                    )
+                } else bounds
             }
             return list
         }
@@ -221,7 +214,7 @@ internal object AmplNlWitnessChecker {
         val tolerance = RationalTolerance.of(absTol, relTol)
         var maxViol = 0.0
         val vBounds = varBounds
-        for (j in 0 until header.variables) {
+        val coordinates = Array(header.variables) { j ->
             val v = values[j]
             val exact = checkNotNull(BigFraction.ofDouble(v))
             val binary = j in header.binaryColumns
@@ -232,8 +225,8 @@ internal object AmplNlWitnessChecker {
                     abs(v - nearest),
                 )
             }
-            val b = vBounds?.getOrNull(j) as? DirectBound.Range ?: continue
-            when (val checked = tolerance.checkBand(exact, exact, b.lower, b.upper)) {
+            val b = vBounds?.getOrNull(j)
+            if (b != null) when (val checked = tolerance.checkBand(exact, exact, b.lower, b.upper)) {
                 is EnclosureBandCheck.Accepted -> maxViol = maxOf(maxViol, checked.maxViolation.toDouble())
                 is EnclosureBandCheck.Rejected -> {
                     val relation = if (checked.side == BandSide.LOWER) "< lower" else "> upper"
@@ -244,6 +237,9 @@ internal object AmplNlWitnessChecker {
                 }
                 is EnclosureBandCheck.Indeterminate -> error("exact coordinate cannot be indeterminate")
             }
+            EnclosedEvalResult.Value(
+                EnclosedValue(RealBox.point(v), exact.boundedExact(), v.toRawBits() == Long.MIN_VALUE),
+            )
         }
 
         // A free row imposes no domain restrictions, including through its common expressions.
@@ -268,20 +264,8 @@ internal object AmplNlWitnessChecker {
             }
         }
 
-        // 2. Prepare point coordinates; common expressions evaluate lazily when reached.
-        val coordBoxes = Array(commonLimit) { idx ->
-            if (idx < header.variables) RealBox.point(values[idx]) else RealBox.EMPTY
-        }
-        val coordExact = Array<BigFraction?>(commonLimit) { idx ->
-            if (idx < header.variables) BigFraction.ofDouble(values[idx])?.boundedExact() else null
-        }
-        val coordNegZero = Array<Boolean?>(commonLimit) { idx ->
-            idx < header.variables && values[idx].toRawBits() == Long.MIN_VALUE
-        }
-        val arithmetic = EnclosedArithmetic(exactLiterals, ::checkpoint)
-        val point = DirectPoint(
-            coordBoxes, coordExact, coordNegZero, arithmetic, header.variables, commonExprs,
-        )
+        // 2. Each common expression caches its result only for this point.
+        val point = DirectPoint(coordinates, commonExprs, EnclosedArithmetic(exactLiterals, ::checkpoint))
 
         // 3. Check algebraic rows C_i + J_i against r_i.
         fun evaluate(expr: DirectExpr): EnclosedValue? =
@@ -301,7 +285,7 @@ internal object AmplNlWitnessChecker {
             }
             for (i in 0 until header.rows) {
                 // A complementarity row carries no scaled slack, and a free row's body is never evaluated.
-                if (rBounds[i] is DirectBound.Complementarity) forms?.add(null, emptyList())
+                if (rBounds[i].complementarity != null) forms?.add(null, emptyList())
                 else forms?.add(bodies[i].takeUnless { rBounds[i].isFree }, jacobian[i].orEmpty())
             }
             if (tolerance.absolute.isZero) null else forms?.scale()
@@ -326,45 +310,43 @@ internal object AmplNlWitnessChecker {
             val rb = rBounds[i]
             if (rb.isFree) continue
             val activity = evalWithLinear(bodies[i], jacobian[i].orEmpty(), point, { "row C$i" }) { return it }
-            when (rb) {
-                is DirectBound.Range -> {
-                    val magnitude = guardRowForms {
-                        if (forms == null || tolerance.relative.isZero) BigFraction.ZERO else forms.magnitude(i)
-                    }.getOrElse {
-                        return AmplNlWitnessCheck.Unsupported(it.message ?: "row tolerances cannot be fixed")
+            val pair = rb.complementarity
+            if (pair == null) {
+                val magnitude = guardRowForms {
+                    if (forms == null || tolerance.relative.isZero) BigFraction.ZERO else forms.magnitude(i)
+                }.getOrElse {
+                    return AmplNlWitnessCheck.Unsupported(it.message ?: "row tolerances cannot be fixed")
+                }
+                val least = activity.exact ?: checkNotNull(BigFraction.ofDouble(activity.box.lower))
+                val greatest = activity.exact ?: checkNotNull(BigFraction.ofDouble(activity.box.upper))
+                val floor = tolerance.rowSlack(rowScale?.exponent(i) ?: 0)
+                val offset = forms?.offset(i) ?: BigFraction.ZERO
+                val checked = tolerance.checkBand(least, greatest, rb.lower, rb.upper, floor, offset, magnitude)
+                when (checked) {
+                    is EnclosureBandCheck.Accepted -> maxViol = maxOf(maxViol, checked.maxViolation.toDouble())
+                    is EnclosureBandCheck.Rejected -> {
+                        val side = if (checked.side == BandSide.LOWER) "lower" else "upper"
+                        val shown = activity.exact?.toString() ?: "[${activity.box.lower}, ${activity.box.upper}]"
+                        return AmplNlWitnessCheck.Rejected(
+                            "row $i activity $shown violates its $side bound ${checked.bound.toDouble()}",
+                            checked.leastViolation.toDouble(),
+                        )
                     }
-                    val least = activity.exact ?: checkNotNull(BigFraction.ofDouble(activity.box.lower))
-                    val greatest = activity.exact ?: checkNotNull(BigFraction.ofDouble(activity.box.upper))
-                    val floor = tolerance.rowSlack(rowScale?.exponent(i) ?: 0)
-                    val offset = forms?.offset(i) ?: BigFraction.ZERO
-                    val checked = tolerance.checkBand(least, greatest, rb.lower, rb.upper, floor, offset, magnitude)
-                    when (checked) {
-                        is EnclosureBandCheck.Accepted -> maxViol = maxOf(maxViol, checked.maxViolation.toDouble())
-                        is EnclosureBandCheck.Rejected -> {
-                            val side = if (checked.side == BandSide.LOWER) "lower" else "upper"
-                            val shown = activity.exact?.toString() ?: "[${activity.box.lower}, ${activity.box.upper}]"
-                            return AmplNlWitnessCheck.Rejected(
-                                "row $i activity $shown violates its $side bound ${checked.bound.toDouble()}",
-                                checked.leastViolation.toDouble(),
-                            )
-                        }
-                        is EnclosureBandCheck.Indeterminate -> {
-                            val side = if (checked.side == BandSide.LOWER) "lower" else "upper"
-                            return AmplNlWitnessCheck.Unsupported(
-                                "row $i $side bound is indeterminate under outward enclosures",
-                            )
-                        }
+                    is EnclosureBandCheck.Indeterminate -> {
+                        val side = if (checked.side == BandSide.LOWER) "lower" else "upper"
+                        return AmplNlWitnessCheck.Unsupported(
+                            "row $i $side bound is indeterminate under outward enclosures",
+                        )
                     }
                 }
-                is DirectBound.Complementarity -> {
-                    val vb = vBounds?.getOrNull(rb.column) as? DirectBound.Range
-                    val coord = checkNotNull(BigFraction.ofDouble(values[rb.column]))
-                    val truth = checkKleeneComplementarity(
-                        coord, vb?.lower?.takeIf { rb.lower }, vb?.upper?.takeIf { rb.upper },
-                        activity, tolerance, absTol,
-                    )
-                    checkTruth(truth, "complementarity row $i", "complementarity row $i violated")?.let { return it }
-                }
+            } else {
+                val vb = vBounds?.getOrNull(pair.column)
+                val coord = checkNotNull(BigFraction.ofDouble(values[pair.column]))
+                val truth = checkKleeneComplementarity(
+                    coord, vb?.lower?.takeIf { pair.lower }, vb?.upper?.takeIf { pair.upper },
+                    activity, tolerance, absTol,
+                )
+                checkTruth(truth, "complementarity row $i", "complementarity row $i violated")?.let { return it }
             }
         }
 
@@ -724,16 +706,12 @@ internal object AmplNlWitnessChecker {
         }
     }
 
-    private sealed interface DirectBound {
-        val isFree: Boolean
-            get() = this is Range && lower == null && upper == null
+    private val NlBounds.isFree: Boolean
+        get() = complementarity == null && lower == null && upper == null
 
-        // An absent side is null.
-        data class Range(val lower: BigFraction?, val upper: BigFraction?) : DirectBound
-        data class Complementarity(val column: Int, val lower: Boolean, val upper: Boolean) : DirectBound
+    private class DirectCommon(val linear: List<Pair<Int, BigFraction>>, val expr: DirectExpr) {
+        var result: EnclosedEvalResult? = null
     }
-
-    private class DirectCommon(val linear: List<Pair<Int, BigFraction>>, val expr: DirectExpr)
 
     private sealed interface DirectExpr {
         data class Const(val value: BigFraction, val negZero: Boolean) : DirectExpr
@@ -760,18 +738,11 @@ internal object AmplNlWitnessChecker {
         }
     }
 
-    // Enclosures of the coordinates, with their exact values and zero signs where known.
     private class DirectPoint(
-        val boxes: Array<RealBox>,
-        val exact: Array<BigFraction?>,
-        val negativeZero: Array<Boolean?>,
-        val arithmetic: EnclosedArithmetic,
-        val varCount: Int,
+        val coordinates: Array<EnclosedEvalResult.Value>,
         val commonExprs: Map<Int, DirectCommon>,
-    ) {
-        val commonResults: Array<EnclosedEvalResult?> = arrayOfNulls(boxes.size - varCount)
-        fun value(index: Int) = EnclosedValue(boxes[index], exact[index], negativeZero[index])
-    }
+        val arithmetic: EnclosedArithmetic,
+    )
 
     // The value of [expr] plus its [linear] part. [refuse] receives the outcome when [subject] has no usable value.
     private inline fun evalWithLinear(
@@ -781,27 +752,7 @@ internal object AmplNlWitnessChecker {
         subject: () -> String,
         refuse: (AmplNlWitnessCheck) -> Nothing,
     ): EnclosedValue {
-        val base = expr?.let { evalExpr(it, point) } ?: EnclosedEvalResult.Value(EnclosedValue.ZERO)
-        val result = if (base is EnclosedEvalResult.Value && linear.isNotEmpty()) {
-            var box = base.value.box
-            var total = base.value.exact
-            val arith = point.arithmetic
-            var failed: EnclosedEvalResult? = null
-            for ((col, c) in linear) {
-                if (!c.isZero) {
-                    val termRes = evalExpr(DirectExpr.Var(col), point)
-                    val termVal = (termRes as? EnclosedEvalResult.Value)?.value
-                    if (termVal == null) {
-                        failed = termRes
-                        break
-                    }
-                    box = arith.addScaledBox(box, c, termVal.box)
-                    total = arith.addScaledExact(total, c, termVal.exact)
-                }
-            }
-            failed ?: EnclosedEvalResult.Value(arith.sumValue(box, total))
-        } else base
-        val value = when (result) {
+        val value = when (val result = evalExpr(expr, point, linear)) {
             is EnclosedEvalResult.Value -> result.value
             EnclosedEvalResult.Indeterminate -> refuse(
                 AmplNlWitnessCheck.Unsupported("${subject()} is indeterminate under outward enclosures"),
@@ -857,21 +808,37 @@ internal object AmplNlWitnessChecker {
     }
 
     private sealed interface EvalFrame {
-        class CommonBody(val index: Int, val def: DirectCommon) : EvalFrame
-        class CommonLinear(
-            val index: Int,
-            val linear: List<Pair<Int, BigFraction>>,
-            var cursor: Int,
-            var box: RealBox,
-            var exact: BigFraction?,
-        ) : EvalFrame
+        class Linear(val common: DirectCommon?, private val terms: List<Pair<Int, BigFraction>>) : EvalFrame {
+            private var cursor = -1
+            private var box = RealBox.ZERO
+            private var exact: BigFraction? = null
+
+            fun advance(value: EnclosedValue, arith: EnclosedArithmetic): DirectExpr.Var? {
+                if (cursor < 0) {
+                    box = value.box
+                    exact = value.exact
+                } else {
+                    val coefficient = terms[cursor].second
+                    box = arith.addScaledBox(box, coefficient, value.box)
+                    exact = arith.addScaledExact(exact, coefficient, value.exact)
+                }
+                cursor++
+                while (cursor < terms.size && terms[cursor].second.isZero) cursor++
+                return terms.getOrNull(cursor)?.let { DirectExpr.Var(it.first) }
+            }
+
+            // A nonempty linear part loses a known zero sign even when every coefficient is zero.
+            fun result(last: EnclosedValue, arith: EnclosedArithmetic): EnclosedEvalResult {
+                val value = if (terms.isEmpty()) last else arith.sumValue(box, exact)
+                return if (common != null && value.exact == null && !value.box.isBounded) {
+                    EnclosedEvalResult.Indeterminate
+                } else EnclosedEvalResult.Value(value)
+            }
+        }
         class Piecewise(val expr: DirectExpr.Piecewise) : EvalFrame
-        class EagerOp(
-            val opcode: Int,
-            val args: List<DirectExpr>,
-            var nextIndex: Int,
-            val values: ArrayList<EnclosedValue>,
-        ) : EvalFrame
+        class EagerOp(val expr: DirectExpr.Op, val logical: Boolean = false) : EvalFrame {
+            val values = ArrayList<EnclosedValue>(expr.args.size)
+        }
         class IfBranch(val thenExpr: DirectExpr, val elseExpr: DirectExpr) : EvalFrame
         sealed class Count(val args: List<DirectExpr>) : EvalFrame {
             var nextIndex = 1
@@ -882,51 +849,40 @@ internal object AmplNlWitnessChecker {
         class ShortCircuit(val args: List<DirectExpr>, var nextIndex: Int, val neutral: KleeneTruth) : EvalFrame
         data object NotCond : EvalFrame
         class Compare(val opcode: Int, val right: DirectExpr, var left: EnclosedValue? = null) : EvalFrame
-        class AllDiff(val args: List<DirectExpr>, var nextIndex: Int, val values: ArrayList<EnclosedValue>) : EvalFrame
         data object TruthOfExpr : EvalFrame
     }
 
-    private fun evalExpr(root: DirectExpr, point: DirectPoint): EnclosedEvalResult =
-        evaluateIterative(rootExpr = root, rootCond = null, point = point) as EnclosedEvalResult
+    private fun evalExpr(
+        root: DirectExpr?,
+        point: DirectPoint,
+        linear: List<Pair<Int, BigFraction>> = emptyList(),
+    ): EnclosedEvalResult = evaluateIterative(root, null, point, linear) as EnclosedEvalResult
 
     private fun evalCondition(root: DirectExpr, point: DirectPoint): KleeneTruth =
-        evaluateIterative(rootExpr = null, rootCond = root, point = point) as KleeneTruth
-
-    private fun nextNonZeroTerm(linear: List<Pair<Int, BigFraction>>, from: Int): Int {
-        for (i in from until linear.size) {
-            if (!linear[i].second.isZero) return i
-        }
-        return -1
-    }
+        evaluateIterative(null, root, point, emptyList()) as KleeneTruth
 
     private fun countResult(count: Long): EnclosedEvalResult =
         EnclosedEvalResult.Value(EnclosedValue(RealBox.point(count.toDouble()), BigFraction.ofLong(count)))
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
-    private fun evaluateIterative(rootExpr: DirectExpr?, rootCond: DirectExpr?, point: DirectPoint): Any {
+    private fun evaluateIterative(
+        rootExpr: DirectExpr?,
+        rootCond: DirectExpr?,
+        point: DirectPoint,
+        linear: List<Pair<Int, BigFraction>>,
+    ): Any {
         val frames = ArrayDeque<EvalFrame>()
-        val activeCommons = HashSet<Int>()
         val arith = point.arithmetic
         var currentExpr = rootExpr
         var currentCond = rootCond
         var exprResult: EnclosedEvalResult? = null
         var condResult: KleeneTruth? = null
-
-        fun finishCommon(index: Int, result: EnclosedEvalResult) {
-            activeCommons.remove(index)
-            val slot = index - point.varCount
-            point.commonResults[slot] = result
-            if (result is EnclosedEvalResult.Value) {
-                point.boxes[index] = result.value.box
-                point.exact[index] = result.value.exact
-                point.negativeZero[index] = result.value.negativeZero
+        if (linear.isNotEmpty() || (rootExpr == null && rootCond == null)) {
+            val row = EvalFrame.Linear(null, linear)
+            if (rootExpr == null) {
+                currentExpr = row.advance(EnclosedValue.ZERO, arith) ?: return row.result(EnclosedValue.ZERO, arith)
             }
-            exprResult = result
-        }
-
-        fun finishCommonValue(index: Int, value: EnclosedValue) {
-            val enclosed = value.exact != null || value.box.isBounded
-            finishCommon(index, if (enclosed) EnclosedEvalResult.Value(value) else EnclosedEvalResult.Indeterminate)
+            frames.addLast(row)
         }
 
         // The argument to decide after one with [truth], or null once the count has its result.
@@ -954,27 +910,17 @@ internal object AmplNlWitnessChecker {
                     is DirectExpr.Const -> exprResult = EnclosedEvalResult.Value(
                         arith.constant(expr.value, expr.negZero),
                     )
-                    is DirectExpr.Var -> if (expr.index < point.varCount) {
-                        exprResult = EnclosedEvalResult.Value(point.value(expr.index))
+                    is DirectExpr.Var -> if (expr.index < point.coordinates.size) {
+                        exprResult = point.coordinates[expr.index]
                     } else {
-                        val slot = expr.index - point.varCount
-                        if (slot !in point.commonResults.indices) {
-                            exprResult = EnclosedEvalResult.Undefined
+                        val def = point.commonExprs[expr.index]
+                        if (def == null || def.result != null) {
+                            exprResult = def?.result ?: EnclosedEvalResult.Undefined
                         } else {
-                            val cached = point.commonResults[slot]
-                            if (cached != null) {
-                                exprResult = cached
-                            } else if (!activeCommons.add(expr.index)) {
-                                exprResult = EnclosedEvalResult.Undefined
-                            } else {
-                                val def = point.commonExprs[expr.index]
-                                if (def == null) {
-                                    finishCommon(expr.index, EnclosedEvalResult.Undefined)
-                                } else {
-                                    frames.addLast(EvalFrame.CommonBody(expr.index, def))
-                                    currentExpr = def.expr
-                                }
-                            }
+                            // A reference back to an unfinished definition is a cycle.
+                            def.result = EnclosedEvalResult.Undefined
+                            frames.addLast(EvalFrame.Linear(def, def.linear))
+                            currentExpr = def.expr
                         }
                     }
                     is DirectExpr.Piecewise -> {
@@ -1002,9 +948,7 @@ internal object AmplNlWitnessChecker {
                         37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54,
                         79, 82, 85,
                         -> if (expr.args.isNotEmpty()) {
-                            frames.addLast(
-                                EvalFrame.EagerOp(expr.opcode, expr.args, nextIndex = 1, ArrayList(expr.args.size)),
-                            )
+                            frames.addLast(EvalFrame.EagerOp(expr))
                             currentExpr = expr.args[0]
                         } else if (expr.opcode == 0 || expr.opcode == 54) {
                             exprResult = EnclosedEvalResult.Value(EnclosedValue.ZERO)
@@ -1023,17 +967,14 @@ internal object AmplNlWitnessChecker {
                         currentExpr = cond
                     }
                     is DirectExpr.Op -> when (cond.opcode) {
-                        20, 71 -> if (cond.args.isEmpty()) {
-                            condResult = KleeneTruth.FALSE
-                        } else {
-                            frames.addLast(EvalFrame.ShortCircuit(cond.args, nextIndex = 1, KleeneTruth.FALSE))
-                            currentCond = cond.args[0]
-                        }
-                        21, 70 -> if (cond.args.isEmpty()) {
-                            condResult = KleeneTruth.TRUE
-                        } else {
-                            frames.addLast(EvalFrame.ShortCircuit(cond.args, nextIndex = 1, KleeneTruth.TRUE))
-                            currentCond = cond.args[0]
+                        20, 21, 70, 71 -> {
+                            val disjunction = cond.opcode == 20 || cond.opcode == 71
+                            val neutral = if (disjunction) KleeneTruth.FALSE else KleeneTruth.TRUE
+                            if (cond.args.isEmpty()) condResult = neutral
+                            else {
+                                frames.addLast(EvalFrame.ShortCircuit(cond.args, nextIndex = 1, neutral))
+                                currentCond = cond.args[0]
+                            }
                         }
                         22, 23, 24, 28, 29, 30 -> {
                             frames.addLast(EvalFrame.Compare(cond.opcode, cond.args[1]))
@@ -1046,7 +987,7 @@ internal object AmplNlWitnessChecker {
                         74 -> if (cond.args.isEmpty()) {
                             condResult = KleeneTruth.TRUE
                         } else {
-                            frames.addLast(EvalFrame.AllDiff(cond.args, nextIndex = 1, ArrayList(cond.args.size)))
+                            frames.addLast(EvalFrame.EagerOp(cond, logical = true))
                             currentExpr = cond.args[0]
                         }
                         else -> {
@@ -1059,57 +1000,40 @@ internal object AmplNlWitnessChecker {
                 exprResult = null
                 if (frames.isEmpty()) return res
                 val value = (res as? EnclosedEvalResult.Value)?.value
+                val frame = frames.last()
+                if (frame is EvalFrame.Linear) {
+                    currentExpr = value?.let { frame.advance(it, arith) }
+                    if (currentExpr != null) continue
+                    frames.removeLast()
+                    val result = if (value == null) res else frame.result(value, arith)
+                    val common = frame.common ?: return result
+                    common.result = result
+                    exprResult = result
+                    continue
+                }
                 if (value == null) {
-                    when (val failed = frames.removeLast()) {
-                        is EvalFrame.CommonBody -> finishCommon(failed.index, res)
-                        is EvalFrame.CommonLinear -> finishCommon(failed.index, res)
-                        is EvalFrame.Piecewise, is EvalFrame.EagerOp, is EvalFrame.CountEq -> exprResult = res
-                        else -> condResult = if (res == EnclosedEvalResult.Undefined) {
-                            KleeneTruth.UNDEFINED
-                        } else {
-                            KleeneTruth.INDETERMINATE
-                        }
+                    frames.removeLast()
+                    when {
+                        frame is EvalFrame.Piecewise || frame is EvalFrame.CountEq ||
+                            (frame is EvalFrame.EagerOp && !frame.logical) -> exprResult = res
+                        res == EnclosedEvalResult.Undefined -> condResult = KleeneTruth.UNDEFINED
+                        else -> condResult = KleeneTruth.INDETERMINATE
                     }
                     continue
                 }
-                when (val frame = frames.last()) {
-                    is EvalFrame.CommonBody -> {
-                        frames.removeLast()
-                        val next = nextNonZeroTerm(frame.def.linear, 0)
-                        if (next >= 0) {
-                            frames.addLast(
-                                EvalFrame.CommonLinear(frame.index, frame.def.linear, next, value.box, value.exact),
-                            )
-                            currentExpr = DirectExpr.Var(frame.def.linear[next].first)
-                        } else {
-                            val sum = if (frame.def.linear.isEmpty()) value else arith.sumValue(value.box, value.exact)
-                            finishCommonValue(frame.index, sum)
-                        }
-                    }
-                    is EvalFrame.CommonLinear -> {
-                        val coeff = frame.linear[frame.cursor].second
-                        frame.box = arith.addScaledBox(frame.box, coeff, value.box)
-                        frame.exact = arith.addScaledExact(frame.exact, coeff, value.exact)
-                        val next = nextNonZeroTerm(frame.linear, frame.cursor + 1)
-                        if (next >= 0) {
-                            frame.cursor = next
-                            currentExpr = DirectExpr.Var(frame.linear[next].first)
-                        } else {
-                            frames.removeLast()
-                            finishCommonValue(frame.index, arith.sumValue(frame.box, frame.exact))
-                        }
-                    }
+                when (frame) {
                     is EvalFrame.Piecewise -> {
                         frames.removeLast()
                         exprResult = arith.evalPiecewise(frame.expr.slopes, frame.expr.breaks, value)
                     }
                     is EvalFrame.EagerOp -> {
                         frame.values.add(value)
-                        if (frame.nextIndex < frame.args.size) {
-                            currentExpr = frame.args[frame.nextIndex++]
-                        } else {
+                        currentExpr = frame.expr.args.getOrNull(frame.values.size)
+                        if (currentExpr == null) {
                             frames.removeLast()
-                            exprResult = applyEagerOp(frame.opcode, frame.values, arith)
+                            if (frame.logical) {
+                                condResult = checkEnclosedAllDifferent(frame.values, arith.checkpoint)
+                            } else exprResult = applyEagerOp(frame.expr.opcode, frame.values, arith)
                         }
                     }
                     is EvalFrame.CountEq -> {
@@ -1135,15 +1059,6 @@ internal object AmplNlWitnessChecker {
                             }
                         }
                     }
-                    is EvalFrame.AllDiff -> {
-                        frame.values.add(value)
-                        if (frame.nextIndex < frame.args.size) {
-                            currentExpr = frame.args[frame.nextIndex++]
-                        } else {
-                            frames.removeLast()
-                            condResult = checkEnclosedAllDifferent(frame.values, arith.checkpoint)
-                        }
-                    }
                     EvalFrame.TruthOfExpr -> {
                         frames.removeLast()
                         condResult = truthOfEnclosed(value)
@@ -1165,14 +1080,11 @@ internal object AmplNlWitnessChecker {
                         }
                     }
                     is EvalFrame.CountCond -> currentCond = tally(frame, truth)
-                    is EvalFrame.ShortCircuit -> if (truth != frame.neutral) {
-                        frames.removeLast()
-                        condResult = truth
-                    } else if (frame.nextIndex < frame.args.size) {
+                    is EvalFrame.ShortCircuit -> if (truth == frame.neutral && frame.nextIndex < frame.args.size) {
                         currentCond = frame.args[frame.nextIndex++]
                     } else {
                         frames.removeLast()
-                        condResult = frame.neutral
+                        condResult = truth
                     }
                     EvalFrame.NotCond -> {
                         frames.removeLast()
