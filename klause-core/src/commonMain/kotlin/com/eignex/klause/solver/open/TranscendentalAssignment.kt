@@ -32,8 +32,7 @@ fun OpenTheoryAssignment.symbolicRealValue(id: Int): ExactRealValue? = when (thi
 /** Render the exact expression using its algebraic leaves and named functions. */
 fun ExactRealValue.toExactString(): String = expression.exactRealText()
 
-@InternalKlauseApi
-fun ExactRealExpression.exactRealText(): String = evaluate({}) { node, operands ->
+internal fun ExactRealExpression.exactRealText(): String = evaluate({}) { node, operands ->
     when (node) {
         is ExactRealExpression.Algebraic -> node.value.toExactString()
         is ExactRealExpression.Root -> node.toExactString()
