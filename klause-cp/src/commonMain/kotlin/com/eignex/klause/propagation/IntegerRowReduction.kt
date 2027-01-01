@@ -5,18 +5,18 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
-import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.ceilDiv
+import com.eignex.util.numbers.checkedAdd
+import com.eignex.util.numbers.checkedMul
+import com.eignex.util.numbers.checkedSub
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minOf
 import com.eignex.util.numbers.minus
-import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.rem
-import com.eignex.util.numbers.subExactOrNull
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
@@ -42,14 +42,11 @@ internal fun IntegerConflictRow.reduced(
         if (budget == null) state.checkIntegerScalarWork(coefficient, BIG_ONE) else budget.scalar(coefficient, BIG_ONE)
         val weight = coefficient.abs()
         if (weight > largestWeight) largestWeight = weight
-        if (!promoted && coefficient.fitsLong()) {
+        if (!promoted && coefficient.fitsLong()) run {
             state.checkIntegerWordWork(budget)
-            val contribution = mulExactOrNull(coefficient.toLongExact(), origin)
-            val next = contribution?.let { addExactOrNull(narrow, it) }
-            if (next != null) {
-                narrow = next
-                continue
-            }
+            val contribution = checkedMul(coefficient.toLongExact(), origin) { return@run }
+            narrow = checkedAdd(narrow, contribution) { return@run }
+            continue
         }
         if (!promoted) {
             budget?.spend(bytes = 48)
@@ -197,15 +194,15 @@ private fun IntegerConflictRow.dividedWords(
         val positive = coefficient > 0L
         origins[index] = if (positive) declared.max else declared.min
         if (build) budget?.scalarWords()
-        spans[index] = subExactOrNull(declared.max, declared.min) ?: return overflow
-        val reach = if (positive) subExactOrNull(declared.max, live.min) else subExactOrNull(live.max, declared.min)
-        reaches[index] = reach ?: return overflow
+        spans[index] = checkedSub(declared.max, declared.min) { return overflow }
+        reaches[index] = if (positive) checkedSub(declared.max, live.min) { return overflow }
+        else checkedSub(live.max, declared.min) { return overflow }
         if (coefficient == Long.MIN_VALUE) return overflow
         weights[index] = kotlin.math.abs(coefficient)
         if (build) budget?.scalarWords()
-        val contribution = mulExactOrNull(coefficient, origins[index]) ?: return overflow
+        val contribution = checkedMul(coefficient, origins[index]) { return overflow }
         if (build) budget?.scalarWords()
-        degree = addExactOrNull(degree, contribution) ?: return overflow
+        degree = checkedAdd(degree, contribution) { return overflow }
     }
     var weakened = degree
     for (index in 0 until size) {
@@ -217,14 +214,14 @@ private fun IntegerConflictRow.dividedWords(
             budget?.scalarWords()
             budget?.scalarWords()
         }
-        val kept = mulExactOrNull(remainder, subExactOrNull(spans[index], reaches[index]) ?: return overflow)
-            ?: return overflow
-        val rounded = mulExactOrNull(divisor - remainder, reaches[index]) ?: return overflow
+        val distance = checkedSub(spans[index], reaches[index]) { return overflow }
+        val kept = checkedMul(remainder, distance) { return overflow }
+        val rounded = checkedMul(divisor - remainder, reaches[index]) { return overflow }
         if (kept > rounded) continue
         if (build) budget?.scalarWords()
-        val paid = mulExactOrNull(remainder, spans[index]) ?: return overflow
+        val paid = checkedMul(remainder, spans[index]) { return overflow }
         if (build) budget?.scalarWords()
-        weakened = subExactOrNull(weakened, paid) ?: return overflow
+        weakened = checkedSub(weakened, paid) { return overflow }
         weights[index] = weight - remainder
     }
     for (index in 0 until size) {
@@ -240,9 +237,9 @@ private fun IntegerConflictRow.dividedWords(
         val weight = weights[index]
         val signed = if (words[index] > 0L) weight else -weight
         if (build) budget?.scalarWords() else budget?.poll()
-        val contribution = mulExactOrNull(signed, origins[index]) ?: return overflow
+        val contribution = checkedMul(signed, origins[index]) { return overflow }
         if (build) budget?.scalarWords()
-        nextBound = addExactOrNull(nextBound, contribution) ?: return overflow
+        nextBound = checkedAdd(nextBound, contribution) { return overflow }
         nextCoefficients[index] = signed
     }
     return IntegerConflictRow.sourceWords(variables, nextCoefficients, nextBound, guards, budget, build)
