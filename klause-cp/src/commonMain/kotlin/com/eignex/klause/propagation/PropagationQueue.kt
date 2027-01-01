@@ -84,16 +84,13 @@ internal class PropagationQueue private constructor(
         if (queued == null) {
             val target = if (atCurrentLevel) generation + 1 else generation
             val current = stampAt(fid)
-            if (current >= generation) {
-                if (target > current) setStamp(fid, target)
-                return
-            }
+            if (current >= target) return
             setStamp(fid, target)
-            entries.addLast(fid)
-            return
+            if (current >= generation) return
+        } else {
+            if (contains(fid)) return
+            queued.set(fid)
         }
-        if (contains(fid)) return
-        queued.set(fid)
         entries.addLast(fid)
     }
 
