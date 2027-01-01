@@ -26,6 +26,7 @@ import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.DeferredSource
 import com.eignex.klause.solver.source.DeferredSourceOutcome
+import com.eignex.util.io.CharSource
 import com.eignex.util.io.openStandardInput
 import com.eignex.util.io.openTextFile
 import com.eignex.util.io.useSource
@@ -39,6 +40,8 @@ private const val EXIT_ERROR = 2
 private const val EXIT_UNSOUND = 3
 private val COMPRESSION_EXTS = setOf("gz", "xz", "bz2", "zst")
 
+private class SatIoException(message: String, cause: Throwable) : RuntimeException(message, cause)
+
 /** Runs the standalone discrete SAT/MaxSAT/PB/XCSP3 CLI without LP or continuous solver dependencies. */
 fun main(args: Array<String>) {
     val code = runSatCli(args)
@@ -50,6 +53,9 @@ internal fun runSatCli(args: Array<String>): Int = try {
     EXIT_OK
 } catch (e: FormatException) {
     printErrorLine(e.message.orEmpty())
+    EXIT_ERROR
+} catch (e: SatIoException) {
+    printErrorLine("klause-sat: ${e.message}")
     EXIT_ERROR
 } catch (e: UnsoundnessException) {
     printErrorLine("klause-sat: UNSOUND: ${e.message}")
@@ -83,7 +89,11 @@ private fun execute(args: Array<String>) {
                 ?: badArg("$arg expects an integer")
             "--node-limit" -> nodeLimit = requireArg(args, ++i, arg).toLongOrNull()?.takeIf { it > 0 }
                 ?: badArg("--node-limit expects a positive integer")
-            else -> path = arg
+            else -> {
+                if (arg.startsWith('-') && arg != "-") badArg("unknown option `$arg`")
+                if (path != null) badArg("unexpected extra argument `$arg`")
+                path = arg
+            }
         }
         i++
     }
@@ -151,49 +161,64 @@ private class DiscreteInstance(
     val render: (Sample) -> String,
 )
 
+// Platform file I/O raises JVM IOException or Native runtime exceptions across targets.
+@Suppress("TooGenericExceptionCaught")
 private fun loadDiscrete(path: String, format: String): DiscreteInstance? {
     val settings = KlauseConfig.DEFAULT.problemSettings()
-    val source = if (path == "-") openStandardInput() else openTextFile(path)
-    return source.useSource { chars ->
-        when (format) {
-            "dimacs", "cnf", "sat" -> lower(Dimacs.parse(chars), settings) { d, p, s ->
-                (0 until d.numBoolVars).joinToString(" ", "v ", " 0") { v ->
-                    if (s.boolValueIn(p, v)) "${v + 1}" else "${-(v + 1)}"
-                }
-            }
-            "wcnf", "maxsat" -> lower(Dimacs.parseWcnf(chars), settings) { d, p, s ->
-                buildString {
-                    append("v ")
-                    for (v in 0 until d.numOriginalBoolVars) append(if (s.boolValueIn(p, v)) '1' else '0')
-                }
-            }
-            "opb", "pb", "wbo" -> lower(Opb.parse(chars), settings) { d, p, s ->
-                (0 until d.numDeclaredVars).joinToString(" ", "v ") { v ->
-                    if (s.boolValueIn(p, v)) "x${v + 1}" else "-x${v + 1}"
-                }
-            }
-            "xcsp3", "xcsp" -> Xcsp3.parse(chars, settings).let { p ->
-                val maximize = p.sense == ObjectiveSense.MAXIMIZE
-                // Xcsp3Problem.objective is already stored in minimization direction.
-                val obj = p.objective?.toLinearObjective()?.let { if (maximize) it.negated() else it }
-                val list = p.intVarNames.keys.joinToString(" ")
-                DiscreteInstance(
-                    p.problem, obj, maximize,
-                    score = { s -> checkNotNull(obj).evaluateExact(s) },
-                ) { s ->
-                    val vals = p.intVarNames.values.joinToString(" ") { s.intValue(it).toString() }
-                    "v <instantiation> <list> $list </list> <values> $vals </values> </instantiation>"
-                }
-            }
-            else -> throw IllegalArgumentException("unknown format `$format`")
+    return try {
+        val source = if (path == "-") openStandardInput() else openTextFile(path)
+        source.useSource { chars -> parseDiscrete(chars, format, settings) }
+    } catch (e: Exception) {
+        if (e is FormatException || e is IllegalArgumentException || e is UnsoundnessException) throw e
+        val label = if (path == "-") "standard input" else "`$path`"
+        throw SatIoException("cannot read $label: ${e.message.orEmpty()}", e)
+    }
+}
+
+private fun parseDiscrete(
+    chars: CharSource,
+    format: String,
+    settings: ProblemSettings,
+): DiscreteInstance? = when (format) {
+    "dimacs", "cnf", "sat" -> lower(Dimacs.parse(chars), settings) { d, s ->
+        buildString {
+            append("v")
+            for (v in 0 until d.numBoolVars) append(" ${if (s.boolValue(v)) v + 1 else -(v + 1)}")
+            append(" 0")
         }
     }
+    "wcnf", "maxsat" -> lower(Dimacs.parseWcnf(chars), settings) { d, s ->
+        buildString {
+            append("v ")
+            for (v in 0 until d.numOriginalBoolVars) append(if (s.boolValue(v)) '1' else '0')
+        }
+    }
+    "opb", "pb", "wbo" -> lower(Opb.parse(chars), settings) { d, s ->
+        buildString {
+            append("v")
+            for (v in 0 until d.numDeclaredVars) append(if (s.boolValue(v)) " x${v + 1}" else " -x${v + 1}")
+        }
+    }
+    "xcsp3", "xcsp" -> Xcsp3.parse(chars, settings).let { p ->
+        val maximize = p.sense == ObjectiveSense.MAXIMIZE
+        // Xcsp3Problem.objective is already stored in minimization direction.
+        val obj = p.objective?.toLinearObjective()?.let { if (maximize) it.negated() else it }
+        val list = p.intVarNames.keys.joinToString(" ")
+        DiscreteInstance(
+            p.problem, obj, maximize,
+            score = { s -> checkNotNull(obj).evaluateExact(s) },
+        ) { s ->
+            val vals = p.intVarNames.values.joinToString(" ") { s.intValue(it).toString() }
+            "v <instantiation> <list> $list </list> <values> $vals </values> </instantiation>"
+        }
+    }
+    else -> badArg("unknown format `$format`")
 }
 
 private fun <S : DeferredSource> lower(
     doc: S,
     settings: ProblemSettings,
-    render: (S, Problem, Sample) -> String,
+    render: (S, Sample) -> String,
 ): DiscreteInstance? = when (val out = doc.prepare(settings)) {
     is DeferredSourceOutcome.Ready -> {
         val weighted = out.attachment.weightedClauses
@@ -203,10 +228,10 @@ private fun <S : DeferredSource> lower(
             (out.attachment.originalSource as Problem) to out.objective
         }
         val eval = out.exactObjectiveValue ?: objective?.let { it::evaluateExact } ?: { BigFraction.ZERO }
-        DiscreteInstance(problem, objective, out.sense == ObjectiveSense.MAXIMIZE, eval) { render(doc, problem, it) }
+        DiscreteInstance(problem, objective, out.sense == ObjectiveSense.MAXIMIZE, eval) { render(doc, it) }
     }
     is DeferredSourceOutcome.Refuted -> null
-    is DeferredSourceOutcome.Declined -> throw IllegalArgumentException(out.detail ?: "source declined: ${out.reason}")
+    is DeferredSourceOutcome.Declined -> badArg(out.detail ?: "source declined: ${out.reason}")
 }
 
 private fun materializeWeighted(source: WeightedClauseSource): Pair<Problem, LinearObjective> {
@@ -223,12 +248,10 @@ private fun materializeWeighted(source: WeightedClauseSource): Pair<Problem, Lin
         numBoolVars = base.numBoolVars + extraVars,
         factors = base.factors + extraFactors,
     )
-    return combined to LinearObjectiveSpec(boolWeights = weights, constant = source.fixedCost).toLinearObjective()
-}
-
-private fun Sample.boolValueIn(problem: Problem, sourceId: Int): Boolean {
-    val column = problem.sourceLayout?.column(sourceId) ?: sourceId
-    return if (column >= 0) boolValue(column) else false
+    val objective = LinearObjectiveSpec(boolWeights = weights, constant = source.fixedCost)
+        .toLinearObjective()
+        .inBooleanLayout(base.sourceLayout)
+    return combined to objective
 }
 
 private fun detectFormat(path: String): String {
@@ -244,6 +267,6 @@ private fun detectFormat(path: String): String {
         "wcnf" -> "wcnf"
         "opb", "wbo" -> "opb"
         "xml", "xcsp", "xcsp3" -> "xcsp3"
-        else -> throw IllegalArgumentException("unrecognized extension `.$ext`; pass --format")
+        else -> badArg("unrecognized extension `.$ext`; pass --format")
     }
 }

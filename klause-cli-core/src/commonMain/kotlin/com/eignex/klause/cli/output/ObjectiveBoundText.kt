@@ -3,8 +3,7 @@ package com.eignex.klause.cli.output
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.ObjectiveSense
 
-@InternalKlauseApi
-val ObjectiveSense?.boundDirection: String get() = if (this == ObjectiveSense.MINIMIZE) "lower" else "upper"
+internal val ObjectiveSense?.boundDirection: String get() = if (this == ObjectiveSense.MINIMIZE) "lower" else "upper"
 
 // The status of an optimum approached without limit and attained by no point.
 @InternalKlauseApi

@@ -55,8 +55,7 @@ private fun prepareRootArgs(args: Array<String>, subcommands: Set<String>): List
 }
 
 // Rewrites legacy `--flag true|false` and `--flag=true|false` into modern `--flag` / `--no-flag`.
-@InternalKlauseApi
-fun normalizeBooleanValueArgs(args: Array<String>): List<String> {
+internal fun normalizeBooleanValueArgs(args: Array<String>): List<String> {
     val out = ArrayList<String>(args.size)
     var i = 0
     var ended = false

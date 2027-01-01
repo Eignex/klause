@@ -1,6 +1,5 @@
 package com.eignex.klause.cli.mode
 
-import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.cli.stats.RunClock
 import com.eignex.klause.cli.stats.RunTimes
 import com.eignex.klause.cli.stats.TIME_STATS
@@ -13,8 +12,7 @@ import com.eignex.klause.solver.resources.NodeBudget
 // Times each check from the answer printed before it, so the totals add up to what the time limit counted up to the
 // last answer. What runs between two checks, such as extracting a core, counts for the next one. A check may call the
 // solver several times: its parse ends when the first call has read its source, and the rest is solving.
-@InternalKlauseApi
-class SmtCheckTimes(private var clock: RunClock, private val comments: Boolean) : SmtCheckObserver {
+internal class SmtCheckTimes(private var clock: RunClock, private val comments: Boolean) : SmtCheckObserver {
     private var awaitingSource = false
     private var incremental = false
     var incrementalBudget: NodeBudget? = null
