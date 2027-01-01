@@ -626,59 +626,50 @@ abstract class WatchedLiteralPool(
             }
             val blocker = watchPostingBlocker(entry)
             val blockerTruth = truth(blocker)
-            if (blockerTruth == 1) {
-                if (target != source) {
-                    watching[target] = entry
-                    onWatchMoved(entry, source, target)
-                    if (scan != null) watching[source] = DEAD_WATCH
-                }
-                target++
-                source++
-                offset = 0
-                continue
-            }
-            val clause = watchPostingClause(entry)
             var retained = entry
-            if (watchPostingIsBinary(entry)) {
-                outcome = if (blockerTruth == 0) conflict(clause) else imply(clause, blocker)
-            } else {
-                val page = clauses.pageFor(clause)
-                val slot = clause and ClausePages.PAGE_MASK
-                val literals = page.slab
-                val start = page.offsets[slot]
-                val end = start + page.lengths[slot]
-                if (literals[start] == falsified) {
-                    literals[start] = literals[start + 1]
-                    literals[start + 1] = falsified
-                    onSwapWatches(clause, source)
-                }
-                val other = literals[start]
-                val otherTruth = if (other == blocker) blockerTruth else truth(other)
-                retained = packWatchPosting(other, clause, binary = false)
-                if (otherTruth != 1) {
-                    var position = start + maxOf(2, offset)
-                    while (position < end) {
-                        if (scan != null && ++steps > CANCELLATION_POLL_MAX_INTERVAL) {
-                            if (stopped()) return scan.pause(watching, source, target, position - start)
-                            steps = 1
+            if (blockerTruth != 1) {
+                val clause = watchPostingClause(entry)
+                if (watchPostingIsBinary(entry)) {
+                    outcome = if (blockerTruth == 0) conflict(clause) else imply(clause, blocker)
+                } else {
+                    val page = clauses.pageFor(clause)
+                    val slot = clause and ClausePages.PAGE_MASK
+                    val literals = page.slab
+                    val start = page.offsets[slot]
+                    val end = start + page.lengths[slot]
+                    if (literals[start] == falsified) {
+                        literals[start] = literals[start + 1]
+                        literals[start + 1] = falsified
+                        onSwapWatches(clause, source)
+                    }
+                    val other = literals[start]
+                    val otherTruth = if (other == blocker) blockerTruth else truth(other)
+                    retained = packWatchPosting(other, clause, binary = false)
+                    if (otherTruth != 1) {
+                        var position = start + maxOf(2, offset)
+                        while (position < end) {
+                            if (scan != null && ++steps > CANCELLATION_POLL_MAX_INTERVAL) {
+                                if (stopped()) return scan.pause(watching, source, target, position - start)
+                                steps = 1
+                            }
+                            charge(1L)
+                            if (!isFalse(literals[position])) break
+                            position++
                         }
-                        charge(1L)
-                        if (!isFalse(literals[position])) break
-                        position++
+                        if (position < end) {
+                            val moved = literals[position]
+                            literals[start + 1] = moved
+                            literals[position] = falsified
+                            charge(2L)
+                            val addedPos = addWatch(moved, blocker = other, clause = clause, binary = false)
+                            onWatchReplaced(clause, addedPos)
+                            if (scan != null) watching[source] = DEAD_WATCH
+                            source++
+                            offset = 0
+                            continue
+                        }
+                        outcome = if (otherTruth == 0) conflict(clause) else imply(clause, other)
                     }
-                    if (position < end) {
-                        val moved = literals[position]
-                        literals[start + 1] = moved
-                        literals[position] = falsified
-                        charge(2L)
-                        val addedPos = addWatch(moved, blocker = other, clause = clause, binary = false)
-                        onWatchReplaced(clause, addedPos)
-                        if (scan != null) watching[source] = DEAD_WATCH
-                        source++
-                        offset = 0
-                        continue
-                    }
-                    outcome = if (otherTruth == 0) conflict(clause) else imply(clause, other)
                 }
             }
             if (scan != null && outcome is ComponentResult.Indeterminate) {
