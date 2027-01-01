@@ -186,7 +186,7 @@ internal class FloatLinearInvariant private constructor(
         if (c == 0.0 || !c.isFinite()) return Double.NaN
         val acc = sumOf(state, factorId)
         val cur = state.assignment.realValue(realVar)
-        if (acc.sum.overflowed || !cur.isFinite() || !twoSumIntoCandidate(acc, -(c * cur), 0.0)) {
+        if (!twoSumIntoCandidate(acc, -(c * cur), 0.0)) {
             freshSum(state, acc.candidate, changedReal = realVar, realValue = 0.0)
         }
         val residual = acc.candidate.negatedResidual(bound)
@@ -277,9 +277,7 @@ internal class FloatLinearInvariant private constructor(
         realValue: Double = 0.0,
         flippedBool: Int = -1,
     ) {
-        if (!acc.sum.overflowed && oldTerm.isFinite() && newTerm.isFinite()) {
-            if (twoSumIntoCandidate(acc, -oldTerm, newTerm)) return
-        }
+        if (twoSumIntoCandidate(acc, -oldTerm, newTerm)) return
         freshSum(state, acc.candidate, changedInt, intValue, changedReal, realValue, flippedBool)
     }
 
@@ -435,13 +433,11 @@ internal class FloatLinearInvariant private constructor(
         oldTerm: Double,
         newTerm: Double,
     ) {
-        if (!acc.sum.overflowed && oldTerm.isFinite() && newTerm.isFinite()) {
-            if (acc.sum.subtract(oldTerm) && acc.sum.add(newTerm)) {
-                acc.writePayload(state, factorId)
-                return
-            }
+        if (acc.sum.subtract(oldTerm) && acc.sum.add(newTerm)) {
+            acc.writePayload(state, factorId)
+        } else {
+            initialize(state, factorId)
         }
-        initialize(state, factorId)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
