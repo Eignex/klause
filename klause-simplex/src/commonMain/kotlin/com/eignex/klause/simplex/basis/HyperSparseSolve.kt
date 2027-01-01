@@ -379,14 +379,14 @@ internal open class BasisReadBuffer {
             position += part.left.count
             part = part.right
         }
-        if (part is BasisSlice) {
+        if (part is BasisCoefficient) {
+            indices[position] = part.index
+            values[position] = part.value
+        } else {
+            part as BasisSlice
             val end = part.offset + part.count
             part.indices.copyInto(indices, position, part.offset, end)
             part.values.copyInto(values, position, part.offset, end)
-        } else {
-            part as BasisCoefficient
-            indices[position] = part.index
-            values[position] = part.value
         }
     }
 }
