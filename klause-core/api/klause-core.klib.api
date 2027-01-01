@@ -5669,7 +5669,6 @@ final class com.eignex.klause.solution/DeducedRestrictions { // com.eignex.klaus
     final fun withIntHole(kotlin/Int, kotlin/Long): com.eignex.klause.solution/DeducedRestrictions // com.eignex.klause.solution/DeducedRestrictions.withIntHole|withIntHole(kotlin.Int;kotlin.Long){}[0]
     final fun withTightenedMax(kotlin/Int, kotlin/Long): com.eignex.klause.solution/DeducedRestrictions // com.eignex.klause.solution/DeducedRestrictions.withTightenedMax|withTightenedMax(kotlin.Int;kotlin.Long){}[0]
     final fun withTightenedMin(kotlin/Int, kotlin/Long): com.eignex.klause.solution/DeducedRestrictions // com.eignex.klause.solution/DeducedRestrictions.withTightenedMin|withTightenedMin(kotlin.Int;kotlin.Long){}[0]
-    final fun withoutBounds(kotlin/Int): com.eignex.klause.solution/DeducedRestrictions // com.eignex.klause.solution/DeducedRestrictions.withoutBounds|withoutBounds(kotlin.Int){}[0]
     final fun withoutSetRestrictions(): com.eignex.klause.solution/DeducedRestrictions // com.eignex.klause.solution/DeducedRestrictions.withoutSetRestrictions|withoutSetRestrictions(){}[0]
     final inline fun forEachIntHole(kotlin/Function2<kotlin/Int, kotlin/Long, kotlin/Unit>) // com.eignex.klause.solution/DeducedRestrictions.forEachIntHole|forEachIntHole(kotlin.Function2<kotlin.Int,kotlin.Long,kotlin.Unit>){}[0]
     final inline fun forEachIntMax(kotlin/Function2<kotlin/Int, kotlin/Long, kotlin/Unit>) // com.eignex.klause.solution/DeducedRestrictions.forEachIntMax|forEachIntMax(kotlin.Function2<kotlin.Int,kotlin.Long,kotlin.Unit>){}[0]

@@ -46,9 +46,7 @@ data class BasisWork(
     val ftran: BasisPhaseWork = BasisPhaseWork(),
     val btran: BasisPhaseWork = BasisPhaseWork(),
     val update: BasisPhaseWork = BasisPhaseWork(),
-) {
-    val workSinceBuild: Long get() = saturatedAdd(saturatedAdd(ftran.units, btran.units), update.units)
-}
+)
 
 // Monotonic owner-lifetime work is not reset by builds, retaining rejected operations and fallbacks.
 @InternalKlauseApi

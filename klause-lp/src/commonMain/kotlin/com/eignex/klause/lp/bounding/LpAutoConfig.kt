@@ -46,12 +46,6 @@ import com.eignex.util.numbers.saturatedMul
 
 @InternalKlauseApi
 data class LpAdmission(
-    val estimatedRows: Long,
-    val estimatedColumns: Long,
-    val estimatedCells: Long,
-    val structurallyApplicable: Boolean,
-    val boundingPermitted: Boolean,
-    val explicitBounding: Boolean,
     val plan: LpPlan,
     val elementIndexes: Set<Int>? = null,
 )
@@ -339,8 +333,7 @@ object LpAutoConfig {
                 base.energeticEvery
             },
         )
-        observe?.invoke(LpAdmission(rows, baseCols, cells, structApplicable, boundingPermitted, base.bounding, plan,
-            if (base.element) null else selection.elementIndexes.toSet()))
+        observe?.invoke(LpAdmission(plan, if (base.element) null else selection.elementIndexes.toSet()))
         return plan
     }
 

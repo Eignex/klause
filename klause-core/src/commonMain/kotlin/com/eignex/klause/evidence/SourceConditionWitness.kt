@@ -66,18 +66,6 @@ internal class ExactScalarEvaluator(
         return ExactScalar.Algebraic(active.add(accumulator.toAlgebraic(active), term))
     }
 
-    fun scaledDifference(sign: BigFraction, value: ExactScalar, offset: BigFraction): ExactScalar? {
-        if (value is ExactScalar.Rational) {
-            step()
-            return ExactScalar.Rational(sign * (value.value - offset))
-        }
-        val exact = (value as ExactScalar.Algebraic).value
-        val active = session(exact) ?: return null
-        return ExactScalar.Algebraic(
-            active.multiply(active.rational(sign), active.subtract(exact, active.rational(offset))),
-        )
-    }
-
     private fun ExactScalar.toAlgebraic(active: AlgebraicArithmeticSession): AlgebraicReal = when (this) {
         is ExactScalar.Rational -> active.rational(value)
         is ExactScalar.Algebraic -> value

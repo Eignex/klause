@@ -759,7 +759,6 @@ public final class com/eignex/klause/propagation/PropagationSession : com/eignex
 	public fun boundLeLit (IJZ)I
 	public final fun clearLearnedClauseUsed (I)V
 	public final fun currentAssumptions ()Lcom/eignex/klause/solution/Assumptions;
-	public final fun decisionAt (I)Lkotlin/Pair;
 	public final fun drainImportUses (Lkotlin/jvm/functions/Function2;)V
 	public final fun enableIntegerRowLearning ()V
 	public fun equalityLit (IJZ)I
@@ -889,13 +888,5 @@ public final class com/eignex/klause/propagation/Propagator$DefaultImpls {
 }
 
 public final class com/eignex/klause/propagation/SharedClause {
-}
-
-public final class com/eignex/klause/propagation/VarKind : java/lang/Enum {
-	public static final field Bool Lcom/eignex/klause/propagation/VarKind;
-	public static final field Int Lcom/eignex/klause/propagation/VarKind;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/propagation/VarKind;
-	public static fun values ()[Lcom/eignex/klause/propagation/VarKind;
 }
 

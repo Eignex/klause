@@ -77,8 +77,6 @@ internal class LpDirectionalHistory(
         if (pending?.depth != level) pending = null
     }
 
-    val retainedEntries: Int get() = gains.size + parentCount
-
     val parentBound: Double get() = objective
 
     val hasReliableHistory: Boolean get() = reliableStamp >= 0L && stamp - reliableStamp <= maxAge

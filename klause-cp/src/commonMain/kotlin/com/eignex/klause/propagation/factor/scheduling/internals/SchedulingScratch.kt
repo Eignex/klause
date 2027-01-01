@@ -14,7 +14,6 @@ internal class SchedulingScratch {
     private var durations = emptyLongArray()
     private var demands = emptyLongArray()
     private var theta: CumulativeThetaTree? = null
-    private var omega: OmegaScratch? = null
     private var mandatory: MandatoryProfile? = null
     private var diffnScratch: DiffnScratch? = null
 
@@ -56,14 +55,6 @@ internal class SchedulingScratch {
         val tree = CumulativeThetaTree(n, capacity)
         if (n <= RETAINED_TASKS) theta = tree
         return tree
-    }
-
-    fun omegas(n: Int): OmegaScratch {
-        val current = omega
-        if (current != null && current.est.size == n) return current
-        val arrays = OmegaScratch(n)
-        if (n <= RETAINED_TASKS) omega = arrays
-        return arrays
     }
 }
 

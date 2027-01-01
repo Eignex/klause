@@ -34,15 +34,6 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import kotlin.math.ln
 
-/** Variable kind discriminator for [PropagationSession.decisionAt]. */
-enum class VarKind {
-    /** A Boolean variable. */
-    Bool,
-
-    /** An integer variable. */
-    Int,
-}
-
 /**
  * Stateful propagator with a decision trail. Each push via [pinBool] / [pinInt] adds a [decisionLevel] and
  * propagates incrementally; an Unsat result carries `conflictLevels` for backjumping and leaves the trail at the
@@ -1921,13 +1912,6 @@ class PropagationSession private constructor(
             }
         }
         return Assumptions(bools = bools, ints = ints)
-    }
-
-    /** The (kind, var) decision at [level] (1-based), or `null` if [level] is out of range. */
-    fun decisionAt(level: Int): Pair<VarKind, Int>? {
-        if (level !in 1..trail.size) return null
-        val e = trail[level - 1]
-        return if (trailIsBool(e)) VarKind.Bool to e else VarKind.Int to (e - problem.numBoolVars)
     }
 
     // Ascending id iteration yields sorted arrays directly. Only `seed` uses it; pushes use `impliedSince`.

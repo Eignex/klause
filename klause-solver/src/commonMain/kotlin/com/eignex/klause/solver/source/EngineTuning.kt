@@ -433,8 +433,6 @@ internal data class EngineTuning(
 ) {
     val lpEngine: LpEngineTuning get() = lp.engine
 
-    val isDefault: Boolean get() = this == DEFAULT
-
     companion object {
         val DEFAULT: EngineTuning = EngineTuning()
 

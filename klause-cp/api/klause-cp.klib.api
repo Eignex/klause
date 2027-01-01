@@ -36,17 +36,6 @@ final enum class com.eignex.klause.meta.coreguided/CoreRefinementMode : kotlin/E
     final fun values(): kotlin/Array<com.eignex.klause.meta.coreguided/CoreRefinementMode> // com.eignex.klause.meta.coreguided/CoreRefinementMode.values|values#static(){}[0]
 }
 
-final enum class com.eignex.klause.propagation/VarKind : kotlin/Enum<com.eignex.klause.propagation/VarKind> { // com.eignex.klause.propagation/VarKind|null[0]
-    enum entry Bool // com.eignex.klause.propagation/VarKind.Bool|null[0]
-    enum entry Int // com.eignex.klause.propagation/VarKind.Int|null[0]
-
-    final val entries // com.eignex.klause.propagation/VarKind.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.propagation/VarKind> // com.eignex.klause.propagation/VarKind.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.propagation/VarKind // com.eignex.klause.propagation/VarKind.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.propagation/VarKind> // com.eignex.klause.propagation/VarKind.values|values#static(){}[0]
-}
-
 abstract fun interface com.eignex.klause.propagation/CpBranching { // com.eignex.klause.propagation/CpBranching|null[0]
     abstract fun alternatives(com.eignex.klause.propagation/PropagationSession, kotlin/Function1<kotlin/Int, kotlin/Int>): kotlin.collections/List<com.eignex.klause.solver.search/SearchDecision>? // com.eignex.klause.propagation/CpBranching.alternatives|alternatives(com.eignex.klause.propagation.PropagationSession;kotlin.Function1<kotlin.Int,kotlin.Int>){}[0]
 
@@ -607,7 +596,6 @@ final class com.eignex.klause.propagation/PropagationSession : com.eignex.klause
     final fun boundLeLit(kotlin/Int, kotlin/Long, kotlin/Boolean): kotlin/Int // com.eignex.klause.propagation/PropagationSession.boundLeLit|boundLeLit(kotlin.Int;kotlin.Long;kotlin.Boolean){}[0]
     final fun clearLearnedClauseUsed(kotlin/Int) // com.eignex.klause.propagation/PropagationSession.clearLearnedClauseUsed|clearLearnedClauseUsed(kotlin.Int){}[0]
     final fun currentAssumptions(): com.eignex.klause.solution/Assumptions // com.eignex.klause.propagation/PropagationSession.currentAssumptions|currentAssumptions(){}[0]
-    final fun decisionAt(kotlin/Int): kotlin/Pair<com.eignex.klause.propagation/VarKind, kotlin/Int>? // com.eignex.klause.propagation/PropagationSession.decisionAt|decisionAt(kotlin.Int){}[0]
     final fun drainImportUses(kotlin/Function2<kotlin/Int, kotlin/Long, kotlin/Unit>) // com.eignex.klause.propagation/PropagationSession.drainImportUses|drainImportUses(kotlin.Function2<kotlin.Int,kotlin.Long,kotlin.Unit>){}[0]
     final fun enableIntegerRowLearning() // com.eignex.klause.propagation/PropagationSession.enableIntegerRowLearning|enableIntegerRowLearning(){}[0]
     final fun equalityLit(kotlin/Int, kotlin/Long, kotlin/Boolean): kotlin/Int // com.eignex.klause.propagation/PropagationSession.equalityLit|equalityLit(kotlin.Int;kotlin.Long;kotlin.Boolean){}[0]

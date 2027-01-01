@@ -104,7 +104,6 @@ class SearchExecutionControlAdapter(
 
     override fun operationAllowance(parent: ExecutionControl): ExecutionControl = allowance(parent)
 
-    internal val usesDefaultAllowance: Boolean get() = allowance === halfRemainingDeadline
     internal val hasUnlimitedAccounting: Boolean get() = accounting === SearchExecutionAccounting.Unlimited
 
     override fun reportStop(cause: SearchStopCause) {
