@@ -546,8 +546,8 @@ class SearchConflictAnalyzer(
         var maxLevel = 0
         for (literal in raw) {
             if (!advance()) return -1
-            if (!trail.isFalseLiteral(literal)) return -1
-            val level = trail.levelOf(literal)
+            val level = trail.trueLiteralLevel(literal xor 1)
+            if (level < 0) return -1
             if (level > maxLevel) maxLevel = level
         }
         return maxLevel
@@ -611,8 +611,8 @@ class SearchConflictAnalyzer(
                 hasImplied = true
                 continue
             }
-            if (literal == pivotFalsified || !trail.isFalseLiteral(literal)) return -1
-            val level = trail.levelOf(literal)
+            val level = trail.trueLiteralLevel(literal xor 1)
+            if (literal == pivotFalsified || level < 0) return -1
             if (level > maxLevel) maxLevel = level
         }
         return if (hasImplied) maxLevel else -1
