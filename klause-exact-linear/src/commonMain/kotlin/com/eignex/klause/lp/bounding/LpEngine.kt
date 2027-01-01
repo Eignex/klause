@@ -469,23 +469,26 @@ class LpEngine(
         return metrics.workOps
     }
 
+    // An auxiliary solver hands over its output when it closes. A live solver's buffer must be copied.
     internal fun retainRootPrimalGuidance(
         relaxation: LpRelaxation,
         result: FloatLpResult?,
-        cancellation: ExecutionControl,
+        copyWith: ExecutionControl?,
+        guidanceObjective: LinearObjective = objective,
+        sourceProblem: Problem? = problem,
     ) {
-        if (!params.lpPlan.probe || result?.optimal != true || cancellation()) return
-        val completed = checkNotNull(result)
-        val work = completed.primal.size.toLong()
-        if (!rootGuidanceFits(work * Double.SIZE_BYTES) || lpWorkAllowanceSpent(work)) return
+        if (!params.lpPlan.probe || result?.optimal != true || copyWith?.invoke() == true) return
+        val size = result.primal.size.toLong()
+        val work = if (copyWith == null) 1L else size
+        if (!rootGuidanceFits(size * Double.SIZE_BYTES) || lpWorkAllowanceSpent(work)) return
         val remaining = rootPrimalWorkBudget()
         if (remaining > 0L && remaining <= work) return
         val started = TimeSource.Monotonic.markNow()
         noteNodeOverhead(work)
-        val primal = completed.primal.copyOf()
-        if (cancellation()) return
-        rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation, completed.basis, primal,
-            sourceProblem = problem)
+        val primal = if (copyWith == null) result.primal else result.primal.copyOf()
+        if (copyWith?.invoke() == true) return
+        rootRoundingWarmStart = RootRoundingWarmStart(guidanceObjective, relaxation, result.basis, primal,
+            sourceProblem = sourceProblem)
         publishSharedRootLpPoint(relaxation, primal)
         sink.lp.observePrimalPhase("PRIMAL_LP_GUIDANCE", "RETAINED", started.elapsedNow().inWholeNanoseconds)
     }
@@ -493,27 +496,6 @@ class LpEngine(
     internal fun rootGuidanceFits(additionalBytes: Long): Boolean {
         val roundingBytes = rootRoundingWarmStart?.primal?.size?.toLong()?.times(Double.SIZE_BYTES) ?: 0L
         return roundingBytes + additionalBytes <= boundingTuning.rootPrimalGuidanceBytes
-    }
-
-    internal fun retainRoundingPrimalGuidance(
-        relaxation: LpRelaxation,
-        result: FloatLpResult,
-        guidanceObjective: LinearObjective,
-        sourceProblem: Problem? = null,
-    ) {
-        if (!params.lpPlan.probe || !result.optimal ||
-            !rootGuidanceFits(result.primal.size.toLong() * Double.SIZE_BYTES) || lpWorkAllowanceSpent(1L)
-        ) return
-        val remaining = rootPrimalWorkBudget()
-        if (remaining > 0L && remaining <= 1L) return
-        val started = TimeSource.Monotonic.markNow()
-        // The auxiliary solver has closed; its completed output buffer belongs to this private worker.
-        // Pause bookkeeping preserves it while future pinning polls the next invocation's token.
-        noteNodeOverhead(1L)
-        rootRoundingWarmStart = RootRoundingWarmStart(guidanceObjective, relaxation, result.basis, result.primal,
-            sourceProblem = sourceProblem)
-        publishSharedRootLpPoint(relaxation, result.primal)
-        sink.lp.observePrimalPhase("PRIMAL_LP_GUIDANCE", "RETAINED", started.elapsedNow().inWholeNanoseconds)
     }
 
     private fun publishSharedRootLpPoint(relaxation: LpRelaxation, primal: DoubleArray) {
@@ -1280,9 +1262,7 @@ class LpEngine(
 
     internal fun installRootRelaxation(basis: Basis?, invalidateLayout: Boolean) {
         if (invalidateLayout) {
-            discardRootLayoutPreparation()
-            cpAdapter.reset()
-            persistentRelaxation = null
+            resetLayout()
             persistentRelaxer = null
         }
         if (basis != null) if (lpBasisByDepth.isEmpty()) lpBasisByDepth.add(basis) else lpBasisByDepth[0] = basis
@@ -1297,7 +1277,14 @@ class LpEngine(
         val before = totalSolveWork()
         var outcome = "PAUSED"
         return try {
-            if (layoutPreparationRelaxer !== relaxer) startRootLayoutPreparation(relaxer, lifetime)
+            if (layoutPreparationRelaxer !== relaxer) {
+                val token = lifetime or ExecutionControl {
+                    rootWorkSpent() || lpWorkAllowanceSpent(sink.lp.standaloneWork)
+                }
+                resetLayout()
+                layoutPreparationRelaxer = relaxer
+                layoutPreparation = prepareLayout(relaxer, token, sliced = true)
+            }
             val pending = checkNotNull(layoutPreparation)
             while (!pause() && pending.hasNext()) pending.next()
             if (persistentRelaxer === relaxer) {
@@ -1323,62 +1310,40 @@ class LpEngine(
         }
     }
 
-    private fun startRootLayoutPreparation(relaxer: CpToLpRelaxation, lifetime: ExecutionControl) {
+    private fun resetLayout() {
         discardRootLayoutPreparation()
         cpAdapter.reset()
         persistentRelaxation = null
+    }
+
+    private fun prepareLayout(relaxer: CpToLpRelaxation, token: ExecutionControl, sliced: Boolean): Iterator<Unit> {
         var charged = 0L
-        val token = lifetime or ExecutionControl {
-            rootWorkSpent() || lpWorkAllowanceSpent(sink.lp.standaloneWork)
+        fun charge(extent: Long) {
+            charged += extent
+            val work = extent * LpNodeOverhead.BUILD
+            if (!sliced) token.charge(work)
+            noteNodeOverhead(work)
         }
-        layoutPreparationRelaxer = relaxer
-        val complete: (LpRelaxation) -> Unit = { base ->
-            noteNodeOverhead((base.model.extent() - charged).coerceAtLeast(0L) * LpNodeOverhead.BUILD)
-            if (!token() && base.persistentEligible) {
-                persistentRelaxation = base
-            }
+        return relaxer.prepareBuild(RootDomains(problem), token, ::charge, stopAfterCharge = !sliced) { base ->
+            val remainder = (base.model.extent() - charged).coerceAtLeast(0L)
+            if (sliced || remainder > 0L) charge(remainder)
+            if ((!sliced || !token()) && base.persistentEligible) persistentRelaxation = base
             persistentRelaxer = relaxer
         }
-        layoutPreparation = relaxer.prepareBuild(RootDomains(problem), token,
-            onWork = {
-                charged += it
-                noteNodeOverhead(it * LpNodeOverhead.BUILD)
-            },
-            onComplete = complete)
     }
 
     private fun preparePersistentLayout(relaxer: CpToLpRelaxation, cancellation: ExecutionControl): Boolean {
         if (layoutPreparationRelaxer === relaxer && !prepareRootLayout(params.cancellation, cancellation)) return false
-        if (persistentRelaxer !== relaxer) {
-            discardRootLayoutPreparation()
-            cpAdapter.reset()
-            persistentRelaxation = null
-            val base = if (cancellation.accounting != null) {
-                var built: LpRelaxation? = null
-                var charged = 0L
-                relaxer.prepareBuild(RootDomains(problem), cancellation, onWork = {
-                    charged += it
-                    val work = it * LpNodeOverhead.BUILD
-                    cancellation.charge(work)
-                    noteNodeOverhead(work)
-                }, stopAfterCharge = true) { built = it }.forEach { }
-                val relaxation = checkNotNull(built)
-                val remainder = (relaxation.model.extent() - charged).coerceAtLeast(0L) * LpNodeOverhead.BUILD
-                if (remainder > 0L) {
-                    cancellation.charge(remainder)
-                    noteNodeOverhead(remainder)
-                }
-                relaxation
-            } else {
-                relaxer.build(RootDomains(problem), emptyList(), cancellation) {
-                    noteNodeOverhead(it * LpNodeOverhead.BUILD)
-                }.also {
-                    noteNodeOverhead(it.model.extent() * LpNodeOverhead.BUILD)
-                }
+        if (persistentRelaxer === relaxer) return true
+        resetLayout()
+        if (cancellation.accounting != null) {
+            prepareLayout(relaxer, cancellation, sliced = false).forEach { }
+        } else {
+            val base = relaxer.build(RootDomains(problem), emptyList(), cancellation) {
+                noteNodeOverhead(it * LpNodeOverhead.BUILD)
             }
-            if (base.persistentEligible) {
-                persistentRelaxation = base
-            }
+            noteNodeOverhead(base.model.extent() * LpNodeOverhead.BUILD)
+            if (base.persistentEligible) persistentRelaxation = base
             persistentRelaxer = relaxer
         }
         return true
