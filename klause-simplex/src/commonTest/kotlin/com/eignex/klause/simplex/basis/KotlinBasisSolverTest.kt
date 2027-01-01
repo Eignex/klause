@@ -37,23 +37,21 @@ class KotlinBasisSolverTest {
     }
 
     @Test
-    fun `declined solve work should be retained until the next build`() {
+    fun `declined solve work survives the next build`() {
         val source = SparseMatrix.ofColumns(1, 1, listOf(listOf(0 to 1e-200)))
         val solver = KotlinBasisSolver(source, LuPivotPolicy(absoluteTolerance = 0.0))
         assertTrue(solver.refactorize(intArrayOf(0)))
         val vector = IndexedVector(1).also { it.store(0, 1e200) }
         assertFailsWith<BasisArithmeticException> { solver.ftran(vector) }
-        val declined = solver.basisWork
+        val declined = solver.basisOperationWork
         assertEquals(1, declined.ftran.declines)
         assertTrue(declined.ftran.units > 0)
-        assertFalse(solver.basisOperationWork.complete)
-        assertTrue(solver.basisOperationWork.ftran.units > 0)
+        assertFalse(declined.complete)
         vector.scatter(doubleArrayOf(1e-200))
         solver.ftran(vector)
 
         assertTrue(solver.refactorize(intArrayOf(0)))
-        assertEquals(BasisPhaseWork(), solver.basisWork.ftran)
-        assertTrue(solver.basisOperationWork.ftran.units >= declined.ftran.units)
+        assertTrue(solver.basisOperationWork.ftran.units > declined.ftran.units)
         solver.close()
     }
 
@@ -277,12 +275,12 @@ class KotlinBasisSolverTest {
                 }
             },
         )
-        var previousReports: List<BasisSolveWork>? = null
+        var previousReports: List<BasisOperationWork>? = null
         repeat(3) {
             val solver = KotlinBasisSolver(source, updateLimit = 4, fillFactor = 100.0)
             val basis = IntArray(n) { n - 1 - it }
             assertTrue(solver.refactorize(basis))
-            val reports = mutableListOf<BasisSolveWork>()
+            val reports = mutableListOf<BasisOperationWork>()
             val random = Random(71)
             for (step in 0..12) {
                 for (dense in listOf(false, true)) {
@@ -301,7 +299,7 @@ class KotlinBasisSolverTest {
                             assertTrue(residual <= 1e-11, "step=$step transpose=$transpose residual=$residual")
                             assertTrue(solver.solveQuality(rhs, vector, transpose).relativeResidual <= 1e-11)
                             assertEquals(vector.toDoubleArray().count { it != 0.0 }, vector.count)
-                            reports.add(assertNotNull(solver.lastSolveWork))
+                            reports.add(solver.basisOperationWork)
                         }
                     }
                 }

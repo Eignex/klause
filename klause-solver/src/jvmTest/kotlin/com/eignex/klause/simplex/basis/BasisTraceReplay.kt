@@ -158,7 +158,7 @@ internal object BasisTraceReplay {
             timing.buildBytes += measured.bytes
             timing.lifecycleNanos += measured.nanos
             builds++
-            denseBuildAttempts += solver.basisWork?.build?.denseAttempts ?: 0
+            denseBuildAttempts += solver.lastBasisBuild?.denseAttempts ?: 0
             if (measured.value != operation.success) {
                 fail(index, "factorization outcome ${measured.value} != captured ${operation.success}")
                 headings = null
