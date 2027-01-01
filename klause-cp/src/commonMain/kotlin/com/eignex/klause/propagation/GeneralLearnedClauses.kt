@@ -22,6 +22,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntConsumer
 
 // Stateless marker occupying `learned.store[index]` for a flat learned clause managed by `GeneralLearnedClauses`.
 // Keeps policy columns, cap ranking, retirement and export aligned with non-clause learned rows at zero per-clause
@@ -166,7 +167,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         return antecedentsExceptVar(reasonSlice.data, reasonSlice.start, reasonSlice.end - reasonSlice.start, forcedVar)
     }
 
-    fun forEachBinaryPartner(lit: Int, action: (other: Int) -> Unit) {
+    fun forEachBinaryPartner(lit: Int, action: IntConsumer) {
         val learned = state.learned
         watches.forEachBinaryPartner(
             lit = lit,
@@ -175,7 +176,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
                 state.finiteWork.check()
             },
             isRetired = { learned.retiredBit(it) },
-            action = action,
+            action = action::accept,
         )
     }
 

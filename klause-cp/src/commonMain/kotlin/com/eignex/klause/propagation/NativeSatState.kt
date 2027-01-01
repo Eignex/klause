@@ -24,6 +24,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntConsumer
 import com.eignex.util.collections.IntHashSet
 
 // Two-watched-literal BCP (Moskewicz et al., "Chaff: engineering an efficient SAT solver", DAC 2001,
@@ -715,13 +716,13 @@ class NativeSatState internal constructor(
 
     fun variableOf(i: Int, k: Int): Int = Lit.variable(litOf(baseCount + i, k))
 
-    fun forEachBinaryPartner(lit: Int, action: (Int) -> Unit) {
+    fun forEachBinaryPartner(lit: Int, action: IntConsumer) {
         for (i in 0 until watches.size(lit)) {
             state.work++
             val entry = watches[lit, i]
             if (!watchPostingIsBinary(entry)) continue
             if (isRetired(watchPostingClause(entry))) continue
-            action(watchPostingBlocker(entry))
+            action.accept(watchPostingBlocker(entry))
         }
     }
 

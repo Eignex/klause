@@ -14,6 +14,7 @@ import com.eignex.klause.solver.search.OWN_ORIGIN
 import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.klause.solver.search.remapIds
 import com.eignex.util.arrays.argsortBy
+import com.eignex.util.collections.IntConsumer
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
@@ -23,7 +24,7 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
 
 // Binary clauses never relocate a watch, so the watcher index lists every binary clause on `lit`.
-internal fun PropagationState.forEachBinaryPartner(lit: Int, action: (other: Int) -> Unit) {
+internal fun PropagationState.forEachBinaryPartner(lit: Int, action: IntConsumer) {
     nativeEngine?.let {
         it.forEachBinaryPartner(lit, action)
         return
@@ -36,23 +37,13 @@ internal fun PropagationState.forEachBinaryPartner(lit: Int, action: (other: Int
         val factor = index.factorAt(lit, i)
         work++
         finiteWork.check()
-        visitBinaryPartnerFactor(factor, lit, action)
-    }
-}
-
-private inline fun PropagationState.visitBinaryPartnerFactor(
-    factor: Int,
-    lit: Int,
-    action: (other: Int) -> Unit,
-) {
-    if (retiredLearnedFactor(factor)) return
-    val f = factorAt(factor)
-    if (f is ClausePropagator && f.literals.size == 2) {
-        val a = f.literals[0]
-        val b = f.literals[1]
+        if (retiredLearnedFactor(factor)) continue
+        val clause = factorAt(factor) as? ClausePropagator ?: continue
+        val lits = clause.literals
+        if (lits.size != 2) continue
         when (lit) {
-            a -> action(b)
-            b -> action(a)
+            lits[0] -> action.accept(lits[1])
+            lits[1] -> action.accept(lits[0])
         }
     }
 }
