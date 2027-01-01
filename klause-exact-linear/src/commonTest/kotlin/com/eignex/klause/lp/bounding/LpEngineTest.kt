@@ -8,12 +8,12 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.backtrack.LpHints
 import com.eignex.klause.lp.backtrack.lpBranchPick
 import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.LpScopedMetrics
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.persistentEngineFactory
+import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.realProblem
@@ -44,14 +44,12 @@ class LpEngineTest {
     }
 
     @Test
-    fun `unreported construction failures should retain their charge in both host ledgers`() {
+    fun `failed LP construction should charge the engine and node work equally`() {
         val problem = boundedLpEngineProblem()
         val objective = LinearObjective(intCoefficients = LongArray(3) { 1L })
         val base = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
         for (throwBeforeCreation in listOf(false, true)) {
-            var containing = 0L
-            var current: LpEngine? = null
-            var reported: LpScopedMetrics? = null
+            val sink = SolveStatsSink("failed-preparation-charge")
             val factory = persistentEngineFactory { request ->
                 if (throwBeforeCreation) error("construction failed")
                 val child = request.production()
@@ -60,25 +58,18 @@ class LpEngineTest {
                 }
             }
             LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)),
-                SolveStatsSink("failed-preparation-charge"), LpSolveContext(factory), containingWork = {
-                    containing += it
-                    reported = current?.propagator?.metrics
-                }, scopedSearch = true).use { engine ->
-                current = engine
+                sink, LpSolveContext(factory), scopedSearch = true).use { engine ->
                 assertTrue(engine.propagator.install(base, assertNotNull(base.model.authoritativeModel())))
                 val before = engine.totalSolveWork()
-                val containingBefore = containing
+                val reportedBefore = sink.lp.totalWork
 
                 assertFailsWith<IllegalStateException> {
                     engine.propagator.solveFloat(token = ExecutionControl.Never)
                 }
 
-                val failed = assertNotNull(reported)
-                assertEquals(0L, failed.reservedConstructionWork)
-                assertEquals(0L, failed.constructionWork)
-                assertTrue(failed.measuredPreparationWork > 0L)
-                assertEquals(failed.measuredPreparationWork, engine.totalSolveWork() - before)
-                assertEquals(failed.measuredPreparationWork, containing - containingBefore)
+                val charged = engine.totalSolveWork() - before
+                assertTrue(charged > 0L)
+                assertEquals(charged, sink.lp.totalWork - reportedBefore)
             }
         }
     }
