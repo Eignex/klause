@@ -310,36 +310,13 @@ class BakedProblem @InternalKlauseApi constructor(
             val pins = PropagationResult.Implied(
                 ids.sortedArray(), BooleanArray(ids.size), emptyIntArray(), emptyLongArray(),
             )
-            return fromPresolvedRoot(
-                base, domains, base.factors.asList(), root.merge(pins), base.cancellation,
+            return overSameColumns(
+                base, domains, base.factors,
+                trustedRootDeductions = root.merge(pins),
+                trustedRootBakeComplete = base.rootBakeComplete,
                 impliedFactorMask = base.impliedFactorMask,
-                rootBakeComplete = base.rootBakeComplete,
             )
         }
-
-        // Only for presolve's established root state: domains carry integer deductions and the result
-        // carries captured Boolean pins or a root conflict, including after their defining factors drop.
-        fun fromPresolvedRoot(
-            base: BakedProblem,
-            domains: Array<IntDomain>,
-            factors: List<Factor>,
-            deductions: PropagationResult,
-            cancellation: ExecutionControl,
-            realLower: DoubleArray = base.realLower,
-            realUpper: DoubleArray = base.realUpper,
-            numBoolVars: Int = base.numBoolVars,
-            impliedFactorMask: BooleanArray? = null,
-            rootBakeComplete: Boolean = false,
-        ): BakedProblem = overSameColumns(
-            base, domains, factors.toTypedArray(),
-            trustedRootDeductions = deductions,
-            trustedRootBakeComplete = rootBakeComplete,
-            numBoolVars = numBoolVars,
-            impliedFactorMask = impliedFactorMask,
-            realLower = realLower,
-            realUpper = realUpper,
-            cancellation = cancellation,
-        )
 
         // [base] with other factors over the same integer and real columns, so its open-side marks still address
         // them. A side a pass tightened only leaves the LP column wider than needed, which stays sound; dropping
@@ -363,6 +340,7 @@ class BakedProblem @InternalKlauseApi constructor(
             realUpper: DoubleArray = base.realUpper,
             modelBounds: IntBounds? = null,
             cancellation: ExecutionControl = base.cancellation,
+            factorSource: Problem = base,
             projectionSelection: ((Problem) -> PreparedFactorProjections)? = base.factorProjections?.let { captured ->
                 { view -> captured.forEngineView(view) }
             },
@@ -389,7 +367,8 @@ class BakedProblem @InternalKlauseApi constructor(
             rootDomainRefutation = rootDomainRefutation,
             trustedRootDeductions = trustedRootDeductions,
             trustedRootBakeComplete = trustedRootBakeComplete,
-            skipFactorValidation = factors === base.factors && numBoolVars >= base.numBoolVars,
+            skipFactorValidation = factors === factorSource.factors && numBoolVars >= factorSource.numBoolVars &&
+                base.numIntVars >= factorSource.numIntVars && base.numRealVars >= factorSource.numRealVars,
             rootBaker = base.rootBaker,
             countingSupport = base.countingSupport,
         )

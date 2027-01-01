@@ -205,32 +205,24 @@ internal object ComponentRootBake {
             deductions: PropagationResult,
             complete: Boolean,
             alreadyFolded: Boolean = !keepProbingEligible,
+            hasSymmetryBreaking: Boolean = false,
         ): BakedProblem = BakedProblem.overSameColumns(
             base = base,
             domains = domains,
             factors = materialized.factors,
+            factorSource = materialized,
             trustedRootDeductions = deductions,
             trustedRootBakeComplete = complete,
             alreadyFolded = alreadyFolded,
             numBoolVars = matrix.numBoolVars,
-            hasSymmetryBreaking = false,
+            hasSymmetryBreaking = hasSymmetryBreaking,
             realLower = materialized.realLower,
             realUpper = materialized.realUpper,
             cancellation = control,
         )
 
         fun fromPresolved(deductions: PropagationResult, complete: Boolean): BakedProblem =
-            BakedProblem.fromPresolvedRoot(
-                base = base,
-                domains = domains,
-                factors = materialized.factors.asList(),
-                deductions = deductions,
-                cancellation = control,
-                realLower = materialized.realLower,
-                realUpper = materialized.realUpper,
-                numBoolVars = matrix.numBoolVars,
-                rootBakeComplete = complete,
-            )
+            overMaterialized(deductions, complete, alreadyFolded = true, hasSymmetryBreaking = base.hasSymmetryBreaking)
 
         fun interrupted(): BakedProblem {
             observation.preparationInterrupted()
