@@ -1,7 +1,5 @@
 package com.eignex.klause.formats.nl
 
-import com.eignex.klause.InternalKlauseApi
-
 // The ten header rows of an NL source, each with its line end. A row left out states a text source of a linear model
 // without discrete variables, nonzeros or common expressions.
 //
@@ -9,8 +7,7 @@ import com.eignex.klause.InternalKlauseApi
 // `nonlinear` counts nonlinear constraints and objectives, then any complementarity conditions, and
 // `nonlinearVariables` counts the variables nonlinear in constraints, in objectives and in both. `nonzeros` counts
 // Jacobian and gradient entries. `arithmetic` is the byte order of a binary `encoding`, 1 for little endian.
-@InternalKlauseApi
-fun nlHeaderRows(
+internal fun nlHeaderRows(
     dimensions: String,
     nonlinear: String = "0 0",
     nonlinearVariables: String = "0 0 0",
@@ -33,7 +30,6 @@ fun nlHeaderRows(
 """.trimIndent() + "\n"
 
 // Spaces in [body] separate its lines.
-@InternalKlauseApi
-fun singleRowModel(body: String, row: String, bound: String): String =
+internal fun singleRowModel(body: String, row: String, bound: String): String =
     nlHeaderRows("1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0") +
         listOf("C0", body.replace(' ', '\n'), "r", row, "b", bound).joinToString("\n")

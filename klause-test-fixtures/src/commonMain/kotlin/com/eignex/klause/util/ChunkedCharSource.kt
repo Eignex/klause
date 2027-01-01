@@ -3,8 +3,7 @@ package com.eignex.klause.util
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.util.io.CharSource
 
-@InternalKlauseApi
-class ChunkedCharSource(chunks: List<String>) : CharSource {
+internal class ChunkedCharSource(chunks: List<String>) : CharSource {
     private val chunk = chunks.iterator()
     private var closed = false
 
