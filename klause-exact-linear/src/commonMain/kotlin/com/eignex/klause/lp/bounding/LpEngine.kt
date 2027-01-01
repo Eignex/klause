@@ -196,7 +196,6 @@ class LpEngine(
     internal val projections: PreparedFactorProjections? = problem.attachedFactorProjections(),
     private val nodeWorkAllowance: () -> Long? = { null },
     private val rootWorkAllowance: () -> Long? = nodeWorkAllowance,
-    private val containingWork: (Long) -> Unit = {},
     internal val sourcePreparation: LpSourcePreparation =
         params0.lpConfig?.sourcePreparation ?: params0.lpPlan.sourcePreparation,
     private val eagerSourcePreparation: Boolean = false,
@@ -409,45 +408,6 @@ class LpEngine(
             observed.recipe = previousRecipe
             observed.kind = previousKind
         }
-    }
-
-    internal fun forObjective(
-        next: LinearObjective,
-        token: ExecutionControl,
-        rootProbe: Boolean = false,
-    ): LpEngine {
-        requireOpen()
-        return LpEngine(
-            problem,
-            next,
-            LpParams(
-                requestedPlan,
-                params.lpConfig,
-                token,
-                params.solveBudgetMillis,
-                params.randomSeed,
-            ).withComponentReuseWorkHorizon(params.componentReuseWorkHorizon).withTuning(params.tuning),
-            sink,
-            solveContext,
-            projections = projections,
-            nodeWorkAllowance = if (rootProbe) {
-                {
-                    rootPrimalWorkBudget(sink.lp.standaloneWork).takeIf { it > 0L }?.let { root ->
-                        nodeQueryWorkBudget()?.let { minOf(root, it) } ?: root
-                    } ?: nodeQueryWorkBudget()
-                }
-            } else nodeWorkAllowance,
-            rootWorkAllowance = if (rootProbe) {
-                {
-                    rootPrimalWorkBudget(sink.lp.standaloneWork).takeIf { it > 0L }?.let { root ->
-                        rootWorkAllowance()?.let { minOf(root, it.coerceAtLeast(0L)) } ?: root
-                    } ?: rootWorkAllowance()
-                }
-            } else rootWorkAllowance,
-            containingWork = { work -> if (rootProbe) chargeWork(work) },
-            sourcePreparation = sourcePreparation,
-            eagerSourcePreparation = eagerSourcePreparation,
-        ).also { it.structuralCutSupport = structuralCutSupport }
     }
 
     internal fun requireOpen() {
@@ -995,8 +955,8 @@ class LpEngine(
         return scopedNodeAllowance()?.let { minOf(remaining, it.coerceAtLeast(1L)) } ?: remaining
     }
 
-    internal fun rootPrimalWorkBudget(additionalWork: Long = 0L): Long =
-        rootPrimalRemainingWork(additionalWork)?.coerceAtLeast(1L) ?: 0L
+    internal fun rootPrimalWorkBudget(): Long =
+        rootPrimalRemainingWork()?.coerceAtLeast(1L) ?: 0L
 
     internal fun rootSliceWorkAllowance(): Long? = rootWorkAllowance()?.coerceAtLeast(0L)
 
@@ -1049,7 +1009,6 @@ class LpEngine(
     }
 
     private fun chargeWork(ops: Long) {
-        containingWork(ops)
         totalSolveOps = saturatedAdd(totalSolveOps, ops)
         lpEffortGovernor.chargeWork(ops)
         if (lpEffortGovernor.allowanceSpent) sink.lp.observeWorkAllowanceSpent()

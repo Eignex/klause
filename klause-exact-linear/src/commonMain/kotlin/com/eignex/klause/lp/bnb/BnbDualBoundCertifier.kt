@@ -115,11 +115,9 @@ inline fun solveExactNodeLp(
     claim: LpClaim,
     sink: SolveStatsSink,
     stop: ExecutionControl,
-    onQuery: () -> Unit = {},
     onRefutation: () -> Unit = {},
     fallback: (floatRes: FloatLpResult?, iters: Int) -> BnbNodeLpResult.Optimal,
 ): BnbNodeLpResult {
-    onQuery()
     val observer = sink.lp.certificationObserver(LpRoute.NODE)
     val certified = driver.solver.solve(
         warm = warm,

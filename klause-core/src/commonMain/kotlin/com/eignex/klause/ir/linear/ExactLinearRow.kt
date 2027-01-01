@@ -287,18 +287,6 @@ class ExactOrderedTerms private constructor(
         return negated
     }
 
-    fun withAppended(column: Int, coefficient: BigFraction): ExactOrderedTerms {
-        require(columns.isEmpty() || column > columns.last()) {
-            "appended column $column must exceed existing columns"
-        }
-        val nextColumns = columns.copyOf(columns.size + 1)
-        nextColumns[columns.size] = column
-        val nextCoefficients = Array(coefficients.size + 1) { index ->
-            if (index < coefficients.size) coefficients[index] else coefficient
-        }
-        return ExactOrderedTerms(nextColumns, nextCoefficients.asList())
-    }
-
     fun toMap(): Map<Int, BigFraction> {
         if (columns.isEmpty()) return emptyMap()
         val out = LinkedHashMap<Int, BigFraction>(columns.size * 2)

@@ -6,35 +6,22 @@ import com.eignex.klause.util.AlgebraicReal
 
 @InternalKlauseApi
 sealed interface PolynomialObjectiveResult {
-    val stats: QfNraStats
-
     @InternalKlauseApi
-    data class Optimum(
-        val value: AlgebraicReal,
+    data class Minimum(
         val assignment: QfNraAssignment,
-        override val stats: QfNraStats,
-    ) : PolynomialObjectiveResult
-
-    @InternalKlauseApi
-    data class Infimum(
         val value: AlgebraicReal,
-        val incumbent: QfNraAssignment,
-        override val stats: QfNraStats,
+        val attained: Boolean,
     ) : PolynomialObjectiveResult
 
     @InternalKlauseApi
-    data class Unbounded(
-        val incumbent: QfNraAssignment,
-        override val stats: QfNraStats,
-    ) : PolynomialObjectiveResult
+    data class Unbounded(val assignment: QfNraAssignment) : PolynomialObjectiveResult
 
     @InternalKlauseApi
-    data class Infeasible(override val stats: QfNraStats) : PolynomialObjectiveResult
+    data object Infeasible : PolynomialObjectiveResult
 
     @InternalKlauseApi
-    data class Unknown(
-        val reason: QfNraReason,
-        override val stats: QfNraStats,
-        val resource: PolynomialResource? = null,
-    ) : PolynomialObjectiveResult
+    data class Unknown(val resource: PolynomialResource? = null) : PolynomialObjectiveResult
 }
+
+@InternalKlauseApi
+class PolynomialObjectiveExecution(val result: PolynomialObjectiveResult, val stats: QfNraStats)
