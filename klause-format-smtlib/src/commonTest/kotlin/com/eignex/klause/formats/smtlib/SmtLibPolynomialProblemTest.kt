@@ -18,7 +18,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 
-class SmtLibPolynomialTest {
+class SmtLibPolynomialProblemTest {
     @Test
     fun `coefficient work exhaustion should interrupt without publishing a formula`() {
         var charged = 0L
