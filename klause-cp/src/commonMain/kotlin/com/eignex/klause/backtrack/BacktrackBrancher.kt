@@ -5,14 +5,14 @@ import com.eignex.klause.backtrack.selector.IndomainCompactDiffnEnds
 import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.IndomainRandom
-import com.eignex.klause.backtrack.selector.IntConflictLiteralSelector
+import com.eignex.klause.backtrack.selector.LastConflict
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.selector.allowsIntConflictLiteralBranching
-import com.eignex.klause.backtrack.selector.asIntConflictLiteralSelector
 import com.eignex.klause.backtrack.selector.boundsMidpoint
 import com.eignex.klause.backtrack.selector.guidedIntValueOrNull
 import com.eignex.klause.backtrack.selector.isOpen
+import com.eignex.klause.backtrack.selector.literalVsids
 import com.eignex.klause.backtrack.selector.needsConflictFactors
 import com.eignex.klause.backtrack.selector.needsPropagationImplied
 import com.eignex.klause.backtrack.selector.primitiveUnassign
@@ -42,6 +42,7 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchLearnedConflict
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.VarRef
+import com.eignex.klause.solver.search.Vsids
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.util.collections.IntArrayList
 import kotlin.random.Random
@@ -92,17 +93,17 @@ class BacktrackBrancher(
     private var branchObserver = params.branchObserver
     private var restartCount = 0L
 
-    private val intLiteralSelector: IntConflictLiteralSelector? =
-        if (session.problem.numIntVars > 0) variables.asIntConflictLiteralSelector() else null
+    private val literalVsids: Vsids? =
+        if (session.problem.numIntVars > 0) variables.literalVsids() else null
     private val intLitBuffer: IntConflictLiteralBuffer? =
-        if (intLiteralSelector != null) IntConflictLiteralBuffer() else null
+        if (literalVsids != null) IntConflictLiteralBuffer() else null
     private val branchChoice: IntBranchChoice? =
-        if (intLiteralSelector != null) IntBranchChoice() else null
-    private val openIntLitPredicate: IntLiteralOpenPredicate? = if (intLiteralSelector != null) {
+        if (literalVsids != null) IntBranchChoice() else null
+    private val openIntLitPredicate: IntLiteralOpenPredicate? = if (literalVsids != null) {
         IntLiteralOpenPredicate { varId, isEq, threshold -> isIntLiteralOpen(session, varId, isEq, threshold) }
     } else null
-    private val learnedBoolScratch: IntArrayList? = if (intLiteralSelector != null) IntArrayList() else null
-    private val learnedIntScratch: IntArrayList? = if (intLiteralSelector != null) IntArrayList() else null
+    private val learnedBoolScratch: IntArrayList? = if (literalVsids != null) IntArrayList() else null
+    private val learnedIntScratch: IntArrayList? = if (literalVsids != null) IntArrayList() else null
 
     // Tracks the guard-literal array already bumped by onConflict / onCascadeConflict so onLearnedConflict does not
     // double-bump a CP conflict while still picking up LP / peer learned conflicts.
@@ -116,7 +117,7 @@ class BacktrackBrancher(
     init {
         session.completeAtLeaves(leafColumns)
         variables.onSessionCreated(session)
-        intLiteralSelector?.onSessionAttached(session)
+        literalVsids?.ensureSized(session.branchingState)
         session.collectConflictFactors = variables.needsConflictFactors()
         if (params.phaseSaving || params.targetPhasing) {
             val densePhase = phase.denseBoolPhase
@@ -143,11 +144,10 @@ class BacktrackBrancher(
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
         if (context is SearchSession) sharedSession = context
         val branchingPicked = branching.pick(session)?.takeIf(session::isOpen)
-        val litSelector = intLiteralSelector
-        if (branchingPicked == null && hint == null && litSelector != null &&
-            litSelector.supportsIntConflictLiterals && values.allowsIntConflictLiteralBranching()
+        if (branchingPicked == null && hint == null && literalVsids != null &&
+            values.allowsIntConflictLiteralBranching()
         ) {
-            return nextConflictLiteralBranch(litSelector, context)
+            return nextConflictLiteralBranch(literalVsids, context)
         }
         val baseline = branchingPicked ?: variables.pick(session, rng) ?: return null
         val variable = if (hint == null) branching.refineVariable(session, baseline).takeIf(session::isOpen) ?: baseline
@@ -155,16 +155,34 @@ class BacktrackBrancher(
         return branchOnVariable(variable, context)
     }
 
-    private fun nextConflictLiteralBranch(
-        litSelector: IntConflictLiteralSelector,
-        context: SearchContext,
-    ): List<SearchDecision>? {
-        val choice = litSelector.pickBranch(
-            session,
-            rng,
-            allowIntLiterals = true,
-            out = checkNotNull(branchChoice),
-            openPredicate = checkNotNull(openIntLitPredicate),
+    private fun VariableSelector.pickWithLiterals(
+        vsids: Vsids,
+        out: IntBranchChoice,
+        open: IntLiteralOpenPredicate,
+    ): IntBranchChoice? {
+        val wrapped = when (this) {
+            is LastConflict -> {
+                val variable = openPending(session)
+                if (variable != null) {
+                    if (variable is VarRef.IntVar &&
+                        vsids.pickBestOpenIntLiteralForVar(session.branchingState, variable.varId, out, open)
+                    ) return out
+                    return out.setVariable(variable)
+                }
+                base
+            }
+            is TieredVariableSelector -> {
+                pickInTiers(session, rng)?.let { return out.setVariable(it) }
+                fallback
+            }
+            else -> return vsids.pickWithIntLiteral(session.branchingState, rng, out, open)
+        }
+        return wrapped.pickWithLiterals(vsids, out, open) ?: wrapped.pick(session, rng)?.let(out::setVariable)
+    }
+
+    private fun nextConflictLiteralBranch(vsids: Vsids, context: SearchContext): List<SearchDecision>? {
+        val choice = variables.pickWithLiterals(
+            vsids, checkNotNull(branchChoice), checkNotNull(openIntLitPredicate),
         ) ?: return null
         val baseVar = if (choice.isIntLiteral) VarRef.IntVar(choice.intVarId) else checkNotNull(choice.variable)
         val refined = branching.refineVariable(session, baseVar).takeIf(session::isOpen) ?: baseVar
@@ -287,6 +305,19 @@ class BacktrackBrancher(
         sink?.search?.observeNode(decisionLevel)
     }
 
+    private tailrec fun VariableSelector.recordDecisionConflict(variable: VarRef, unsat: PropagationResult.Unsat?) {
+        when (this) {
+            is LastConflict -> {
+                rememberConflict(variable)
+                base.recordDecisionConflict(variable, unsat)
+            }
+            is TieredVariableSelector -> {
+                if (unsat != null) recordDomWdegConflict(unsat)
+                fallback.recordDecisionConflict(variable, unsat)
+            }
+        }
+    }
+
     override fun onConflict(decision: SearchDecision?) {
         sink?.search?.observeFail()
         // Snapshot the deepest conflict-free prefix once at the peak of a descent rather than on every commit.
@@ -295,8 +326,7 @@ class BacktrackBrancher(
         if (decision == null || decision in hinted) clearHint()
         val (variable, value) = decision?.asSelectorDecision(session.numBoolVars) ?: return
         val conflict = nativeConflict()
-        val litSelector = intLiteralSelector
-        if (litSelector != null && litSelector.supportsIntConflictLiterals) {
+        if (literalVsids != null) {
             val buffer = checkNotNull(intLitBuffer)
             lastBumpedGuardLits = collectConflictIntLiterals(buffer, conflict, decision)
             val attribution = if (conflict == null) {
@@ -304,7 +334,8 @@ class BacktrackBrancher(
             } else {
                 BranchingConflict(conflict.conflictBools, conflict.conflictInts)
             }
-            litSelector.onConflictWithLiterals(variable, attribution, conflict, buffer)
+            variables.recordDecisionConflict(variable, conflict)
+            literalVsids.onConflictWithIntLiterals(variable, attribution, buffer)
         } else if (conflict == null) {
             variables.onConflict(variable)
         } else {
@@ -318,15 +349,11 @@ class BacktrackBrancher(
         sink?.search?.observeFail()
         phase.captureTargetIfDeeper(session, session.assignedBoolCount)
         clearHint()
-        val litSelector = intLiteralSelector
-        if (litSelector != null && litSelector.supportsIntConflictLiterals) {
+        if (literalVsids != null) {
             val buffer = checkNotNull(intLitBuffer)
             lastBumpedGuardLits = collectConflictIntLiterals(buffer, conflict, failedDecision = null)
-            litSelector.onConflictWithLiterals(
-                null,
-                BranchingConflict(conflict.conflictBools, conflict.conflictInts),
-                conflict,
-                buffer,
+            literalVsids.onConflictWithIntLiterals(
+                null, BranchingConflict(conflict.conflictBools, conflict.conflictInts), buffer,
             )
         } else {
             variables.onConflict(null, BranchingConflict(conflict.conflictBools, conflict.conflictInts))
@@ -361,8 +388,7 @@ class BacktrackBrancher(
         val lits = conflict.guardLiterals
         val alreadyBumped = lits.isEmpty() || lits === lastBumpedGuardLits
         lastBumpedGuardLits = null
-        val litSelector = intLiteralSelector
-        if (alreadyBumped || litSelector == null || !litSelector.supportsIntConflictLiterals) return
+        if (alreadyBumped || literalVsids == null) return
         val buffer = checkNotNull(intLitBuffer).apply { clear() }
         val bools = checkNotNull(learnedBoolScratch).apply { clear() }
         val ints = checkNotNull(learnedIntScratch).apply { clear() }
@@ -372,12 +398,7 @@ class BacktrackBrancher(
             else -> return
         }
         if (buffer.isEmpty()) return
-        litSelector.onConflictWithLiterals(
-            varRef = null,
-            conflict = BranchingConflict(bools.toIntArray(), ints.toIntArray()),
-            unsat = null,
-            intLiterals = buffer,
-        )
+        literalVsids.onConflictWithIntLiterals(null, BranchingConflict(bools.toIntArray(), ints.toIntArray()), buffer)
     }
 
     private fun collectNativeLearnedConflict(
@@ -434,28 +455,27 @@ class BacktrackBrancher(
     }
 
     private fun recordCommittedIntLiteral(decision: SearchDecision) {
-        val litSelector = intLiteralSelector
-        if (litSelector == null || !litSelector.supportsIntConflictLiterals) return
+        val vsids = literalVsids ?: return
         when (decision) {
             is SearchDecision.IntAtMost -> if (decision.upper < Long.MAX_VALUE) {
-                litSelector.onCommitIntLiteral(decision.variable, isEq = false, decision.upper, preferFirst = true)
+                vsids.onCommitIntLiteral(decision.variable, isEq = false, decision.upper, preferFirst = true)
             }
             is SearchDecision.IntAtLeast -> if (decision.lower > Long.MIN_VALUE) {
-                litSelector.onCommitIntLiteral(
+                vsids.onCommitIntLiteral(
                     decision.variable,
                     isEq = false,
                     decision.lower - 1L,
                     preferFirst = false,
                 )
             }
-            is SearchDecision.IntEqual -> litSelector.onCommitIntLiteral(
+            is SearchDecision.IntEqual -> vsids.onCommitIntLiteral(
                 decision.variable,
                 isEq = true,
                 decision.value,
                 preferFirst = true,
             )
             is SearchDecision.Theory -> (decision.decision as? CpRestrictionDecision.ExcludeValue)?.let {
-                litSelector.onCommitIntLiteral(it.variable, isEq = true, it.value, preferFirst = false)
+                vsids.onCommitIntLiteral(it.variable, isEq = true, it.value, preferFirst = false)
             }
             is SearchDecision.Bool -> Unit
         }

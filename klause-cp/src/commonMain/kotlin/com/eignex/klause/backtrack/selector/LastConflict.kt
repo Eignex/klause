@@ -4,9 +4,6 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.BranchingConflict
-import com.eignex.klause.solver.search.IntBranchChoice
-import com.eignex.klause.solver.search.IntConflictLiteralBuffer
-import com.eignex.klause.solver.search.IntLiteralOpenPredicate
 import com.eignex.klause.solver.search.VarRef
 import kotlin.random.Random
 
@@ -19,33 +16,8 @@ import kotlin.random.Random
 class LastConflict(internal val base: VariableSelector) : VariableSelector {
     private var pending: VarRef? = null
 
-    internal val intLiterals: IntConflictLiteralSelector = object : WrappedIntLiterals(base) {
-        override fun pickBranch(
-            session: PropagationSession,
-            rng: Random,
-            allowIntLiterals: Boolean,
-            out: IntBranchChoice,
-            openPredicate: IntLiteralOpenPredicate,
-        ): IntBranchChoice? {
-            val candidate = openPending(session)
-                ?: return super.pickBranch(session, rng, allowIntLiterals, out, openPredicate)
-            if (allowIntLiterals && candidate is VarRef.IntVar &&
-                pickOpenIntLiteralForVar(session, candidate.varId, out, openPredicate)
-            ) {
-                return out
-            }
-            return out.setVariable(candidate)
-        }
-
-        override fun onConflictWithLiterals(
-            varRef: VarRef?,
-            conflict: BranchingConflict,
-            unsat: PropagationResult.Unsat?,
-            intLiterals: IntConflictLiteralBuffer?,
-        ) {
-            if (varRef != null) pending = varRef
-            super.onConflictWithLiterals(varRef, conflict, unsat, intLiterals)
-        }
+    internal fun rememberConflict(variable: VarRef) {
+        pending = variable
     }
 
     internal fun needsConflictFactors(): Boolean = base.needsConflictFactors()
@@ -59,23 +31,23 @@ class LastConflict(internal val base: VariableSelector) : VariableSelector {
     override fun pick(session: PropagationSession, rng: Random): VarRef? =
         openPending(session) ?: base.pick(session, rng)
 
-    private fun openPending(session: PropagationSession): VarRef? {
+    internal fun openPending(session: PropagationSession): VarRef? {
         pending?.let { if (!session.isOpen(it)) pending = null }
         return pending
     }
 
     override fun onConflict(varRef: VarRef) {
-        pending = varRef
+        rememberConflict(varRef)
         base.onConflict(varRef)
     }
 
     override fun onConflict(varRef: VarRef?, conflict: BranchingConflict) {
-        if (varRef != null) pending = varRef
+        if (varRef != null) rememberConflict(varRef)
         base.onConflict(varRef, conflict)
     }
 
     override fun onConflict(varRef: VarRef, unsat: PropagationResult.Unsat) {
-        pending = varRef
+        rememberConflict(varRef)
         base.onConflict(varRef, unsat)
     }
 

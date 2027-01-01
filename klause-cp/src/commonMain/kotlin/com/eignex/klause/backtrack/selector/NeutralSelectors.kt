@@ -1,12 +1,10 @@
 package com.eignex.klause.backtrack.selector
 
+import com.eignex.klause.backtrack.TieredVariableSelector
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.BranchingConflict
 import com.eignex.klause.solver.search.BranchingState
-import com.eignex.klause.solver.search.IntBranchChoice
-import com.eignex.klause.solver.search.IntConflictLiteralBuffer
-import com.eignex.klause.solver.search.IntLiteralOpenPredicate
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.solver.search.VariableBranching
 import kotlin.random.Random
@@ -25,48 +23,27 @@ fun VariableBranching<BranchingState>.asSelector(): VariableSelector = NeutralVa
 fun Vsids(decay: Double = 0.95, rescaleThreshold: Double = 1e100): VariableSelector =
     NeutralVsids(decay, rescaleThreshold).asSelector()
 
+internal tailrec fun VariableSelector.literalVsids(): NeutralVsids? = when (this) {
+    is LastConflict -> base.literalVsids()
+    is TieredVariableSelector -> fallback.literalVsids()
+    is NeutralVariableSelector -> vsids
+    else -> null
+}
+
 private class NeutralVariableSelector(private val branching: VariableBranching<BranchingState>) :
     VariableSelector,
     SelectorConfigKeyed,
     SelectorNeeds,
-    PrimitiveUnassignSelector,
-    IntConflictLiteralSelector {
-    private val vsids = branching as? NeutralVsids
-    override val supportsIntConflictLiterals: Boolean get() = vsids != null
-    override fun configKey(): Any = (branching as? NeutralVsids)?.configKey() ?: branching
+    PrimitiveUnassignSelector {
+    val vsids = branching as? NeutralVsids
+    override fun configKey(): Any = vsids?.configKey() ?: branching
 
     override fun onSessionCreated(session: PropagationSession) {
         vsids?.ensureSized(session.branchingState)
     }
 
-    override fun onSessionAttached(session: PropagationSession) {
-        vsids?.ensureSized(session.branchingState)
-    }
-
     override fun pick(session: PropagationSession, rng: Random): VarRef? =
         branching.pick(session.branchingState, rng)
-
-    override fun pickBranch(
-        session: PropagationSession,
-        rng: Random,
-        allowIntLiterals: Boolean,
-        out: IntBranchChoice,
-        openPredicate: IntLiteralOpenPredicate,
-    ): IntBranchChoice? {
-        val v = vsids
-        return if (allowIntLiterals && v != null) {
-            v.pickWithIntLiteral(session.branchingState, rng, out, openPredicate)
-        } else {
-            branching.pick(session.branchingState, rng)?.let(out::setVariable)
-        }
-    }
-
-    override fun pickOpenIntLiteralForVar(
-        session: PropagationSession,
-        varId: Int,
-        out: IntBranchChoice,
-        openPredicate: IntLiteralOpenPredicate,
-    ): Boolean = vsids?.pickBestOpenIntLiteralForVar(session.branchingState, varId, out, openPredicate) ?: false
 
     override fun fresh(): VariableSelector = NeutralVariableSelector(branching.fresh())
 
@@ -80,24 +57,6 @@ private class NeutralVariableSelector(private val branching: VariableBranching<B
 
     override fun onConflict(varRef: VarRef, unsat: PropagationResult.Unsat) {
         branching.onConflict(varRef, BranchingConflict(unsat.conflictBools, unsat.conflictInts))
-    }
-
-    override fun onConflictWithLiterals(
-        varRef: VarRef?,
-        conflict: BranchingConflict,
-        unsat: PropagationResult.Unsat?,
-        intLiterals: IntConflictLiteralBuffer?,
-    ) {
-        val v = vsids
-        if (v != null) {
-            v.onConflictWithIntLiterals(varRef, conflict, intLiterals)
-        } else {
-            branching.onConflict(varRef, conflict)
-        }
-    }
-
-    override fun onCommitIntLiteral(varId: Int, isEq: Boolean, threshold: Long, preferFirst: Boolean) {
-        vsids?.onCommitIntLiteral(varId, isEq, threshold, preferFirst)
     }
 
     override fun onCommit(varRef: VarRef) {
