@@ -519,20 +519,12 @@ internal class TablePropagator(
             hasHoles[col] = domain.holeCount != 0L
             domain
         }
-        private val lower = IntArray(xs.size) { -1 }
-        private val upper = IntArray(xs.size) { -1 }
 
         fun narrowed(col: Int): Boolean = domains[col] !== state.rootDomains[xs[col]]
 
-        fun lowerLiteral(col: Int): Int {
-            if (lower[col] < 0) lower[col] = Lit.make(state.atomVarGe(xs[col], minima[col]), false)
-            return lower[col]
-        }
+        fun lowerLiteral(col: Int): Int = Lit.make(state.atomVarGe(xs[col], minima[col]), false)
 
-        fun upperLiteral(col: Int): Int {
-            if (upper[col] < 0) upper[col] = Lit.make(state.atomVarLe(xs[col], maxima[col]), false)
-            return upper[col]
-        }
+        fun upperLiteral(col: Int): Int = Lit.make(state.atomVarLe(xs[col], maxima[col]), false)
     }
 
     // Orders explanation columns with already-cited columns in `[0, citedCount)`, followed by fixed narrowed,
