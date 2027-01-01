@@ -3,6 +3,7 @@ package com.eignex.klause.ir.intdomain
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.DomainStorageSettings
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.IntSpan
 import com.eignex.klause.ir.forEachValue
 import com.eignex.util.collections.LongArrayList
 
@@ -21,10 +22,14 @@ abstract class AbstractIntDomain(
     final override val min: Long,
     final override val max: Long,
     val storage: DomainStorageSettings,
-) : IntDomain {
+) : IntDomain, IntSpan {
     init {
         require(min <= max) { "Empty domain: $min..$max" }
     }
+
+    // Wide domains saturate size, so check the count before exposing Int indices.
+    final override fun spanOrNull(maxValues: Long): IntSpan? =
+        if (valueCount <= minOf(maxValues, Int.MAX_VALUE.toLong())) this else null
 
     abstract fun forEachRunWhile(action: RunPredicate): Boolean
 
@@ -39,7 +44,7 @@ abstract class AbstractIntDomain(
     // survivors); ContiguousDomain (no holes) and RunsDomain (whose `size` saturates) override.
     override val holeCount: Long
         get() {
-            val present = requireNotNull(spanOrNull()).size.toULong()
+            val present = size.toULong()
             val holes = (max - min).toULong() - (present - 1uL)
             return holes.coerceAtMost(Long.MAX_VALUE.toULong()).toLong()
         }

@@ -4,7 +4,6 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.DomainStorageSettings
 import com.eignex.klause.ir.IntConsumer
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.IntSpan
 import com.eignex.klause.ir.defaultDomainStorageSettings
 import com.eignex.util.collections.storage.PackedBits
 
@@ -13,19 +12,9 @@ class ContiguousDomain(
     min: Long,
     max: Long,
     storage: DomainStorageSettings = defaultDomainStorageSettings,
-) : AbstractIntDomain(min, max, storage),
-    IntSpan {
+) : AbstractIntDomain(min, max, storage) {
     override fun withStorage(settings: DomainStorageSettings): IntDomain =
         if (storage == settings) this else ContiguousDomain(min, max, settings)
-
-    override fun spanOrNull(maxValues: Long): IntSpan? {
-        val span = max - min
-        // Never past Int range whatever the caller asks for: a span indexes its values with an Int.
-        val cap = minOf(maxValues, Int.MAX_VALUE.toLong())
-        // `span < cap` rather than `span + 1 <= cap`: a full-width span is Long.MAX_VALUE, whose
-        // successor wraps negative and would read as comfortably under the cap.
-        return if (span >= 0 && span < cap) this else null
-    }
 
     // Saturates at Int.MAX_VALUE for spans beyond 32 bits: a wide contiguous domain is never enumerated.
     // A full Long.MIN..Long.MAX span wraps `max - min` negative, which also reads as "very large".

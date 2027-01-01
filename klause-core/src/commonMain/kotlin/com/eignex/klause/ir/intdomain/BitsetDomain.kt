@@ -4,7 +4,6 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.DomainStorageSettings
 import com.eignex.klause.ir.IntConsumer
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.IntSpan
 import com.eignex.klause.ir.defaultDomainStorageSettings
 import com.eignex.util.collections.storage.PackedBits
 
@@ -21,8 +20,7 @@ class BitsetDomain private constructor(
     internal val bitsetLo: Long,
     override val size: Int,
     storage: DomainStorageSettings,
-) : AbstractIntDomain(min, max, storage),
-    IntSpan {
+) : AbstractIntDomain(min, max, storage) {
 
     constructor(
         min: Long,
@@ -80,7 +78,7 @@ class BitsetDomain private constructor(
 
     private fun bitSet(bit: Int): Boolean = ((wordAt(bit ushr 6) ushr (bit and 63)) and 1L) != 0L
 
-    override fun spanOrNull(maxValues: Long): IntSpan? = if (size.toLong() <= maxValues) this else null
+    override val valueCount: Long get() = size.toLong()
 
     override fun contains(value: Long): Boolean = value in min..max && bitSet((value - bitsetLo).toInt())
 

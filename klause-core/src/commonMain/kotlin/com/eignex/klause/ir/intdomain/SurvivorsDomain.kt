@@ -4,7 +4,6 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.DomainStorageSettings
 import com.eignex.klause.ir.IntConsumer
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.IntSpan
 import com.eignex.klause.ir.defaultDomainStorageSettings
 import com.eignex.util.arrays.binarySearchLong
 
@@ -15,16 +14,13 @@ class SurvivorsDomain(
     max: Long,
     private val survivors: LongArray,
     storage: DomainStorageSettings = defaultDomainStorageSettings,
-) : AbstractIntDomain(min, max, storage),
-    IntSpan {
+) : AbstractIntDomain(min, max, storage) {
     override fun withStorage(settings: DomainStorageSettings): IntDomain =
         if (storage == settings) this else SurvivorsDomain(min, max, survivors, settings)
 
     init {
         require(survivors.size >= 2) { "SurvivorsDomain needs >= 2 survivors" }
     }
-
-    override fun spanOrNull(maxValues: Long): IntSpan? = if (survivors.size.toLong() <= maxValues) this else null
 
     override val size: Int get() = survivors.size
 

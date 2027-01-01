@@ -4,7 +4,6 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.DomainStorageSettings
 import com.eignex.klause.ir.IntConsumer
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.IntSpan
 import com.eignex.klause.ir.defaultDomainStorageSettings
 import com.eignex.util.arrays.partitionPoint
 import com.eignex.util.collections.LongArrayList
@@ -18,8 +17,7 @@ class RunsDomain(
     @PublishedApi
     internal val runs: LongArray,
     storage: DomainStorageSettings = defaultDomainStorageSettings,
-) : AbstractIntDomain(min, max, storage),
-    IntSpan {
+) : AbstractIntDomain(min, max, storage) {
     override fun withStorage(settings: DomainStorageSettings): IntDomain =
         if (storage == settings) this else RunsDomain(min, max, runs, settings)
 
@@ -42,10 +40,6 @@ class RunsDomain(
         }
         s
     }
-
-    // Declines past Int range (a run may span more than 32 bits); such a domain is never enumerated.
-    override fun spanOrNull(maxValues: Long): IntSpan? =
-        if (exactSize <= minOf(maxValues, Int.MAX_VALUE.toLong())) this else null
 
     override val size: Int = exactSize.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
