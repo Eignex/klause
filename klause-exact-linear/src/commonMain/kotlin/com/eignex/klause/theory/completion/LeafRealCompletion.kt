@@ -205,14 +205,14 @@ class LeafRealCompletion(
     ): Completion {
         val encoded = encoding.modelFor(candidate, cancellation) ?: return Completion.Undecided(lpWorkToMoves(0.0))
         val sink = LpStatsSink(LpRoute.STANDALONE)
-        val real = leafSolver().solve(
+        val real = leafSolver().openSolve(
             candidate,
             cancellation,
             toleranceCheck = toleranceCheck,
             sink = sink,
             sourceEncoding = TheoryLeafLinearEncoding(encoded),
             realPins = realPins,
-        )
+        ).complete()
         observeLeaf(real)
         return checkedCompletion(candidate, cancellation, real, sink)
     }

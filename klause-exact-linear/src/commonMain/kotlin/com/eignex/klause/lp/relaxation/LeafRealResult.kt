@@ -7,17 +7,13 @@ import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.certificationObserver
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.FloatLpRecession
-import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpClaim
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.LeafLinearEncoding
-import com.eignex.klause.solver.validation.floatingOptimumAcceptance
-import com.eignex.klause.solver.validation.unscaledOptimumAcceptance
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.util.ExecutionControl
@@ -30,41 +26,6 @@ import com.eignex.util.numbers.BigFraction
 internal class DirectLeafLinearEncoding(private val problem: Problem) : LeafLinearEncoding {
     override fun verify(point: Sample, cancellation: ExecutionControl): Boolean =
         !cancellation() && verifyRealCoordinates(problem, point, cancellation) is Verification.Accepted
-}
-
-// Reads one leaf solve under the source acceptance. [polish] re-solves for a point the given acceptance takes.
-@Suppress("LongParameterList")
-internal inline fun LpRelaxation.solveLeaf(
-    problem: Problem,
-    objective: LinearObjective?,
-    sample: Sample,
-    encoded: LeafLinearEncoding,
-    cancellation: ExecutionControl,
-    noinline toleranceCheck: ((Sample) -> Boolean)?,
-    context: LpSolveContext,
-    sink: LpStatsSink?,
-    realPins: DoubleArray? = null,
-    solve: (((FloatLpResult) -> Boolean)?) -> CertifiedLpResult,
-    polish: (FloatLeafRetry) -> LeafRealResult?,
-): LeafRealResult {
-    val accept = toleranceCheck.floatingOptimumAcceptance()
-    val unscaled = toleranceCheck.unscaledOptimumAcceptance()
-    var refused = false
-    val certified = solve(
-        accept?.let { check ->
-            { result ->
-                check(sample.copy(reals = floatReals(result.primal, problem, realPins))).also {
-                    if (!it) refused = true
-                }
-            }
-        },
-    )
-    val target = retryTargetForFloatLeaf(
-        certified, this, problem, sample, accept, unscaled, refused, context.numericalDeductions, realPins,
-    )
-    val polished = if (target != null && !cancellation()) polish(target) else null
-    return (polished ?: leafResult(certified, problem, objective, sample, sink, realPins))
-        .checkedEncoding(encoded, sample, cancellation)
 }
 
 internal fun LpRelaxation.leafResult(
@@ -171,6 +132,11 @@ private fun LpRelaxation.realDirection(direction: List<BigFraction>, problem: Pr
     return ray
 }
 
+// Residual real-LP result at a full-assignment leaf: discrete rows already hold at the fixed values, so only
+// real rows bind. FEASIBLE and ATTAINED_OPTIMUM are exact completions; TOLERANCE_OPTIMUM is a float optimum
+// toleranceCheck accepted; UNBOUNDED adds a ray provesUnbounded checked, else the completion stays FEASIBLE, or a
+// numerical ray the factors recede along within tolerance, with float reals only;
+// INFEASIBLE is an exact conflict or a permitted numerical ray; INDETERMINATE degrades the leaf to unknown.
 @InternalKlauseApi
 class LeafRealResult(
     val verdict: LpVerdict,

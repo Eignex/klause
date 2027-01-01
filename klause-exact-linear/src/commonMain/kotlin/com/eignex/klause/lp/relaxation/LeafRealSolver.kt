@@ -29,7 +29,9 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.LeafLinearEncoding
 import com.eignex.klause.solver.validation.LeafLinearEncodingProvider
 import com.eignex.klause.solver.validation.LeafToleranceModel
+import com.eignex.klause.solver.validation.floatingOptimumAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
+import com.eignex.klause.solver.validation.unscaledOptimumAcceptance
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -133,54 +135,6 @@ class LeafRealSolver(
     }
 
     @Suppress("LongParameterList")
-    fun solve(
-        sample: Sample,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-        toleranceCheck: ((Sample) -> Boolean)? = null,
-        workLimit: Long = 0L,
-        refinementLimits: LpRefinementLimits? = null,
-        continuationLimits: ExactContinuationLimits = context.continuationLimits,
-        sink: LpStatsSink? = this.sink,
-        sourceEncoding: LeafLinearEncoding? = null,
-        realPins: DoubleArray? = null,
-    ): LeafRealResult {
-        check(!closed) { "real leaf solver is closed" }
-        check(activeSolve == null) { "real leaf solver is suspended" }
-        require(sample.numIntVars == problem.numIntVars && sample.numBoolVars == problem.numBoolVars)
-        if (cancellation()) return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-        problem.emptyRealDomainLeaf()?.let { return it }
-        if (outOfBoundsPin(realPins)) return LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray())
-        val encoded = resolveSourceEncoding(sample, cancellation, sourceEncoding)
-            ?: return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-        val relaxation = relaxation(sample, cancellation, realPins = realPins)
-            ?: return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-        return relaxation.solveLeaf(
-            problem, objective, sample, encoded, cancellation, toleranceCheck, context, sink, realPins,
-            solve = { floatAccept ->
-                solvers.solve(
-                    relaxation.model,
-                    cancellation = cancellation,
-                    workLimit = workLimit,
-                    observer = sink?.certificationObserver(LpRoute.STANDALONE),
-                    floatAccept = floatAccept,
-                    claim = if (objective == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM,
-                    acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
-                    refinementLimits = refinementLimits,
-                    continuationLimits = continuationLimits,
-                    citeFloatInfeasibility = citeFloatInfeasibility,
-                )
-            },
-            polish = { target ->
-                val remaining = if (workLimit == 0L) 0L else (workLimit - solvers.lastSolveWork).coerceAtLeast(0L)
-                if (workLimit != 0L && remaining == 0L) null
-                else retryRefusedFloatLeaf(
-                    relaxation, problem, sample, target, cancellation, context, pricing, sink, remaining,
-                )
-            },
-        ).also { it.observeConsumption(sink) }
-    }
-
-    @Suppress("LongParameterList")
     fun openSolve(
         sample: Sample,
         cancellation: ExecutionControl = ExecutionControl.Never,
@@ -190,6 +144,7 @@ class LeafRealSolver(
         sourceEncoding: LeafLinearEncoding? = null,
         sink: LpStatsSink? = this.sink,
         realPins: DoubleArray? = null,
+        workLimit: Long = 0L,
     ): WorkCursor<LeafRealResult> {
         check(!closed && activeSolve == null) { "real leaf solver is closed or suspended" }
         require(sample.numIntVars == problem.numIntVars && sample.numBoolVars == problem.numBoolVars)
@@ -203,27 +158,37 @@ class LeafRealSolver(
                 ?: return@WorkCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
             val relaxation = relaxation(sample, cancellation, realPins = realPins)
                 ?: return@WorkCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-            val result = relaxation.solveLeaf(
-                problem, objective, sample, encoded, cancellation, toleranceCheck, context, sink, realPins,
-                solve = { floatAccept ->
-                    await(solvers.openSolve(
-                        relaxation.model,
-                        cancellation = cancellation,
-                        observer = sink?.certificationObserver(LpRoute.STANDALONE),
-                        floatAccept = floatAccept,
-                        claim = if (objective == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM,
-                        acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
-                        refinementLimits = refinementLimits,
-                        continuationLimits = continuationLimits,
-                        citeFloatInfeasibility = citeFloatInfeasibility,
-                    ))
+            val accept = toleranceCheck.floatingOptimumAcceptance()
+            var refused = false
+            val certified = await(solvers.openSolve(
+                relaxation.model,
+                cancellation = cancellation,
+                workLimit = workLimit,
+                observer = sink?.certificationObserver(LpRoute.STANDALONE),
+                floatAccept = accept?.let { check ->
+                    { result ->
+                        check(sample.copy(reals = relaxation.floatReals(result.primal, problem, realPins))).also {
+                            if (!it) refused = true
+                        }
+                    }
                 },
-                polish = { target ->
-                    await(openRetryRefusedFloatLeaf(
-                        relaxation, problem, sample, target, cancellation, context, pricing, sink,
-                    ))
-                },
+                claim = if (objective == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM,
+                acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
+                refinementLimits = refinementLimits,
+                continuationLimits = continuationLimits,
+                citeFloatInfeasibility = citeFloatInfeasibility,
+            ))
+            val target = retryTargetForFloatLeaf(
+                certified, relaxation, problem, sample, accept, toleranceCheck.unscaledOptimumAcceptance(), refused,
+                context.numericalDeductions, realPins,
             )
+            val polished = if (target != null && !cancellation()) {
+                await(openRetryRefusedFloatLeaf(
+                    relaxation, problem, sample, target, cancellation, context, pricing, sink,
+                ))
+            } else null
+            val result = (polished ?: relaxation.leafResult(certified, problem, objective, sample, sink, realPins))
+                .checkedEncoding(encoded, sample, cancellation)
             if (cancellation()) LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
             else result.also { it.observeConsumption(sink) }
         }.also { activeSolve = it }
@@ -374,9 +339,7 @@ private inline fun solveReducedLeafModel(
     cancellation: ExecutionControl,
     context: LpSolveContext,
     pricing: LpPricingOptions,
-    workLimit: Long,
     tightTol: Double,
-    onWork: (Long) -> Unit,
     solve: (LpSolver) -> FloatLpResult?,
 ): FloatLpResult? = newLpSolver(
     model,
@@ -384,13 +347,10 @@ private inline fun solveReducedLeafModel(
     componentSplit = true,
     factory = context.tunedEngineFactory,
     pricing = pricing,
-    workLimit = workLimit,
     numericalDeductions = true,
     feasibilityTolerance = tightTol,
     tuning = context.tuning,
-).use { solver ->
-    solve(solver).also { onWork(solver.lastMetrics.workOps) }
-}
+).use(solve)
 
 private fun ReducedFloatLeafModel.extractReals(
     relaxation: LpRelaxation,
@@ -496,17 +456,13 @@ private inline fun polishRefusedFloatLeaf(
     cancellation: ExecutionControl,
     context: LpSolveContext,
     pricing: LpPricingOptions,
-    workLimit: Long,
     solve: (LpSolver) -> FloatLpResult?,
 ): LeafRealResult? {
     val tightTol = leafRetryFeasibilityTolerance(context.feasibilityTolerance)
     val reduced = buildReducedFloatLeafModel(relaxation.model, cancellation) ?: return null
     if (!target.refused && reduced.droppedCount == 0 && tightTol >= context.feasibilityTolerance) return null
-    var remainingWork = workLimit
     val result = solveReducedLeafModel(
-        reduced.model, cancellation, context, pricing, remainingWork, tightTol,
-        onWork = { spent -> if (workLimit > 0L) remainingWork = (remainingWork - spent).coerceAtLeast(0L) },
-        solve = solve,
+        reduced.model, cancellation, context, pricing, tightTol, solve,
     )
     if (result == null || !result.optimal || cancellation()) return null
     val reals = reduced.extractReals(relaxation, problem, result.primal)
@@ -525,14 +481,12 @@ private inline fun polishRefusedFloatLeaf(
     // When outward binary64 rounding or simplex drift on active inequality faces pushed a multi-variable optimum
     // outside the source bands, pull active non-equality sides inward and re-solve the reduced leaf LP.
     for (toleranceStep in listOf(false, true)) {
-        if (cancellation() || (workLimit > 0L && remainingWork <= 0L)) return null
+        if (cancellation()) return null
         val inwardModel = buildInwardTightenedLeafModel(
             reduced.model, result.primal, tightTol, context.feasibilityTolerance, toleranceStep, cancellation,
         ) ?: continue
         val inward = solveReducedLeafModel(
-            inwardModel, cancellation, context, pricing, remainingWork, tightTol,
-            onWork = { spent -> if (workLimit > 0L) remainingWork = (remainingWork - spent).coerceAtLeast(0L) },
-            solve = solve,
+            inwardModel, cancellation, context, pricing, tightTol, solve,
         ) ?: continue
         if (!inward.optimal || cancellation()) continue
         reduced.inwardLeafResult(
@@ -593,28 +547,6 @@ private fun ReducedFloatLeafModel.inwardPoint(
 }
 
 @Suppress("LongParameterList")
-internal fun retryRefusedFloatLeaf(
-    relaxation: LpRelaxation,
-    problem: Problem,
-    sample: Sample,
-    target: FloatLeafRetry,
-    cancellation: ExecutionControl,
-    context: LpSolveContext,
-    pricing: LpPricingOptions,
-    sink: LpStatsSink?,
-    workLimit: Long = 0L,
-): LeafRealResult? = polishRefusedFloatLeaf(
-    relaxation, problem, sample, target, cancellation, context, pricing, workLimit,
-) { solver ->
-    try {
-        solver.solve()
-    } finally {
-        sink?.certificationObserver(LpRoute.STANDALONE)
-            ?.observeSolve(solver.lastMetrics, solver is ComponentLpSolverCapability)
-    }
-}
-
-@Suppress("LongParameterList")
 internal fun openRetryRefusedFloatLeaf(
     relaxation: LpRelaxation,
     problem: Problem,
@@ -627,7 +559,7 @@ internal fun openRetryRefusedFloatLeaf(
 ): WorkCursor<LeafRealResult?> = WorkCursor {
     var completedWork = 0L
     polishRefusedFloatLeaf(
-        relaxation, problem, sample, target, cancellation, context, pricing, workLimit = 0L,
+        relaxation, problem, sample, target, cancellation, context, pricing,
     ) { solver ->
         val observer = sink?.certificationObserver(LpRoute.STANDALONE)
         var reported = LpSolveMetrics()

@@ -128,49 +128,6 @@ class CertifiedLpResult(
 }
 
 @InternalKlauseApi
-fun solveAndCertify(
-    model: ExactLpModel,
-    warm: ExactLpBasis? = null,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-    context: LpSolveContext = LpSolveContext.Production,
-    counterResults: LpCounterResults? = null,
-    pricing: LpPricingOptions = LpPricingOptions(),
-    observer: LpCertificationObserver? = null,
-    refinementLimits: LpRefinementLimits? = null,
-    claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
-    continuationLimits: ExactContinuationLimits = context.continuationLimits,
-): CertifiedLpResult {
-    val state = LpExactState(model)
-    if (!context.numericalDeductions) {
-        certifyBoundConflict(state, cancellation, context.certificationPolicy, observer, claim)?.let { return it }
-    }
-    val working = state.toWorkingModel()
-    if (working == null || (warm != null && !warm.validFor(model))) {
-        counterResults?.declineStorage()
-        return CertifiedLpResult()
-    }
-    val basis = warm?.let {
-        Basis(
-            IntArray(model.m) { row -> it.heading(row) },
-            Array(model.numVars) { column -> VarStatus.valueOf(it.status(column).name) },
-            captureEligible = false,
-        )
-    }
-    return solveAndCertify(
-        working,
-        basis,
-        cancellation,
-        observer = observer,
-        context = context,
-        counterResults = counterResults,
-        pricing = pricing,
-        refinementLimits = refinementLimits,
-        claim = claim,
-        continuationLimits = continuationLimits,
-    )
-}
-
-@InternalKlauseApi
 fun certifyBoundConflict(
     state: LpExactState,
     cancellation: ExecutionControl,

@@ -196,7 +196,7 @@ class LeafRealCompletionTest {
         val check: (Sample) -> Boolean = { linear.checkMpsWitness(values(it.ints, it.reals)) != null }
 
         val cp = LeafRealSolver(source.model, objective, context = context).use {
-            it.solve(sample, toleranceCheck = check)
+            it.openSolve(sample, toleranceCheck = check).complete()
         }
         val completion = LeafRealCompletion(source.model, objective, check, context = context)
             .complete(sample, ExecutionControl.Never)

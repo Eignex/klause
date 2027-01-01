@@ -47,7 +47,7 @@ class LeafRealSolverNumericalOptimumTest {
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         for ((check, verdict) in cases) {
             val result = LeafRealSolver(problem, objective, context = vetoed).use {
-                it.solve(Sample(booleanArrayOf(), longArrayOf()), toleranceCheck = check)
+                it.openSolve(Sample(booleanArrayOf(), longArrayOf()), toleranceCheck = check).complete()
             }
 
             assertEquals(verdict, result.verdict)
@@ -56,7 +56,7 @@ class LeafRealSolverNumericalOptimumTest {
     }
 
     @Test
-    fun `refused numerical leaf optima should recover across leaf entry points`() {
+    fun `refused numerical leaf optima should recover within the source tolerance`() {
         val problem = realProblem(
             Linear(intArrayOf(0), doubleArrayOf(-117.04), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
             intDomains = arrayOf(IntDomain(0, 1)),
@@ -102,27 +102,13 @@ class LeafRealSolverNumericalOptimumTest {
             accepts = { sample -> sample.approximateRealValue(0) <= 1e-7 },
             permitsToleranceOptimum = true,
         )
-        val entryPoints = listOf<Pair<String, () -> LeafRealResult>>(
-            "retained" to {
-                LeafRealSolver(problem, objective, context = context).use {
-                    it.solve(leaf, toleranceCheck = accept)
-                }
-            },
-            "opened" to {
-                LeafRealSolver(problem, objective, context = context).use { owner ->
-                    owner.openSolve(leaf, toleranceCheck = accept).use {
-                        assertIs<WorkStep.Completed<LeafRealResult>>(it.advance()).value
-                    }
-                }
-            },
-        )
 
-        for ((entryPoint, run) in entryPoints) {
-            val result = run()
-
-            assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict, entryPoint)
-            assertEquals(0.0, result.reals.single(), 1e-9, entryPoint)
+        val result = LeafRealSolver(problem, objective, context = context).use {
+            it.openSolve(leaf, toleranceCheck = accept).complete()
         }
+
+        assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict)
+        assertEquals(0.0, result.reals.single(), 1e-9)
     }
 
     @Test
@@ -159,7 +145,7 @@ class LeafRealSolverNumericalOptimumTest {
         )
 
         val result = LeafRealSolver(problem, objective, context = context).use {
-            it.solve(leaf, toleranceCheck = polishOnly)
+            it.openSolve(leaf, toleranceCheck = polishOnly).complete()
         }
 
         assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict)
@@ -200,7 +186,7 @@ class LeafRealSolverNumericalOptimumTest {
         )
 
         val result = LeafRealSolver(problem, objective, context = context).use {
-            it.solve(leaf, toleranceCheck = fallbackScaled)
+            it.openSolve(leaf, toleranceCheck = fallbackScaled).complete()
         }
 
         assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict)
@@ -251,18 +237,15 @@ class LeafRealSolverNumericalOptimumTest {
         val leaf = Sample(booleanArrayOf(), longArrayOf())
 
         LeafRealSolver(problem, objective, context = context).use { owner ->
-            val solved = owner.solve(leaf, toleranceCheck = accept)
-            val opened = owner.openSolve(leaf, toleranceCheck = accept).use { cursor ->
+            val result = owner.openSolve(leaf, toleranceCheck = accept).use { cursor ->
                 var step = cursor.advance(workLimit = 1L)
                 while (step is WorkStep.Paused) step = cursor.advance(workLimit = 1L)
                 assertIs<WorkStep.Completed<LeafRealResult>>(step).value
             }
 
-            for (result in listOf(solved, opened)) {
-                assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict)
-                assertEquals(1.0, result.reals[0], 1e-6)
-                assertEquals(2.0, result.reals[1], 1e-6)
-            }
+            assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict)
+            assertEquals(1.0, result.reals[0], 1e-6)
+            assertEquals(2.0, result.reals[1], 1e-6)
         }
     }
 
@@ -288,7 +271,7 @@ class LeafRealSolverNumericalOptimumTest {
         val leaf = Sample(booleanArrayOf(), longArrayOf(1L))
 
         LeafRealSolver(problem, objective, context = LpSolveContext.finite(true)).use { owner ->
-            val result = owner.solve(leaf, toleranceCheck = accept)
+            val result = owner.openSolve(leaf, toleranceCheck = accept).complete()
 
             assertEquals(LpVerdict.FEASIBLE, result.verdict)
             assertTrue(result.toleranceCompletion)

@@ -43,7 +43,9 @@ class BacktrackSolverRealTest {
         val row = Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0 / 3.0), intArrayOf(0), LinearOp.EQ, 3L)
         val p = problem(0, emptyArray(), 7.0, 10.0, row)
 
-        val result = LeafRealSolver(p, null).use { it.solve(Sample(booleanArrayOf(), longArrayOf())) }
+        val result = LeafRealSolver(p, null).use {
+            it.openSolve(Sample(booleanArrayOf(), longArrayOf())).complete()
+        }
 
         assertEquals(LpVerdict.ATTAINED_OPTIMUM, result.verdict)
         assertEquals(9.0, result.reals[0], absoluteTolerance = 1e-9)
@@ -228,7 +230,9 @@ class BacktrackSolverRealTest {
         assertIs<SolveResult.Unsat>(BacktrackSolver.withLp(fromBounds.bake()).solve(BacktrackParams(randomSeed = 0L)))
         assertEquals(
             LpVerdict.INFEASIBLE,
-            LeafRealSolver(fromBounds, null).use { it.solve(Sample(booleanArrayOf(), longArrayOf())).verdict },
+            LeafRealSolver(fromBounds, null).use {
+                it.openSolve(Sample(booleanArrayOf(), longArrayOf())).complete()
+            }.verdict,
         )
     }
 }

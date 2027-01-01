@@ -55,7 +55,7 @@ private fun opposedWideRowProblem(): Problem {
 
 class LeafRealSolverTest {
     @Test
-    fun `leaf entry points should use caller funded exact scalar allowances`() {
+    fun `leaf solves should use caller funded exact scalar allowances`() {
         val problem = opposedWideRowProblem()
         val sample = Sample(booleanArrayOf(), longArrayOf())
         val context = LpSolveContext(
@@ -63,19 +63,14 @@ class LeafRealSolverTest {
             exactContinuationLimits = ExactContinuationLimits(maxBits = 16384),
         )
 
-        val retained = LeafRealSolver(problem, null).use {
-            it.solve(sample, refinementLimits = context.refinementLimits,
-                continuationLimits = context.continuationLimits)
-        }
-        val cursor = LeafRealSolver(problem, null).use { owner ->
-            owner.openSolve(sample, refinementLimits = context.refinementLimits,
-                continuationLimits = context.continuationLimits).use {
-                assertIs<WorkStep.Completed<LeafRealResult>>(it.advance()).value
-            }
+        val fromContext = LeafRealSolver(problem, null, context = context).use { it.openSolve(sample).complete() }
+        val fromCall = LeafRealSolver(problem, null).use {
+            it.openSolve(sample, refinementLimits = context.refinementLimits,
+                continuationLimits = context.continuationLimits).complete()
         }
 
-        assertEquals(LpVerdict.INFEASIBLE, retained.verdict)
-        assertEquals(LpVerdict.INFEASIBLE, cursor.verdict)
+        assertEquals(LpVerdict.INFEASIBLE, fromContext.verdict)
+        assertEquals(LpVerdict.INFEASIBLE, fromCall.verdict)
     }
 
     @Test
@@ -94,7 +89,7 @@ class LeafRealSolverTest {
         val cases = listOf(limited to LpVerdict.INDETERMINATE, LpSolveContext.finite(true) to LpVerdict.INFEASIBLE)
         for ((context, verdict) in cases) {
             val result = LeafRealSolver(problem, null, context = context).use {
-                it.solve(sample, toleranceCheck = { true })
+                it.openSolve(sample, toleranceCheck = { true }).complete()
             }
 
             assertEquals(verdict, result.verdict)
@@ -119,13 +114,10 @@ class LeafRealSolverTest {
         val sample = Sample(booleanArrayOf(), longArrayOf())
 
         for ((context, check) in cases) {
-            LeafRealSolver(problem, null, context = context).use { owner ->
-                assertEquals(LpVerdict.INDETERMINATE, owner.solve(sample, toleranceCheck = check).verdict)
-                owner.openSolve(sample, toleranceCheck = check).use { cursor ->
-                    val step = assertIs<WorkStep.Completed<LeafRealResult>>(cursor.advance())
-                    assertEquals(LpVerdict.INDETERMINATE, step.value.verdict)
-                }
-            }
+            assertEquals(LpVerdict.INDETERMINATE,
+                LeafRealSolver(problem, null, context = context).use {
+                    it.openSolve(sample, toleranceCheck = check).complete()
+                }.verdict)
         }
     }
 
@@ -145,7 +137,6 @@ class LeafRealSolverTest {
 
         for (objective in objectives) {
             LeafRealSolver(problem, objective, context = context).use { owner ->
-                assertEquals(LpVerdict.INFEASIBLE, owner.solve(sample, toleranceCheck = { true }).verdict)
                 owner.openSolve(sample, toleranceCheck = { true }).use { cursor ->
                     var step = cursor.advance(1L)
                     while (step is WorkStep.Paused) step = cursor.advance(1L)
@@ -170,10 +161,10 @@ class LeafRealSolverTest {
         LeafRealSolver(problem, objective).use { owner ->
             val pending = owner.openSolve(first)
             assertIs<WorkStep.Paused>(pending.advance(shouldPause = { true }))
-            assertFailsWith<IllegalStateException> { owner.solve(next) }
+            assertFailsWith<IllegalStateException> { owner.openSolve(next).complete() }
 
             owner.releaseSolvers()
-            val result = owner.solve(next)
+            val result = owner.openSolve(next).complete()
 
             assertEquals(LpVerdict.ATTAINED_OPTIMUM, result.verdict)
             assertEquals(0.5, result.reals.single())
@@ -193,11 +184,11 @@ class LeafRealSolverTest {
             val problem = realProblem(factor, realLower = doubleArrayOf(2.0, 3.0), realUpper = doubleArrayOf(2.0, 3.0))
             val sample = Sample(booleanArrayOf(), longArrayOf())
 
-            LeafRealSolver(problem, null).use { owner ->
-                val retained = owner.solve(sample, toleranceCheck = { true })
-
-                assertEquals(LpVerdict.INFEASIBLE, retained.verdict)
+            val result = LeafRealSolver(problem, null).use {
+                it.openSolve(sample, toleranceCheck = { true }).complete()
             }
+
+            assertEquals(LpVerdict.INFEASIBLE, result.verdict)
         }
     }
 
@@ -211,11 +202,11 @@ class LeafRealSolverTest {
         val problem = realProblem(factor, realLower = doubleArrayOf(1.0, 2.0), realUpper = doubleArrayOf(1.0, 2.0))
         val sample = Sample(booleanArrayOf(), longArrayOf())
 
-        LeafRealSolver(problem, null).use { owner ->
-            val retained = owner.solve(sample, toleranceCheck = { true })
-
-            assertEquals(LpVerdict.INDETERMINATE, retained.verdict)
+        val result = LeafRealSolver(problem, null).use {
+            it.openSolve(sample, toleranceCheck = { true }).complete()
         }
+
+        assertEquals(LpVerdict.INDETERMINATE, result.verdict)
     }
 
     @Test
@@ -227,9 +218,10 @@ class LeafRealSolverTest {
         )
         val sample = Sample(booleanArrayOf(), longArrayOf())
 
-        LeafRealSolver(problem, null).use { owner ->
-            assertEquals(LpVerdict.INDETERMINATE, owner.solve(sample).verdict)
-            assertEquals(LpVerdict.INDETERMINATE, owner.solve(sample, toleranceCheck = { true }).verdict)
+        for (check in listOf<((Sample) -> Boolean)?>(null, { true })) {
+            val result = LeafRealSolver(problem, null).use { it.openSolve(sample, toleranceCheck = check).complete() }
+
+            assertEquals(LpVerdict.INDETERMINATE, result.verdict)
         }
     }
 
@@ -247,7 +239,7 @@ class LeafRealSolverTest {
         val sample = Sample(booleanArrayOf(), longArrayOf(0L))
 
         LeafRealSolver(problem, objective).use { owner ->
-            val result = owner.solve(sample)
+            val result = owner.openSolve(sample).complete()
 
             assertEquals(LpVerdict.INDETERMINATE, result.verdict)
         }
@@ -271,7 +263,7 @@ class LeafRealSolverTest {
         )
 
         LeafRealSolver(problem, null, context = LpSolveContext(factory)).use { owner ->
-            val actual = owner.solve(sample)
+            val actual = owner.openSolve(sample).complete()
             val reconstructed = solveAndCertify(assertNotNull(captured), componentSplit = false)
 
             assertEquals(LpVerdict.INFEASIBLE, reconstructed.verdict)
@@ -293,8 +285,8 @@ class LeafRealSolverTest {
             LeafRealSolver(problem, null).use { owner ->
                 for (value in values) {
                     val sample = Sample(booleanArrayOf(), longArrayOf(value))
-                    val actual = owner.solve(sample)
-                    val fresh = LeafRealSolver(problem, null).use { it.solve(sample) }
+                    val actual = owner.openSolve(sample).complete()
+                    val fresh = LeafRealSolver(problem, null).use { it.openSolve(sample).complete() }
 
                     assertEquals(fresh.verdict, actual.verdict)
                     assertEquals(if (value == 1L) LpVerdict.INFEASIBLE else LpVerdict.ATTAINED_OPTIMUM, actual.verdict)
@@ -321,8 +313,8 @@ class LeafRealSolverTest {
         LeafRealSolver(problem, objective).use { owner ->
             for (pin in listOf(true, false, true, false)) {
                 val sample = Sample(booleanArrayOf(pin), longArrayOf())
-                val actual = owner.solve(sample)
-                val fresh = LeafRealSolver(problem, objective).use { it.solve(sample) }
+                val actual = owner.openSolve(sample).complete()
+                val fresh = LeafRealSolver(problem, objective).use { it.openSolve(sample).complete() }
 
                 assertEquals(fresh.verdict, actual.verdict)
                 val value = assertNotNull(actual.exactReals).single()
@@ -342,14 +334,17 @@ class LeafRealSolverTest {
         LeafRealSolver(problem, null).use { owner ->
             assertEquals(
                 listOf(BigFraction.ofLong(2L)),
-                owner.solve(Sample(booleanArrayOf(), longArrayOf(0))).exactReals,
+                owner.openSolve(Sample(booleanArrayOf(), longArrayOf(0))).complete().exactReals,
             )
             assertEquals(
                 LpVerdict.INDETERMINATE,
-                owner.solve(Sample(booleanArrayOf(), longArrayOf(2)), ExecutionControl { true }).verdict,
+                owner.openSolve(Sample(booleanArrayOf(), longArrayOf(2)), ExecutionControl { true }).complete().verdict,
             )
             owner.releaseSolvers()
-            assertEquals(listOf(BigFraction.ONE), owner.solve(Sample(booleanArrayOf(), longArrayOf(1))).exactReals)
+            assertEquals(
+                listOf(BigFraction.ONE),
+                owner.openSolve(Sample(booleanArrayOf(), longArrayOf(1))).complete().exactReals,
+            )
         }
     }
 }

@@ -35,9 +35,9 @@ class LpSolveSessionTest {
         }
         LpSolveSession(LpSolveContext(engineFactory = factory), componentSplit = false).use { owner ->
             val limits = ExactContinuationLimits(maxPivots = 0)
-            val paused = owner.solve(model, continuationLimits = limits)
-            val repeated = owner.solve(model, continuationLimits = limits)
-            val completed = owner.solve(model, continuationLimits = limits.copy(maxPivots = 1))
+            val paused = owner.openSolve(model, continuationLimits = limits).complete()
+            val repeated = owner.openSolve(model, continuationLimits = limits).complete()
+            val completed = owner.openSolve(model, continuationLimits = limits.copy(maxPivots = 1)).complete()
 
             assertEquals(ContinuationDecline.PIVOTS, assertNotNull(paused.continuation).decline)
             assertEquals(ContinuationDecline.PIVOTS, assertNotNull(repeated.continuation).decline)
@@ -101,7 +101,7 @@ class LpSolveSessionTest {
             val model = separateRowsModel(1.0, 2.0)
             val baseline = LpStatsSink(LpRoute.STANDALONE)
             val expected = LpSolveSession(componentSplit = split).use { owner ->
-                owner.solve(model, observer = baseline.certificationObserver())
+                owner.openSolve(model, observer = baseline.certificationObserver()).complete()
             }
             val sink = LpStatsSink(LpRoute.STANDALONE)
 
@@ -134,7 +134,7 @@ class LpSolveSessionTest {
         val fresh = solveAndCertify(model)
 
         LpSolveSession().use { owner ->
-            val actual = owner.solve(model)
+            val actual = owner.openSolve(model).complete()
 
             assertEquals(LpVerdict.INFEASIBLE, fresh.verdict)
             assertEquals(
@@ -164,7 +164,7 @@ class LpSolveSessionTest {
         }
         val owner = LpSolveSession(LpSolveContext(factory))
 
-        val failure = assertFailsWith<IllegalArgumentException> { owner.solve(model) }
+        val failure = assertFailsWith<IllegalArgumentException> { owner.openSolve(model).complete() }
         owner.close()
 
         assertSame(primary, failure)
@@ -180,14 +180,14 @@ class LpSolveSessionTest {
             LpSolveSession(LpSolveContext(factory), componentSplit = split).use { owner ->
                 assertEquals(
                     BigFraction.ofLong(2L),
-                    owner.solve(assertNotNull(trail.state.ownerWorkingModel())).lowerBound,
+                    owner.openSolve(assertNotNull(trail.state.ownerWorkingModel())).complete().lowerBound,
                 )
                 assertTrue(trail.push())
                 assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L)), 7L))
                 for (depth in listOf(1, 0)) {
                     if (depth < 1) assertTrue(trail.pop(depth))
                     val model = assertNotNull(trail.state.ownerWorkingModel())
-                    val actual = owner.solve(model)
+                    val actual = owner.openSolve(model).complete()
                     val fresh = solveAndCertify(model, componentSplit = split)
 
                     assertEquals(fresh.verdict, actual.verdict)
@@ -221,16 +221,16 @@ class LpSolveSessionTest {
             }
         }
         val owner = LpSolveSession(LpSolveContext(factory))
-        assertEquals(LpVerdict.ATTAINED_OPTIMUM, owner.solve(model).verdict)
+        assertEquals(LpVerdict.ATTAINED_OPTIMUM, owner.openSolve(model).complete().verdict)
         owner.releaseSolvers()
         assertEquals(1, closed)
-        assertEquals(LpVerdict.ATTAINED_OPTIMUM, owner.solve(model).verdict)
+        assertEquals(LpVerdict.ATTAINED_OPTIMUM, owner.openSolve(model).complete().verdict)
         owner.close()
         owner.close()
 
         assertEquals(2, opened)
         assertEquals(opened, closed)
-        assertFailsWith<IllegalStateException> { owner.solve(model) }
+        assertFailsWith<IllegalStateException> { owner.openSolve(model).complete() }
     }
 
     @Test
@@ -248,7 +248,7 @@ class LpSolveSessionTest {
         )
         val model = assertNotNull(LpExactState(source).toWorkingModel())
         val optimal = LpSolveSession().use { session ->
-            val result = session.solve(model, claim = LpClaim.BOUND)
+            val result = session.openSolve(model, claim = LpClaim.BOUND).complete()
             assertEquals(BigFraction.ZERO, assertNotNull(result.bound).value)
             assertNotNull(result.float)
         }
@@ -263,11 +263,11 @@ class LpSolveSessionTest {
         }
 
         LpSolveSession(LpSolveContext(factory)).use { session ->
-            val starved = session.solve(model, workLimit = 50L, claim = LpClaim.BOUND)
+            val starved = session.openSolve(model, workLimit = 50L, claim = LpClaim.BOUND).complete()
             assertEquals(LpVerdict.INDETERMINATE, starved.verdict)
             assertNull(starved.bound)
 
-            val funded = session.solve(model, workLimit = 50_000L, claim = LpClaim.BOUND)
+            val funded = session.openSolve(model, workLimit = 50_000L, claim = LpClaim.BOUND).complete()
             assertEquals(LpVerdict.CERTIFIED_BOUND, funded.verdict)
             assertEquals(BigFraction.ZERO, assertNotNull(funded.bound).value)
         }

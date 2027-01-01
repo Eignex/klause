@@ -42,7 +42,7 @@ class RevisedSimplexPrimalTest {
             costs = longArrayOf(1L, -1L, 0L, 7L, 0L),
         )
 
-        val certified = solveAndCertify(model)
+        val certified = solveAndCertify(assertNotNull(LpExactState(model).toWorkingModel()))
 
         assertEquals(LpVerdict.ATTAINED_OPTIMUM, certified.verdict)
         assertEquals(listOf(2L, -1L, 0L, 3L).map(BigFraction::ofLong), certified.exactPrimal)
@@ -68,7 +68,7 @@ class RevisedSimplexPrimalTest {
             costs = longArrayOf(0L, 1L),
         )
 
-        val certified = solveAndCertify(model)
+        val certified = solveAndCertify(assertNotNull(LpExactState(model).toWorkingModel()))
 
         assertEquals(LpVerdict.ATTAINED_OPTIMUM, certified.verdict)
         assertEquals(listOf(BigFraction.ONE), certified.exactPrimal)
@@ -86,7 +86,7 @@ class RevisedSimplexPrimalTest {
             costs = longArrayOf(1L, 0L),
         )
 
-        val certified = solveAndCertify(model)
+        val certified = solveAndCertify(assertNotNull(LpExactState(model).toWorkingModel()))
 
         assertEquals(LpVerdict.ATTAINED_OPTIMUM, certified.verdict)
         assertEquals(listOf(lower.value), certified.exactPrimal)

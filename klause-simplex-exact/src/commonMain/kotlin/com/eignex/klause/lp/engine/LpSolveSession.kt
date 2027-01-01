@@ -20,41 +20,6 @@ class LpSolveSession(
     private var closed = false
     private var activeSolve: WorkCursor<*>? = null
 
-    val lastSolveWork: Long get() = solver?.lastMetrics?.workOps ?: 0L
-
-    @Suppress("LongParameterList")
-    fun solve(
-        model: LpModel,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-        workLimit: Long = 0L,
-        observer: LpCertificationObserver? = null,
-        counterResults: LpCounterResults? = null,
-        floatAccept: ((FloatLpResult) -> Boolean)? = null,
-        refinementLimits: LpRefinementLimits? = null,
-        claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
-        acceptFloatInfeasibility: Boolean = false,
-        continuationLimits: ExactContinuationLimits = context.continuationLimits,
-        citeFloatInfeasibility: Boolean = true,
-    ): CertifiedLpResult {
-        check(!closed) { "LP solve session is closed" }
-        check(activeSolve == null) { "LP solve session is suspended" }
-        require(workLimit >= 0L)
-        return releasingOnFailure {
-            val previous = solver
-            val current = prepare(model, cancellation, workLimit)
-                ?: return CertifiedLpResult()
-            observeQuery(model, workLimit)
-            val result = try {
-                if (current === previous) current.resolveBounds(LpFloatAllowance(workLimit, 0)) else current.solve()
-            } finally {
-                observer?.observeSolve(current.lastMetrics, current is ComponentLpSolverCapability)
-            }
-            certification.certify(model, current, result, cancellation, observer, counterResults,
-                refinementLimits, floatAccept, claim, acceptFloatInfeasibility, continuationLimits,
-                workLimit = workLimit, citeFloatInfeasibility = citeFloatInfeasibility)
-        }
-    }
-
     @Suppress("LongParameterList")
     fun openSolve(
         model: LpModel,
