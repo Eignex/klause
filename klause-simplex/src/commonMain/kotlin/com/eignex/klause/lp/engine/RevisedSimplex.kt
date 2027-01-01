@@ -124,12 +124,11 @@ class RevisedSimplex(
         deferUnscaledSourceDiagnostics = true
     }
 
-    override val scalingMetrics: LpScalingMetrics
-        get() = numerical.metrics.copy(
-            sourcePrimalResidual = observations.sourcePrimalResidual,
-            sourceBoundViolation = observations.sourceBoundViolation,
-            sourceBasicDualResidual = observations.sourceBasicDualResidual,
-        )
+    val scalingApplied: Boolean get() = numerical.applied
+    val scalingDecline: LpScalingDecline? get() = numerical.decline
+    val sourcePrimalResidual: Double get() = observations.sourcePrimalResidual
+    val sourceBoundViolation: Double get() = observations.sourceBoundViolation
+    val sourceBasicDualResidual: Double get() = observations.sourceBasicDualResidual
 
     val scaleVersion: Long get() = numerical.version
 
@@ -346,7 +345,7 @@ class RevisedSimplex(
         try {
             refreshed = view.refresh(next)
         } finally {
-            staging.recordConstruction(refreshed?.let { LpSolveMetrics(preparationOps = it.metrics.work) },
+            staging.recordConstruction(refreshed?.let { LpSolveMetrics(preparationOps = it.work) },
                 complete = refreshed != null)
         }
         return refreshed
@@ -431,7 +430,7 @@ class RevisedSimplex(
         if (refreshed != null) {
             replaceModel(next)
             numerical = refreshed
-            pendingNumericalWork.add(refreshed.metrics.work)
+            pendingNumericalWork.add(refreshed.work)
             return
         }
         installUnscaledFallback(next)
@@ -584,9 +583,7 @@ class RevisedSimplex(
         if (candidate == null && canRetryUnscaled(progress, allowUnscaledFallback) &&
             infeasibleRay == null && numericalFailure && resourcesRemain(progress)
         ) {
-            val persistent = model.exactState != null
-            val savedNumerical = if (persistent) numerical else null
-            val savedMatrix = if (persistent) matrixView() else null
+            val savedMatrix = if (model.exactState != null) matrixView() else null
             installUnscaledFallback(model)
             progress.dualStallPressure = 0
             progress.dualEpochSteps = 0L
@@ -594,10 +591,10 @@ class RevisedSimplex(
             progress.dualNumericalRecoveryTried = false
             progress.primalDegenerate = 0
             val retry = numericalSolve(progress, block, false, reset = false)
-            if (savedNumerical != null && savedMatrix != null && retry == null && !basisLifecycle.kept &&
+            if (savedMatrix != null && retry == null && !basisLifecycle.kept &&
                 infeasibleRay == null && floatRecession == null && stoppedContinuationBasis == null
             ) {
-                restoreScaledView(savedNumerical, savedMatrix)
+                restoreScaledView(savedMatrix)
             }
             return retry
         }

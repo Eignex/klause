@@ -143,7 +143,7 @@ abstract class SimplexBasisKernel(
     }
 
     protected fun matrixView(): SimplexMatrixView =
-        SimplexMatrixView(numerical, columns, colPtr, rowIdx, colVal, rowPtr, rowCols, rowVals, rowMaxAbs, maxColNnz)
+        SimplexMatrixView(numerical, columns, rowPtr, rowCols, rowVals, rowMaxAbs, maxColNnz)
 
     private fun rebuildRowView() {
         // Counting-sort the column view by row into flat CSR for hypersparse pivotal-row assembly.
@@ -706,38 +706,43 @@ abstract class SimplexBasisKernel(
         }
     }
 
+    var scalingFallbacks: Int = 0
+        private set
+
     protected fun installUnscaledFallback(next: LpModel) {
-        val fallback = LpScalingView.afterFallback(next, numerical.metrics, numericalMode)
+        val fallback = LpScalingView.afterFallback(next, numericalMode)
         val failure = basisLifecycle.retire()
         replaceModel(next)
         numerical = fallback
-        pendingNumericalWork.add(fallback.metrics.work)
-        columns = lpColumns(numerical)
-        colPtr = columns.colPointers
-        rowIdx = columns.rowIndices
-        colVal = columns.values
+        scalingFallbacks++
+        pendingNumericalWork.add(fallback.work)
+        installColumns(lpColumns(numerical))
         rebuildRowView()
-        refactorPolicy = RefactorPolicy(refactorPolicyConfig)
-        // Artificial sides and perturbed costs are scaled values of the retired view.
-        artificialBounds.clear()
-        costPerturbation.clear()
-        invalidateBasisDependentState()
-        if (failure != null) throw failure
+        finishScaleChange(failure)
     }
 
-    protected fun restoreScaledView(savedNumerical: LpScalingView, savedMatrix: SimplexMatrixView) {
+    protected fun restoreScaledView(savedMatrix: SimplexMatrixView) {
         val failure = basisLifecycle.retire()
-        numerical = savedNumerical.withFallbacks(numerical.metrics.fallbacks)
-        columns = savedMatrix.columns
-        colPtr = savedMatrix.colPtr
-        rowIdx = savedMatrix.rowIdx
-        colVal = savedMatrix.colVal
+        numerical = savedMatrix.numerical
+        installColumns(savedMatrix.columns)
         rowPtr = savedMatrix.rowPtr
         rowCols = savedMatrix.rowCols
         rowVals = savedMatrix.rowVals
         rowMaxAbs = savedMatrix.rowMaxAbs
         maxColNnz = savedMatrix.maxColNnz
+        finishScaleChange(failure)
+    }
+
+    private fun installColumns(matrix: SparseMatrix) {
+        columns = matrix
+        colPtr = matrix.colPointers
+        rowIdx = matrix.rowIndices
+        colVal = matrix.values
+    }
+
+    private fun finishScaleChange(failure: Throwable?) {
         refactorPolicy = RefactorPolicy(refactorPolicyConfig)
+        // Artificial sides and perturbed costs belong to the retired view.
         artificialBounds.clear()
         costPerturbation.clear()
         invalidateBasisDependentState()
@@ -970,7 +975,7 @@ abstract class SimplexBasisKernel(
     }
 
     // Building a scaling view is preparation the next solve reports, apart from the iterations its work limit caps.
-    protected val pendingNumericalWork = LpWork().apply { add(numerical.metrics.work) }
+    protected val pendingNumericalWork = LpWork().apply { add(numerical.work) }
 }
 
 private fun EngineRefactorTrigger.refactorReason(): LpRefactorReason = when (this) {
