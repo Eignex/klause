@@ -624,15 +624,18 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         return ASSERTION_NONE
     }
 
-    private fun fillTerms(level: Int, levels: IntArray, isFalse: BooleanArray, vars: IntArray? = null): Array<BigInt> {
+    private fun fillTerms(level: Int, levels: IntArray, isFalse: BooleanArray, vars: IntArray): Array<BigInt> {
         val weights = Array(levels.size) { BIG_ZERO }
         var i = 0
         acc.forEachTerm { v, c ->
-            vars?.set(i, v)
-            weights[i] = c.abs()
-            levels[i] = termLevel(v, level)
-            isFalse[i] = state.litFalse(Lit.make(v, c > BIG_ZERO))
-            i++
+            vars[i] = v
+            weights[i++] = c
+        }
+        // Literal checks charge work only after the budget admits the entire row.
+        for (j in vars.indices) {
+            levels[j] = termLevel(vars[j], level)
+            isFalse[j] = state.litFalse(Lit.make(vars[j], weights[j] > BIG_ZERO))
+            weights[j] = weights[j].abs()
         }
         return weights
     }
@@ -645,7 +648,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         val n = acc.activeCount()
         val levels = IntArray(n)
         val isFalse = BooleanArray(n)
-        val weights = fillTerms(currentLevel, levels, isFalse)
+        val weights = fillTerms(currentLevel, levels, isFalse, IntArray(n))
         var total = BIG_ZERO
         var falseBelow = BIG_ZERO
         var maxAboveFloor = BIG_ZERO
@@ -670,9 +673,8 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             if (minSlack < BIG_ZERO || maxAtCurrent > minSlack) return true
             if (maxAboveFloor <= minSlack) return false
         }
-        return firstAssertionWide(weights, levels, levelOrder(levels), total, degree, floor, currentLevel) {
-            isFalse[it]
-        } != ASSERTION_NONE
+        return firstAssertionWide(weights, levels, levelOrder(levels), total, degree, floor, currentLevel,
+            isFalse::get) != ASSERTION_NONE
     }
 
     // Term indices by level, then by position in the row.

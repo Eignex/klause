@@ -89,12 +89,9 @@ class PbAccumulator(initialVars: Int = 0) {
     }
 
     internal inline fun forEachTerm(action: (Int, BigInt) -> Unit) {
-        if (!wideMode) {
-            forEachCompactTerm { variable, coefficient ->
-                budget?.spend()
-                action(variable, bigIntOf(coefficient))
-            }
-            return
+        if (!wideMode) return forEachCompactTerm { variable, coefficient ->
+            budget?.spend()
+            action(variable, bigIntOf(coefficient))
         }
         for ((variable, coefficient) in coefficients) {
             budget?.spend()
