@@ -140,8 +140,10 @@ class PbAccumulator(initialVars: Int = 0) {
         }
     } else positiveDegree() > BIG_ZERO
 
-    private fun putWide(variable: Int, value: BigInt) {
+    private fun addWide(variable: Int, amount: BigInt, subtract: Boolean = false) {
         val old = coefficients[variable] ?: BIG_ZERO
+        budget?.scalar(old, amount)
+        val value = if (subtract) old - amount else old + amount
         if (old == value) return
         if (old < BIG_ZERO) negativeSum += old
         if (value == BIG_ZERO) {
@@ -303,10 +305,7 @@ class PbAccumulator(initialVars: Int = 0) {
         wideMode = true
     }
 
-    fun addWideCutoffTerm(variable: Int, signed: BigInt) {
-        budget?.scalar(coefOf(variable), signed)
-        putWide(variable, coefOf(variable) + signed)
-    }
+    fun addWideCutoffTerm(variable: Int, signed: BigInt) = addWide(variable, signed)
 
     fun finishWideCutoff(rhsValue: BigInt) {
         rhs = rhsValue
@@ -332,18 +331,17 @@ class PbAccumulator(initialVars: Int = 0) {
         clear()
         wideMode = true
         rhs = geBound
-        for (index in literals.indices) {
-            val literal = literals[index]
-            val weight = weights[index]
-            val variable = Lit.variable(literal)
-            budget?.scalar(coefOf(variable), weight)
-            if (Lit.isPositive(literal)) putWide(variable, coefOf(variable) + weight) else {
-                putWide(variable, coefOf(variable) - weight)
-                budget?.scalar(rhs, weight)
-                rhs -= weight
-            }
-        }
+        for (index in literals.indices) addWideLiteral(literals[index], weights[index])
         return true
+    }
+
+    private fun addWideLiteral(literal: Int, weight: BigInt) {
+        val negative = !Lit.isPositive(literal)
+        addWide(Lit.variable(literal), weight, subtract = negative)
+        if (negative) {
+            budget?.scalar(rhs, weight)
+            rhs -= weight
+        }
     }
 
     fun loadClause(literals: IntArray): Boolean {
@@ -503,9 +501,7 @@ class PbAccumulator(initialVars: Int = 0) {
         rhs = rhs * mulSelf + other.rhs * mulOther
         for ((variable, coefficient) in other.coefficients) {
             budget?.scalar(coefficient, mulOther)
-            val scaled = coefficient * mulOther
-            budget?.scalar(coefOf(variable), scaled)
-            putWide(variable, coefOf(variable) + scaled)
+            addWide(variable, coefficient * mulOther)
         }
         return true
     }
@@ -515,14 +511,8 @@ class PbAccumulator(initialVars: Int = 0) {
         promoteToWide()
         val degree = positiveDegree()
         if (degree <= BIG_ZERO) return
-        val variable = Lit.variable(guard)
-        budget?.scalar(coefOf(variable), degree)
         // The inactive guard can pay the complete positive degree, independently of the body.
-        if (Lit.isPositive(guard)) {
-            putWide(variable, coefOf(variable) - degree)
-            budget?.scalar(rhs, degree)
-            rhs -= degree
-        } else putWide(variable, coefOf(variable) + degree)
+        addWideLiteral(Lit.negate(guard), degree)
     }
 
     fun saturate() {
