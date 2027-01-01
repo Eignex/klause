@@ -68,7 +68,7 @@ private class NumericalSourcePoint(
             val cols = obj.doubleColumns
             val coeffs = obj.doubleCoeffs
             if (cols != null && coeffs != null) {
-                val sum = MeasuredReal.Sum().add(obj.constant.measured)
+                val sum = MeasuredReal.Sum(obj.constant.measured)
                 for (i in cols.indices) {
                     visit()
                     sum.addProduct(coeffs[i], coordinates[cols[i]])
@@ -167,7 +167,7 @@ private class NumericalSourcePoint(
         sum(terms, constant.measured).total()
 
     private fun sum(terms: List<LinearSourceTerm>, constant: MeasuredReal): MeasuredReal.Sum {
-        val sum = MeasuredReal.Sum().add(constant)
+        val sum = MeasuredReal.Sum(constant)
         for (term in terms) {
             visit()
             sum.addProduct(term.coefficient.measured, coordinates[term.column])

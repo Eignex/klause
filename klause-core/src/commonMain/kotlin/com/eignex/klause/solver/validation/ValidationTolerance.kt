@@ -219,7 +219,7 @@ fun measuredExtremum(values: List<MeasuredReal>, maximum: Boolean): MeasuredReal
 @InternalKlauseApi
 fun measuredDistinct(values: List<MeasuredReal>): Boolean? {
     val ordered = values.sorted()
-    val signs = ordered.zipWithNext { left, right -> MeasuredReal.Sum().add(right).add(-left).settled().sign() }
+    val signs = ordered.zipWithNext { left, right -> MeasuredReal.Sum(right).add(-left).settled().sign() }
     return if (signs.any { it == 0 }) false else if (signs.any { it == null }) null else true
 }
 

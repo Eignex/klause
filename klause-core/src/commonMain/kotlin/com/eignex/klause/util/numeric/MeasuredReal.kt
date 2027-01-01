@@ -76,7 +76,7 @@ class MeasuredReal private constructor(val hi: Double, val lo: Double, val error
 
     fun magnitude(): MeasuredReal = if (hi < 0.0) -this else this
 
-    operator fun plus(other: MeasuredReal): MeasuredReal = Sum().add(this).add(other).total()
+    operator fun plus(other: MeasuredReal): MeasuredReal = Sum(this).add(other).total()
 
     operator fun minus(other: MeasuredReal): MeasuredReal = plus(-other)
 
@@ -147,15 +147,15 @@ class MeasuredReal private constructor(val hi: Double, val lo: Double, val error
     // The measured order, which reads values closer than their error as they come out in binary64.
     override fun compareTo(other: MeasuredReal): Int = (this - other).measuredSign()
 
-    // Accumulates measured terms without an object per term.
+    // The first term needs one normalization and the same error widening as an addition to zero.
     @InternalKlauseApi
-    class Sum {
-        private var hi = 0.0
-        private var lo = 0.0
-        private var error = 0.0
+    class Sum(initial: MeasuredReal = ZERO) {
+        private var hi = 0.0 + initial.hi + initial.lo
+        private var lo = 0.0 + sumTail(initial.hi, initial.lo, hi)
+        private var error = widened(initial.error)
 
         // The added magnitudes, which bound what cancellation can hide.
-        var scale = 0.0
+        var scale = abs(initial.hi)
             private set
 
         fun add(term: MeasuredReal): Sum = add(term.hi, term.lo, term.error)
@@ -267,7 +267,7 @@ class MeasuredReal private constructor(val hi: Double, val lo: Double, val error
         private fun corrected(leading: Double, correction: Double, neglected: Double): MeasuredReal {
             if (correction == 0.0 && neglected == 0.0) return exact(leading)
             val error = widened(abs(correction) * CORRECTION_ROUNDING + 2.0 * neglected + Double.MIN_VALUE)
-            return Sum().add(MeasuredReal(leading, 0.0, 0.0)).add(MeasuredReal(correction, 0.0, error)).total()
+            return Sum(MeasuredReal(leading, 0.0, 0.0)).add(MeasuredReal(correction, 0.0, error)).total()
         }
 
         // Covers the few roundings made while adding the nonnegative parts of an error.

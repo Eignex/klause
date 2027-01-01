@@ -388,7 +388,7 @@ private fun ReducedFloatLeafModel.measuredSourceObjective(
     basePrimal: DoubleArray,
 ): MeasuredReal {
     if (!objectiveOffset.isDecided || basePrimal.size < model.n) return MeasuredReal.UNDECIDED
-    val sum = MeasuredReal.Sum().add(objectiveOffset)
+    val sum = MeasuredReal.Sum(objectiveOffset)
     for (j in 0 until model.n) {
         val cost = model.costD(j)
         val x = basePrimal[j]
@@ -397,22 +397,13 @@ private fun ReducedFloatLeafModel.measuredSourceObjective(
     }
     val exactObjective = relaxation.model.exactState?.model?.objective
     val constant = measuredLong(relaxation.objectiveConstant)
-    return if (exactObjective == null) {
-        sum.add(constant).total()
-    } else {
-        val internal = sum.total()
-        val scale = exactObjective.scale.approximation
-        val external = exactObjective.externalConstant.approximation
-        when {
-            !internal.isDecided || !scale.isFinite() || scale <= 0.0 || !external.isFinite() -> MeasuredReal.UNDECIDED
-            scale == 1.0 -> MeasuredReal.Sum().add(internal).add(MeasuredReal.exact(external)).add(constant).total()
-            else -> MeasuredReal.Sum()
-                .add(internal * MeasuredReal.exact(scale).reciprocal())
-                .add(MeasuredReal.exact(external))
-                .add(constant)
-                .total()
-        }
-    }
+    if (exactObjective == null) return sum.add(constant).total()
+    val internal = sum.total()
+    val scale = exactObjective.scale.approximation
+    val external = exactObjective.externalConstant.approximation
+    if (!internal.isDecided || !scale.isFinite() || scale <= 0.0 || !external.isFinite()) return MeasuredReal.UNDECIDED
+    val scaled = if (scale == 1.0) internal else internal * MeasuredReal.exact(scale).reciprocal()
+    return MeasuredReal.Sum(scaled).add(MeasuredReal.exact(external)).add(constant).total()
 }
 
 private fun MeasuredReal.minMagnitude(): Double = when {

@@ -237,7 +237,7 @@ internal class MeasuredToleranceWitness(
         val values = factor.operands.map { operand ->
             if (cancellation.stoppedAfter()) return null
             val references = operand.references
-            val sum = MeasuredReal.Sum().add(MeasuredReal.of(operand.constant))
+            val sum = MeasuredReal.Sum(MeasuredReal.of(operand.constant))
             operand.coefficients.forEachIndexed { index, coefficient ->
                 sum.addProduct(MeasuredReal.of(coefficient), termValue(references[index]))
             }

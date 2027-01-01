@@ -238,7 +238,7 @@ private class FixedColumnRemoval(private val model: LpModel) : LeafChange {
     override fun inequality(row: Int, terms: Int, sides: LeafSides): LeafSides = sides
 
     fun omittedObjectiveOffset(): MeasuredReal {
-        val sum = MeasuredReal.Sum().add(MeasuredReal.exact(model.objConstantD))
+        val sum = MeasuredReal.Sum(MeasuredReal.exact(model.objConstantD))
         for (j in 0 until model.n) {
             if (!dropped[j]) continue
             val cost = model.costD(j)
