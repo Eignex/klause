@@ -100,73 +100,71 @@ internal class SmtLibPolynomialEvaluator(
         }
     }
 
-    private fun combine(head: String, args: List<PolynomialValue>): PolynomialValue {
-        return when (head) {
-            "+" -> PolynomialValue.Real(sum(args.map { it.real() }, cancellation))
-            "-" -> PolynomialValue.Real(
-                if (args.size == 1) negate(args.single().real(), cancellation)
-                else sum(
-                    listOf(args.first().real()) + args.drop(1).map { negate(it.real(), cancellation) }, cancellation,
-                ),
-            )
-            "*" -> PolynomialValue.Real(product(args.map { it.real() }, cancellation))
-            "/" -> {
-                var value = args.first().real()
-                for (argument in args.drop(1)) {
-                    val divisor = rational(argument.real()) ?: smtUnsupported("nonconstant polynomial divisor")
-                    if (divisor.isZero) smtUnsupported("zero polynomial divisor")
-                    value = product(listOf(value, constant(divisor.reciprocal())), cancellation)
-                }
-                PolynomialValue.Real(value)
+    private fun combine(head: String, args: List<PolynomialValue>): PolynomialValue = when (head) {
+        "+" -> PolynomialValue.Real(sum(args.map { it.real() }, cancellation))
+        "-" -> PolynomialValue.Real(
+            if (args.size == 1) negate(args.single().real(), cancellation)
+            else sum(
+                listOf(args.first().real()) + args.drop(1).map { negate(it.real(), cancellation) }, cancellation,
+            ),
+        )
+        "*" -> PolynomialValue.Real(product(args.map { it.real() }, cancellation))
+        "/" -> {
+            var value = args.first().real()
+            for (argument in args.drop(1)) {
+                val divisor = rational(argument.real()) ?: smtUnsupported("nonconstant polynomial divisor")
+                if (divisor.isZero) smtUnsupported("zero polynomial divisor")
+                value = product(listOf(value, constant(divisor.reciprocal())), cancellation)
             }
-            "^" -> {
-                val base = args[0].real()
-                val value = rational(args[1].real())
-                    ?: smtUnsupported("polynomial power requires a constant exponent")
-                if (!value.isInteger || value.signum() < 0) {
-                    smtUnsupported("polynomial power requires a nonnegative integer exponent")
-                }
-                val directExponent = value.toLongExactOrNull()?.takeIf { it <= Int.MAX_VALUE }?.toInt()
-                val expression = if (directExponent != null) {
-                    if (functions == null) power(base, directExponent, cancellation)
-                    else PolynomialExpression.Power(base, directExponent)
-                } else {
-                    widePower(base, value.num)
-                }
-                PolynomialValue.Real(expression)
-            }
-            "exp", "log", "sin", "cos" -> {
-                val capture = functions ?: smtUnsupported("real functions require source-preserving admission")
-                val function = ExactRealFunction.valueOf(head.uppercase())
-                PolynomialValue.Real(capture.function(function, args.single().real()))
-            }
-            "pi" -> PolynomialValue.Real(
-                (functions ?: smtUnsupported("pi requires source-preserving admission")).pi(),
-            )
-            "to_real" -> args.single()
-            "and" -> PolynomialValue.Boolean(conjunction(args.map { it.boolean() }))
-            "or" -> PolynomialValue.Boolean(disjunction(args.map { it.boolean() }))
-            "not" -> PolynomialValue.Boolean(not(args.single().boolean()))
-            "xor" -> PolynomialValue.Boolean(
-                args.map { it.boolean() }.reduce { left, right -> not(equivalence(left, right)) },
-            )
-            "=>" -> PolynomialValue.Boolean(
-                args.map { it.boolean() }.reduceRight { left, right -> disjunction(listOf(not(left), right)) },
-            )
-            "ite" -> {
-                val condition = args[0].boolean()
-                if (args[1] is PolynomialValue.Boolean) {
-                    PolynomialValue.Boolean(
-                        functions?.conditional(condition, args[1].boolean(), args[2].boolean())
-                            ?: PolynomialRealLowering.conditional(condition, args[1].boolean(), args[2].boolean()),
-                    )
-                } else {
-                    PolynomialValue.Real(lowering.conditional(condition, args[1].real(), args[2].real()))
-                }
-            }
-            "=", "distinct", "<", "<=", ">", ">=" -> PolynomialValue.Boolean(comparison(head, args))
-            else -> smtUnsupported("unsupported polynomial operator '$head'")
+            PolynomialValue.Real(value)
         }
+        "^" -> {
+            val base = args[0].real()
+            val value = rational(args[1].real())
+                ?: smtUnsupported("polynomial power requires a constant exponent")
+            if (!value.isInteger || value.signum() < 0) {
+                smtUnsupported("polynomial power requires a nonnegative integer exponent")
+            }
+            val directExponent = value.toLongExactOrNull()?.takeIf { it <= Int.MAX_VALUE }?.toInt()
+            val expression = if (directExponent != null) {
+                if (functions == null) power(base, directExponent, cancellation)
+                else PolynomialExpression.Power(base, directExponent)
+            } else {
+                widePower(base, value.num)
+            }
+            PolynomialValue.Real(expression)
+        }
+        "exp", "log", "sin", "cos" -> {
+            val capture = functions ?: smtUnsupported("real functions require source-preserving admission")
+            val function = ExactRealFunction.valueOf(head.uppercase())
+            PolynomialValue.Real(capture.function(function, args.single().real()))
+        }
+        "pi" -> PolynomialValue.Real(
+            (functions ?: smtUnsupported("pi requires source-preserving admission")).pi(),
+        )
+        "to_real" -> args.single()
+        "and" -> PolynomialValue.Boolean(conjunction(args.map { it.boolean() }))
+        "or" -> PolynomialValue.Boolean(disjunction(args.map { it.boolean() }))
+        "not" -> PolynomialValue.Boolean(not(args.single().boolean()))
+        "xor" -> PolynomialValue.Boolean(
+            args.map { it.boolean() }.reduce { left, right -> not(equivalence(left, right)) },
+        )
+        "=>" -> PolynomialValue.Boolean(
+            args.map { it.boolean() }.reduceRight { left, right -> disjunction(listOf(not(left), right)) },
+        )
+        "ite" -> {
+            val condition = args[0].boolean()
+            if (args[1] is PolynomialValue.Boolean) {
+                PolynomialValue.Boolean(
+                    functions?.conditional(condition, args[1].boolean(), args[2].boolean())
+                        ?: PolynomialRealLowering.conditional(condition, args[1].boolean(), args[2].boolean()),
+                )
+            } else {
+                PolynomialValue.Real(lowering.conditional(condition, args[1].real(), args[2].real()))
+            }
+        }
+        "=", "distinct", "<", "<=", ">", ">=" -> PolynomialValue.Boolean(comparison(head, args))
+        else -> smtUnsupported("unsupported polynomial operator '$head'")
     }
 
     private fun widePower(base: PolynomialExpression, exponent: BigInt): PolynomialExpression {
