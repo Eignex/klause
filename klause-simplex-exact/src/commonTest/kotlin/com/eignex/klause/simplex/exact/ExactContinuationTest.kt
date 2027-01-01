@@ -477,7 +477,7 @@ class ExactContinuationTest {
             )
             val result = ExactContinuation(input).resume()
             assertNotNull(result.values)
-            return assertNotNull(result.metrics.allocationByPhase[ContinuationPhase.IMPORT])
+            return result.metrics.operations.single { it.phase == ContinuationPhase.IMPORT }.allocation
         }
 
         for (factor in listOf(BigFraction.ONE, BigFraction.MINUS_ONE)) {

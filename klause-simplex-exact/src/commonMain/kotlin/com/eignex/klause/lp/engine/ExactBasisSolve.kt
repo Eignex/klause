@@ -4,6 +4,7 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.simplex.basis.RationalBasisDecline
 import com.eignex.klause.simplex.basis.RationalBasisLimits
 import com.eignex.klause.simplex.basis.RationalBasisStats
+import com.eignex.klause.simplex.exact.ExactPhaseWork
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.work.PollStride
 import com.eignex.util.numbers.BigFraction
@@ -25,11 +26,8 @@ class ExactBasisMeter(val limits: ExactBasisLimits, private val cancellation: Ex
     var reuse = 0
     var solves = 0
     var restarts = 0
-    var maxBits = 0
-    var peakFill = 0
     var verificationChecks = 0
     var orderOffers = 0
-    var orderProposals = 0
     var orderAttempts = 0
     var orderFallbacks = 0
     var orderDecline: ExactBasisOrderDecline? = null
@@ -61,7 +59,6 @@ class ExactBasisMeter(val limits: ExactBasisLimits, private val cancellation: Ex
 
     fun fraction(value: BigFraction): BigFraction {
         val bits = value.maxBitLength()
-        maxBits = maxOf(maxBits, bits)
         if (bits > limits.factor.bits) throw ExactBasisStop(ExactBasisDecline.BITS)
         charge(bytes = 64L + (bits.toLong() + 7L) / 4L)
         return value
@@ -114,16 +111,13 @@ class ExactBasisMeter(val limits: ExactBasisLimits, private val cancellation: Ex
             orderAttempts += stats.proposedAttempts
             orderFallbacks += stats.fallbacks
         }
-        maxBits = maxOf(maxBits, stats.maxBits)
-        peakFill = maxOf(peakFill, stats.peakFill)
     }
 
     fun record(metrics: ReconstructionMetrics) {
         work[phase.ordinal] += metrics.work
         allocation[phase.ordinal] += metrics.allocation
         restarts += metrics.vectorRestarts
-        maxBits = maxOf(maxBits, metrics.maxBits)
-        verificationChecks += metrics.pointChecks + metrics.dualChecks + metrics.rayChecks
+        verificationChecks += metrics.pointChecks + metrics.dualChecks
     }
 
     fun stop(reason: ExactBasisDecline): Nothing = throw ExactBasisStop(reason)
@@ -149,9 +143,9 @@ class ExactBasisMeter(val limits: ExactBasisLimits, private val cancellation: Ex
     }
 
     fun snapshot(decline: ExactBasisDecline?) = ExactBasisMetrics(
-        eligible, factoryCalls, builds, reuse, solves, restarts, verificationChecks, maxBits, peakFill,
-        ExactBasisPhase.entries.map { ExactBasisWork(it, work[it.ordinal], allocation[it.ordinal]) }, decline, phase,
-        orderOffers, orderProposals, orderAttempts, orderFallbacks, orderDecline,
+        eligible, factoryCalls, builds, reuse, solves, restarts, verificationChecks,
+        ExactBasisPhase.entries.map { ExactPhaseWork(it, work[it.ordinal], allocation[it.ordinal]) }, decline, phase,
+        orderOffers, orderAttempts, orderFallbacks, orderDecline,
     )
 }
 

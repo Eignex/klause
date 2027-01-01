@@ -197,7 +197,6 @@ fun reconstructExactVector(
     meter: ReconstructionMeter,
 ): List<BigFraction>? {
     require(denominator.signum() > 0)
-    meter.phase = ReconstructionPhase.VECTOR
     return try {
         reconstructLongVector(values, denominator, meter)
     } catch (_: ReconstructionOverflow) {
