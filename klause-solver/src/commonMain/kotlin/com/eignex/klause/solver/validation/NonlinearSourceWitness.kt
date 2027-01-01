@@ -47,7 +47,7 @@ private class NonlinearSourcePoint(
     private val originals: List<BigFraction>,
     stop: ExecutionControl,
     private val arithmetic: GraphSourceArithmetic,
-) : SourcePointCheck<ExactRealValue>(
+) : SourcePointCheck<ExactRealValue, BigFraction>(
     lifted.linearized, originals.mapTo(ArrayList(originals.size), arithmetic::rational), stop, lifted,
 ) {
     override val zero = arithmetic.rational(BigFraction.ZERO)
@@ -237,7 +237,7 @@ private class NonlinearSourcePoint(
         upper: SemanticRational?,
         magnitude: ExactRealValue,
         floor: ExactRealValue,
-    ): Boolean {
+    ): BigFraction {
         val missed = bandViolation(
             value,
             lower?.let { arithmetic.rational(it.fraction()) },
@@ -247,8 +247,10 @@ private class NonlinearSourcePoint(
             arithmetic::subtract,
         ) { miss, bound -> checkedMiss(miss, slack(bound, magnitude, floor)) } ?: reject()
         violation = maxOf(violation, missed)
-        return missed > absoluteFraction
+        return missed
     }
+
+    override fun exceedsAbsolute(missed: BigFraction): Boolean = missed > absoluteFraction
 
     private fun checkedMiss(value: ExactRealValue, allowance: ExactRealValue): BigFraction? {
         if (arithmetic.compare(value, allowance) > 0) return null
