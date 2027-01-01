@@ -2,7 +2,6 @@ package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.PolynomialStrategyParams
@@ -23,12 +22,9 @@ class AffineOptimizationExecutionTest {
         val request = source.pipelineRequest()
         val objective = LinearObjective(longArrayOf(1), longArrayOf(-1), 7)
 
-        val finite = OpenTheoryPipeline.minimize(request, objective, engine = FiniteEngine.BACKTRACK).result
         val exact = OpenTheoryPipeline.optimize(request, objective, engine = FiniteEngine.BACKTRACK).result
 
-        val finiteOptimum = assertIs<MinimizeResult.Optimal>(finite)
         val exactOptimum = assertIs<QuadraticOptimizationResult.Optimal>(exact)
-        assertEquals(5.0, finiteOptimum.objective)
         assertEquals(BigFraction.ofLong(5), exactOptimum.incumbent.value.rational)
         assertEquals(false, exactOptimum.incumbent.sample.boolValue(0))
         assertEquals(2L, exactOptimum.incumbent.sample.intValue(0))

@@ -6,7 +6,6 @@ import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.presolve.PreparedSource
-import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.plan.IndependentLayout
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.SharedPolynomialModel
@@ -150,12 +149,4 @@ internal data class PolynomialTheoryExecution(
     val resource: PolynomialTheoryResource? = null,
     // Native owner when the exact source's arithmetic work extends beyond polynomial steps.
     val nativeWorkScope: String? = null,
-)
-
-// Finite-objective optimization with exact polynomial witnesses and separately scoped theory work.
-internal data class PolynomialOptimizationExecution(
-    // The strategy's incumbent or proof verdict.
-    val result: MinimizeResult,
-    // Native polynomial counters over every conditioned check.
-    val stats: PolynomialTheoryStats,
 )
