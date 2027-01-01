@@ -266,35 +266,34 @@ class PresolveBudget(
     }
 
     private inner class Metered(private val floor: Long, private val outer: ExecutionControl =
-        ExecutionControl.Never) : ExecutionControl(outer) {
+        ExecutionControl.Never) : ExecutionControl(outer), ArithmeticWorkSource {
         val budget get() = this@PresolveBudget
         override val containingStop get() = outer
-        override fun isCancelled(): Boolean = remaining() <= floor || outer()
+        override fun isCancelled(): Boolean = exhausted || outer()
         override fun nonQuotaCancelled(): Boolean = outer.nonQuotaCancelled()
 
         override fun deadline() = outer.deadline()
 
         override val accounting: WorkMeter get() = nativeMeter
-        private val source: ArithmeticWorkSource = object : ArithmeticWorkSource {
-            override val quotaOwner: Any get() = this@PresolveBudget
-            override val quotaRemaining get() = (remaining() - floor).coerceAtLeast(0L)
-            override val quotaAvailable get() = (quotaRemaining - reserved).coerceAtLeast(0L)
-            override val exhausted get() = remaining() <= floor
-            override fun reserve(maximum: Int): WorkReservation? {
-                require(maximum > 0)
-                val available = quotaAvailable
-                val granted = minOf(maximum.toLong(), available).toInt()
-                if (granted == 0) return null
-                reserved += granted
-                return WorkReservation(granted) { used ->
-                    reserved -= granted
-                    charge(used.toLong())
-                }
+        private val remainingInSlice get() = (remaining() - floor).coerceAtLeast(0L)
+        private val available get() = (remainingInSlice - reserved).coerceAtLeast(0L)
+        override val quotaOwner: Any get() = budget
+        override val quotaRemaining get() = remainingInSlice
+        override val quotaAvailable get() = available
+        override val exhausted get() = remaining() <= floor
+        override fun reserve(maximum: Int): WorkReservation? {
+            require(maximum > 0)
+            val granted = minOf(maximum.toLong(), available).toInt()
+            if (granted == 0) return null
+            reserved += granted
+            return WorkReservation(granted) { used ->
+                reserved -= granted
+                budget.charge(used.toLong())
             }
         }
         override val admission: ArithmeticWorkSource get() {
             val containing = outer.admission
-            return if (containing?.quotaOwner === this@PresolveBudget) source.withQuota(containing) else source
+            return if (containing?.quotaOwner === budget) withQuota(containing) else this
         }
     }
 }
