@@ -9,9 +9,9 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.openBounds
 import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchRunEvent
@@ -81,7 +81,7 @@ class OpenTheorySolverHintTest {
                 ),
             )
 
-            val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA).solve(TheoryParams())
+            val result = OpenTheoryEngine(OpenTheoryRequest(model)).solve(TheoryParams())
 
             val sat = assertIs<OpenTheoryResult.Sat>(result)
             assertEquals(false, sat.assignment.boolValue(0))

@@ -35,7 +35,7 @@ internal fun checkIndependentComponents(
     val refuted = composer.pass(halted = { stop() }) { index, remaining ->
         // The remainder of the source follows as one more part.
         val controls = shared.shortenDeadline(1.0 / (remaining + 1))
-        OpenTheoryPipeline.engineFor(components[index].request, lpTuning).solve(controls).blockTurn()
+        OpenTheoryEngine(components[index].request, lpTuning).solve(controls).blockTurn()
     }
     if (refuted) return refutedOpenExecution(objective, composer.stats())
     val result = if (objective == null && composer.undecided.isEmpty() && !stop()) {

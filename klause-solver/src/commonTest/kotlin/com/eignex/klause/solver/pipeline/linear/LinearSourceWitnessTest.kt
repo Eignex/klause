@@ -13,6 +13,7 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -29,7 +30,7 @@ class LinearSourceWitnessTest {
     fun `an IR witness attestation should not admit a strict source closure endpoint`() {
         val weak = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-        val result = OpenTheoryMinimizer(weak, objective).minimize()
+        val result = OpenTheoryMinimizer(OpenTheoryRequest(weak, objective)).minimize()
         val sample = assertIs<OpenTheoryOptimum.Optimal>(result).assignment.toSample(weak)
         val source = SourceProofContext(
             scope,

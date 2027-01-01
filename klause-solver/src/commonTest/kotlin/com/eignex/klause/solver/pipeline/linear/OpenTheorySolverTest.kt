@@ -30,14 +30,12 @@ import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.open.exactRational
 import com.eignex.klause.solver.open.lift
 import com.eignex.klause.solver.plan.IntVariableOwner
-import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchRunEvent
-import com.eignex.klause.solver.source.sourceRoute
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.real.RationalPolynomial
@@ -69,15 +67,13 @@ class OpenTheorySolverTest {
     fun `the same node allowance should span separate open feasibility rounds`() {
         val model = openAboveProblem()
         val params = TheoryParams(nodeBudget = NodeBudget(1))
-        val engine = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA)
+        val engine = OpenTheoryEngine(OpenTheoryRequest(model))
 
         assertIs<OpenTheoryResult.Sat>(engine.solve(params))
         val second = engine.solve(params)
 
         assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(second).reason)
     }
-
-    private fun sourceRoute(model: Problem): ProblemPipeline = model.sourceRoute()
 
     @Test
     fun `a signed integer path reason should retract before the opposite sibling`() {
@@ -165,7 +161,7 @@ class OpenTheorySolverTest {
                 ),
             )
 
-            val result = OpenTheoryPipeline.engineFor(OpenTheoryRequest(model)).solve(TheoryParams(maxDecisions = 0))
+            val result = OpenTheoryEngine(OpenTheoryRequest(model)).solve(TheoryParams(maxDecisions = 0))
 
             val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
             val difference = assignment.intValue(0).toLong() - assignment.intValue(1).toLong()
@@ -192,7 +188,7 @@ class OpenTheorySolverTest {
     fun `relative integer choices should keep guarded source equalities and disequalities`() {
         val parsed = alternatingOffsets("(= (- x z) 0)")
 
-        val result = OpenTheoryPipeline.engineFor(OpenTheoryRequest(parsed.model)).solve()
+        val result = OpenTheoryEngine(OpenTheoryRequest(parsed.model)).solve()
 
         val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
         val values = LongArray(4) { assignment.intValue(it).toLong() }
@@ -204,7 +200,7 @@ class OpenTheorySolverTest {
     fun `relative integer traversal should refute incompatible source disequalities`() {
         val parsed = alternatingOffsets("(not (= (- x z) 0))")
 
-        val result = OpenTheoryPipeline.engineFor(OpenTheoryRequest(parsed.model)).solve()
+        val result = OpenTheoryEngine(OpenTheoryRequest(parsed.model)).solve()
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -217,7 +213,7 @@ class OpenTheorySolverTest {
             cancellation = budget?.orSpent(ExecutionControl.Never) ?: ExecutionControl { true },
             budget = budget,
         )
-        return OpenTheoryPipeline.engineFor(request).solve()
+        return OpenTheoryEngine(request).solve()
     }
 
     @Test
@@ -273,7 +269,7 @@ class OpenTheorySolverTest {
             ),
         )
 
-        assertIs<OpenTheoryResult.Sat>(OpenTheoryEngine(model, sourceRoute(model)).solve())
+        assertIs<OpenTheoryResult.Sat>(OpenTheoryEngine(OpenTheoryRequest(model)).solve())
     }
 
     @Test
@@ -281,7 +277,7 @@ class OpenTheorySolverTest {
         val model = openAboveProblem()
         val params = TheoryParams(maxDecisions = 1)
         val state = OpenTheorySolveState(params)
-        val engine = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA)
+        val engine = OpenTheoryEngine(OpenTheoryRequest(model))
 
         assertIs<OpenTheoryResult.Sat>(engine.solve(params, state))
         val second = assertIs<OpenTheoryResult.Unknown>(engine.solve(params, state))
@@ -305,7 +301,7 @@ class OpenTheorySolverTest {
             ),
         )
 
-        val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA).solve()
+        val result = OpenTheoryEngine(OpenTheoryRequest(model)).solve()
 
         val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
         val x = exactRational(assignment.intValue(0))
@@ -325,7 +321,7 @@ class OpenTheorySolverTest {
             realUpper = doubleArrayOf(3.0),
         )
 
-        val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LRA).solve()
+        val result = OpenTheoryEngine(OpenTheoryRequest(model)).solve()
 
         val sat = assertIs<OpenTheoryResult.Sat>(result)
         val y = exactRational(sat.assignment.realValue(0))
@@ -366,7 +362,7 @@ class OpenTheorySolverTest {
     fun `the composed open route should refute a model its declared holes make infeasible`() {
         val model = pigeonholeOverDeclaredHoles()
 
-        val result = OpenTheoryEngine(model, model.sourceRoute()).solve()
+        val result = OpenTheoryEngine(OpenTheoryRequest(model)).solve()
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -381,7 +377,7 @@ class OpenTheorySolverTest {
                 (check-sat)
             """.trimIndent(),
         )
-        val engine = OpenTheoryEngine(parsed.model, parsed.model.componentPlan().theoryPipeline)
+        val engine = OpenTheoryEngine(OpenTheoryRequest(parsed.model))
         val witness = assertIs<OpenTheoryResult.Sat>(engine.solve()).assignment
 
         assertIs<OpenTheoryResult.Unknown>(engine.solve(TheoryParams(cancellation = ExecutionControl { true })))
