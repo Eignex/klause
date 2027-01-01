@@ -914,7 +914,7 @@ private class RationalContinuationLane(
     // Stage only the entries touched by the pivot. No row changes until every update has been admitted.
     private fun pivot(row: Int, enter: Int, seat: ContinuationStatus, budget: ContinuationBudget) {
         budget.step(input.m.toLong(), input.m.toLong() * 8L)
-        val updates = arrayOfNulls<List<BigFraction>>(input.m)
+        val updates = arrayOfNulls<Array<BigFraction>>(input.m)
         val sourcePivot = table[row]
         val pivotCoeff = sourcePivot[enter]
         val unitPivot = pivotCoeff == BigFraction.ONE
@@ -986,11 +986,11 @@ private class RationalContinuationLane(
         pivotNonZeroCount: Int,
         factor: BigFraction,
         budget: ContinuationBudget,
-    ): List<BigFraction> {
+    ): Array<BigFraction> {
         budget.step(width.toLong(), pivotNonZeroCount * 8L)
         val unitFactor = factor == BigFraction.ONE
         val negUnitFactor = factor == BigFraction.MINUS_ONE
-        return List(pivotNonZeroCount) { k ->
+        return Array(pivotNonZeroCount) { k ->
             val j = pivotNonZeros[k]
             val pivotEntry = pivotRow[j]
             val delta = when {
