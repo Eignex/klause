@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.ir.nonlinear.NonlinearOperator
@@ -15,7 +16,8 @@ import kotlin.math.nextDown
 import kotlin.math.nextUp
 
 // A value enclosed in an outward binary64 box, with an optional exact rational companion and IEEE signed-zero state.
-internal data class EnclosedValue(
+@InternalKlauseApi
+data class EnclosedValue(
     val box: RealBox,
     val exact: BigFraction? = null,
     val negativeZero: Boolean? = false,
@@ -33,18 +35,26 @@ internal data class EnclosedValue(
         else -> null
     }
 
+    @InternalKlauseApi
     companion object {
         val ZERO = EnclosedValue(RealBox.ZERO, BigFraction.ZERO, false)
     }
 }
 
-internal sealed interface EnclosedEvalResult {
+@InternalKlauseApi
+sealed interface EnclosedEvalResult {
+    @InternalKlauseApi
     data class Value(val value: EnclosedValue) : EnclosedEvalResult
+
+    @InternalKlauseApi
     data object Indeterminate : EnclosedEvalResult
+
+    @InternalKlauseApi
     data object Undefined : EnclosedEvalResult
 }
 
-internal enum class KleeneTruth { TRUE, FALSE, INDETERMINATE, UNDEFINED }
+@InternalKlauseApi
+enum class KleeneTruth { TRUE, FALSE, INDETERMINATE, UNDEFINED }
 
 internal fun kleeneOr(a: KleeneTruth, b: KleeneTruth): KleeneTruth = when {
     a == KleeneTruth.UNDEFINED || b == KleeneTruth.UNDEFINED -> KleeneTruth.UNDEFINED
@@ -60,7 +70,8 @@ internal fun kleeneAnd(a: KleeneTruth, b: KleeneTruth): KleeneTruth = when {
     else -> KleeneTruth.TRUE
 }
 
-internal fun kleeneNot(a: KleeneTruth): KleeneTruth = when (a) {
+@InternalKlauseApi
+fun kleeneNot(a: KleeneTruth): KleeneTruth = when (a) {
     KleeneTruth.TRUE -> KleeneTruth.FALSE
     KleeneTruth.FALSE -> KleeneTruth.TRUE
     else -> a
@@ -76,11 +87,13 @@ internal fun rationalBoxEnclosure(value: BigFraction): RealBox {
     }
 }
 
-internal fun BigFraction.boundedExact(): BigFraction? = takeIf { maxBitLength() <= ENCLOSED_EXACT_MAX_BITS }
+@InternalKlauseApi
+fun BigFraction.boundedExact(): BigFraction? = takeIf { maxBitLength() <= ENCLOSED_EXACT_MAX_BITS }
 
 // Evaluates algebraic, piecewise, power, and transcendental expressions over outward boxes paired with exact rationals.
+@InternalKlauseApi
 @Suppress("TooManyFunctions")
-internal class EnclosedArithmetic(
+class EnclosedArithmetic(
     val exactLiterals: Boolean,
     val checkpoint: (Long) -> Unit,
 ) {
@@ -334,14 +347,16 @@ internal class EnclosedArithmetic(
     }
 }
 
-internal fun truthOfEnclosed(v: EnclosedValue): KleeneTruth = when {
+@InternalKlauseApi
+fun truthOfEnclosed(v: EnclosedValue): KleeneTruth = when {
     v.exact != null -> if (v.exact.isZero) KleeneTruth.FALSE else KleeneTruth.TRUE
     v.box.lower > 0.0 || v.box.upper < 0.0 -> KleeneTruth.TRUE
     v.box.isPoint && v.box.lower == 0.0 -> KleeneTruth.FALSE
     else -> KleeneTruth.INDETERMINATE
 }
 
-internal fun compareEnclosedLe(a: EnclosedValue, b: EnclosedValue, tol: Double = 0.0): KleeneTruth {
+@InternalKlauseApi
+fun compareEnclosedLe(a: EnclosedValue, b: EnclosedValue, tol: Double = 0.0): KleeneTruth {
     if (a.exact != null && b.exact != null) {
         val tf = BigFraction.ofDouble(tol) ?: BigFraction.ZERO
         return if (a.exact <= b.exact + tf) KleeneTruth.TRUE else KleeneTruth.FALSE
@@ -353,17 +368,20 @@ internal fun compareEnclosedLe(a: EnclosedValue, b: EnclosedValue, tol: Double =
     }
 }
 
-internal fun compareEnclosedEq(a: EnclosedValue, b: EnclosedValue): KleeneTruth = when {
+@InternalKlauseApi
+fun compareEnclosedEq(a: EnclosedValue, b: EnclosedValue): KleeneTruth = when {
     a.exact != null && b.exact != null -> if (a.exact == b.exact) KleeneTruth.TRUE else KleeneTruth.FALSE
     a.box.isPoint && b.box.isPoint && a.box.lower == b.box.lower -> KleeneTruth.TRUE
     a.box.upper < b.box.lower || a.box.lower > b.box.upper -> KleeneTruth.FALSE
     else -> KleeneTruth.INDETERMINATE
 }
 
-internal fun compareEnclosedNe(a: EnclosedValue, b: EnclosedValue): KleeneTruth = kleeneNot(compareEnclosedEq(a, b))
+@InternalKlauseApi
+fun compareEnclosedNe(a: EnclosedValue, b: EnclosedValue): KleeneTruth = kleeneNot(compareEnclosedEq(a, b))
 
 // Kleene complementarity check over a bounded coordinate and enclosed body activity.
-internal fun checkKleeneComplementarity(
+@InternalKlauseApi
+fun checkKleeneComplementarity(
     point: BigFraction,
     lower: BigFraction?,
     upper: BigFraction?,
@@ -380,8 +398,9 @@ internal fun checkKleeneComplementarity(
     return kleeneOr(atEnd, kleeneAnd(actNonneg, actNonpos))
 }
 
+@InternalKlauseApi
 @Suppress("CyclomaticComplexMethod", "ReturnCount")
-internal fun checkEnclosedAllDifferent(vals: MutableList<EnclosedValue>, checkpoint: (Long) -> Unit): KleeneTruth {
+fun checkEnclosedAllDifferent(vals: MutableList<EnclosedValue>, checkpoint: (Long) -> Unit): KleeneTruth {
     if (vals.size < 2) return KleeneTruth.TRUE
     val exactSeen = HashSet<BigFraction>(vals.size)
     var allExact = true

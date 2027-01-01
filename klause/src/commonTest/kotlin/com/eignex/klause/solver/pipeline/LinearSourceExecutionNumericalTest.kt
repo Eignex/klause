@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.formats.mps.Mps
-import com.eignex.klause.formats.mps.mpsMagnitudes
+import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.LinearSourceExtension
@@ -143,7 +143,7 @@ class LinearSourceExecutionNumericalTest {
             """.trimIndent(),
             SemanticOverrides(
                 feasibilityTolerance = tolerance,
-                magnitudes = mpsMagnitudes.copy(smallCoefficient = SemanticRational.ZERO),
+                magnitudes = requireNotNull(mpsSemantics.magnitudes).copy(smallCoefficient = SemanticRational.ZERO),
             ),
         ).toLinearSourceProblem())
         return prepareSource(source).prepareNumerically()

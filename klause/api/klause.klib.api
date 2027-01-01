@@ -727,53 +727,6 @@ sealed interface com.eignex.klause.formats.flatzinc/SolveDirective { // com.eign
     }
 }
 
-sealed interface com.eignex.klause.formats.nl/AmplNlWitnessCheck { // com.eignex.klause.formats.nl/AmplNlWitnessCheck|null[0]
-    final class Accepted : com.eignex.klause.formats.nl/AmplNlWitnessCheck { // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted|null[0]
-        constructor <init>(kotlin/Double?, kotlin/Double) // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.<init>|<init>(kotlin.Double?;kotlin.Double){}[0]
-
-        final val maxViolation // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.maxViolation|{}maxViolation[0]
-            final fun <get-maxViolation>(): kotlin/Double // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.maxViolation.<get-maxViolation>|<get-maxViolation>(){}[0]
-        final val objective // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.objective|{}objective[0]
-            final fun <get-objective>(): kotlin/Double? // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.objective.<get-objective>|<get-objective>(){}[0]
-
-        final fun component1(): kotlin/Double? // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.component1|component1(){}[0]
-        final fun component2(): kotlin/Double // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.component2|component2(){}[0]
-        final fun copy(kotlin/Double? = ..., kotlin/Double = ...): com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.copy|copy(kotlin.Double?;kotlin.Double){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Accepted.toString|toString(){}[0]
-    }
-
-    final class Rejected : com.eignex.klause.formats.nl/AmplNlWitnessCheck { // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected|null[0]
-        constructor <init>(kotlin/String, kotlin/Double) // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.<init>|<init>(kotlin.String;kotlin.Double){}[0]
-
-        final val maxViolation // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.maxViolation|{}maxViolation[0]
-            final fun <get-maxViolation>(): kotlin/Double // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.maxViolation.<get-maxViolation>|<get-maxViolation>(){}[0]
-        final val reason // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.reason|{}reason[0]
-            final fun <get-reason>(): kotlin/String // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.reason.<get-reason>|<get-reason>(){}[0]
-
-        final fun component1(): kotlin/String // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.component1|component1(){}[0]
-        final fun component2(): kotlin/Double // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.component2|component2(){}[0]
-        final fun copy(kotlin/String = ..., kotlin/Double = ...): com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.copy|copy(kotlin.String;kotlin.Double){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Rejected.toString|toString(){}[0]
-    }
-
-    final class Unsupported : com.eignex.klause.formats.nl/AmplNlWitnessCheck { // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Unsupported|null[0]
-        constructor <init>(kotlin/String) // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Unsupported.<init>|<init>(kotlin.String){}[0]
-
-        final val reason // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Unsupported.reason|{}reason[0]
-            final fun <get-reason>(): kotlin/String // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Unsupported.reason.<get-reason>|<get-reason>(){}[0]
-
-        final fun component1(): kotlin/String // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Unsupported.component1|component1(){}[0]
-        final fun copy(kotlin/String = ...): com.eignex.klause.formats.nl/AmplNlWitnessCheck.Unsupported // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Unsupported.copy|copy(kotlin.String){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Unsupported.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Unsupported.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.formats.nl/AmplNlWitnessCheck.Unsupported.toString|toString(){}[0]
-    }
-}
-
 sealed interface com.eignex.klause.formats.smtlib/SExpr { // com.eignex.klause.formats.smtlib/SExpr|null[0]
     final class Atom : com.eignex.klause.formats.smtlib/SExpr { // com.eignex.klause.formats.smtlib/SExpr.Atom|null[0]
         constructor <init>(kotlin/String) // com.eignex.klause.formats.smtlib/SExpr.Atom.<init>|<init>(kotlin.String){}[0]
@@ -1504,218 +1457,8 @@ final class com.eignex.klause.formats.flatzinc/UnsupportedFlatZincException : co
     constructor <init>(kotlin/String, kotlin/Int, kotlin/Int) // com.eignex.klause.formats.flatzinc/UnsupportedFlatZincException.<init>|<init>(kotlin.String;kotlin.Int;kotlin.Int){}[0]
 }
 
-final class com.eignex.klause.formats.lp/LpFormatException : com.eignex.klause.formats/FormatException { // com.eignex.klause.formats.lp/LpFormatException|null[0]
-    constructor <init>(kotlin/String) // com.eignex.klause.formats.lp/LpFormatException.<init>|<init>(kotlin.String){}[0]
-}
-
-final class com.eignex.klause.formats.lp/LpModel : com.eignex.klause.solver.source/DeferredSource { // com.eignex.klause.formats.lp/LpModel|null[0]
-    final val embeddedObjectiveSense // com.eignex.klause.formats.lp/LpModel.embeddedObjectiveSense|{}embeddedObjectiveSense[0]
-        final fun <get-embeddedObjectiveSense>(): com.eignex.klause.ir/ObjectiveSense? // com.eignex.klause.formats.lp/LpModel.embeddedObjectiveSense.<get-embeddedObjectiveSense>|<get-embeddedObjectiveSense>(){}[0]
-    final val hasFunctionConstraints // com.eignex.klause.formats.lp/LpModel.hasFunctionConstraints|{}hasFunctionConstraints[0]
-        final fun <get-hasFunctionConstraints>(): kotlin/Boolean // com.eignex.klause.formats.lp/LpModel.hasFunctionConstraints.<get-hasFunctionConstraints>|<get-hasFunctionConstraints>(){}[0]
-    final val isQuadratic // com.eignex.klause.formats.lp/LpModel.isQuadratic|{}isQuadratic[0]
-        final fun <get-isQuadratic>(): kotlin/Boolean // com.eignex.klause.formats.lp/LpModel.isQuadratic.<get-isQuadratic>|<get-isQuadratic>(){}[0]
-    final val rowNames // com.eignex.klause.formats.lp/LpModel.rowNames|{}rowNames[0]
-        final fun <get-rowNames>(): kotlin.collections/List<kotlin/String> // com.eignex.klause.formats.lp/LpModel.rowNames.<get-rowNames>|<get-rowNames>(){}[0]
-    final val semantics // com.eignex.klause.formats.lp/LpModel.semantics|{}semantics[0]
-        final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.formats.lp/LpModel.semantics.<get-semantics>|<get-semantics>(){}[0]
-
-    final fun prepare(com.eignex.klause.ir/ProblemSettings, com.eignex.klause.util/ExecutionControl, com.eignex.klause.util/ExecutionControl): com.eignex.klause.solver.source/DeferredSourceOutcome // com.eignex.klause.formats.lp/LpModel.prepare|prepare(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl){}[0]
-}
-
 final class com.eignex.klause.formats.minizinc/OznParseException : com.eignex.klause.formats/FormatException { // com.eignex.klause.formats.minizinc/OznParseException|null[0]
     constructor <init>(kotlin/String) // com.eignex.klause.formats.minizinc/OznParseException.<init>|<init>(kotlin.String){}[0]
-}
-
-final class com.eignex.klause.formats.mps/MpsColumn { // com.eignex.klause.formats.mps/MpsColumn|null[0]
-    constructor <init>(kotlin/String, kotlin/Boolean, kotlin/Int, kotlin/Boolean = ...) // com.eignex.klause.formats.mps/MpsColumn.<init>|<init>(kotlin.String;kotlin.Boolean;kotlin.Int;kotlin.Boolean){}[0]
-
-    final val bool // com.eignex.klause.formats.mps/MpsColumn.bool|{}bool[0]
-        final fun <get-bool>(): kotlin/Boolean // com.eignex.klause.formats.mps/MpsColumn.bool.<get-bool>|<get-bool>(){}[0]
-    final val id // com.eignex.klause.formats.mps/MpsColumn.id|{}id[0]
-        final fun <get-id>(): kotlin/Int // com.eignex.klause.formats.mps/MpsColumn.id.<get-id>|<get-id>(){}[0]
-    final val name // com.eignex.klause.formats.mps/MpsColumn.name|{}name[0]
-        final fun <get-name>(): kotlin/String // com.eignex.klause.formats.mps/MpsColumn.name.<get-name>|<get-name>(){}[0]
-    final val real // com.eignex.klause.formats.mps/MpsColumn.real|{}real[0]
-        final fun <get-real>(): kotlin/Boolean // com.eignex.klause.formats.mps/MpsColumn.real.<get-real>|<get-real>(){}[0]
-
-    final fun component1(): kotlin/String // com.eignex.klause.formats.mps/MpsColumn.component1|component1(){}[0]
-    final fun component2(): kotlin/Boolean // com.eignex.klause.formats.mps/MpsColumn.component2|component2(){}[0]
-    final fun component3(): kotlin/Int // com.eignex.klause.formats.mps/MpsColumn.component3|component3(){}[0]
-    final fun component4(): kotlin/Boolean // com.eignex.klause.formats.mps/MpsColumn.component4|component4(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ...): com.eignex.klause.formats.mps/MpsColumn // com.eignex.klause.formats.mps/MpsColumn.copy|copy(kotlin.String;kotlin.Boolean;kotlin.Int;kotlin.Boolean){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.mps/MpsColumn.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.formats.mps/MpsColumn.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.formats.mps/MpsColumn.toString|toString(){}[0]
-}
-
-final class com.eignex.klause.formats.mps/MpsCompiled : com.eignex.klause.ir/SourceSemanticsOwner { // com.eignex.klause.formats.mps/MpsCompiled|null[0]
-    constructor <init>(com.eignex.klause.ir/Problem, com.eignex.klause.ir/LinearObjectiveSpec?, kotlin/Boolean, kotlin.collections/List<com.eignex.klause.formats.mps/MpsColumn>, kotlin/Long, kotlin/Int) // com.eignex.klause.formats.mps/MpsCompiled.<init>|<init>(com.eignex.klause.ir.Problem;com.eignex.klause.ir.LinearObjectiveSpec?;kotlin.Boolean;kotlin.collections.List<com.eignex.klause.formats.mps.MpsColumn>;kotlin.Long;kotlin.Int){}[0]
-
-    final val columns // com.eignex.klause.formats.mps/MpsCompiled.columns|{}columns[0]
-        final fun <get-columns>(): kotlin.collections/List<com.eignex.klause.formats.mps/MpsColumn> // com.eignex.klause.formats.mps/MpsCompiled.columns.<get-columns>|<get-columns>(){}[0]
-    final val floatColumns // com.eignex.klause.formats.mps/MpsCompiled.floatColumns|{}floatColumns[0]
-        final fun <get-floatColumns>(): kotlin/Int // com.eignex.klause.formats.mps/MpsCompiled.floatColumns.<get-floatColumns>|<get-floatColumns>(){}[0]
-    final val maximize // com.eignex.klause.formats.mps/MpsCompiled.maximize|{}maximize[0]
-        final fun <get-maximize>(): kotlin/Boolean // com.eignex.klause.formats.mps/MpsCompiled.maximize.<get-maximize>|<get-maximize>(){}[0]
-    final val model // com.eignex.klause.formats.mps/MpsCompiled.model|{}model[0]
-        final fun <get-model>(): com.eignex.klause.ir/Problem // com.eignex.klause.formats.mps/MpsCompiled.model.<get-model>|<get-model>(){}[0]
-    final val objective // com.eignex.klause.formats.mps/MpsCompiled.objective|{}objective[0]
-        final fun <get-objective>(): com.eignex.klause.ir/LinearObjectiveSpec? // com.eignex.klause.formats.mps/MpsCompiled.objective.<get-objective>|<get-objective>(){}[0]
-    final val objectiveScale // com.eignex.klause.formats.mps/MpsCompiled.objectiveScale|{}objectiveScale[0]
-        final fun <get-objectiveScale>(): kotlin/Long // com.eignex.klause.formats.mps/MpsCompiled.objectiveScale.<get-objectiveScale>|<get-objectiveScale>(){}[0]
-    final val semantics // com.eignex.klause.formats.mps/MpsCompiled.semantics|{}semantics[0]
-        final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.formats.mps/MpsCompiled.semantics.<get-semantics>|<get-semantics>(){}[0]
-    final val sourceDifference // com.eignex.klause.formats.mps/MpsCompiled.sourceDifference|{}sourceDifference[0]
-        final fun <get-sourceDifference>(): kotlin/String? // com.eignex.klause.formats.mps/MpsCompiled.sourceDifference.<get-sourceDifference>|<get-sourceDifference>(){}[0]
-    final val sourceExact // com.eignex.klause.formats.mps/MpsCompiled.sourceExact|{}sourceExact[0]
-        final fun <get-sourceExact>(): kotlin/Boolean // com.eignex.klause.formats.mps/MpsCompiled.sourceExact.<get-sourceExact>|<get-sourceExact>(){}[0]
-}
-
-final class com.eignex.klause.formats.mps/MpsConstraint { // com.eignex.klause.formats.mps/MpsConstraint|null[0]
-    constructor <init>(kotlin/String, kotlin/IntArray, kotlin/DoubleArray, kotlin/Double?, kotlin/Double?, com.eignex.klause.formats.mps/MpsIndicator? = ...) // com.eignex.klause.formats.mps/MpsConstraint.<init>|<init>(kotlin.String;kotlin.IntArray;kotlin.DoubleArray;kotlin.Double?;kotlin.Double?;com.eignex.klause.formats.mps.MpsIndicator?){}[0]
-
-    final val coeffs // com.eignex.klause.formats.mps/MpsConstraint.coeffs|{}coeffs[0]
-        final fun <get-coeffs>(): kotlin/DoubleArray // com.eignex.klause.formats.mps/MpsConstraint.coeffs.<get-coeffs>|<get-coeffs>(){}[0]
-    final val indicator // com.eignex.klause.formats.mps/MpsConstraint.indicator|{}indicator[0]
-        final fun <get-indicator>(): com.eignex.klause.formats.mps/MpsIndicator? // com.eignex.klause.formats.mps/MpsConstraint.indicator.<get-indicator>|<get-indicator>(){}[0]
-    final val indices // com.eignex.klause.formats.mps/MpsConstraint.indices|{}indices[0]
-        final fun <get-indices>(): kotlin/IntArray // com.eignex.klause.formats.mps/MpsConstraint.indices.<get-indices>|<get-indices>(){}[0]
-    final val lower // com.eignex.klause.formats.mps/MpsConstraint.lower|{}lower[0]
-        final fun <get-lower>(): kotlin/Double? // com.eignex.klause.formats.mps/MpsConstraint.lower.<get-lower>|<get-lower>(){}[0]
-    final val name // com.eignex.klause.formats.mps/MpsConstraint.name|{}name[0]
-        final fun <get-name>(): kotlin/String // com.eignex.klause.formats.mps/MpsConstraint.name.<get-name>|<get-name>(){}[0]
-    final val upper // com.eignex.klause.formats.mps/MpsConstraint.upper|{}upper[0]
-        final fun <get-upper>(): kotlin/Double? // com.eignex.klause.formats.mps/MpsConstraint.upper.<get-upper>|<get-upper>(){}[0]
-
-    final fun component1(): kotlin/String // com.eignex.klause.formats.mps/MpsConstraint.component1|component1(){}[0]
-    final fun component2(): kotlin/IntArray // com.eignex.klause.formats.mps/MpsConstraint.component2|component2(){}[0]
-    final fun component3(): kotlin/DoubleArray // com.eignex.klause.formats.mps/MpsConstraint.component3|component3(){}[0]
-    final fun component4(): kotlin/Double? // com.eignex.klause.formats.mps/MpsConstraint.component4|component4(){}[0]
-    final fun component5(): kotlin/Double? // com.eignex.klause.formats.mps/MpsConstraint.component5|component5(){}[0]
-    final fun component6(): com.eignex.klause.formats.mps/MpsIndicator? // com.eignex.klause.formats.mps/MpsConstraint.component6|component6(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/IntArray = ..., kotlin/DoubleArray = ..., kotlin/Double? = ..., kotlin/Double? = ..., com.eignex.klause.formats.mps/MpsIndicator? = ...): com.eignex.klause.formats.mps/MpsConstraint // com.eignex.klause.formats.mps/MpsConstraint.copy|copy(kotlin.String;kotlin.IntArray;kotlin.DoubleArray;kotlin.Double?;kotlin.Double?;com.eignex.klause.formats.mps.MpsIndicator?){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.mps/MpsConstraint.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.formats.mps/MpsConstraint.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.formats.mps/MpsConstraint.toString|toString(){}[0]
-}
-
-final class com.eignex.klause.formats.mps/MpsFormatException : com.eignex.klause.formats/FormatException { // com.eignex.klause.formats.mps/MpsFormatException|null[0]
-    constructor <init>(kotlin/String) // com.eignex.klause.formats.mps/MpsFormatException.<init>|<init>(kotlin.String){}[0]
-}
-
-final class com.eignex.klause.formats.mps/MpsIndicator { // com.eignex.klause.formats.mps/MpsIndicator|null[0]
-    constructor <init>(kotlin/Int, kotlin/Boolean) // com.eignex.klause.formats.mps/MpsIndicator.<init>|<init>(kotlin.Int;kotlin.Boolean){}[0]
-
-    final val column // com.eignex.klause.formats.mps/MpsIndicator.column|{}column[0]
-        final fun <get-column>(): kotlin/Int // com.eignex.klause.formats.mps/MpsIndicator.column.<get-column>|<get-column>(){}[0]
-    final val whenOne // com.eignex.klause.formats.mps/MpsIndicator.whenOne|{}whenOne[0]
-        final fun <get-whenOne>(): kotlin/Boolean // com.eignex.klause.formats.mps/MpsIndicator.whenOne.<get-whenOne>|<get-whenOne>(){}[0]
-
-    final fun component1(): kotlin/Int // com.eignex.klause.formats.mps/MpsIndicator.component1|component1(){}[0]
-    final fun component2(): kotlin/Boolean // com.eignex.klause.formats.mps/MpsIndicator.component2|component2(){}[0]
-    final fun copy(kotlin/Int = ..., kotlin/Boolean = ...): com.eignex.klause.formats.mps/MpsIndicator // com.eignex.klause.formats.mps/MpsIndicator.copy|copy(kotlin.Int;kotlin.Boolean){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.mps/MpsIndicator.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.formats.mps/MpsIndicator.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.formats.mps/MpsIndicator.toString|toString(){}[0]
-}
-
-final class com.eignex.klause.formats.mps/MpsLoweringException : kotlin/IllegalArgumentException { // com.eignex.klause.formats.mps/MpsLoweringException|null[0]
-    constructor <init>(kotlin/String) // com.eignex.klause.formats.mps/MpsLoweringException.<init>|<init>(kotlin.String){}[0]
-}
-
-final class com.eignex.klause.formats.mps/MpsModel : com.eignex.klause.solver.source/DeferredSource { // com.eignex.klause.formats.mps/MpsModel|null[0]
-    constructor <init>(kotlin/String, com.eignex.klause.ir/ObjectiveSense, com.eignex.klause.formats.mps/MpsObjective, kotlin.collections/List<com.eignex.klause.formats.mps/MpsVar>, kotlin.collections/List<com.eignex.klause.formats.mps/MpsConstraint>, com.eignex.klause.ir/SourceSemantics = ...) // com.eignex.klause.formats.mps/MpsModel.<init>|<init>(kotlin.String;com.eignex.klause.ir.ObjectiveSense;com.eignex.klause.formats.mps.MpsObjective;kotlin.collections.List<com.eignex.klause.formats.mps.MpsVar>;kotlin.collections.List<com.eignex.klause.formats.mps.MpsConstraint>;com.eignex.klause.ir.SourceSemantics){}[0]
-
-    final val constraints // com.eignex.klause.formats.mps/MpsModel.constraints|{}constraints[0]
-        final fun <get-constraints>(): kotlin.collections/List<com.eignex.klause.formats.mps/MpsConstraint> // com.eignex.klause.formats.mps/MpsModel.constraints.<get-constraints>|<get-constraints>(){}[0]
-    final val declaredSemantics // com.eignex.klause.formats.mps/MpsModel.declaredSemantics|{}declaredSemantics[0]
-        final fun <get-declaredSemantics>(): com.eignex.klause.ir/SourceSemantics // com.eignex.klause.formats.mps/MpsModel.declaredSemantics.<get-declaredSemantics>|<get-declaredSemantics>(){}[0]
-    final val embeddedObjectiveSense // com.eignex.klause.formats.mps/MpsModel.embeddedObjectiveSense|{}embeddedObjectiveSense[0]
-        final fun <get-embeddedObjectiveSense>(): com.eignex.klause.ir/ObjectiveSense? // com.eignex.klause.formats.mps/MpsModel.embeddedObjectiveSense.<get-embeddedObjectiveSense>|<get-embeddedObjectiveSense>(){}[0]
-    final val hasFunctionConstraints // com.eignex.klause.formats.mps/MpsModel.hasFunctionConstraints|{}hasFunctionConstraints[0]
-        final fun <get-hasFunctionConstraints>(): kotlin/Boolean // com.eignex.klause.formats.mps/MpsModel.hasFunctionConstraints.<get-hasFunctionConstraints>|<get-hasFunctionConstraints>(){}[0]
-    final val isQuadratic // com.eignex.klause.formats.mps/MpsModel.isQuadratic|{}isQuadratic[0]
-        final fun <get-isQuadratic>(): kotlin/Boolean // com.eignex.klause.formats.mps/MpsModel.isQuadratic.<get-isQuadratic>|<get-isQuadratic>(){}[0]
-    final val name // com.eignex.klause.formats.mps/MpsModel.name|{}name[0]
-        final fun <get-name>(): kotlin/String // com.eignex.klause.formats.mps/MpsModel.name.<get-name>|<get-name>(){}[0]
-    final val objective // com.eignex.klause.formats.mps/MpsModel.objective|{}objective[0]
-        final fun <get-objective>(): com.eignex.klause.formats.mps/MpsObjective // com.eignex.klause.formats.mps/MpsModel.objective.<get-objective>|<get-objective>(){}[0]
-    final val rowNames // com.eignex.klause.formats.mps/MpsModel.rowNames|{}rowNames[0]
-        final fun <get-rowNames>(): kotlin.collections/List<kotlin/String> // com.eignex.klause.formats.mps/MpsModel.rowNames.<get-rowNames>|<get-rowNames>(){}[0]
-    final val semantics // com.eignex.klause.formats.mps/MpsModel.semantics|{}semantics[0]
-        final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.formats.mps/MpsModel.semantics.<get-semantics>|<get-semantics>(){}[0]
-    final val sense // com.eignex.klause.formats.mps/MpsModel.sense|{}sense[0]
-        final fun <get-sense>(): com.eignex.klause.ir/ObjectiveSense // com.eignex.klause.formats.mps/MpsModel.sense.<get-sense>|<get-sense>(){}[0]
-    final val variables // com.eignex.klause.formats.mps/MpsModel.variables|{}variables[0]
-        final fun <get-variables>(): kotlin.collections/List<com.eignex.klause.formats.mps/MpsVar> // com.eignex.klause.formats.mps/MpsModel.variables.<get-variables>|<get-variables>(){}[0]
-
-    final fun copy(kotlin/String = ..., com.eignex.klause.ir/ObjectiveSense = ..., com.eignex.klause.formats.mps/MpsObjective = ..., kotlin.collections/List<com.eignex.klause.formats.mps/MpsVar> = ..., kotlin.collections/List<com.eignex.klause.formats.mps/MpsConstraint> = ..., com.eignex.klause.ir/SourceSemantics = ...): com.eignex.klause.formats.mps/MpsModel // com.eignex.klause.formats.mps/MpsModel.copy|copy(kotlin.String;com.eignex.klause.ir.ObjectiveSense;com.eignex.klause.formats.mps.MpsObjective;kotlin.collections.List<com.eignex.klause.formats.mps.MpsVar>;kotlin.collections.List<com.eignex.klause.formats.mps.MpsConstraint>;com.eignex.klause.ir.SourceSemantics){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.mps/MpsModel.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.formats.mps/MpsModel.hashCode|hashCode(){}[0]
-    final fun prepare(com.eignex.klause.ir/ProblemSettings, com.eignex.klause.util/ExecutionControl, com.eignex.klause.util/ExecutionControl): com.eignex.klause.solver.source/DeferredSourceOutcome // com.eignex.klause.formats.mps/MpsModel.prepare|prepare(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.formats.mps/MpsModel.toString|toString(){}[0]
-}
-
-final class com.eignex.klause.formats.mps/MpsObjective { // com.eignex.klause.formats.mps/MpsObjective|null[0]
-    constructor <init>(kotlin/String, kotlin/IntArray, kotlin/DoubleArray, kotlin/Double) // com.eignex.klause.formats.mps/MpsObjective.<init>|<init>(kotlin.String;kotlin.IntArray;kotlin.DoubleArray;kotlin.Double){}[0]
-
-    final val coeffs // com.eignex.klause.formats.mps/MpsObjective.coeffs|{}coeffs[0]
-        final fun <get-coeffs>(): kotlin/DoubleArray // com.eignex.klause.formats.mps/MpsObjective.coeffs.<get-coeffs>|<get-coeffs>(){}[0]
-    final val constant // com.eignex.klause.formats.mps/MpsObjective.constant|{}constant[0]
-        final fun <get-constant>(): kotlin/Double // com.eignex.klause.formats.mps/MpsObjective.constant.<get-constant>|<get-constant>(){}[0]
-    final val indices // com.eignex.klause.formats.mps/MpsObjective.indices|{}indices[0]
-        final fun <get-indices>(): kotlin/IntArray // com.eignex.klause.formats.mps/MpsObjective.indices.<get-indices>|<get-indices>(){}[0]
-    final val name // com.eignex.klause.formats.mps/MpsObjective.name|{}name[0]
-        final fun <get-name>(): kotlin/String // com.eignex.klause.formats.mps/MpsObjective.name.<get-name>|<get-name>(){}[0]
-
-    final fun component1(): kotlin/String // com.eignex.klause.formats.mps/MpsObjective.component1|component1(){}[0]
-    final fun component2(): kotlin/IntArray // com.eignex.klause.formats.mps/MpsObjective.component2|component2(){}[0]
-    final fun component3(): kotlin/DoubleArray // com.eignex.klause.formats.mps/MpsObjective.component3|component3(){}[0]
-    final fun component4(): kotlin/Double // com.eignex.klause.formats.mps/MpsObjective.component4|component4(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/IntArray = ..., kotlin/DoubleArray = ..., kotlin/Double = ...): com.eignex.klause.formats.mps/MpsObjective // com.eignex.klause.formats.mps/MpsObjective.copy|copy(kotlin.String;kotlin.IntArray;kotlin.DoubleArray;kotlin.Double){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.mps/MpsObjective.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.formats.mps/MpsObjective.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.formats.mps/MpsObjective.toString|toString(){}[0]
-}
-
-final class com.eignex.klause.formats.mps/MpsVar { // com.eignex.klause.formats.mps/MpsVar|null[0]
-    constructor <init>(kotlin/String, kotlin/Boolean, kotlin/Double?, kotlin/Double?) // com.eignex.klause.formats.mps/MpsVar.<init>|<init>(kotlin.String;kotlin.Boolean;kotlin.Double?;kotlin.Double?){}[0]
-
-    final val integer // com.eignex.klause.formats.mps/MpsVar.integer|{}integer[0]
-        final fun <get-integer>(): kotlin/Boolean // com.eignex.klause.formats.mps/MpsVar.integer.<get-integer>|<get-integer>(){}[0]
-    final val lower // com.eignex.klause.formats.mps/MpsVar.lower|{}lower[0]
-        final fun <get-lower>(): kotlin/Double? // com.eignex.klause.formats.mps/MpsVar.lower.<get-lower>|<get-lower>(){}[0]
-    final val name // com.eignex.klause.formats.mps/MpsVar.name|{}name[0]
-        final fun <get-name>(): kotlin/String // com.eignex.klause.formats.mps/MpsVar.name.<get-name>|<get-name>(){}[0]
-    final val upper // com.eignex.klause.formats.mps/MpsVar.upper|{}upper[0]
-        final fun <get-upper>(): kotlin/Double? // com.eignex.klause.formats.mps/MpsVar.upper.<get-upper>|<get-upper>(){}[0]
-
-    final fun component1(): kotlin/String // com.eignex.klause.formats.mps/MpsVar.component1|component1(){}[0]
-    final fun component2(): kotlin/Boolean // com.eignex.klause.formats.mps/MpsVar.component2|component2(){}[0]
-    final fun component3(): kotlin/Double? // com.eignex.klause.formats.mps/MpsVar.component3|component3(){}[0]
-    final fun component4(): kotlin/Double? // com.eignex.klause.formats.mps/MpsVar.component4|component4(){}[0]
-    final fun copy(kotlin/String = ..., kotlin/Boolean = ..., kotlin/Double? = ..., kotlin/Double? = ...): com.eignex.klause.formats.mps/MpsVar // com.eignex.klause.formats.mps/MpsVar.copy|copy(kotlin.String;kotlin.Boolean;kotlin.Double?;kotlin.Double?){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.mps/MpsVar.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.formats.mps/MpsVar.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.formats.mps/MpsVar.toString|toString(){}[0]
-}
-
-final class com.eignex.klause.formats.nl/AmplNlFormatException : com.eignex.klause.formats/FormatException { // com.eignex.klause.formats.nl/AmplNlFormatException|null[0]
-    constructor <init>(kotlin/String) // com.eignex.klause.formats.nl/AmplNlFormatException.<init>|<init>(kotlin.String){}[0]
-}
-
-final class com.eignex.klause.formats.nl/AmplNlModel : com.eignex.klause.solver.source/DeferredSource { // com.eignex.klause.formats.nl/AmplNlModel|null[0]
-    final val embeddedObjectiveSense // com.eignex.klause.formats.nl/AmplNlModel.embeddedObjectiveSense|{}embeddedObjectiveSense[0]
-        final fun <get-embeddedObjectiveSense>(): com.eignex.klause.ir/ObjectiveSense? // com.eignex.klause.formats.nl/AmplNlModel.embeddedObjectiveSense.<get-embeddedObjectiveSense>|<get-embeddedObjectiveSense>(){}[0]
-    final val semantics // com.eignex.klause.formats.nl/AmplNlModel.semantics|{}semantics[0]
-        final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.formats.nl/AmplNlModel.semantics.<get-semantics>|<get-semantics>(){}[0]
-    final val sense // com.eignex.klause.formats.nl/AmplNlModel.sense|{}sense[0]
-        final fun <get-sense>(): com.eignex.klause.ir/ObjectiveSense? // com.eignex.klause.formats.nl/AmplNlModel.sense.<get-sense>|<get-sense>(){}[0]
-    final val variableCount // com.eignex.klause.formats.nl/AmplNlModel.variableCount|{}variableCount[0]
-        final fun <get-variableCount>(): kotlin/Int // com.eignex.klause.formats.nl/AmplNlModel.variableCount.<get-variableCount>|<get-variableCount>(){}[0]
-
-    final fun prepare(com.eignex.klause.ir/ProblemSettings, com.eignex.klause.util/ExecutionControl, com.eignex.klause.util/ExecutionControl): com.eignex.klause.solver.source/DeferredSourceOutcome // com.eignex.klause.formats.nl/AmplNlModel.prepare|prepare(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl){}[0]
 }
 
 final class com.eignex.klause.formats.smtlib/SExprReader { // com.eignex.klause.formats.smtlib/SExprReader|null[0]
@@ -1904,19 +1647,6 @@ final class com.eignex.klause.formats.smtlib/SmtSourceSnapshot { // com.eignex.k
 
 final class com.eignex.klause.formats.smtlib/UnsupportedSmtException : com.eignex.klause.formats/FormatException { // com.eignex.klause.formats.smtlib/UnsupportedSmtException|null[0]
     constructor <init>(kotlin/String) // com.eignex.klause.formats.smtlib/UnsupportedSmtException.<init>|<init>(kotlin.String){}[0]
-}
-
-final class com.eignex.klause.formats/MipPreparedMetadata { // com.eignex.klause.formats/MipPreparedMetadata|null[0]
-    final val analytic // com.eignex.klause.formats/MipPreparedMetadata.analytic|{}analytic[0]
-        final fun <get-analytic>(): kotlin/Boolean // com.eignex.klause.formats/MipPreparedMetadata.analytic.<get-analytic>|<get-analytic>(){}[0]
-    final val droppedCoefficients // com.eignex.klause.formats/MipPreparedMetadata.droppedCoefficients|{}droppedCoefficients[0]
-        final fun <get-droppedCoefficients>(): kotlin/Long // com.eignex.klause.formats/MipPreparedMetadata.droppedCoefficients.<get-droppedCoefficients>|<get-droppedCoefficients>(){}[0]
-    final val exactColumns // com.eignex.klause.formats/MipPreparedMetadata.exactColumns|{}exactColumns[0]
-        final fun <get-exactColumns>(): kotlin.collections/Map<kotlin/String, kotlin/Int>? // com.eignex.klause.formats/MipPreparedMetadata.exactColumns.<get-exactColumns>|<get-exactColumns>(){}[0]
-    final val functionColumnNames // com.eignex.klause.formats/MipPreparedMetadata.functionColumnNames|{}functionColumnNames[0]
-        final fun <get-functionColumnNames>(): kotlin.collections/List<kotlin/String>? // com.eignex.klause.formats/MipPreparedMetadata.functionColumnNames.<get-functionColumnNames>|<get-functionColumnNames>(){}[0]
-    final val rowNames // com.eignex.klause.formats/MipPreparedMetadata.rowNames|{}rowNames[0]
-        final fun <get-rowNames>(): kotlin.collections/List<kotlin/String> // com.eignex.klause.formats/MipPreparedMetadata.rowNames.<get-rowNames>|<get-rowNames>(){}[0]
 }
 
 final class com.eignex.klause.portfolio/ArmFault { // com.eignex.klause.portfolio/ArmFault|null[0]
@@ -3076,27 +2806,6 @@ sealed class com.eignex.klause.solver.execution/NativeEvidence { // com.eignex.k
     }
 }
 
-final object com.eignex.klause.formats.lp/Lp { // com.eignex.klause.formats.lp/Lp|null[0]
-    final fun parse(com.eignex.util.io/CharSource, com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.lp/LpModel // com.eignex.klause.formats.lp/Lp.parse|parse(com.eignex.util.io.CharSource;com.eignex.klause.ir.SemanticOverrides){}[0]
-    final fun parse(kotlin/String, com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.lp/LpModel // com.eignex.klause.formats.lp/Lp.parse|parse(kotlin.String;com.eignex.klause.ir.SemanticOverrides){}[0]
-}
-
-final object com.eignex.klause.formats.mps/Mps { // com.eignex.klause.formats.mps/Mps|null[0]
-    final fun parse(com.eignex.util.io/CharSource): com.eignex.klause.formats.mps/MpsModel // com.eignex.klause.formats.mps/Mps.parse|parse(com.eignex.util.io.CharSource){}[0]
-    final fun parse(com.eignex.util.io/CharSource, com.eignex.klause.ir/SemanticOverrides): com.eignex.klause.formats.mps/MpsModel // com.eignex.klause.formats.mps/Mps.parse|parse(com.eignex.util.io.CharSource;com.eignex.klause.ir.SemanticOverrides){}[0]
-    final fun parse(kotlin/String): com.eignex.klause.formats.mps/MpsModel // com.eignex.klause.formats.mps/Mps.parse|parse(kotlin.String){}[0]
-    final fun parse(kotlin/String, com.eignex.klause.ir/SemanticOverrides): com.eignex.klause.formats.mps/MpsModel // com.eignex.klause.formats.mps/Mps.parse|parse(kotlin.String;com.eignex.klause.ir.SemanticOverrides){}[0]
-}
-
-final object com.eignex.klause.formats.nl/AmplNl { // com.eignex.klause.formats.nl/AmplNl|null[0]
-    final fun checkWitness(kotlin/ByteArray, kotlin/DoubleArray, kotlin/Double = ..., kotlin/Double = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.formats.nl/AmplNlWitnessCheck // com.eignex.klause.formats.nl/AmplNl.checkWitness|checkWitness(kotlin.ByteArray;kotlin.DoubleArray;kotlin.Double;kotlin.Double;com.eignex.klause.util.ExecutionControl){}[0]
-    final fun checkWitness(kotlin/String, kotlin/DoubleArray, kotlin/Double = ..., kotlin/Double = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.formats.nl/AmplNlWitnessCheck // com.eignex.klause.formats.nl/AmplNl.checkWitness|checkWitness(kotlin.String;kotlin.DoubleArray;kotlin.Double;kotlin.Double;com.eignex.klause.util.ExecutionControl){}[0]
-    final fun parse(com.eignex.util.io/ByteSource, com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.nl/AmplNlModel // com.eignex.klause.formats.nl/AmplNl.parse|parse(com.eignex.util.io.ByteSource;com.eignex.klause.ir.SemanticOverrides){}[0]
-    final fun parse(com.eignex.util.io/CharSource, com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.nl/AmplNlModel // com.eignex.klause.formats.nl/AmplNl.parse|parse(com.eignex.util.io.CharSource;com.eignex.klause.ir.SemanticOverrides){}[0]
-    final fun parse(kotlin/ByteArray, com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.nl/AmplNlModel // com.eignex.klause.formats.nl/AmplNl.parse|parse(kotlin.ByteArray;com.eignex.klause.ir.SemanticOverrides){}[0]
-    final fun parse(kotlin/String, com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.nl/AmplNlModel // com.eignex.klause.formats.nl/AmplNl.parse|parse(kotlin.String;com.eignex.klause.ir.SemanticOverrides){}[0]
-}
-
 final object com.eignex.klause.formats.smtlib/SmtLib { // com.eignex.klause.formats.smtlib/SmtLib|null[0]
     final fun parse(com.eignex.util.io/CharSource, kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.smtlib/SmtLibDocument // com.eignex.klause.formats.smtlib/SmtLib.parse|parse(com.eignex.util.io.CharSource;kotlin.Long;kotlin.Long;com.eignex.klause.ir.SemanticOverrides){}[0]
     final fun parse(kotlin/Function0<com.eignex.util.io/CharSource>, kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.smtlib/SmtLibDocument // com.eignex.klause.formats.smtlib/SmtLib.parse|parse(kotlin.Function0<com.eignex.util.io.CharSource>;kotlin.Long;kotlin.Long;com.eignex.klause.ir.SemanticOverrides){}[0]
@@ -3144,12 +2853,6 @@ final object com.eignex.klause.solver.source/SourceSetup { // com.eignex.klause.
 
 final val com.eignex.klause.formats.flatzinc/flatZincSemantics // com.eignex.klause.formats.flatzinc/flatZincSemantics|{}flatZincSemantics[0]
     final fun <get-flatZincSemantics>(): com.eignex.klause.ir/SourceSemantics // com.eignex.klause.formats.flatzinc/flatZincSemantics.<get-flatZincSemantics>|<get-flatZincSemantics>(){}[0]
-final val com.eignex.klause.formats.lp/lpSemantics // com.eignex.klause.formats.lp/lpSemantics|{}lpSemantics[0]
-    final fun <get-lpSemantics>(): com.eignex.klause.ir/SourceSemantics // com.eignex.klause.formats.lp/lpSemantics.<get-lpSemantics>|<get-lpSemantics>(){}[0]
-final val com.eignex.klause.formats.mps/mpsSemantics // com.eignex.klause.formats.mps/mpsSemantics|{}mpsSemantics[0]
-    final fun <get-mpsSemantics>(): com.eignex.klause.ir/SourceSemantics // com.eignex.klause.formats.mps/mpsSemantics.<get-mpsSemantics>|<get-mpsSemantics>(){}[0]
-final val com.eignex.klause.formats.nl/amplNlSemantics // com.eignex.klause.formats.nl/amplNlSemantics|{}amplNlSemantics[0]
-    final fun <get-amplNlSemantics>(): com.eignex.klause.ir/SourceSemantics // com.eignex.klause.formats.nl/amplNlSemantics.<get-amplNlSemantics>|<get-amplNlSemantics>(){}[0]
 final val com.eignex.klause.formats.smtlib/smtLibSemantics // com.eignex.klause.formats.smtlib/smtLibSemantics|{}smtLibSemantics[0]
     final fun <get-smtLibSemantics>(): com.eignex.klause.ir/SourceSemantics // com.eignex.klause.formats.smtlib/smtLibSemantics.<get-smtLibSemantics>|<get-smtLibSemantics>(){}[0]
 final val com.eignex.klause.solver.source/executionKind // com.eignex.klause.solver.source/executionKind|@com.eignex.klause.solver.source.PreparedSourceInvocation{}executionKind[0]
@@ -3166,16 +2869,12 @@ final fun (com.eignex.klause.formats.flatzinc/FlatZincProgram).com.eignex.klause
 final fun (com.eignex.klause.formats.flatzinc/FlatZincProgram).com.eignex.klause.formats.flatzinc/prepareSourceExecution(com.eignex.klause.solver.source/SourceSetupRequest): com.eignex.klause.solver.source/PreparedSourceInvocation // com.eignex.klause.formats.flatzinc/prepareSourceExecution|prepareSourceExecution@com.eignex.klause.formats.flatzinc.FlatZincProgram(com.eignex.klause.solver.source.SourceSetupRequest){}[0]
 final fun (com.eignex.klause.formats.flatzinc/FlatZincProgram).com.eignex.klause.formats.flatzinc/prepareSourceExecution(com.eignex.klause.solver.source/SourceSetupRequest, kotlin/Function1<com.eignex.klause.stats/LpStats, kotlin/Unit>): com.eignex.klause.solver.source/PreparedSourceInvocation // com.eignex.klause.formats.flatzinc/prepareSourceExecution|prepareSourceExecution@com.eignex.klause.formats.flatzinc.FlatZincProgram(com.eignex.klause.solver.source.SourceSetupRequest;kotlin.Function1<com.eignex.klause.stats.LpStats,kotlin.Unit>){}[0]
 final fun (com.eignex.klause.formats.flatzinc/FlatZincProgram).com.eignex.klause.formats.flatzinc/sourceAttachment(): com.eignex.klause.solver.source/SourceAttachment // com.eignex.klause.formats.flatzinc/sourceAttachment|sourceAttachment@com.eignex.klause.formats.flatzinc.FlatZincProgram(){}[0]
-final fun (com.eignex.klause.formats.mps/MpsModel).com.eignex.klause.formats.mps/toLinearSourceProblem(com.eignex.klause.ir/SemanticOverrides = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.ir/LinearSourceProblem? // com.eignex.klause.formats.mps/toLinearSourceProblem|toLinearSourceProblem@com.eignex.klause.formats.mps.MpsModel(com.eignex.klause.ir.SemanticOverrides;com.eignex.klause.util.ExecutionControl){}[0]
-final fun (com.eignex.klause.formats.mps/MpsModel).com.eignex.klause.formats.mps/toProblem(com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.mps/MpsCompiled // com.eignex.klause.formats.mps/toProblem|toProblem@com.eignex.klause.formats.mps.MpsModel(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides){}[0]
-final fun (com.eignex.klause.formats.mps/MpsModel).com.eignex.klause.formats.mps/toProblem(com.eignex.klause.ir/ProblemSettings, com.eignex.klause.ir/SemanticOverrides, com.eignex.klause.util/ExecutionControl): com.eignex.klause.formats.mps/MpsCompiled? // com.eignex.klause.formats.mps/toProblem|toProblem@com.eignex.klause.formats.mps.MpsModel(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides;com.eignex.klause.util.ExecutionControl){}[0]
 final fun (com.eignex.klause.formats.smtlib/SExpr).com.eignex.klause.formats.smtlib/smtText(): kotlin/String // com.eignex.klause.formats.smtlib/smtText|smtText@com.eignex.klause.formats.smtlib.SExpr(){}[0]
 final fun (com.eignex.klause.formats.smtlib/SmtLibProblem).com.eignex.klause.formats.smtlib/reconstructSessionModel(com.eignex.klause.solution/Sample, com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.formats.smtlib/SmtSessionModel // com.eignex.klause.formats.smtlib/reconstructSessionModel|reconstructSessionModel@com.eignex.klause.formats.smtlib.SmtLibProblem(com.eignex.klause.solution.Sample;com.eignex.klause.util.ExecutionControl){}[0]
 final fun (com.eignex.klause.formats.smtlib/SmtLibProblem).com.eignex.klause.formats.smtlib/reconstructSessionModel(com.eignex.klause.solver.open/OpenTheoryAssignment, com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.formats.smtlib/SmtSessionModel // com.eignex.klause.formats.smtlib/reconstructSessionModel|reconstructSessionModel@com.eignex.klause.formats.smtlib.SmtLibProblem(com.eignex.klause.solver.open.OpenTheoryAssignment;com.eignex.klause.util.ExecutionControl){}[0]
 final fun (com.eignex.klause.formats.smtlib/SmtSort).com.eignex.klause.formats.smtlib/toSmtLib(): kotlin/String // com.eignex.klause.formats.smtlib/toSmtLib|toSmtLib@com.eignex.klause.formats.smtlib.SmtSort(){}[0]
 final fun (com.eignex.klause.formats.smtlib/SmtSourceModel).com.eignex.klause.formats.smtlib/toSmtLib(): kotlin/String // com.eignex.klause.formats.smtlib/toSmtLib|toSmtLib@com.eignex.klause.formats.smtlib.SmtSourceModel(){}[0]
 final fun (com.eignex.klause.formats.smtlib/SmtValue).com.eignex.klause.formats.smtlib/toSmtLib(): kotlin/String // com.eignex.klause.formats.smtlib/toSmtLib|toSmtLib@com.eignex.klause.formats.smtlib.SmtValue(){}[0]
-final fun (com.eignex.klause.ir/LinearSourceProblem).com.eignex.klause.formats.mps/checkMpsWitness(kotlin.collections/List<com.eignex.util.numbers/BigFraction>, com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.solver.validation/LinearSourceWitness? // com.eignex.klause.formats.mps/checkMpsWitness|checkMpsWitness@com.eignex.klause.ir.LinearSourceProblem(kotlin.collections.List<com.eignex.util.numbers.BigFraction>;com.eignex.klause.util.ExecutionControl){}[0]
 final fun (com.eignex.klause.ir/NonlinearIntegerProblem).com.eignex.klause.solver.plan/prepareExecutionPlan(): com.eignex.klause.solver.plan/PreparedSourcePlan // com.eignex.klause.solver.plan/prepareExecutionPlan|prepareExecutionPlan@com.eignex.klause.ir.NonlinearIntegerProblem(){}[0]
 final fun (com.eignex.klause.ir/PolynomialRealProblem).com.eignex.klause.solver.plan/prepareExecutionPlan(): com.eignex.klause.solver.plan/PreparedSourcePlan // com.eignex.klause.solver.plan/prepareExecutionPlan|prepareExecutionPlan@com.eignex.klause.ir.PolynomialRealProblem(){}[0]
 final fun (com.eignex.klause.ir/Problem).com.eignex.klause.portfolio/hasFiniteIntegerRanges(): kotlin/Boolean // com.eignex.klause.portfolio/hasFiniteIntegerRanges|hasFiniteIntegerRanges@com.eignex.klause.ir.Problem(){}[0]

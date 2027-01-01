@@ -1,11 +1,13 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourcePredicate
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.util.numbers.BigFraction
 
-internal fun LinearSourceExtension.Logical.holdsAlong(
+@InternalKlauseApi
+fun LinearSourceExtension.Logical.holdsAlong(
     values: List<BigFraction>,
     direction: List<BigFraction>,
     stopped: () -> Boolean,
