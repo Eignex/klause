@@ -43,34 +43,6 @@ class WatchedLiteralPoolTest {
         }
     }
 
-    private class TrailWatchHost(
-        val trail: SearchTrail = SearchTrail(),
-        private val assignImplied: Boolean = false,
-    ) : ClauseWatchHost {
-        val impliedLiterals = ArrayList<Int>()
-
-        fun assignLiteral(literal: Int) {
-            trail.assignBool(literal ushr 1, if ((literal and 1) == 0) 1 else 0, source = null, atoms = null)
-        }
-
-        override fun truth(literal: Int): Boolean? = when (trail.literalTruth(literal)) {
-            1 -> true
-            0 -> false
-            else -> null
-        }
-
-        override fun levelOf(literal: Int): Int = trail.levelOf(literal)
-
-        override fun implied(clause: Int, literal: Int): ComponentResult {
-            impliedLiterals.add(literal)
-            if (assignImplied && truth(literal) == null) assignLiteral(literal)
-            return ComponentResult.Consistent
-        }
-
-        override fun conflicted(clause: Int): ComponentResult =
-            ComponentResult.Conflict(SearchExplanation(intArrayOf(clause)))
-    }
-
     private class WatchTieCase(
         val clause: IntArray,
         val trueLiterals: IntArray,

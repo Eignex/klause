@@ -10,6 +10,7 @@ import kotlin.test.assertTrue
 
 internal class TrailWatchHost(
     val trail: SearchTrail = SearchTrail(),
+    private val assignImplied: Boolean = false,
 ) : ClauseWatchHost {
     val impliedLiterals = ArrayList<Int>()
     val conflictedClauses = ArrayList<Int>()
@@ -18,16 +19,13 @@ internal class TrailWatchHost(
         trail.assignBool(literal ushr 1, if ((literal and 1) == 0) 1 else 0, source = null, atoms = null)
     }
 
-    override fun truth(literal: Int): Boolean? = when (trail.literalTruth(literal)) {
-        1 -> true
-        0 -> false
-        else -> null
-    }
+    override fun truth(literal: Int): Boolean? = trail.truth(literal)
 
     override fun levelOf(literal: Int): Int = trail.levelOf(literal)
 
     override fun implied(clause: Int, literal: Int): ComponentResult {
         impliedLiterals.add(literal)
+        if (assignImplied && truth(literal) == null) assignLiteral(literal)
         return ComponentResult.Consistent
     }
 
@@ -115,18 +113,14 @@ class FlatLearnedClauseStoreTest {
         val retiredCount = LEARNED_COMPACTION_MIN_RETIRED + 176
         val liveFront = store.add(intArrayOf(0, 2), lbd = 1)
         assertIs<ComponentResult.Consistent>(store.attach(liveFront, setupHost))
-        val retiredIds = IntArray(retiredCount)
-        for (i in 0 until retiredCount / 2) {
+        val retiredIds = IntArray(retiredCount) { i ->
+            if (i == retiredCount / 2) {
+                val middle = store.add(intArrayOf(0, 6), lbd = 1)
+                assertIs<ComponentResult.Consistent>(store.attach(middle, setupHost))
+            }
             val id = store.add(intArrayOf(0, (i + 10) * 2), lbd = 4)
             assertIs<ComponentResult.Consistent>(store.attach(id, setupHost))
-            retiredIds[i] = id
-        }
-        val liveMiddle = store.add(intArrayOf(0, 6), lbd = 1)
-        assertIs<ComponentResult.Consistent>(store.attach(liveMiddle, setupHost))
-        for (i in retiredCount / 2 until retiredCount) {
-            val id = store.add(intArrayOf(0, (i + 10) * 2), lbd = 4)
-            assertIs<ComponentResult.Consistent>(store.attach(id, setupHost))
-            retiredIds[i] = id
+            id
         }
         val liveBack = store.add(intArrayOf(0, 4), lbd = 1)
         assertIs<ComponentResult.Consistent>(store.attach(liveBack, setupHost))
@@ -135,22 +129,17 @@ class FlatLearnedClauseStoreTest {
         for (id in retiredIds) store.retire(id, retireBudget)
 
         var pausedChecks = 0
-        while (store.shouldReclaim()) {
+        var rounds = 0
+        while (store.shouldReclaim() && rounds++ < 20_000) {
             stepReclamation(store, allowance = 64L)
             if (store.reclaimActive && pausedChecks < 4) {
                 pausedChecks++
-                val host = TrailWatchHost()
-                host.assignLiteral(1)
-                assertIs<ComponentResult.Consistent>(store.propagate(0, host, host.trail))
-                assertEquals(setOf(2, 4, 6), host.impliedLiterals.toSet())
+                assertImplied(store, 0, setOf(2, 4, 6))
             }
         }
+        assertFalse(store.shouldReclaim())
         assertTrue(pausedChecks > 0)
-
-        val finalHost = TrailWatchHost()
-        finalHost.assignLiteral(1)
-        assertIs<ComponentResult.Consistent>(store.propagate(0, finalHost, finalHost.trail))
-        assertEquals(setOf(2, 4, 6), finalHost.impliedLiterals.toSet())
+        assertImplied(store, 0, setOf(2, 4, 6))
     }
 
     @Test

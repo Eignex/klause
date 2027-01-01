@@ -4,6 +4,11 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Problem
 
 @InternalKlauseApi
+interface FiniteFactorEnforcer {
+    fun enforcingFiniteFactors(problem: Problem): Set<Int>
+}
+
+@InternalKlauseApi
 class FiniteFactorEnforcement(
     private val source: Problem,
     factors: Set<Int>,

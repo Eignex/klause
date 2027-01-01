@@ -9,32 +9,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class FlatLearnedClauseStoreScalingTest {
-    private class TrailWatchHost(
-        val trail: SearchTrail = SearchTrail(),
-    ) : ClauseWatchHost {
-        val impliedLiterals = ArrayList<Int>()
-
-        fun assignLiteral(literal: Int) {
-            trail.assignBool(literal ushr 1, if ((literal and 1) == 0) 1 else 0, source = null, atoms = null)
-        }
-
-        override fun truth(literal: Int): Boolean? = when (trail.literalTruth(literal)) {
-            1 -> true
-            0 -> false
-            else -> null
-        }
-
-        override fun levelOf(literal: Int): Int = trail.levelOf(literal)
-
-        override fun implied(clause: Int, literal: Int): ComponentResult {
-            impliedLiterals.add(literal)
-            return ComponentResult.Consistent
-        }
-
-        override fun conflicted(clause: Int): ComponentResult =
-            ComponentResult.Conflict(SearchExplanation(intArrayOf(clause)))
-    }
-
     private fun mix32(value: Int): Int {
         var mixed = value xor (value ushr 16)
         mixed *= -2048144789
@@ -69,22 +43,6 @@ class FlatLearnedClauseStoreScalingTest {
         return result.toTypedArray()
     }
 
-    private fun unboundedBudget() = ReclamationPreparation(
-        maxWork = Long.MAX_VALUE,
-        maxScratchBytes = Long.MAX_VALUE,
-        cancelled = { false },
-        charge = {},
-    )
-
-    private fun stepReclamation(store: FlatLearnedClauseStore, allowance: Long) {
-        val budget = ReclamationPreparation(allowance, Long.MAX_VALUE, { false }, {})
-        try {
-            store.advanceReclamation(budget) {}
-        } catch (_: ReclamationPreparation.Deferred) {
-            // Bounded window paused mid-reclamation.
-        }
-    }
-
     @Test
     fun `a grant too short for storage growth should stop before reserving an id`() {
         var remaining = Long.MAX_VALUE
@@ -112,44 +70,35 @@ class FlatLearnedClauseStoreScalingTest {
     }
 
     @Test
-    fun `clause storage growth should charge in proportion and preserve metadata`() {
+    fun `clause storage growth should charge in proportion to the expanded capacity`() {
         var charged = 0L
         val store = FlatLearnedClauseStore(glueLbd = 2, charge = WorkMeter { charged += it })
-        val setupHost = TrailWatchHost()
         val span = 4_096
-        val total = 3 * span + 64
         var firstGrowthWork = 0L
         var steadyWork = 0L
-        var secondGrowthWork = 0L
-
-        for (i in 0 until total) {
-            val lits = intArrayOf(0, (i + 2) * 2)
-            val lbd = if (i % 7 == 0) 2 else 5
+        for (i in 0..2 * span) {
             charged = 0L
-            val id = if (i % 11 == 0) {
-                store.decodeClauseId(store.addPermanent(lits, lbd))
-            } else {
-                store.add(lits, lbd)
-            }
-            assertEquals(i, id)
+            store.add(intArrayOf(0, (i + 2) * 2), lbd = 5)
             if (i == span) firstGrowthWork = charged
             if (i == span + 1) steadyWork = charged
-            if (i == 2 * span) secondGrowthWork = charged
         }
-
+        val secondGrowthWork = charged
         assertTrue(firstGrowthWork > steadyWork)
         assertTrue(secondGrowthWork <= firstGrowthWork * 3L)
+    }
 
-        // Check metadata and deduplication for permanent and reducible ids over the whole range.
-        val sampleIds = intArrayOf(
-            0,
-            span - 1,
-            span,
-            span + 7,
-            2 * span + 3,
-            3 * span + 10,
-            3 * span + 63,
-        )
+    @Test
+    fun `reclamation across storage pages should preserve surviving and reused watches`() {
+        val store = FlatLearnedClauseStore(glueLbd = 2)
+        val setupHost = TrailWatchHost()
+        val span = 4_096
+        repeat(3 * span + 64) { i ->
+            val lits = intArrayOf(0, (i + 2) * 2)
+            val lbd = if (i % 7 == 0) 2 else 5
+            val id = if (i % 11 == 0) store.decodeClauseId(store.addPermanent(lits, lbd)) else store.add(lits, lbd)
+            assertEquals(i, id)
+        }
+        val sampleIds = intArrayOf(0, span - 1, span, span + 7, 2 * span + 3, 3 * span + 10, 3 * span + 63)
         for (id in sampleIds) {
             val expectedLits = intArrayOf(0, (id + 2) * 2)
             assertEquals(2, store.lengthOf(id))
@@ -160,7 +109,6 @@ class FlatLearnedClauseStoreScalingTest {
             assertIs<ComponentResult.Consistent>(store.attach(id, setupHost))
         }
 
-        // Retire reducible clauses over the whole range, reclaim, and verify id reuse.
         var retired = 0
         store.reduceToCap(cap = 128, budget = unboundedBudget(), onReductionStarted = {}) { retired++ }
         assertTrue(retired > 2 * span)
@@ -168,11 +116,11 @@ class FlatLearnedClauseStoreScalingTest {
         assertTrue(survivingSamples.size >= 4)
         assertTrue(store.shouldReclaim())
         var rounds = 0
-        while (store.reclaimActive || (store.shouldReclaim() && rounds < 2_000)) {
+        while (store.shouldReclaim() && rounds < 2_000) {
             stepReclamation(store, allowance = 256L)
             rounds++
         }
-        assertFalse(store.reclaimActive)
+        assertFalse(store.shouldReclaim())
 
         val slotsBeforeReuse = store.allocatedSlots
         val reused = IntArray(64) { i ->
@@ -184,7 +132,6 @@ class FlatLearnedClauseStoreScalingTest {
         }
         assertEquals(slotsBeforeReuse, store.allocatedSlots)
 
-        // Verify live attached watches spanning pages still propagate soundly.
         val propHost = TrailWatchHost()
         propHost.assignLiteral(1)
         assertIs<ComponentResult.Consistent>(store.propagate(0, propHost, propHost.trail))
@@ -227,22 +174,12 @@ class FlatLearnedClauseStoreScalingTest {
         assertFalse(store.isRetired(ids[0]))
         assertEquals(-1, store.add(clauses[0], lbd = 4))
 
-        // Retire tail, middle, and head entries each within a bounded per-clause budget.
-        val retiredIndices = HashSet<Int>()
-        for (i in 0 until count / 3) {
+        val retiredIndices = (0 until count / 3).toSet() +
+            (count / 2 until count / 2 + 50) + (count - 1 downTo count - 50)
+        for (i in retiredIndices) {
             store.retire(ids[i], ReclamationPreparation(LEARNED_RETIRE_WORK, 64L, { false }, {}))
-            retiredIndices.add(i)
-        }
-        for (i in count / 2 until count / 2 + 50) {
-            store.retire(ids[i], ReclamationPreparation(LEARNED_RETIRE_WORK, 64L, { false }, {}))
-            retiredIndices.add(i)
-        }
-        for (i in count - 1 downTo count - 50) {
-            store.retire(ids[i], ReclamationPreparation(LEARNED_RETIRE_WORK, 64L, { false }, {}))
-            retiredIndices.add(i)
         }
 
-        // Compare unlink visits against retiring the same number of single-entry buckets.
         val distinctStore = FlatLearnedClauseStore(glueLbd = 0)
         repeat(retiredIndices.size) { i ->
             val id = distinctStore.add(intArrayOf(i * 4, i * 4 + 2), lbd = 4)
@@ -278,7 +215,6 @@ class FlatLearnedClauseStoreScalingTest {
             assertTrue(ids[i] >= 0)
         }
 
-        // Retire head, middle, and tail from both tables while migration is actively in progress.
         val live = BooleanArray(total) { it < initialPhase }
         val retireNow = intArrayOf(
             0, // tail of migratingHead chain
@@ -296,7 +232,6 @@ class FlatLearnedClauseStoreScalingTest {
             retiredCount++
         }
 
-        // Interleave insertions (advancing migration) with retirements across remaining colliding clauses.
         for (i in initialPhase until total) {
             ids[i] = store.add(clauses[i], lbd = 4)
             assertTrue(ids[i] >= 0)
@@ -328,7 +263,6 @@ class FlatLearnedClauseStoreScalingTest {
         }
         assertEquals(total, store.size)
 
-        // Retire everything and verify unlink traversal stays constant-time even across migrating tables.
         var totalRetired = retiredCount
         for (i in 0 until store.allocatedSlots) {
             if (!store.isRetired(i)) {

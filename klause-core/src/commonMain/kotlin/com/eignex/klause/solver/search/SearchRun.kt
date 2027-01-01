@@ -965,47 +965,6 @@ class SearchRun internal constructor(
     }
 }
 
-/** Charges successful shared decisions to an optional solve-wide allowance. */
-fun interface SearchDecisionBudget {
-    /** Record one decision and return whether traversal may continue. */
-    fun consume(): Boolean
-
-    /** No additional solve-wide decision limit. */
-    data object Unlimited : SearchDecisionBudget {
-        override fun consume(): Boolean = true
-    }
-}
-
-/** Observes shared traversal lifecycle events without owning its trail. */
-interface SearchRunObserver {
-    /** A shared decision was accepted at [decisionLevel]. */
-    fun onCommit(decision: SearchDecision, decisionLevel: Int) {}
-
-    /** A branch assertion or candidate leaf was refuted. */
-    fun onConflict(decision: SearchDecision?) {}
-
-    /** A node policy supplied an asserting learned consequence. */
-    fun onLearnedNodeBackjump() {}
-
-    /** A component produced a learned consequence, before the runner retracts to its asserting level. */
-    fun onLearnedConflict(conflict: SearchLearnedConflict) {}
-
-    /** The runner returned the session to root after [decisions] decisions in the completed run. */
-    fun onRestart(decisions: Long) {}
-
-    /** The session assembled a complete model. */
-    fun onModel(model: AssembledSearchModel) {}
-
-    /** No-op lifecycle observer. */
-    data object None : SearchRunObserver
-}
-
-/** Opt-in observation of branch attempts. */
-interface SearchBranchAttemptObserver : SearchRunObserver {
-    /** A tightening alternative is entering its assertion, including alternatives that conflict immediately. */
-    fun onAttempt(decision: SearchDecision, context: SearchContext)
-}
-
 // A backjump can discard the sibling without visiting it. Only the preferred literal needs to survive.
 internal class BooleanAlternatives(private val preferred: Int) : AbstractList<SearchDecision.Bool>(), RandomAccess {
     override val size: Int get() = 2
@@ -1033,85 +992,6 @@ fun interface BooleanBranching {
     data object None : BooleanBranching {
         override fun alternatives(context: SearchContext): List<SearchDecision>? = null
     }
-}
-
-/** A model or terminal verdict from a resumable [SearchRun]. */
-sealed interface SearchRunEvent {
-    /** A complete model; call [SearchRun.next] again to continue enumeration. */
-    data class Satisfied(
-        /** The complete model assembled by the participating search components. */
-        val model: AssembledSearchModel,
-    ) : SearchRunEvent
-
-    /** Every branch was refuted. */
-    data object Exhausted : SearchRunEvent
-
-    /** The mode yielded cooperatively and may resume by calling [SearchRun.next]. */
-    data object Paused : SearchRunEvent
-
-    /** ExecutionControl, a limit, or a component prevented an exact verdict. */
-    sealed interface Indeterminate : SearchRunEvent {
-        /** A component could not decide a candidate leaf exactly. */
-        data object Component : Indeterminate
-
-        /** The shared decision allowance was spent. */
-        data object Budget : Indeterminate
-
-        /** The solve cancellation token fired. */
-        data object Cancelled : Indeterminate
-    }
-}
-
-/** Terminal result of [SearchSession.solveBoolean]. */
-sealed interface BooleanSearchResult {
-    /**
-     * Every component accepted the complete shared assignment.
-     *
-     * @property model Values contributed by every active component.
-     */
-    data class Satisfied(val model: AssembledSearchModel) : BooleanSearchResult
-
-    /** Every complete Boolean assignment was refuted. */
-    data object Exhausted : BooleanSearchResult
-
-    /** A component or a solve-wide limit prevented an exact verdict. */
-    data object Indeterminate : BooleanSearchResult
-}
-
-/** Terminal result of [SearchSession.solve]. */
-sealed interface SearchResult {
-    /**
-     * Every component accepted the complete shared assignment.
-     *
-     * @property model Values contributed by every active component.
-     */
-    data class Satisfied(val model: AssembledSearchModel) : SearchResult
-
-    /** Every component-provided branch was refuted. */
-    data object Exhausted : SearchResult
-
-    /** A component or a solve-wide limit prevented an exact verdict. */
-    data object Indeterminate : SearchResult
-}
-
-/** Terminal result of [SearchSession.solveWithAssumptions]. */
-sealed interface AssumptionSearchResult {
-    /**
-     * Every component accepted a complete assignment satisfying the active assumptions.
-     *
-     * @property model Values contributed by every active component.
-     */
-    data class Satisfied(val model: AssembledSearchModel) : AssumptionSearchResult
-
-    /**
-     * No assignment satisfies the active assumptions.
-     *
-     * @property unsatCore A sound subset of the passed assumption literals whose conjunction is unsatisfiable.
-     */
-    class Unsatisfiable(val unsatCore: IntArray) : AssumptionSearchResult
-
-    /** A component or a solve-wide limit prevented an exact verdict. */
-    data object Indeterminate : AssumptionSearchResult
 }
 
 /* What one learned conflict did to the run. */

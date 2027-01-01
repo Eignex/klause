@@ -10,16 +10,6 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
-// Explicit-frontier worker for the common search engine.
-//
-// Owns:
-// - open-node tree (`BnbTree` via `BnbSharedTree`) with a persistent global dual bound, incumbents, and
-//   parallel work-stealing workers;
-// - node evaluation with optional warm-started LP solves;
-// - root cut separation via `BnbLpAdapter.separateRootCuts` (`lp/cut`);
-// - reliability pseudocost branching with LP-iteration-budgeted strong-branching probes (`ReliabilityBrancher`);
-// - pluggable node domain propagation and feasibility checking (`BnbNodeAdapter`), supporting Boolean,
-//   integer, and real column `[l, u]` box updates and local linear rows.
 @InternalKlauseApi
 class BnbEngine(
     private val adapter: BnbNodeAdapter,
@@ -65,7 +55,6 @@ class BnbEngine(
             adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = null)
         }
 
-    // Run until completion or `stop`.
     fun run(stop: ExecutionControl): BnbTerminal {
         while (true) {
             runSlice(stop, Long.MAX_VALUE, -1L)?.let { return it }

@@ -5,14 +5,12 @@ package com.eignex.klause.solver.incumbent
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
-/** The bound a minimisation consumer prunes on: the standing incumbent's objective, `+∞` before the first
- *  one is installed — the value a search may still improve on. */
+/** Best minimisation score, or positive infinity until the first installation. */
 fun IncumbentSource<*, Double>.bound(): Double = current()?.objective ?: Double.POSITIVE_INFINITY
 
 /** What one [IncumbentExchange.offer] did with the candidate it was handed. */
 sealed interface Publication<out A, out V> {
-    /** *This* call installed [incumbent]. Exactly one caller ever sees a given version installed, so a
-     *  publisher that reports an improvement on this outcome can neither duplicate nor report a stale one. */
+    /** Only the publisher that installed this version of the [incumbent] receives this outcome. */
     data class Installed<out A, out V>(val incumbent: VerifiedIncumbent<A, V>) : Publication<A, V>
 
     /** Verified, but not strictly better than the incumbent standing at the moment of the attempt. */
@@ -26,12 +24,8 @@ sealed interface Publication<out A, out V> {
 }
 
 /**
- * The single verified incumbent shared by every producer and consumer of one optimisation run: arms publish
- * candidates, the exchange verifies them, and a candidate that survives verification *and* strictly improves
- * the standing incumbent is installed under a fresh version.
- *
- * Lock-free: one compare-and-set swaps assignment, objective and version together, so a reader never sees an
- * objective of a different assignment and a losing publisher is told it lost. Only the best is retained.
+ * Shares the best verified candidate for one run. A single compare-and-set publishes the assignment,
+ * objective and version together so readers always see a consistent incumbent.
  */
 class IncumbentExchange<A, V>(
     // `improves(candidate, standing)` must be irreflexive and transitive, or versions stop meaning "better".
@@ -63,11 +57,7 @@ class IncumbentExchange<A, V>(
 
     /** The stock exchanges. */
     companion object {
-        /**
-         * The exchange for a minimisation scored by `Double`: lower is strictly better, and a non-finite
-         * score is rejected rather than installed — it carries no information, and `NaN` compares false
-         * against every bound, so an unguarded exchange would take it and never let it go.
-         */
+        /** Minimise finite scores. An installed NaN would prevent all subsequent improvements. */
         fun <A> minimizing(): IncumbentExchange<A, Double> = IncumbentExchange(
             improves = { candidate, standing -> candidate < standing },
             verifier = { candidate ->
@@ -78,5 +68,18 @@ class IncumbentExchange<A, V>(
                 }
             },
         )
+    }
+}
+
+/** One polling loop's view of an [IncumbentSource]. Each consumer needs its own subscription. */
+class IncumbentSubscription<out A, out V>(private val source: IncumbentSource<A, V>) {
+    private var seen = 0L
+
+    /** The incumbent if it has advanced since the last poll, else null. */
+    fun poll(): VerifiedIncumbent<A, V>? {
+        val standing = source.current() ?: return null
+        if (standing.version <= seen) return null
+        seen = standing.version
+        return standing
     }
 }

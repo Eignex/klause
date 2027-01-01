@@ -2,46 +2,22 @@ package com.eignex.klause.solver.search
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Lit
-import com.eignex.util.collections.IntHashSet
-import kotlin.reflect.KClass
 
 /**
- * A trailed decision visible to every component in a [SearchSession].
- *
- * Decisions are opaque to the shared engine. A finite-domain component may own an integer-bound
- * decision; a theory normally consumes only [Bool]. This keeps finite domains out of the theory
- * contract while allowing every component to follow the same decision levels.
+ * A trailed decision shared at one level of a [SearchSession]. Components interpret the decisions
+ * they own, so a theory can follow Boolean branches without depending on finite domains.
  */
 sealed interface SearchDecision {
-    /**
-     * A Boolean literal asserted at one shared decision level.
-     *
-     * @property literal Encoded Boolean literal.
-     */
+    /** Assert the encoded Boolean [literal]. */
     data class Bool(val literal: Int) : SearchDecision
 
-    /**
-     * A finite-domain component-owned integer upper-bound branch.
-     *
-     * @property variable Source integer variable id.
-     * @property upper Inclusive upper bound.
-     */
+    /** Restrict source integer [variable] to values at or below [upper]. */
     data class IntAtMost(val variable: Int, val upper: Long) : SearchDecision
 
-    /**
-     * A finite-domain component-owned integer lower-bound branch.
-     *
-     * @property variable Source integer variable id.
-     * @property lower Inclusive lower bound.
-     */
+    /** Restrict source integer [variable] to values at or above [lower]. */
     data class IntAtLeast(val variable: Int, val lower: Long) : SearchDecision
 
-    /**
-     * A finite-domain equality exposed to peers without exposing a CP domain object.
-     *
-     * @property variable Source integer variable id.
-     * @property value Required value.
-     */
+    /** Fix source integer [variable] to [value]. */
     data class IntEqual(val variable: Int, val value: Long) : SearchDecision
 
     /** A theory-owned split or assertion whose representation is opaque to the shared engine. */
@@ -65,10 +41,7 @@ sealed interface ComponentResult {
     /** The component made no terminal deduction. */
     data object Consistent : ComponentResult
 
-    /**
-     * The component derived a conflict. A missing [explanation] is still a sound conflict, but the
-     * shared engine must chronologically backtrack instead of learning from it.
-     */
+    /** Without an [explanation] the engine must backtrack chronologically and cannot learn a clause. */
     data class Conflict(val explanation: SearchExplanation? = null) : ComponentResult
 
     /** The component cannot complete an exact check under the active limits. */
@@ -80,10 +53,7 @@ sealed interface ComponentCheck {
     /** The component accepts the leaf. */
     data object Feasible : ComponentCheck
 
-    /**
-     * The component rejects the leaf. A missing [explanation] cannot enter shared learning, but it
-     * remains a valid leaf refutation.
-     */
+    /** A leaf refutation can enter shared learning only with an [explanation]. */
     data class Infeasible(val explanation: SearchExplanation? = null) : ComponentCheck
 
     /** The component cannot decide the leaf exactly. */
@@ -159,6 +129,17 @@ interface SearchBrancher : SearchComponent {
      * search state. Alternatives must be mutually exclusive and cover the residual component state.
      */
     fun nextBranch(context: SearchContext): List<SearchDecision>?
+}
+
+@InternalKlauseApi
+interface PreparingSearchComponent : SearchComponent {
+    fun prepareInitialization(context: SearchContext): Iterator<ComponentResult?>
+}
+
+// A search component whose native arithmetic or theory work counts toward backtrack slice budgets.
+@InternalKlauseApi
+interface MeteredSearchComponent : SearchComponent {
+    val nativeWork: Long
 }
 
 // These components observe changes through shared state and peer callbacks. Their assertion callback
@@ -246,191 +227,6 @@ sealed interface SearchLearnedConflictResult {
 
     /** Exact propagation could not complete. */
     data object Indeterminate : SearchLearnedConflictResult
-}
-
-/** Explicit continuation selected after a resumable run returns a model. */
-sealed interface SearchModelContinuation {
-    /** Continue from the nearest unexplored shared frame. */
-    data object Chronological : SearchModelContinuation
-
-    /** Return to the post-seed root and let model-owning components exclude the consumed model. */
-    data object BlockAtRoot : SearchModelContinuation
-}
-
-/** Selects what a shared traversal does with each feasible complete model. */
-interface SearchModelPolicy {
-    /** Decide whether [model] is reported or blocked and followed by more traversal. */
-    fun onModel(model: AssembledSearchModel, context: SearchContext): SearchModelDisposition
-
-    /** Surface every feasible model, the satisfaction and enumeration behavior. */
-    data object SurfaceAll : SearchModelPolicy {
-        override fun onModel(model: AssembledSearchModel, context: SearchContext): SearchModelDisposition =
-            SearchModelDisposition.Surface
-    }
-}
-
-/** Typed model disposition selected by [SearchModelPolicy]. */
-sealed interface SearchModelDisposition {
-    /** Retain this model and its trail, then retry the policy on the next [SearchRun.next] call. */
-    data object Pause : SearchModelDisposition
-
-    /** Return this model from [SearchRun.next]. */
-    data object Surface : SearchModelDisposition
-
-    /** Exclude this model according to [SearchModelContinuation] and keep traversing. */
-    data object Continue : SearchModelDisposition
-
-    /** Stop without excluding a model whose feasibility or required proof remains unresolved. */
-    data object Indeterminate : SearchModelDisposition
-
-    /**
-     * Retain this leaf for one retry after traversal exhausts, without excluding its region.
-     *
-     * @property surface Report the current model before continuing chronological traversal.
-     */
-    data class Retry(val surface: Boolean = false) : SearchModelDisposition
-
-    /**
-     * Leave this model unresolved and keep traversing by chronological backtracking. Nothing is learned from it,
-     * so no nogood that rests on the unresolved check can reach another arm as a proved conflict; the caller keeps
-     * its own record that the run can no longer prove exhaustion.
-     */
-    data object Skip : SearchModelDisposition
-}
-
-/** Selects whether a shared run expands the current node. */
-interface SearchNodePolicy {
-    /** Decide whether the current partial assignment is expanded, pruned, or indeterminate. */
-    fun beforeBranch(context: SearchContext): SearchNodeDisposition
-
-    /** Expand every CP/theory-consistent node, the satisfaction behavior. */
-    data object ExpandAll : SearchNodePolicy {
-        override fun beforeBranch(context: SearchContext): SearchNodeDisposition = SearchNodeDisposition.Expand
-    }
-}
-
-/** Typed node disposition selected by [SearchNodePolicy]. */
-sealed interface SearchNodeDisposition {
-    /** Continue selecting a branch at this node. */
-    data object Expand : SearchNodeDisposition
-
-    /** Refute this node and resume through the shared frame stack. */
-    data object Prune : SearchNodeDisposition
-
-    /** Learn a native consequence and resume from its asserting backjump level. */
-    data class Backjump(
-        /** The learned consequence to assert after retracting. */
-        val consequence: SearchLearnedConflict,
-    ) : SearchNodeDisposition
-
-    /** The node cannot be decided under the active limits. */
-    data object Indeterminate : SearchNodeDisposition
-
-    /** Return control to a resumable caller before branching; the next [SearchRun.next] resumes at this node. */
-    data object Pause : SearchNodeDisposition
-}
-
-/**
- * Owns mode-specific work at resumable traversal boundaries, such as root bounds, portfolio exchange and
- * cooperative slice pauses, exposing only a typed outcome to the shared engine.
- */
-interface SearchRunLifecycle {
-    /** Called once before the first branch of a run. */
-    fun onStart(context: SearchContext): SearchRunDisposition = SearchRunDisposition.Continue
-
-    /** Called on [SearchRun.next] entry after retained propagation, unless a leaf check is pending. */
-    fun onResume(context: SearchContext): SearchRunDisposition = SearchRunDisposition.Continue
-
-    /** Called after the session has returned to root during a restart. */
-    fun onRestart(context: SearchContext): SearchRunDisposition = SearchRunDisposition.Continue
-
-    /** Called after a consumed model was excluded at root. */
-    fun onModelBlocked(context: SearchContext): SearchRunDisposition = SearchRunDisposition.Continue
-
-    /** Classify a cancellation poll. */
-    fun onCancellation(context: SearchContext): SearchRunDisposition = SearchRunDisposition.Indeterminate
-
-    /** Satisfaction lifecycle with no boundary work. */
-    data object None : SearchRunLifecycle
-}
-
-/** Typed control result returned from a [SearchRunLifecycle] boundary. */
-sealed interface SearchRunDisposition {
-    /** Continue the current traversal. */
-    data object Continue : SearchRunDisposition
-
-    /** The mode proved the remaining search space empty. */
-    data object Exhausted : SearchRunDisposition
-
-    /** Preserve the current stack and return control to a resumable caller. */
-    data object Pause : SearchRunDisposition
-
-    /** The mode cannot continue to an exact verdict. */
-    data object Indeterminate : SearchRunDisposition
-}
-
-// Mode-specific wiring for one SearchRun; the session owns traversal.
-@InternalKlauseApi
-interface SearchTraversalPolicy {
-    val solveParams: SearchSolveParams
-
-    // Boolean branching precedes component-local splits.
-    val booleanBranching: BooleanBranching
-
-    val branchSelection: SearchBranchSelection get() = SearchBranchSelection.Default
-
-    val decisionBudget: SearchDecisionBudget
-
-    val observer: SearchRunObserver
-
-    val modelContinuation: SearchModelContinuation
-
-    val modelPolicy: SearchModelPolicy
-
-    val nodePolicy: SearchNodePolicy
-
-    val pauseBeforeDecision: () -> Boolean get() = { false }
-
-    val restartBeforeBranch: () -> Boolean get() = { false }
-
-    val lifecycle: SearchRunLifecycle
-
-    val candidateHints: SearchCandidateHints get() = SearchCandidateHints.None
-}
-
-/** Restart policy owned by the shared search engine. */
-interface SearchRestartPolicy {
-    /** Start a fresh traversal run. */
-    fun beginRun() {}
-
-    /** Record one learned conflict before its asserting consequence is applied. */
-    fun recordConflict(lbd: Int, trailSize: Int) {}
-
-    /** True when the current run should return to the shared root. */
-    fun shouldRestart(decisionsThisRun: Long): Boolean
-
-    /** Consume the restart after the engine has returned every component to its root. */
-    fun onRestart() {}
-
-    /** Notify the policy that a complete feasible model was found. */
-    fun onSolution() {}
-}
-
-/** Simple restart schedules owned by the shared search engine. */
-sealed interface SearchRestart : SearchRestartPolicy {
-    /** Do not restart the current search. */
-    data object Never : SearchRestart {
-        override fun shouldRestart(decisionsThisRun: Long): Boolean = false
-    }
-
-    /** Restart after each [decisions] shared decisions. */
-    data class Every(val decisions: Long) : SearchRestart {
-        init {
-            require(decisions > 0) { "restart interval must be positive" }
-        }
-
-        override fun shouldRestart(decisionsThisRun: Long): Boolean = decisionsThisRun >= decisions
-    }
 }
 
 /**
@@ -563,92 +359,16 @@ interface SearchContext {
 fun SearchContext.litTruth(literal: Int): Boolean? =
     boolValue(literal ushr 1)?.let { it == Lit.isPositive(literal) }
 
-// Unboxed value of [variable]: 0 for false, 1 for true, -1 while unassigned.
+private fun Boolean?.rawTruth(): Int = when (this) {
+    true -> 1
+    false -> 0
+    null -> -1
+}
+
 @InternalKlauseApi
-fun SearchContext.rawBoolValue(variable: Int): Int = if (this is SearchSession) {
-    trail.rawBoolValue(variable)
-} else {
-    when (boolValue(variable)) {
-        true -> 1
-        false -> 0
-        null -> -1
-    }
-}
+fun SearchContext.rawBoolValue(variable: Int): Int =
+    if (this is SearchSession) trail.rawBoolValue(variable) else boolValue(variable).rawTruth()
 
-// Unboxed truth of [literal]: 0 for false, 1 for true, -1 while its variable is unassigned.
 @InternalKlauseApi
-fun SearchContext.rawLiteralTruth(literal: Int): Int = if (this is SearchSession) {
-    trail.literalTruth(literal)
-} else {
-    when (litTruth(literal)) {
-        true -> 1
-        false -> 0
-        null -> -1
-    }
-}
-
-/** Mutable model assembly owned by [SearchSession], not by any individual component. */
-interface SearchModel {
-    /** Contribute a value of the type associated with [key]; assembly captures its ownership. */
-    fun <V : Any> contribute(key: TypedSearchValueKey<V>, value: V)
-}
-
-/** A source-model location whose value can be contributed by exactly one search component. */
-interface SearchValueKey
-
-/** Source Boolean variable value. The session contributes assigned Boolean values itself. */
-data class SearchBoolValue(
-    /** Source Boolean variable id. */
-    val variable: Int,
-) : TypedSearchValueKey<Boolean> {
-    override val valueType: KClass<Boolean> get() = Boolean::class
-}
-
-/** Source integer location in a [SourceBoundTerm]; model contributions use [SearchExactIntValue]. */
-data class SearchIntValue(
-    /** Source integer variable id. */
-    val variable: Int,
-) : SearchValueKey
-
-/** Source real location in a [SourceBoundTerm]; model contributions use typed exact real keys. */
-data class SearchRealValue(
-    /** Source real variable id. */
-    val variable: Int,
-) : SearchValueKey
-
-/** Immutable complete model assembled from all active components. */
-class AssembledSearchModel @InternalKlauseApi constructor(
-    values: Map<TypedSearchValueKey<*>, Any>,
-    private val literals: IntArray = IntArray(0),
-) {
-    private val values = values.toMap()
-
-    // Most models are read for their theory values alone, and a trail can hold millions of literals.
-    private val assigned by lazy { IntHashSet(literals.size).also { set -> literals.forEach(set::add) } }
-
-    private fun boolValue(variable: Int): Boolean? = when {
-        Lit.make(variable, true) in assigned -> true
-        Lit.make(variable, false) in assigned -> false
-        else -> null
-    }
-
-    // Registered arithmetic atoms can add Boolean keys beyond the declared source variables.
-    @InternalKlauseApi
-    fun numericCoordinatesFit(intCount: Int, realCount: Int): Boolean = values.keys.all { key ->
-        when (key) {
-            is SearchExactIntValue -> key.variable.index in 0 until intCount
-            is SearchExactRealValue -> key.variable.index in 0 until realCount
-            is SearchExactAlgebraicRealValue -> key.variable.index in 0 until realCount
-            is SearchExactRealExpressionValue -> key.variable.index in 0 until realCount
-            else -> true
-        }
-    }
-
-    /** Read the immutable value of the type associated with [key], or null when absent. */
-    @Suppress("UNCHECKED_CAST")
-    fun <V : Any> valueOf(key: TypedSearchValueKey<V>): V? {
-        val value = values[key] ?: (key as? SearchBoolValue)?.let { boolValue(it.variable) } ?: return null
-        require(key.valueType.isInstance(value)) { "model key has an incompatible value type" }
-        return value as V
-    }
-}
+fun SearchContext.rawLiteralTruth(literal: Int): Int =
+    if (this is SearchSession) trail.literalTruth(literal) else litTruth(literal).rawTruth()

@@ -2,6 +2,7 @@ package com.eignex.klause.solver.source
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.config.KlauseConfig
+import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.EffectiveSourceSemantics
@@ -16,7 +17,9 @@ import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.WeightedClauseSource
+import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.plan.SourceDefinitionReferences
+import com.eignex.klause.util.ExecutionControl
 
 /** Borrowed canonical source structure with owned invocation metadata. */
 class SourceAttachment private constructor(
@@ -150,3 +153,9 @@ private fun SearchHints.captured(): SearchHints = copy(
         group.copy(boolVars = group.boolVars.copyOf(), intVars = group.intVars.copyOf())
     },
 )
+
+// An additional exact original-source check in retained source coordinates.
+@InternalKlauseApi
+fun interface SourceWitnessValidator {
+    fun validate(assignment: OpenTheoryAssignment, cancellation: ExecutionControl): SourceEvidenceCheck
+}
