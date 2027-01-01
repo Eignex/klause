@@ -29,35 +29,34 @@ import com.eignex.util.numbers.fitsLong
 class UnscoredCandidateCheck(
     problem: Problem,
     private val selection: PreparedFactorProjections? = problem.attachedFactorProjections(),
-    enforcingPeers: Set<Int> = emptySet(),
+    enforcingPeers: Set<Int>? = null,
     private val pointChecker: RootBakeSupport? = (problem as? BakedProblem)?.rootBaker ?: selection?.rootBakeSupport,
 ) {
-    private val factorIds = if (selection?.uniformExactScoring == true) emptyIntArray() else {
+    private val factorIds = if (selection?.uniformExactScoring == true) emptyIntArray() else IntArrayList().apply {
         val enforcedParityRows: Set<ParityRowKey> by lazy(LazyThreadSafetyMode.NONE) {
             val rows = HashSet<ParityRowKey>()
             for (id in problem.factors.indices) {
                 val peer = problem.factors[id] as? Xor ?: continue
                 val assignmentCheck = selection?.capabilities(id)?.assignmentCheck ?: peer.scoringAssignmentCheck()
-                if (id in enforcingPeers || assignmentCheck == AssignmentCheckCapability.EXACT) {
+                if (enforcingPeers?.contains(id) == true || assignmentCheck == AssignmentCheckCapability.EXACT) {
                     rows.add(parityRowKey(peer))
                 }
             }
             rows
         }
-        problem.factors.indices.filter { id ->
-            if (id in enforcingPeers) return@filter false
-            val factor = problem.factors[id]
+        for ((id, factor) in problem.factors.withIndex()) {
+            if (enforcingPeers?.contains(id) == true) continue
             val assignmentCheck = selection?.capabilities(id)?.assignmentCheck ?: factor.scoringAssignmentCheck()
-            if (factor is GaussianXor && assignmentCheck != AssignmentCheckCapability.EXACT) {
-                return@filter factor.constraints.any { row ->
+            val needsCheck = if (factor is GaussianXor && assignmentCheck != AssignmentCheckCapability.EXACT) {
+                factor.constraints.any { row ->
                     val key = parityRowKey(row)
                     !(key.vars.isEmpty() && key.parity == 0) && key !in enforcedParityRows
                 }
-            }
-            assignmentCheck == AssignmentCheckCapability.UNSUPPORTED ||
+            } else assignmentCheck == AssignmentCheckCapability.UNSUPPORTED ||
                 selection?.requiresOriginalScoringCheck(id) == true
-        }.toIntArray()
-    }
+            if (needsCheck) add(id)
+        }
+    }.toIntArray()
     private val unchecked = if (factorIds.isEmpty()) null else
         problem.withFactors(Array(factorIds.size) { problem.factors[factorIds[it]] })
     private val uncheckedSelection = unchecked?.let { selection?.projected(it, factorIds) }
