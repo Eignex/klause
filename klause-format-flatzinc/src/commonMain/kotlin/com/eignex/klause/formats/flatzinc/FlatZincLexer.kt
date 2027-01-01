@@ -30,6 +30,7 @@ class UnsupportedFlatZincException(message: String, sourceLine: Int, sourceCol: 
 
 private const val OCTAL_RADIX = 8
 private const val HEX_RADIX = 16
+private val SINGLE_PUNCT = ",;:=()[]{}".associateWith { it.toString() }
 
 // Pulls characters from a CharReader so the source is never held as one String.
 internal class FlatZincLexer(reader: CharReader) : ZincLexer(reader, outputModel = false) {
@@ -59,11 +60,10 @@ internal class FlatZincLexer(reader: CharReader) : ZincLexer(reader, outputModel
                 quoted() ?: throw FlatZincParseException("unterminated string", start, column), start, column,
             )
             (c == '.' || c == ':') && peek(1) == c -> {
-                take()
-                take()
+                repeat(2) { take() }
                 FznToken.Punct(if (c == '.') ".." else "::", start, column)
             }
-            c in ",;:=()[]{}" -> FznToken.Punct(take().toString(), start, column)
+            c in SINGLE_PUNCT -> FznToken.Punct(SINGLE_PUNCT.getValue(take()), start, column)
             else -> throw FlatZincParseException("unexpected character '$c'", start, column)
         }
     }
