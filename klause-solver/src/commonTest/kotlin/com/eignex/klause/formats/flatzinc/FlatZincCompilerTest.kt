@@ -284,14 +284,18 @@ class FlatZincCompilerTest {
 
     @Test
     fun `an out-of-bounds parameter array access should be a parse error`() {
-        val src = """
-            array[1..3] of int: a = [10, 20, 30];
-            var 1..9: x;
-            constraint int_lin_le([1], [x], a[5]);
-            solve satisfy;
-        """.trimIndent()
-        assertFailsWith<FlatZincParseException> { parseFlatZinc(src) }
-        parseFlatZinc(src.replace("a[5]", "a[3]"))
+        for (access in listOf(
+            "int: items = [10]; var 1..9: x; constraint int_lin_le([1], [x], items[2]);",
+            "bool: items = [true]; bool: b = items[0];",
+            "int: items = [1]; float: f = items[2];",
+            "float: items = [1.5]; constraint float_eq(items[0], 1.5);",
+            "set of int: items = [1..3]; constraint set_in(2, items[2]);",
+        )) {
+            val src = "array[1..1] of $access solve satisfy;"
+            val error = assertFailsWith<FlatZincParseException> { parseFlatZinc(src) }
+            assertTrue("items" in error.message.orEmpty())
+            parseFlatZinc(src.replace("[2]", "[1]").replace("[0]", "[1]"))
+        }
     }
 
     @Test

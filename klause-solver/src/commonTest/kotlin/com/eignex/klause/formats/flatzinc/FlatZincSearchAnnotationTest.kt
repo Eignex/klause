@@ -124,12 +124,13 @@ class FlatZincSearchAnnotationTest {
     }
 
     @Test
-    fun `constants in a search array should be skipped`() {
+    fun `search annotations should retain only valid variable references in order`() {
         val src = """
             var bool: a;
             var bool: b;
+            array[1..2] of var bool: xs = [a, b];
             constraint bool_clause([a, b], []);
-            solve :: bool_search([a, true, b], input_order, indomain_max, complete) satisfy;
+            solve :: bool_search([xs[1], true, xs[0], xs[3], xs[2]], input_order, indomain_max, complete) satisfy;
         """.trimIndent()
         val program = parseFlatZinc(src)
         val varH = tieredVar(program)
