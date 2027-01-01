@@ -4,52 +4,38 @@ import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.solver.source.ExecutionOptionScope.ARM_COUNTS
 import com.eignex.klause.solver.source.ExecutionOptionScope.BACKTRACK
-import com.eignex.klause.solver.source.ExecutionOptionScope.BACKTRACK_POOL
 import com.eignex.klause.solver.source.ExecutionOptionScope.CALLER
-import com.eignex.klause.solver.source.ExecutionOptionScope.COMPANION_STRATEGY
-import com.eignex.klause.solver.source.ExecutionOptionScope.LOCAL_SEARCH
-import com.eignex.klause.solver.source.ExecutionOptionScope.NONLINEAR_INTEGER
-import com.eignex.klause.solver.source.ExecutionOptionScope.OPEN_LINEAR
-import com.eignex.klause.solver.source.ExecutionOptionScope.OPEN_STRATEGY
-import com.eignex.klause.solver.source.ExecutionOptionScope.POLYNOMIAL
+import com.eignex.klause.solver.source.ExecutionOptionScope.COMPANION
 import com.eignex.klause.solver.source.ExecutionOptionScope.PORTFOLIO
 import com.eignex.klause.solver.source.ExecutionOptionScope.SOURCE_BOUNDARY
-import com.eignex.klause.solver.source.ExecutionOptionScope.SOURCE_LP
 
 /** A typed execution setting. Values describe policy; workers own live heuristic state. */
 class ExecutionOption<T> private constructor(
     /** Parameter key accepted by `--param <key>=<value>`. */
     val id: String,
-    private val kind: ValueKind,
+    private val declaration: Declaration<T>,
     /** Group this parameter is listed under in help. */
     val category: ExecutionOptionCategory,
     /** Concise description of what this parameter controls. */
     val description: String,
     /** Human-readable default value shown in CLI parameter listings. */
     val defaultValue: String,
-    scope: ExecutionOptionScope,
-    vararg more: ExecutionOptionScope,
+    internal vararg val scopes: ExecutionOptionScope,
 ) {
-    internal val scopes: Set<ExecutionOptionScope> = setOf(scope, *more)
-
     init {
         check(declared.put(id, this) == null) { "duplicate execution option ID `$id`" }
     }
 
     /** Human-readable description of accepted parameter values. */
-    val valueType: String get() = kind.description
+    val valueType: String get() = declaration.description
 
     /** Bind this option to a value without command-line syntax. */
-    @Suppress("UNCHECKED_CAST")
     operator fun invoke(value: T): ExecutionSetting<T> {
-        val captured = if (value is List<*>) value.toList() else value
-        val entry = try {
-            if (kind == ValueKind.ALLOWANCE && captured != null && (captured as Long) < 0) {
-                pipelineConfigError("engine param `$id` expects a non-negative allowance")
-            }
-            OptionValue.Valid(captured)
-        } catch (failure: PipelineConfigException) {
-            OptionValue.Invalid(requireNotNull(failure.message))
+        val entry = when {
+            allowance && value is Long && value < 0 ->
+                OptionValue.Invalid("engine param `$id` expects a non-negative allowance")
+            value is List<*> -> OptionValue.Valid(value.toList())
+            else -> OptionValue.Valid(value)
         }
         return ExecutionSetting(this, entry)
     }
@@ -59,49 +45,16 @@ class ExecutionOption<T> private constructor(
      * accepts `unlimited` but not `auto`, which stands for no value. Throws [PipelineConfigException] for text the
      * option does not accept.
      */
-    fun parse(text: String): T = decode(EngineParams(id, text))
+    fun parse(text: String): T = declaration.parse(id, text)
 
-    @Suppress("UNCHECKED_CAST")
-    internal fun decode(params: EngineParams): T = when (kind) {
-        ValueKind.LONG -> params.long()
-
-        ValueKind.INT -> params.int()
-
-        ValueKind.BOOLEAN -> params.bool()
-
-        ValueKind.STRING -> params.value
-
-        ValueKind.LABELS -> params.value.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-
-        ValueKind.ALLOWANCE -> params.value.let { raw ->
-            when (raw.lowercase()) {
-                "unlimited" -> null
-
-                else -> raw.toLongOrNull()?.takeIf { it >= 0 }
-                    ?: pipelineConfigError(
-                        "engine param `$id` expects auto, unlimited or a non-negative integer, got `$raw`",
-                    )
-            }
-        }
-    } as T
-
-    private enum class ValueKind(val description: String) {
-        LONG("integer"),
-        INT("integer"),
-        BOOLEAN("true|false"),
-        STRING("string"),
-        LABELS("label,..."),
-        ALLOWANCE("auto|unlimited|<integer>"),
-    }
-
-    private class Declaration<V>(private val kind: ValueKind) {
+    private class Declaration<V>(val description: String, val parse: (String, String) -> V) {
         operator fun invoke(
             id: String, category: ExecutionOptionCategory, description: String, default: String,
-            scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
-        ): ExecutionOption<V> = ExecutionOption(id, kind, category, description, default, scope, *more)
+            vararg scopes: ExecutionOptionScope,
+        ): ExecutionOption<V> = ExecutionOption(id, this, category, description, default, *scopes)
     }
 
-    internal val allowance: Boolean get() = kind == ValueKind.ALLOWANCE
+    internal val allowance: Boolean get() = declaration === Companion.allowance
 
     /** Tuning and resource settings, separate from source declarations. */
     companion object {
@@ -116,11 +69,26 @@ class ExecutionOption<T> private constructor(
         private val CAT_LOCAL_SEARCH = ExecutionOptionCategory.LOCAL_SEARCH
         private val CAT_ARITHMETIC = ExecutionOptionCategory.ARITHMETIC
 
-        private val bool = Declaration<Boolean>(ValueKind.BOOLEAN)
-        private val int = Declaration<Int>(ValueKind.INT)
-        private val long = Declaration<Long>(ValueKind.LONG)
-        private val string = Declaration<String>(ValueKind.STRING)
-        private val allowance = Declaration<Long?>(ValueKind.ALLOWANCE)
+        private fun expected(key: String, value: String, type: String): Nothing =
+            pipelineConfigError("engine param `$key` expects $type, got `$value`")
+
+        private val bool = Declaration("true|false") { key, raw ->
+            when (raw.lowercase()) {
+                "true", "1", "on", "yes" -> true
+                "false", "0", "off", "no" -> false
+                else -> expected(key, raw, "a boolean")
+            }
+        }
+        private val int = Declaration("integer") { key, raw -> raw.toIntOrNull() ?: expected(key, raw, "an integer") }
+        private val long = Declaration("integer") { key, raw -> raw.toLongOrNull() ?: expected(key, raw, "an integer") }
+        private val string = Declaration("string") { _, raw -> raw }
+        private val labels = Declaration("label,...") { _, raw ->
+            raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        }
+        private val allowance = Declaration("auto|unlimited|<integer>") { key, raw ->
+            if (raw.lowercase() == "unlimited") null else raw.toLongOrNull()?.takeIf { it >= 0 }
+                ?: expected(key, raw, "auto, unlimited or a non-negative integer")
+        }
 
         /** Stop after supported source or finite preparation without constructing search workers. */
         val dryRunPresolve: ExecutionOption<Boolean> = bool(
@@ -139,71 +107,64 @@ class ExecutionOption<T> private constructor(
         val openWorkLimit: ExecutionOption<Long?> = allowance(
             "open-work-limit", CAT_ARITHMETIC,
             "Open linear arithmetic work limit, separate from node-limit.", "unlimited",
-            OPEN_LINEAR,
         )
 
         /** Cumulative source LP work, including preparation, numerical advances and certificates. */
         val sourceLpWorkLimit: ExecutionOption<Long?> = allowance(
             "source-lp-work-limit", CAT_LP,
             "Cumulative source LP work limit (preparation, advances, and certificates).", "unlimited",
-            SOURCE_LP,
+            COMPANION,
         )
 
         /** Cumulative source preparation, proof replay and modeled retained coverage allocation in bytes. */
         val sourceLpAllocationLimit: ExecutionOption<Long?> = allowance(
             "source-lp-allocation-limit", CAT_LP,
             "Cumulative modeled byte limit for source LP preparation and replay.", "unlimited",
-            SOURCE_LP,
+            COMPANION,
         )
 
         /** Native polynomial or function arithmetic work; null means unlimited. */
         val nraWorkLimit: ExecutionOption<Long?> = allowance(
             "nra-work-limit", CAT_ARITHMETIC,
             "Polynomial and transcendental real arithmetic work allowance.", "unlimited",
-            POLYNOMIAL,
         )
 
         /** Dense polynomial coefficient capacity; null means unlimited. */
         val nraDenseCoefficients: ExecutionOption<Long?> = allowance(
             "nra-dense-coefficients", CAT_ARITHMETIC, "Dense polynomial coefficient representation cap.", "unlimited",
-            POLYNOMIAL,
         )
 
         /** Polynomial matrix capacity; null means unlimited. */
         val nraMatrixCells: ExecutionOption<Long?> = allowance(
             "nra-matrix-cells", CAT_ARITHMETIC, "Polynomial matrix cell capacity cap.", "auto",
-            POLYNOMIAL,
         )
 
         /** Nonlinear integer candidate attempts; null means unlimited. */
         val niaCandidates: ExecutionOption<Long?> = allowance(
             "nia-candidates", CAT_ARITHMETIC, "Nonlinear integer candidate completion attempt cap.", "unlimited",
-            NONLINEAR_INTEGER,
         )
 
         /** Nonlinear integer heuristic moves; null means unlimited. */
         val niaMoves: ExecutionOption<Long?> = allowance(
             "nia-moves", CAT_ARITHMETIC, "Nonlinear integer neighborhood heuristic move cap.", "unlimited",
-            NONLINEAR_INTEGER,
         )
 
         /** Native heuristic proposal cap. */
         val maxFlips: ExecutionOption<Long> = long(
             "max-flips", CAT_LOCAL_SEARCH, "Maximum local-search flip/move proposals per worker.", "unlimited",
-            COMPANION_STRATEGY, OPEN_STRATEGY,
+            COMPANION,
         )
 
         /** Native heuristic and finite traversal instruction cap. */
         val maxInstructions: ExecutionOption<Long> = long(
             "max-instructions", CAT_LOCAL_SEARCH,
             "Maximum local-search evaluation instructions per worker.", "unlimited",
-            COMPANION_STRATEGY, OPEN_STRATEGY,
+            COMPANION,
         )
 
         /** ALNS destroy and repair iteration cap. */
         val alnsIterations: ExecutionOption<Int> = int(
             "alns-iterations", CAT_LOCAL_SEARCH, "Maximum ALNS destroy-and-repair iterations.", "unlimited",
-            OPEN_STRATEGY,
         )
 
         /** Whether an exact source runs the search it brings itself as a portfolio arm. */
@@ -217,7 +178,7 @@ class ExecutionOption<T> private constructor(
         /** The `max-decisions` execution setting. */
         val maxDecisions: ExecutionOption<Long> = long(
             "max-decisions", CAT_BACKTRACK, "Maximum branching decisions per backtrack worker.", "unlimited",
-            OPEN_STRATEGY, BACKTRACK,
+            BACKTRACK,
         )
 
         /** The `pb-learning` execution setting. */
@@ -242,13 +203,11 @@ class ExecutionOption<T> private constructor(
         val dryRunSolver: ExecutionOption<Boolean> = bool(
             "dry-run-solver", CAT_GENERAL,
             "Print the resolved solver / arm configuration to stderr without solving.", "false",
-            LOCAL_SEARCH,
         )
 
         /** The `arm` execution setting. */
         val localSearchArm: ExecutionOption<String> = string(
             "arm", CAT_PORTFOLIO, "Pin one curated local-search arm by catalog label (e.g. cbls/fixed).", "auto",
-            LOCAL_SEARCH,
         )
 
         /** The `arms` execution setting. */
@@ -287,7 +246,7 @@ class ExecutionOption<T> private constructor(
         val portfolioProgress: ExecutionOption<Boolean> = bool(
             "portfolio-progress", CAT_PORTFOLIO,
             "Emit phase and lifecycle progress of a finite portfolio. Open sources accept it without effect.", "false",
-            OPEN_STRATEGY, PORTFOLIO,
+            PORTFOLIO,
         )
 
         /** The `ls-residuals` execution setting. */
@@ -305,10 +264,9 @@ class ExecutionOption<T> private constructor(
         )
 
         /** The `bt-arm` execution setting. */
-        val backtrackArmsByLabel: ExecutionOption<List<String>> = ExecutionOption(
-            "bt-arm", ValueKind.LABELS, CAT_PORTFOLIO,
+        val backtrackArmsByLabel: ExecutionOption<List<String>> = labels(
+            "bt-arm", CAT_PORTFOLIO,
             "Pin named backtrack arms by catalog label (comma-separated).", "auto",
-            BACKTRACK_POOL,
         )
 
         /**
@@ -352,16 +310,11 @@ class ExecutionSetting<T> internal constructor(
 class ExecutionOptions private constructor(
     private val values: Map<String, OptionValue>,
     private val malformed: String?,
-    internal val originalPairs: List<String>,
     internal val tuning: EngineTuning = EngineTuning.DEFAULT,
-    internal val tuningOverrides: List<String> = emptyList(),
+    private val tuningOverrides: List<String> = emptyList(),
 ) {
     /** Capture typed settings. Library callers need no frontend strings or consumption ordering. */
-    constructor(vararg settings: ExecutionSetting<*>) : this(
-        captureSettings(settings),
-        null,
-        emptyList(),
-    )
+    constructor(vararg settings: ExecutionSetting<*>) : this(captureSettings(settings), null)
 
     /**
      * Layer internal engine tuning overrides (`<engine>.<key>=<value>`). Strictly validated once when attached
@@ -371,54 +324,41 @@ class ExecutionOptions private constructor(
         if (overrides.isEmpty()) return this
         val combined = tuningOverrides + overrides
         val parsed = EngineTuning.parse(combined)
-        return ExecutionOptions(values, malformed, originalPairs, parsed, combined)
+        return ExecutionOptions(values, malformed, parsed, combined)
     }
 
     /** Whether an arm count or engine-mix count was supplied explicitly. */
-    val explicitArms: Boolean get() = ExecutionOptionScope.ARM_COUNTS.keys.any { it in values }
+    val explicitArms: Boolean
+        get() = values.keys.any { ExecutionOption.byId[it]?.scopes?.contains(ARM_COUNTS) == true }
 
-    internal val bound = BoundExecutionOptions(values, malformed)
+    // Policy checks inspect an override without consuming it from a plan.
+    internal operator fun <T> get(option: ExecutionOption<T>): T? = checked()[option.id].read(null)
 
-    internal fun reader(): ExecutionOptionReader = bound.plan()
+    internal fun reader(): ExecutionOptionReader = ExecutionOptionReader(checked())
 
-    internal fun without(vararg options: ExecutionOption<*>): ExecutionOptions =
-        excluding(options.mapTo(mutableSetOf()) { it.id })
-
-    internal fun without(scope: ExecutionOptionScope): ExecutionOptions = excluding(scope.keys)
-
-    internal fun without(scopes: Set<ExecutionOptionScope>): ExecutionOptions =
-        excluding(scopes.flatMapTo(mutableSetOf()) { it.keys })
-
-    private fun excluding(keys: Set<String>): ExecutionOptions {
-        if (malformed == null && values.keys.none { it in keys }) return this
-        return ExecutionOptions(
-            values - keys,
-            malformed,
-            originalPairs.filter { it.substringBefore('=') !in keys },
-            tuning,
-            tuningOverrides,
-        )
+    private fun checked(): Map<String, OptionValue> {
+        malformed?.let { pipelineConfigError(it) }
+        return values
     }
 
-    internal fun overriddenBy(other: ExecutionOptions): ExecutionOptions {
-        val mergedOverrides = when {
-            other.tuningOverrides.isEmpty() -> tuningOverrides
-            tuningOverrides.isEmpty() -> other.tuningOverrides
-            else -> tuningOverrides + other.tuningOverrides
-        }
-        val mergedTuning = when {
-            other.tuningOverrides.isEmpty() -> tuning
-            tuningOverrides.isEmpty() -> other.tuning
-            else -> EngineTuning.parse(mergedOverrides)
-        }
-        return ExecutionOptions(
-            values + other.values,
-            other.malformed ?: malformed,
-            originalPairs + other.originalPairs,
-            mergedTuning,
-            mergedOverrides,
-        )
+    internal fun validateKnown() {
+        for (entry in checked().values) if (entry is OptionValue.Invalid) entry.reject()
+        val unknown = values.keys - ExecutionOption.byId.keys
+        if (unknown.isNotEmpty()) rejectUnused("source", unknown, ExecutionOption.byId.keys.joinToString())
     }
+
+    internal fun forFinite(seed: Long, companionLimits: Boolean): ExecutionOptions {
+        val finite = mutableMapOf<String, OptionValue>()
+        for ((key, value) in values) {
+            val scopes = ExecutionOption.byId[key]?.scopes.orEmpty()
+            if (SOURCE_BOUNDARY !in scopes && !(companionLimits && COMPANION in scopes)) finite[key] = value
+        }
+        finite[ExecutionOption.seed.id] = OptionValue.Valid(seed)
+        return ExecutionOptions(finite, malformed, tuning, tuningOverrides)
+    }
+
+    internal fun withSetting(setting: ExecutionSetting<*>): ExecutionOptions =
+        ExecutionOptions(values + (setting.option.id to setting.value), malformed, tuning, tuningOverrides)
 
     /** Frontend syntax capture for immutable execution settings. */
     companion object {
@@ -427,28 +367,25 @@ class ExecutionOptions private constructor(
          * diagnostic until the selected route consumes them, preserving dry-run and annotation rules.
          */
         fun parse(pairs: List<String>): ExecutionOptions {
-            val captured = pairs.toList()
             val raw = linkedMapOf<String, String>()
             val conflicting = mutableSetOf<String>()
-            for (pair in captured) {
+            for (pair in pairs) {
                 val eq = pair.indexOf('=')
                 if (eq <= 0) {
                     return ExecutionOptions(
                         emptyMap(),
                         "malformed engine param `$pair`; expected key=value",
-                        captured,
                     )
                 }
                 val key = pair.take(eq)
                 val value = pair.substring(eq + 1)
-                if (ExecutionOption.byId[key]?.allowance == true && raw[key]?.lowercase()?.let {
-                        it != value.lowercase() &&
-                            (it.toLongOrNull() == null || it.toLongOrNull() != value.toLongOrNull())
-                    } == true
+                val previous = raw.put(key, value)
+                if (previous != null && ExecutionOption.byId[key]?.allowance == true &&
+                    previous.lowercase() != value.lowercase() &&
+                    (previous.toLongOrNull() == null || previous.toLongOrNull() != value.toLongOrNull())
                 ) {
                     conflicting += key
                 }
-                raw[key] = value
             }
             val values = raw.mapValues { (key, value) ->
                 val option = ExecutionOption.byId[key]
@@ -460,13 +397,13 @@ class ExecutionOptions private constructor(
                     OptionValue.Valid(Unit)
                 } else {
                     try {
-                        OptionValue.Valid(option.decode(EngineParams(key, value)))
+                        OptionValue.Valid(option.parse(value))
                     } catch (failure: PipelineConfigException) {
                         OptionValue.Invalid(requireNotNull(failure.message))
                     }
                 }
             }
-            return ExecutionOptions(values, null, captured)
+            return ExecutionOptions(values, null)
         }
 
         private fun captureSettings(settings: Array<out ExecutionSetting<*>>): Map<String, OptionValue> {
@@ -495,61 +432,26 @@ internal sealed class OptionValue {
     }
 }
 
-internal interface ExecutionOptionValues {
-    operator fun <T> get(option: ExecutionOption<T>): T?
-    fun <T> defaulted(option: ExecutionOption<T>, default: T): T = get(option) ?: default
+// A captured null means unlimited. Only an absent or automatic option uses the route default.
+@Suppress("UNCHECKED_CAST")
+private fun <T> OptionValue?.read(default: T): T = when (this) {
+    null, OptionValue.Automatic -> default
+    is OptionValue.Valid -> value as T
+    is OptionValue.Invalid -> reject()
 }
 
-internal abstract class ExecutionOptionReader : ExecutionOptionValues {
-    abstract fun finish(engine: String, valid: String)
+// Each plan consumes its own copy. A dry run may finish before unrelated settings are examined.
+internal class ExecutionOptionReader(values: Map<String, OptionValue>) {
+    private val remaining = values.toMutableMap()
+
+    operator fun <T> get(option: ExecutionOption<T>): T? = remaining.remove(option.id).read(null)
+
+    fun <T> defaulted(option: ExecutionOption<T>, default: T): T = remaining.remove(option.id).read(default)
+
+    fun finish(engine: String, valid: String) {
+        if (remaining.isNotEmpty()) rejectUnused(engine, remaining.keys, valid)
+    }
 }
 
-// The values are decoded at capture. Policies can inspect explicit overrides without consuming a recipe's keys.
-internal class BoundExecutionOptions(
-    private val values: Map<String, OptionValue>,
-    private val malformed: String?,
-) : ExecutionOptionValues {
-    @Suppress("UNCHECKED_CAST")
-    override operator fun <T> get(option: ExecutionOption<T>): T? {
-        malformed?.let { pipelineConfigError(it) }
-        return when (val entry = values[option.id]) {
-            null, OptionValue.Automatic -> null
-
-            is OptionValue.Valid -> entry.value as T?
-
-            is OptionValue.Invalid -> entry.reject()
-        }
-    }
-
-    @Suppress("UNCHECKED_CAST")
-    override fun <T> defaulted(option: ExecutionOption<T>, default: T): T =
-        if (values[option.id] is OptionValue.Valid) get(option) as T else get(option) ?: default
-
-    fun validateKnown() {
-        malformed?.let { pipelineConfigError(it) }
-        for (entry in values.values) if (entry is OptionValue.Invalid) entry.reject()
-        val unknown = values.keys - ExecutionOption.byId.keys
-        if (unknown.isNotEmpty()) rejectUnused("source", unknown, ExecutionOption.byId.keys.joinToString())
-    }
-
-    // Only a plan needs a consumption ledger. A dry run may finish before unrelated settings are examined.
-    fun plan(): ExecutionOptionReader {
-        malformed?.let { pipelineConfigError(it) }
-        return object : ExecutionOptionReader() {
-            private val remaining = values.keys.toMutableSet()
-
-            override fun <T> get(option: ExecutionOption<T>): T? =
-                if (remaining.remove(option.id)) this@BoundExecutionOptions[option] else null
-
-            override fun <T> defaulted(option: ExecutionOption<T>, default: T): T =
-                if (remaining.remove(option.id)) this@BoundExecutionOptions.defaulted(option, default) else default
-
-            override fun finish(engine: String, valid: String) {
-                if (remaining.isNotEmpty()) rejectUnused(engine, remaining, valid)
-            }
-        }
-    }
-
-    private fun rejectUnused(engine: String, keys: Set<String>, valid: String): Nothing =
-        pipelineConfigError("unknown $engine engine param(s) ${keys.joinToString()}; valid keys: $valid")
-}
+private fun rejectUnused(engine: String, keys: Set<String>, valid: String): Nothing =
+    pipelineConfigError("unknown $engine engine param(s) ${keys.joinToString()}; valid keys: $valid")

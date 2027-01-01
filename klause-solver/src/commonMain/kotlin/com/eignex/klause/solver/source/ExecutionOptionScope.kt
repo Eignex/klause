@@ -3,19 +3,10 @@ package com.eignex.klause.solver.source
 // The uses an option declares, which can overlap. `keys` follows option declaration order in key lists and diagnostics.
 internal enum class ExecutionOptionScope {
     SOURCE_BOUNDARY,
-    SOURCE_LP,
 
-    // maxDecisions also reaches finite backtracking, so only these limits stop at the companion boundary.
-    COMPANION_STRATEGY,
-    OPEN_STRATEGY,
-    OPEN_LINEAR,
-
-    // Polynomial, nonlinear integer and function routes share these limits with family-specific defaults.
-    POLYNOMIAL,
-    NONLINEAR_INTEGER,
+    // maxDecisions also reaches finite backtracking. The other joint repair limits stop at the companion.
+    COMPANION,
     BACKTRACK,
-    BACKTRACK_POOL,
-    LOCAL_SEARCH,
     PORTFOLIO,
     ARM_COUNTS,
 

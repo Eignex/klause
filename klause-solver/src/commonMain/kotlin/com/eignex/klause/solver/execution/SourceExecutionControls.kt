@@ -19,7 +19,6 @@ import com.eignex.klause.solver.source.AttachedSourceFormula
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptionReader
-import com.eignex.klause.solver.source.ExecutionOptionScope
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.PreparedSourceInvocation
@@ -83,7 +82,6 @@ internal fun bindSourceExecutionControls(
             invocation.canonicalPolynomial)
     }
     val explicitPresolve = basePresolve.takeIf { presolveConfig != null || presolveTuned }
-    val resolvedPresolve = explicitPresolve
     val owner = if (cancellation.accounting != null) cancellation else invocation.cancellation
     val rawStop = invocation.cancellation.withAccounting(owner).includingStop(cancellation).includingStop(timeout)
     val stop = if (reproducible) ExecutionControl.workScheduled(rawStop) else rawStop
@@ -92,17 +90,15 @@ internal fun bindSourceExecutionControls(
     ).includingStop(stop)
     val effectivePresolveStop =
         if (reproducible) ExecutionControl.workScheduled(accountedPresolve) else accountedPresolve
-    val selection = FiniteOptionSelection(invocation)
-    val engineOptions by lazy {
-        selection.select(options).overriddenBy(ExecutionOptions(ExecutionOption.seed(seed)))
-    }
+    val companionLimits = invocation.requestsNumericalJointRepair
+    val engineOptions by lazy { options.forFinite(seed, companionLimits) }
     val finite: (FiniteSolveShape) -> FiniteSolveRequest = { shape ->
         val engine = invocation.request.engine
         policy.validateCores(engine, cores)
         // Symmetry breaking collapses symmetric solutions, so an enumeration needs the exact solution set.
         val enumerate = invocation.operation == ExecutionOperation.ENUMERATE
         FiniteSolveRequest(
-            shape, engine, resolvedPresolve ?: PresolveConfig.DEFAULT, policy.explicitPresolve, enumerate,
+            shape, engine, basePresolve, policy.explicitPresolve, enumerate,
             cancellation = stop, presolveCancellation = effectivePresolveStop, presolveBudget = presolveBudget,
             cores = cores, executionOptions = policy.options(engine, engineOptions), randomSeed = seed,
             defaultArms = policy.arms(engine, cores), lpConfig = policy.lpConfig(engine),
@@ -115,26 +111,17 @@ internal fun bindSourceExecutionControls(
             onPortfolioFault = finiteOptions.onPortfolioFault, prepareOnly = prepareOnly,
         )
     }
+    val base = TheoryParams(nodeBudget = budget, randomSeed = seed, timeout = timeout, cancellation = stop)
     if (kind == SourceExecutionKind.FINITE || kind == SourceExecutionKind.REFUTED) {
-        options.bound.validateKnown()
-        val defaults = TheoryParams(nodeBudget = budget, randomSeed = seed, timeout = timeout,
-            cancellation = stop)
-        val theory = if (selection.hasCompanionLimits || sourceArm) defaults.copy(
-            maxDecisions = reader[ExecutionOption.maxDecisions] ?: defaults.maxDecisions,
-            maxFlips = reader[ExecutionOption.maxFlips] ?: defaults.maxFlips,
+        options.validateKnown()
+        val theory = if (companionLimits || sourceArm) base.copy(
+            maxDecisions = reader[ExecutionOption.maxDecisions] ?: base.maxDecisions,
+            maxFlips = reader[ExecutionOption.maxFlips] ?: base.maxFlips,
             maxInstructions = reader[ExecutionOption.maxInstructions],
-        ).withSourceLpLimits(reader, options.tuning.lp) else defaults
+        ).withSourceLpLimits(reader, options.tuning.lp) else base
         return SourceExecutionControls(
-            theory,
-            PolynomialTheoryParams(),
-            null,
-            null,
-            finite,
-            budget,
-            explicitPresolve,
-            prepareOnly,
-            options.tuning,
-            sourceArm,
+            theory, PolynomialTheoryParams(), null, null, finite, budget, explicitPresolve, prepareOnly,
+            options.tuning, sourceArm,
         )
     }
     reader[ExecutionOption.portfolioProgress]
@@ -160,83 +147,68 @@ internal fun bindSourceExecutionControls(
         ),
         alnsIterations = iterations,
     )
-    val linear = kind in setOf(SourceExecutionKind.LINEAR, SourceExecutionKind.HEURISTIC)
-    val session = kind == SourceExecutionKind.SESSION
-    val theory = if (linear) {
-        val defaults = TheoryParams()
-        TheoryParams(
-            openWorkLimit = reader.defaulted(ExecutionOption.openWorkLimit, defaults.openWorkLimit) ?: Long.MAX_VALUE,
+    val linear = kind == SourceExecutionKind.LINEAR || kind == SourceExecutionKind.HEURISTIC
+    val open = linear || kind == SourceExecutionKind.SESSION
+    val theory = if (open) {
+        val limits = base.copy(
+            openWorkLimit = reader.defaulted(ExecutionOption.openWorkLimit, base.openWorkLimit) ?: Long.MAX_VALUE,
             maxDecisions = decisions,
-            timeout = timeout, cancellation = stop, nodeBudget = budget,
-            alnsIterations = iterations, randomSeed = seed, maxFlips = flips, maxInstructions = instructions,
-        ).withSourceLpLimits(reader, options.tuning.lp)
-    } else if (session) {
-        val defaults = TheoryParams()
-        TheoryParams(
-            openWorkLimit = reader.defaulted(ExecutionOption.openWorkLimit, defaults.openWorkLimit) ?: Long.MAX_VALUE,
-            maxDecisions = decisions,
-            timeout = timeout, cancellation = stop, nodeBudget = budget, randomSeed = seed,
+            alnsIterations = if (linear) iterations else base.alnsIterations,
+            maxFlips = if (linear) flips else base.maxFlips,
+            maxInstructions = if (linear) instructions else base.maxInstructions,
         )
+        if (linear) limits.withSourceLpLimits(reader, options.tuning.lp) else limits
     } else {
-        TheoryParams(nodeBudget = budget, randomSeed = seed, timeout = timeout, cancellation = stop)
+        base
     }
-    val functionDefaults = TranscendentalTheoryParams()
-    val polynomial = if (linear || session) {
-        PolynomialTheoryParams(strategy = strategy)
+    val functionDefaults = if (kind == SourceExecutionKind.FUNCTIONS) TranscendentalTheoryParams() else null
+    val defaults = PolynomialTheoryParams(strategy = strategy)
+    val polynomial = if (open) {
+        defaults
     } else {
-        val defaults = PolynomialTheoryParams()
-        val denseDefault = if (kind == SourceExecutionKind.FUNCTIONS) {
-            functionDefaults.maximumDenseCoefficients
-        } else {
+        val denseDefault = if (functionDefaults == null) {
             defaults.maximumDenseCoefficients
+        } else {
+            functionDefaults.maximumDenseCoefficients
         }
         val dense = reader.defaulted(ExecutionOption.nraDenseCoefficients, denseDefault?.toLong())
         if (dense != null && dense !in 1..Int.MAX_VALUE.toLong()) {
             pipelineConfigError("nra-dense-coefficients expects a positive Int or unlimited")
         }
-        PolynomialTheoryParams(
+        defaults.copy(
             maximumWork = reader.defaulted(
                 ExecutionOption.nraWorkLimit,
-                if (kind == SourceExecutionKind.FUNCTIONS) functionDefaults.maximumWork else defaults.maximumWork,
+                if (functionDefaults == null) defaults.maximumWork else functionDefaults.maximumWork,
             ),
             maximumDenseCoefficients = dense?.toInt(),
             maximumMatrixCells = reader.defaulted(
                 ExecutionOption.nraMatrixCells,
-                if (kind == SourceExecutionKind.FUNCTIONS) {
-                    functionDefaults.maximumMatrixCells
-                } else {
-                    defaults.maximumMatrixCells
-                },
+                if (functionDefaults == null) defaults.maximumMatrixCells else functionDefaults.maximumMatrixCells,
             ),
             timeout = timeout,
             cancellation = stop,
-            strategy = strategy,
         )
     }
     val integer = if (kind == SourceExecutionKind.NONLINEAR_INTEGER) {
-        val defaults = NonlinearIntegerTheoryParams()
+        val integerDefaults = NonlinearIntegerTheoryParams()
         NonlinearIntegerTheoryParams(
             polynomial,
-            reader.defaulted(ExecutionOption.niaCandidates, defaults.maximumCandidates) ?: Long.MAX_VALUE,
-            reader.defaulted(ExecutionOption.niaMoves, defaults.maximumMoves) ?: Long.MAX_VALUE,
+            reader.defaulted(ExecutionOption.niaCandidates, integerDefaults.maximumCandidates) ?: Long.MAX_VALUE,
+            reader.defaulted(ExecutionOption.niaMoves, integerDefaults.maximumMoves) ?: Long.MAX_VALUE,
             budget,
         )
     } else {
         null
     }
-    val functions = if (kind == SourceExecutionKind.FUNCTIONS) {
-        functionDefaults.copy(
-            maximumWork = polynomial.maximumWork,
-            maximumDenseCoefficients = polynomial.maximumDenseCoefficients,
-            maximumMatrixCells = polynomial.maximumMatrixCells,
-            timeout = timeout,
-            cancellation = stop,
-            strategy = strategy,
-            nodeBudget = budget,
-        )
-    } else {
-        null
-    }
+    val functions = functionDefaults?.copy(
+        maximumWork = polynomial.maximumWork,
+        maximumDenseCoefficients = polynomial.maximumDenseCoefficients,
+        maximumMatrixCells = polynomial.maximumMatrixCells,
+        timeout = timeout,
+        cancellation = stop,
+        strategy = strategy,
+        nodeBudget = budget,
+    )
     reader.finish("source ${kind.name.lowercase()}", "common strategy controls and the selected family's native limits")
     return SourceExecutionControls(
         theory, polynomial, integer, functions, finite, budget, explicitPresolve, prepareOnly, options.tuning,
@@ -255,17 +227,3 @@ private fun TheoryParams.withSourceLpLimits(reader: ExecutionOptionReader, lpTun
         sourceLpOperations
     },
 )
-
-private class FiniteOptionSelection(invocation: PreparedSourceInvocation) {
-    val hasCompanionLimits = invocation.requestsNumericalJointRepair
-
-    private val consumed = buildSet {
-        add(ExecutionOptionScope.SOURCE_BOUNDARY)
-        if (hasCompanionLimits) {
-            add(ExecutionOptionScope.SOURCE_LP)
-            add(ExecutionOptionScope.COMPANION_STRATEGY)
-        }
-    }
-
-    fun select(options: ExecutionOptions): ExecutionOptions = options.without(consumed)
-}

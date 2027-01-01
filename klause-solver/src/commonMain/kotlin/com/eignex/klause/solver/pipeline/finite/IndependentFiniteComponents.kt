@@ -1151,7 +1151,7 @@ private fun FiniteExecutionRequest.separable(): Boolean {
     if (sourceControls != null || invalidObjective ||
         numericalRepairCheck != null || problem.rootDeductions !is PropagationResult.Implied
     ) return false
-    val options = settings.executionOptions.bound
+    val options = settings.executionOptions
     return options[ExecutionOption.dryRunSolver] != true && options[ExecutionOption.maxDecisions] == null &&
         options[ExecutionOption.maxInstructions] == null && options[ExecutionOption.maxFlips] == null &&
         options[ExecutionOption.portfolioWork] == null
