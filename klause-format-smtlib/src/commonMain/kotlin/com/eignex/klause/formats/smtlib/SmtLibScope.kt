@@ -452,12 +452,11 @@ internal class SmtLibScope(
             cancellation.polynomialSourceCheckpoint(1)
             val (node, combine) = work.removeLast()
             when (node) {
-                is SExpr.Atom -> values.addLast(when (smtSymbol(node.text)) {
+                is SExpr.Atom -> values.addLast(when (val name = smtSymbol(node.text)) {
                     "Bool" -> SmtSort.Bool
                     "Int" -> SmtSort.Int
                     "Real" -> SmtSort.Real
                     else -> {
-                        val name = smtSymbol(node.text)
                         val alias = sortAliases[name]
                         when {
                             name in localBindings -> localBindings.getValue(name)
@@ -551,7 +550,7 @@ internal class SmtLibScope(
                 is Frame.Evaluate -> when (val node = frame.expression) {
                     is SExpr.Atom -> {
                         val name = smtSymbol(node.text)
-                        val result = literalSort(node.text)?.let {
+                        val result = literalSort(node.text, name)?.let {
                             term("literal:${if (it == SmtSort.Bool) name else node.text}", emptyList(), it)
                         }
                             ?: localStacks[name]?.lastOrNull() ?: lookupGlobal(name)?.takeIf { it.parameters.isEmpty() }
@@ -595,7 +594,8 @@ internal class SmtLibScope(
                             val raw = (node.items[1] as? SExpr.Atom)?.text ?: return null
                             val name = smtSymbol(raw)
                             val targetSort = sourceSort(node.items[2])
-                            if (literalSort(raw) != null && name != "true" && name != "false") return null
+                            val literal = literalSort(raw, name)
+                            if (literal != null && literal != SmtSort.Bool) return null
                             val local = localStacks[name]?.lastOrNull()
                             if (local != null) {
                                 if (nodeSort(local) != targetSort) return null
@@ -607,7 +607,7 @@ internal class SmtLibScope(
                                 instantiateSmtRank(it.parameters, it.result, globalSortParameters, emptyList(),
                                     targetSort, cancellation)?.second
                             }
-                                ?: literalSort(name)?.takeIf { name == "true" || name == "false" }
+                                ?: literal
                                 ?: datatypes.resolve(name, emptyList(), targetSort)?.result
                                 ?: if (name == "pi") SmtSort.Real else return null
                             if (result != targetSort) return null
@@ -761,8 +761,7 @@ internal class SmtLibScope(
         return sort
     }
 
-    internal fun literalSort(text: String): SmtSort? {
-        val name = smtSymbol(text)
+    internal fun literalSort(text: String, name: String = smtSymbol(text)): SmtSort? {
         if (name == "true" || name == "false") return SmtSort.Bool
         smtBitVectorLiteralSort(text)?.let { return it }
         if (text.isNotEmpty() && text.all { it in '0'..'9' }) return SmtSort.Int
