@@ -40,7 +40,6 @@ import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
-import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpCounterResults
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
@@ -77,8 +76,7 @@ import com.eignex.klause.lp.relaxation.floatReals
 import com.eignex.klause.lp.relaxation.gatedEnforcement
 import com.eignex.klause.lp.relaxation.observeConsumption
 import com.eignex.klause.lp.relaxation.openLeafInteriorPoint
-import com.eignex.klause.lp.relaxation.openRetryRefusedFloatLeaf
-import com.eignex.klause.lp.relaxation.retryTargetForFloatLeaf
+import com.eignex.klause.lp.relaxation.solvePreparedLeaf
 import com.eignex.klause.lp.relaxation.toleranceUnboundedLeaf
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.lp.usesBuiltInRelaxation
@@ -95,8 +93,6 @@ import com.eignex.klause.solver.search.RootLpPoint
 import com.eignex.klause.solver.search.SharedRootLpPoint
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.floatingOptimumAcceptance
-import com.eignex.klause.solver.validation.permitsToleranceOptimum
-import com.eignex.klause.solver.validation.unscaledOptimumAcceptance
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -1453,76 +1449,56 @@ class LpEngine(
             ?: return@WorkCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
         val relaxation = leafRelaxation(relaxer, session)
             ?: return@WorkCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-        val model = relaxation.model
-        val solver = leafSolver ?: LpSolveSession(solveContext, pricingOptions).also { leafSolver = it }
-        val interior = (toleranceCheck as? FiniteSourceAcceptance)?.leafInteriorModel
-        val accept = toleranceCheck.floatingOptimumAcceptance()
-        val unscaled = toleranceCheck.unscaledOptimumAcceptance()
-        var refused = false
-        val certified = await(solver.openSolve(
-            model,
-            cancellation = params.cancellation,
-            observer = sink.lp.certificationObserver(LpRoute.STANDALONE),
-            counterResults = lpCounterResults,
-            floatAccept = accept?.let { check ->
-                { result ->
-                    check(leafSample(session, relaxation.floatReals(result.primal, problem))).also { refused = !it }
-                }
-            },
-            claim = LpClaim.ATTAINED_OPTIMUM,
-            acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
-        ))
-        certified.float?.let { sink.lp.observeComponentSplit(it.blocks) }
         val baseSample = leafSample(session, DoubleArray(problem.numRealVars))
-        val polishTarget = retryTargetForFloatLeaf(
-            certified, relaxation, problem, baseSample, accept, unscaled, refused, solveContext.numericalDeductions,
-        )
-        if (polishTarget != null && !params.cancellation()) {
-            await(openRetryRefusedFloatLeaf(
-                relaxation, problem, baseSample, polishTarget,
-                params.cancellation, solveContext, pricingOptions, sink.lp,
-            ))?.let { return@WorkCursor it.also { res -> res.observeConsumption(sink.lp) } }
-        }
-        when (certified.verdict) {
-            LpVerdict.TOLERANCE_OPTIMUM -> LeafRealResult(
-                LpVerdict.TOLERANCE_OPTIMUM,
-                relaxation.floatReals(checkNotNull(certified.floatOptimum).primal, problem),
-            )
+        solvePreparedLeaf(
+            leafSession(), relaxation, problem, objective, baseSample, params.cancellation, toleranceCheck,
+            sink.lp, counterResults = lpCounterResults,
+        ) { certified, refused, polished ->
+            certified.float?.let { sink.lp.observeComponentSplit(it.blocks) }
+            polished ?: when (certified.verdict) {
+                LpVerdict.TOLERANCE_OPTIMUM -> LeafRealResult(
+                    LpVerdict.TOLERANCE_OPTIMUM,
+                    relaxation.floatReals(checkNotNull(certified.floatOptimum).primal, problem),
+                )
 
-            LpVerdict.FEASIBLE, LpVerdict.ATTAINED_OPTIMUM, LpVerdict.UNBOUNDED -> {
-                val sample = leafSample(session, emptyDoubleArray())
-                certified.floatUnboundedness?.let { relaxation.toleranceUnboundedLeaf(it, problem, objective, sample) }
-                    ?: relaxation.exactLeafResult(certified, problem, objective, sample)
-            }
-
-            LpVerdict.INFEASIBLE -> {
-                // The leaf only rejects; the next restart registers the pooled lemma as a permanent clause.
-                val floatInfeasibility = certified.floatInfeasibility
-                val clause = if (floatInfeasibility != null) {
-                    floatInfeasibility.takeIf { it.isNotEmpty() }
-                        ?.let { LpExplanation.infeasibilityClause(relaxation, it, session, numericalMode = true) }
-                } else {
-                    certified.farkasRay
-                        ?.let { LpExplanation.infeasibilityClause(relaxation, it, session) }
-                        ?: certified.infeasibleRows?.let { LpExplanation.premiseClauseForRows(relaxation, it, session) }
-                        ?: activePremiseClause(relaxation, session)
+                LpVerdict.FEASIBLE, LpVerdict.ATTAINED_OPTIMUM, LpVerdict.UNBOUNDED -> {
+                    val sample = baseSample.copy(reals = emptyDoubleArray())
+                    certified.floatUnboundedness?.let {
+                        relaxation.toleranceUnboundedLeaf(it, problem, objective, sample)
+                    } ?: relaxation.exactLeafResult(certified, problem, objective, sample)
                 }
-                if (clause != null) lpNogoods?.add(clause)
-                LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray())
-            }
 
-            LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND -> {
-                val point = if (refused && interior != null && solveContext.numericalDeductions &&
-                    !params.cancellation()
-                ) {
-                    await(openLeafInteriorPoint(
-                        interior, baseSample, toleranceCheck,
-                        params.cancellation, solveContext, pricingOptions, sink.lp,
-                        onSetupWork = ::noteNodeOverhead,
-                    ))
-                } else null
-                if (point == null) LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-                else LeafRealResult(LpVerdict.FEASIBLE, point, toleranceCompletion = true)
+                LpVerdict.INFEASIBLE -> {
+                    // The leaf only rejects; the next restart registers the pooled lemma as a permanent clause.
+                    val floatInfeasibility = certified.floatInfeasibility
+                    val clause = if (floatInfeasibility != null) {
+                        floatInfeasibility.takeIf { it.isNotEmpty() }
+                            ?.let { LpExplanation.infeasibilityClause(relaxation, it, session, numericalMode = true) }
+                    } else {
+                        certified.farkasRay
+                            ?.let { LpExplanation.infeasibilityClause(relaxation, it, session) }
+                            ?: certified.infeasibleRows?.let {
+                                LpExplanation.premiseClauseForRows(relaxation, it, session)
+                            } ?: activePremiseClause(relaxation, session)
+                    }
+                    if (clause != null) lpNogoods?.add(clause)
+                    LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray())
+                }
+
+                LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND -> {
+                    val interior = (toleranceCheck as? FiniteSourceAcceptance)?.leafInteriorModel
+                    val point = if (refused && interior != null && solveContext.numericalDeductions &&
+                        !params.cancellation()
+                    ) {
+                        await(openLeafInteriorPoint(
+                            interior, baseSample, toleranceCheck,
+                            params.cancellation, solveContext, pricingOptions, sink.lp,
+                            onSetupWork = ::noteNodeOverhead,
+                        ))
+                    } else null
+                    if (point == null) LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+                    else LeafRealResult(LpVerdict.FEASIBLE, point, toleranceCompletion = true)
+                }
             }
         }.also { it.observeConsumption(sink.lp) }
     }
@@ -1536,10 +1512,8 @@ class LpEngine(
         val check = toleranceCheck.floatingOptimumAcceptance() ?: return@WorkCursor null
         val relaxer = selectedSourceRelaxation ?: lpRelaxer ?: return@WorkCursor null
         val relaxation = leafRelaxation(relaxer, session) ?: return@WorkCursor null
-        val model = relaxation.model
-        val solver = leafSolver ?: LpSolveSession(solveContext, pricingOptions).also { leafSolver = it }
-        val float = await(solver.openSolveFloat(
-            model,
+        val float = await(leafSession().openSolveFloat(
+            relaxation.model,
             params.cancellation,
             sink.lp.certificationObserver(LpRoute.STANDALONE),
             { result -> check(leafSample(session, relaxation.floatReals(result.primal, problem))) },
@@ -1547,6 +1521,9 @@ class LpEngine(
         sink.lp.observeComponentSplit(float.blocks)
         leafSample(session, relaxation.floatReals(float.primal, problem))
     }
+
+    private fun leafSession(): LpSolveSession =
+        leafSolver ?: LpSolveSession(solveContext, pricingOptions).also { leafSolver = it }
 
     // An engine that runs no node bounding assembles its layout here, at its first leaf.
     private fun leafRelaxation(relaxer: CpToLpRelaxation, session: PropagationSession): LpRelaxation? = try {
