@@ -464,7 +464,7 @@ class ConflictAnalyzer internal constructor(private val state: PropagationState)
             if (state.generalLearnedClauses?.hasClauseAntecedent(fid) == true) return true
             return state.nativeBaseClauseAt(fid) && (state.problem.factors[fid] as Clause).literals.size > 1
         }
-        return antecedentsOf(v) != null
+        return reasonSliceOf(v, pivotSlice)
     }
 
     // Runs `ClauseResolvent`, returning null immediately if a resolved pivot is forced by a loadable PB row.
@@ -753,28 +753,29 @@ class ConflictAnalyzer internal constructor(private val state: PropagationState)
     }
 
     override fun reasonSliceOf(v: Int, out: ReasonSlice): Boolean {
-        val numBoolVars = state.numBoolVars
-        if (v < numBoolVars) {
-            if (v < 0) return false
+        if (v < 0) return false
+        val atom = v - state.numBoolVars
+        val fid = if (atom < 0) {
             val raw = booleanReasons.antecedentsAt(v)
-            if (raw != null) {
-                return out.cover(state.reasonOf(raw) ?: return false)
-            }
-            val fid = booleanReasons.factorAt(v)
-            if (fid < 0) return false
-            val native = state.nativeEngine
-            if (native != null) {
-                return native.fillAntecedentSlice(fid, out)
-            }
-            if (state.generalLearnedClauses?.fillAntecedentSlice(fid, out) == true) return true
-            if (state.nativeBaseClauseAt(fid)) {
-                val lits = (state.problem.factors[fid] as Clause).literals
-                return lits.size > 1 && out.cover(lits)
-            }
-            return false
+            if (raw != null) return out.cover(state.reasonOf(raw) ?: return false)
+            booleanReasons.factorAt(v)
+        } else {
+            if (atom >= state.atoms.lvl.size) return false
+            // Slice consumers skip the pivot, so only its own pin can borrow the clause without copying it.
+            val index = pinnedClauseIndex(atom, v)
+            if (index < 0) return out.cover(state.atomAntecedentsDerived(atom) ?: return false)
+            state.baseFactorCount + index
         }
-        return out.cover(antecedentsOf(v) ?: return false)
+        if (fid < 0) return false
+        state.nativeEngine?.let { return it.fillAntecedentSlice(fid, out) }
+        if (state.generalLearnedClauses?.fillAntecedentSlice(fid, out) == true) return true
+        if (!state.nativeBaseClauseAt(fid)) return false
+        val lits = (state.problem.factors[fid] as Clause).literals
+        return lits.size > 1 && out.cover(lits)
     }
+
+    private fun pinnedClauseIndex(atom: Int, pivot: Int = -1): Int =
+        if (state.atoms.lvl[atom] < 0) -1 else flatClauseLazyIndex(state.atoms.ant[atom], pivot)
 
     override val denseLevels: IntArray?
         get() = if (state.problem.numIntVars == 0) booleanReasons.denseLevels else null
@@ -803,14 +804,12 @@ class ConflictAnalyzer internal constructor(private val state: PropagationState)
             return
         }
         val atomId = pivot - numBools
-        if (atomId < state.atoms.lvl.size && state.atoms.lvl[atomId] >= 0) {
-            val raw = state.atoms.ant[atomId]
-            if (isFlatClauseLazyReason(raw)) {
-                val fid = state.baseFactorCount + flatClauseLazyIndex(checkNotNull(raw))
-                state.noteLearnedUse(fid)
-                recomputeLearnedLbd(fid, slice.data, slice.start, slice.end, extraLevel = levelOf(pivot))
-            }
-        }
+        if (atomId >= state.atoms.lvl.size) return
+        val index = pinnedClauseIndex(atomId)
+        if (index < 0) return
+        val fid = state.baseFactorCount + index
+        state.noteLearnedUse(fid)
+        recomputeLearnedLbd(fid, slice.data, slice.start, slice.end, extraLevel = levelOf(pivot))
     }
 
     private inline fun lowerLearnedLbd(fid: Int, recompute: () -> Int) {
