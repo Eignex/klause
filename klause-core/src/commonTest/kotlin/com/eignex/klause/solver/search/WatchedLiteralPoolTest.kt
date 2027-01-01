@@ -456,7 +456,7 @@ class WatchedLiteralPoolTest {
     }
 
     @Test
-    fun `learned watch propagation should refresh cached truth words across dense growth and sparse spill`() {
+    fun `learned watch propagation should observe assignments across dense growth and sparse spill`() {
         for (targetLit in intArrayOf(200, TRAIL_DENSE_BOOL_LIMIT shl 1)) {
             val store = FlatLearnedClauseStore(glueLbd = 0)
             val host = TrailWatchHost(assignImplied = true)

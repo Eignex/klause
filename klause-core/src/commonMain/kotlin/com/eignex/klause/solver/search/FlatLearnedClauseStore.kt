@@ -805,8 +805,6 @@ class FlatLearnedClauseStore(
         meter: WorkMeter?,
         initialWork: Long,
     ): ComponentResult {
-        // Cache the dense level/value array across the watch scan, refreshing only when an implication may grow it.
-        var dense = trail.denseLevelAndValueOrNull()
         var visits = 0L
         // A charge climbs every enclosing control, so the visits add up here and are charged together.
         var work = initialWork
@@ -818,20 +816,10 @@ class FlatLearnedClauseStore(
                 if (live) visits++
                 live
             },
-            truth = { literal ->
-                val arr = dense
-                if (arr != null) denseLiteralTruth(arr, literal) else trail.literalTruth(literal)
-            },
-            isFalse = { literal ->
-                val arr = dense
-                if (arr != null) denseIsFalseLiteral(arr, literal) else trail.isFalseLiteral(literal)
-            },
+            truth = trail::literalTruth,
+            isFalse = trail::isFalseLiteral,
             charge = { work += it },
-            imply = { id, literal ->
-                val result = imply(id, literal, host)
-                dense = trail.denseLevelAndValueOrNull()
-                result
-            },
+            imply = { id, literal -> imply(id, literal, host) },
             conflict = { id -> conflict(id, host) },
             scan = watchScan,
             stopped = {

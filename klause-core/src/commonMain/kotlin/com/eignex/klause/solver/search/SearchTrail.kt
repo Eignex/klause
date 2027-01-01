@@ -372,13 +372,6 @@ inline fun denseLiteralTruth(levelAndValue: IntArray, literal: Int): Int {
     return ((lv xor literal) and 1) or (lv shr 31)
 }
 
-internal inline fun denseIsFalseLiteral(levelAndValue: IntArray, literal: Int): Boolean {
-    val variable = literal ushr 1
-    if (variable >= levelAndValue.size) return false
-    val lv = levelAndValue[variable]
-    return (((lv xor literal) and 1) or (lv shr 31)) == 0
-}
-
 @InternalKlauseApi
 inline fun denseIsAssigned(levelAndValue: IntArray, variable: Int): Boolean =
     variable >= 0 && variable < levelAndValue.size && levelAndValue[variable] >= 0
