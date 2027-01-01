@@ -542,9 +542,7 @@ class KotlinBasisSolver(
         require(rhs.size == n && solution.size == n)
         val product = qualityProduct
         val magnitude = qualityMagnitude
-        product.fill(0.0)
-        magnitude.fill(0.0)
-        if (transpose) {
+        if (transpose && solution.count != 0) {
             accumulateTransposeQuality(solution, product, magnitude)
         } else if (!accumulatePrimalQuality(solution, product, magnitude)) {
             return BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
@@ -571,7 +569,6 @@ class KotlinBasisSolver(
         product: DoubleArray,
         magnitude: DoubleArray,
     ) {
-        if (solution.count == 0) return
         for (j in 0 until n) {
             val unitRow = unitRows[j]
             if (unitRow >= 0) {
@@ -589,6 +586,8 @@ class KotlinBasisSolver(
         product: DoubleArray,
         magnitude: DoubleArray,
     ): Boolean {
+        product.fill(0.0)
+        magnitude.fill(0.0)
         solution.forEachStored { j, xj ->
             if (!xj.isFinite()) return false
             if (xj != 0.0) {
