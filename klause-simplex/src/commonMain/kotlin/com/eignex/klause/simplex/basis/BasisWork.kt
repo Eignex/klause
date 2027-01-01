@@ -109,7 +109,7 @@ internal class BasisOperationMeter {
         complete,
     )
 
-    private fun phase(kind: BasisOperationKind): BasisPhaseWork = phases[kind.ordinal].snapshot()
+    private fun phase(kind: BasisOperationKind): BasisPhaseWork = phases[kind.ordinal].work
 }
 
 internal enum class BasisOperationKind {
@@ -120,34 +120,27 @@ internal enum class BasisOperationKind {
     UPDATE,
 }
 
+private val EMPTY_PHASE = BasisPhaseWork()
+
 private class MutableBasisPhase {
-    private var attempts = 0L
-    private var successes = 0L
-    private var declines = 0L
-    private var units = 0L
+    var work = EMPTY_PHASE
+        private set
 
     fun attempt() {
-        attempts = saturatedAdd(attempts, 1)
+        work = work.copy(attempts = saturatedAdd(work.attempts, 1))
     }
 
     fun success(units: Long) {
-        successes = saturatedAdd(successes, 1)
-        this.units = saturatedAdd(this.units, units)
+        work = work.copy(successes = saturatedAdd(work.successes, 1), units = saturatedAdd(work.units, units))
     }
 
     fun decline(units: Long) {
-        declines = saturatedAdd(declines, 1)
-        this.units = saturatedAdd(this.units, units)
+        work = work.copy(declines = saturatedAdd(work.declines, 1), units = saturatedAdd(work.units, units))
     }
 
     fun reset() {
-        attempts = 0
-        successes = 0
-        declines = 0
-        units = 0
+        work = EMPTY_PHASE
     }
-
-    fun snapshot() = BasisPhaseWork(attempts, successes, units, declines)
 }
 
 internal class BasisWorkMeter {
@@ -177,7 +170,7 @@ internal class BasisWorkMeter {
 
     fun updateDecline(units: Long) = update.decline(units)
 
-    fun snapshot(): BasisWork = BasisWork(build, ftran.snapshot(), btran.snapshot(), update.snapshot())
+    fun snapshot(): BasisWork = BasisWork(build, ftran.work, btran.work, update.work)
 }
 
 internal class BasisBuildAccumulator(private val kind: BasisBuildKind) {
