@@ -2,6 +2,7 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
+import com.eignex.klause.theory.smt.SmtDivision
 import com.eignex.klause.theory.smt.SmtFunctionSymbol
 import com.eignex.klause.theory.smt.SmtTerm
 import com.eignex.klause.theory.smt.SmtTermModel
@@ -454,6 +455,7 @@ internal class SmtIncrementalArithmetic(
             val r = termSession.declareBoundedIntConst(lower = BIG_ZERO, upper = d.abs() - BIG_ONE)
             val dqPlusR = termSession.add(listOf(termSession.mul(d, q), r))
             termSession.assertPermanentLinearRelation(a, LinearOp.EQ, dqPlusR)
+            if (termSession.recordsClauses) termSession.recordedDivisions += SmtDivision(a, d, q, r)
             val pair = q to r
             frames.last().constDivMod[key] = pair
             return pair

@@ -157,6 +157,11 @@ class SmtTermSession @InternalKlauseApi constructor(
     val recordedDatatypes = SmtRecordedDatatypes(datatypeLayout) {
         chargeStep()
     }
+
+    // The divisions of a recording session by a number.
+    @InternalKlauseApi
+    val recordedDivisions = ArrayList<SmtDivision>()
+
     private val arraySelectEntries = ArrayList<SmtArraySelectEntry>()
     private val arrayStoreEntries = ArrayList<SmtArrayStoreEntry>()
     private val datatypeDeclarations = LinkedHashMap<Int, SmtDatatypeDeclaration>()
