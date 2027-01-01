@@ -53,7 +53,7 @@ val publishedLibraryModules = listOf(
 )
 
 val baseCliVersion = "0.0.1"
-val utilPin = "0.0.1-ci.53158611902.1-20270101.152710-1"
+val utilPin = "0.0.1-ci.53177013478.1-20270101.180016-1"
 val kumulantPin = "0.3.4-ci.50669543317.1-20261220.192743-1"
 val skemaPin = "0.4.1-ci.50741204791.1-20261221.061428-1"
 
