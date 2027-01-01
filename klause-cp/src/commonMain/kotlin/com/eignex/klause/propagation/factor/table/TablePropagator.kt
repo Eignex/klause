@@ -166,16 +166,16 @@ internal class TablePropagator(
         if (kind != VALUE) citeColumn(state, col, snapshot, order, out)
         val pick = IntArrayList()
         val bestLits = IntArrayList()
-        visitRemovedRows(state, col, kind, value) { row ->
+        visitLostRows(state, col, kind, value) { row ->
             state.checkFiniteWork()
-            if (kind != VALUE && cellKilled(state, row, col, snapshot)) return@visitRemovedRows
+            if (kind != VALUE && cellKilled(state, row, col, snapshot)) return@visitLostRows
             val killed = explainDeadRow(state, row, snapshot, order, out, pick, bestLits, knownKiller = -1)
             check(killed) { "a removed ground value must have no historical support" }
         }
         return out.toArray()
     }
 
-    private inline fun visitRemovedRows(state: PropagationState, col: Int, kind: Int, value: Long, visit: (Int) -> Unit) {
+    private inline fun visitLostRows(state: PropagationState, col: Int, kind: Int, value: Long, visit: (Int) -> Unit) {
         if ((kind == LOWER && value == Long.MIN_VALUE) || (kind == UPPER && value == Long.MAX_VALUE)) return
         val lower = if (kind == LOWER) Long.MIN_VALUE else if (kind == UPPER) value + 1 else value
         val upper = if (kind == UPPER) Long.MAX_VALUE else if (kind == LOWER) value - 1 else value
