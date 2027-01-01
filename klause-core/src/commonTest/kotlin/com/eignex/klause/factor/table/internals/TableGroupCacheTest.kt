@@ -20,9 +20,9 @@ class TableGroupCacheTest {
             IntDomain(0, 0)
         }
 
-        assertTrue(cache.isNoop(ones, ones))
-        assertFalse(cache.isNoop(zeros, ones))
-        assertFalse(cache.isNoop(ones, zeros))
+        assertTrue(cache.matchesNoop { IntDomain(1, 1) })
+        assertFalse(cache.matchesNoop { IntDomain(0, 1) })
+        assertFalse(cache.matchesNoop { IntDomain(1, 2) })
     }
 
     @Test

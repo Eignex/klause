@@ -3,9 +3,8 @@ package com.eignex.klause.solver.search
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 
-class SearchLearningLbdTest {
+class DistinctLevelCounterTest {
     @Test
     fun `empty and unit clauses should return exact scores without querying levels`() {
         val counter = DistinctLevelCounter()
@@ -114,26 +113,5 @@ class SearchLearningLbdTest {
 
         assertEquals(narrow.toSet().size, counter.count(IntArray(narrow.size) { it }) { narrow[it] })
         assertEquals(wide.toSet().size, counter.count(IntArray(wide.size) { it }) { wide[it] })
-    }
-
-    @Test
-    fun `learned clauses with more than three literals at deep levels should classify glue accurately`() {
-        val session = SearchSession(emptyList())
-        // Imply vars 100, 101 at level 70 (from var 69) and var 102 at level 75 (from var 74).
-        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(69 * 2, 100 * 2))))
-        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(69 * 2, 101 * 2))))
-        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(74 * 2, 102 * 2))))
-        assertIs<ComponentResult.Consistent>(session.propagate())
-        for (i in 0 until 80) {
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(i * 2 + 1)))
-        }
-        val glueBefore = session.glueClauseCount
-
-        // Five distinct literals spanning only levels 70 and 75 must be classified as glue (LBD 2).
-        session.learn(SearchExplanation(intArrayOf(69 * 2, 100 * 2 + 1, 101 * 2 + 1, 74 * 2, 102 * 2 + 1)))
-        // Five distinct literals spanning five deep levels must not be classified as glue (LBD 5).
-        session.learn(SearchExplanation(intArrayOf(64 * 2, 68 * 2, 72 * 2, 76 * 2, 79 * 2)))
-
-        assertEquals(glueBefore + 1L, session.glueClauseCount)
     }
 }

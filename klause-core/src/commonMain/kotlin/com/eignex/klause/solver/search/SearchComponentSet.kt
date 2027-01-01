@@ -13,25 +13,28 @@ import com.eignex.util.concurrent.Mutex
  */
 class SearchComponentSet(
     components: List<SearchComponent>,
-    private val branchers: List<SearchBrancher> = emptyList(),
+    branchers: List<SearchBrancher> = emptyList(),
     proposals: List<SearchBranchProposal>,
 ) {
     /** A set with no separate branch proposals. */
     constructor(components: List<SearchComponent>, branchers: List<SearchBrancher> = emptyList()) :
         this(components, branchers, emptyList())
 
+    private val branchers = branchers.toList()
     private val proposals = proposals.toList()
     private val components = components.toList()
     private val openingLock = Mutex()
     private var claimed = false
 
     init {
-        require(components.distinctBy { it }.size == components.size) { "a search component may occur once" }
-        require(proposals.distinctBy { it }.size == proposals.size) { "a search proposal may occur once" }
-        require(proposals.none { proposal -> components.any { it == proposal } || branchers.any { it == proposal } }) {
+        require(this.components.distinct().size == this.components.size) { "a search component may occur once" }
+        require(this.proposals.distinct().size == this.proposals.size) { "a search proposal may occur once" }
+        require(this.proposals.none { proposal ->
+            this.components.any { it == proposal } || this.branchers.any { it == proposal }
+        }) {
             "a separate proposal may not also be an installed component or legacy brancher"
         }
-        require(branchers.none { it in components }) { "a brancher may not also be a search component" }
+        require(this.branchers.none { it in this.components }) { "a brancher may not also be a search component" }
     }
 
     /** Claim this set and create its session with cancellation-only controls. */

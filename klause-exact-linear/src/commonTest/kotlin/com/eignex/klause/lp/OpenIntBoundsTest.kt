@@ -13,6 +13,19 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class OpenIntBoundsTest {
+    @Test
+    fun `an overflowing deduction should not hide earlier progress from dependent rows`() {
+        val high = Long.MAX_VALUE - 2
+        val bounds = arrayOf(OpenIntBounds(-2, high), OpenIntBounds(2, 10), OpenIntBounds(-2, high))
+        val rows = listOf(
+            Linear(longArrayOf(-1, 1), intArrayOf(0, 2), LinearOp.LE, 0L),
+            Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, Long.MAX_VALUE - 1),
+        )
+
+        val result = tightenOpenIntBounds(bounds, rows)
+
+        assertEquals(high - 1, result.bounds[2].hi)
+    }
 
     @Test
     fun `numerical probing should leave a side open when a rounded coefficient hides its ray`() {

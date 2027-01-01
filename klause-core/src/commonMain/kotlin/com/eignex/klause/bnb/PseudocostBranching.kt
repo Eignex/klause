@@ -21,7 +21,6 @@ import kotlin.math.min
 // Unseen columns fall back to the global average across all observed columns (never declaration order).
 @InternalKlauseApi
 class PseudocostStore(
-    val reliabilityThreshold: Int = 4,
     private val integralityTolerance: Double = 0.0,
     private val lock: Mutex = Mutex(false),
 ) {
@@ -62,13 +61,6 @@ class PseudocostStore(
 
     fun downObservations(column: Int): Int = lock.guarded { down.observations(column) }
     fun upObservations(column: Int): Int = lock.guarded { up.observations(column) }
-    fun hasHistory(column: Int): Boolean = lock.guarded {
-        down.observations(column) > 0 || up.observations(column) > 0
-    }
-
-    fun isReliable(column: Int): Boolean = lock.guarded {
-        down.observations(column) >= reliabilityThreshold && up.observations(column) >= reliabilityThreshold
-    }
 
     fun globalAvgDown(): Double = lock.guarded { down.average() }
     fun globalAvgUp(): Double = lock.guarded { up.average() }
