@@ -17,9 +17,9 @@ internal fun SmtLibProblem.boundTo(
         return columns.filterKeys { smtSymbol(it) in names }
     }
     return copy(
-        sourceBindings = reduction.polymorphicModel?.bindings(reduction.bindings) ?: reduction.bindings,
+        sourceBindings = reduction.sourceBindings,
         privateBindings = defaultSmtArithmeticInterpretations() + reduction.privateBindings,
-        originalSource = reduction.original?.let { SmtSourceSnapshot(it, reduction.polymorphicModel) },
+        originalSource = reduction.originalSource,
         sourceChecks = reduction.checks,
         intVarNames = declared(integers, SmtSort.Int),
         boolVarNames = declared(booleans, SmtSort.Bool),

@@ -40,7 +40,10 @@ internal data class SmtReduction(
     val original: SmtTypedSource? = null,
     val checks: List<SmtSourceCheck> = emptyList(),
     val polymorphicModel: SmtPolymorphicModel? = null,
-)
+) {
+    val sourceBindings: List<SmtSourceBinding> get() = polymorphicModel?.bindings(bindings) ?: bindings
+    val originalSource: SmtSourceSnapshot? get() = original?.let { SmtSourceSnapshot(it, polymorphicModel) }
+}
 
 // The reduction with its words read back from the Boolean columns [bitNames] lists for each constant, the least
 // significant bit first.

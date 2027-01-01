@@ -37,20 +37,15 @@ private fun retainSmtSessionModel(
     exactReal: (Int) -> ExactRealValue?,
     control: ExecutionControl,
 ): SmtSessionModel = try {
-    captureSmtSessionModel(problem, boolean, integer, real, exactReal, control)
+    withSmtModelValues(problem, boolean, integer, real, control, exactReal) { values, _ ->
+        values.captureSessionModel(problem)
+    }
 } catch (error: PolynomialSourceInterrupted) {
     // Callers outside this module recognize only the cancellation exception.
     throw CancellationException("SMT retained interpretation interrupted", error)
 }
 
-private fun captureSmtSessionModel(
-    problem: SmtLibProblem,
-    boolean: (Int) -> Boolean,
-    integer: (Int) -> String,
-    real: (Int) -> String,
-    exactReal: (Int) -> ExactRealValue?,
-    control: ExecutionControl,
-): SmtSessionModel = withSmtModelValues(problem, boolean, integer, real, control, exactReal) { values, checkpoint ->
+private fun SmtModelValues.captureSessionModel(problem: SmtLibProblem): SmtSessionModel {
     val captured = LinkedHashMap<String, SmtValue>()
     val authorities = HashMap<SmtValue.Real, ExactRealValue>()
     val freeSorts = problem.originalSource?.typed?.commands.orEmpty().mapNotNull {
@@ -68,31 +63,29 @@ private fun captureSmtSessionModel(
         while (work.isNotEmpty()) {
             checkpoint()
             val item = work.removeLast()
-            if (item is SmtValue.Real) values.exactReal(item)?.let { authorities[item] = it }
+            if (item is SmtValue.Real) exactReal(item)?.let { authorities[item] = it }
             for (part in item.parts()) {
                 if (visited.add(IdentityKey(part))) work += part
             }
         }
     }
-    for (name in problem.encodingBoolVarNames.keys) capture(name, SmtValue.Boolean(values.boolean(name)))
-    for (name in problem.encodingIntVarNames.keys) capture(name, SmtValue.Integer(values.integer(name)))
-    for (name in problem.encodingRealVarNames.keys) capture(name, SmtValue.Real(values.real(name)))
-    for (name in problem.privateBindings.keys) capture(name, values.value(name))
+    for (name in problem.encodingBoolVarNames.keys) capture(name, SmtValue.Boolean(boolean(name)))
+    for (name in problem.encodingIntVarNames.keys) capture(name, SmtValue.Integer(integer(name)))
+    for (name in problem.encodingRealVarNames.keys) capture(name, SmtValue.Real(real(name)))
+    for (name in problem.privateBindings.keys) capture(name, value(name))
     val declarations = problem.sourceBindings.map { binding ->
         checkpoint()
-        val value = values.value(binding.key)
-        capture(binding.key, value)
-        binding.declaration to value
+        val declared = value(binding.key)
+        capture(binding.key, declared)
+        binding.declaration to declared
     }
     for (check in problem.sourceChecks) {
         checkpoint()
-        require(check.check(values)) { "SMT retained interpretation failed original-source checking" }
+        require(check.check(this)) { "SMT retained interpretation failed original-source checking" }
     }
     val datatypes = problem.originalSource?.typed?.datatypes
-    val snapshot = SmtRetainedValues(captured, freeSorts, datatypes, control, authorities)
-    val original = problem.originalSource?.typed?.commands ?: emptyList()
-    val source = normalizeSmtSourceCommands(original, SmtLibScope(control), control)
-    SmtFixedModel(source, SmtSourceModel(declarations), snapshot, control, problem.originalSource)
+    val snapshot = SmtRetainedValues(captured, freeSorts, datatypes, cancellation, authorities)
+    return snapshot.fixedModel(SmtSourceModel(declarations), problem.originalSource)
 }
 
 internal class SmtRetainedValues(
@@ -102,6 +95,16 @@ internal class SmtRetainedValues(
     override val cancellation: ExecutionControl,
     private val authorities: Map<SmtValue.Real, ExactRealValue> = emptyMap(),
 ) : SmtModelValues, SmtSortCardinalities {
+    fun fixedModel(
+        model: SmtSourceModel,
+        original: SmtSourceSnapshot?,
+        allowSolverSymbols: Boolean = false,
+    ): SmtFixedModel {
+        val commands = original?.typed?.commands.orEmpty()
+        val source = normalizeSmtSourceCommands(commands, SmtLibScope(cancellation), cancellation)
+        return SmtFixedModel(source, model, this, cancellation, original, allowSolverSymbols)
+    }
+
     fun under(control: ExecutionControl) = SmtRetainedValues(captured, freeSorts, datatypes, control, authorities)
 
     override fun checkpoint(units: Long) {

@@ -27,10 +27,7 @@ internal fun SmtLiveSession.takeOpeningTurn(
         end() || work >= maxWork || searchWork >= maxSearchWork || nodeWork >= maxBudgetNodes
     }
     val pause = { spent() || decisions >= maxDecisions || refinements >= limits.maxRefinements }
-    // A descent pauses at each model as well.
-    do {
-        val state = advance(controls.cancellation, spent, pause)
-    } while (state == SmtLiveState.Paused && !pause())
+    drive(controls.cancellation, spent, pause)
     opening = SearchAdvance(began.elapsedNow().inWholeNanoseconds, nodeWork, began)
 }
 
@@ -41,9 +38,7 @@ internal fun SmtLiveSession.runAlone(controls: SmtIncrementalQueryControls): Boo
     val spent = ExecutionControl {
         (controls.workLimit > 0L && work >= controls.workLimit) || decisions >= controls.maxDecisions
     }
-    do {
-        val state = advance(controls.cancellation, spent) { spent() }
-    } while (state == SmtLiveState.Paused && !spent())
+    drive(controls.cancellation, spent, { spent() })
     return true
 }
 

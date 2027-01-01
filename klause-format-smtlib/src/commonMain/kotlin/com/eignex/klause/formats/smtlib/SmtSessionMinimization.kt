@@ -1,22 +1,18 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.source.SourceCompletion
 import com.eignex.klause.solver.source.SourceMinimization
-import com.eignex.klause.solver.source.SourcePoint
 import com.eignex.klause.solver.source.SourcePointCompletion
 import com.eignex.klause.solver.source.SourcePool
-import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.smt.SmtDescentEnd
 import com.eignex.klause.theory.smt.SmtObjectiveDescent
 import com.eignex.klause.theory.smt.SmtTermModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import kotlin.coroutines.cancellation.CancellationException
 
 // Descends to the best model of the script of [arm], looking only for models cheaper than the best point known.
 // Each model is completed before the descent goes on, so the pool always holds the point a proof is about.
@@ -25,20 +21,16 @@ import kotlin.coroutines.cancellation.CancellationException
 // bounds that problem as well, and it is the optimum once a checked assignment has it. A completion may differ from the
 // model it started from, so its own cost counts and the cost of the model is never reported for it.
 internal class SmtSessionMinimization(
-    private val arm: SmtSessionArm,
-    private val live: SmtLiveSession,
+    arm: SmtSessionArm,
+    live: SmtLiveSession,
     params: TheoryParams,
     completion: SourcePointCompletion,
     private val pool: SourcePool,
-) : SourceMinimization {
+) : SmtSessionWorker<MinimizeResult>(arm, live, params, completion), SourceMinimization {
     private class Completed(val sample: Sample, val cost: BigFraction)
 
-    private val host = SmtSessionHost(live, params, completion)
-    private var model: SmtTermModel? = null
-    private var point: SourcePoint? = null
+    private var offered: SmtTermModel? = null
     private var best: Completed? = null
-    private var verdict: MinimizeResult? = null
-    private var closed = false
 
     init {
         live.standing = { listOfNotNull(best?.cost, standingCost()).minOrNull() }
@@ -47,58 +39,29 @@ internal class SmtSessionMinimization(
     override var provedLimit: BigFraction? = null
         private set
 
-    override val isDone: Boolean get() = verdict != null
-
-    override val work: Long get() = host.work
-
-    override val stats: SolveStats get() = host.stats
-
     override fun runSlice(
         global: ExecutionControl,
         sliceMillis: Long,
         sliceNodes: Long,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? {
-        verdict?.let { return it }
-        check(!closed) { "SMT session arm is closed" }
-        host.beginSlice(global, sliceMillis, sliceNodes)
-        val result = try {
-            advance(onIncumbent)
-        } catch (_: CancellationException) {
-            unfinished(TerminationReason.Cancelled)
-        } catch (_: PolynomialSourceInterrupted) {
-            unfinished(TerminationReason.Cancelled)
-        }
-        if (result != null) {
-            verdict = result
-            close()
-        }
-        return result
-    }
+    ): MinimizeResult? = turn(global, sliceMillis, sliceNodes) { descend(onIncumbent) }
 
-    private fun advance(onIncumbent: (MinimizeResult.WithSample) -> Unit): MinimizeResult? {
+    private fun descend(onIncumbent: (MinimizeResult.WithSample) -> Unit): MinimizeResult? {
         while (true) {
-            live.model?.takeIf { it !== model }?.let { found ->
-                model = found
-                point = arm.pointOf(checkNotNull(live.backend), found)
-            }
-            point?.let { found ->
-                when (val extended = host.complete(found)) {
+            val found = live.model
+            if (found != null && found !== offered) {
+                when (val extended = complete(found)) {
                     is SourceCompletion.Completed -> offer(extended.sample, onIncumbent)
                     SourceCompletion.Withheld -> Unit
-                    SourceCompletion.Stopped ->
-                        return if (host.stop()) unfinished(TerminationReason.Cancelled) else null
+                    SourceCompletion.Stopped -> return if (stop()) unfinished(TerminationReason.Cancelled) else null
                 }
-                point = null
+                offered = found
             }
-            when (host.advance()) {
+            when (advance()) {
                 SmtLiveState.Declined -> return unfinished(TerminationReason.RepresentationDeclined)
-                SmtLiveState.Over -> return live.descent?.let(::conclusionOf)
-                    ?: unfinished(if (host.stop()) TerminationReason.Cancelled else TerminationReason.BudgetExhausted)
+                SmtLiveState.Over -> return live.descent?.let(::conclusionOf) ?: stopped()
                 // A descent pauses at each model as well.
-                SmtLiveState.Paused -> if (live.model === model) {
-                    return if (host.outOfDecisions) unfinished(TerminationReason.BudgetExhausted) else null
-                }
+                SmtLiveState.Paused -> if (live.model === offered) return paused()
             }
         }
     }
@@ -124,8 +87,7 @@ internal class SmtSessionMinimization(
             provedLimit = descent.bound
             unfinished(TerminationReason.RepresentationDeclined)
         }
-        SmtDescentEnd.Stopped ->
-            unfinished(if (host.stop()) TerminationReason.Cancelled else TerminationReason.BudgetExhausted)
+        SmtDescentEnd.Stopped -> stopped()
     }
 
     // The verdict when no solution costs less than [bound], which takes an assignment of that cost to prove an optimum.
@@ -138,11 +100,5 @@ internal class SmtSessionMinimization(
         return MinimizeResult.Optimal(own.sample, pool.reportedValueOf(own.sample), stats)
     }
 
-    private fun unfinished(reason: TerminationReason): MinimizeResult = MinimizeResult.Unknown(reason, stats)
-
-    override fun close() {
-        if (closed) return
-        closed = true
-        host.close()
-    }
+    override fun unfinished(reason: TerminationReason): MinimizeResult = MinimizeResult.Unknown(reason, stats)
 }

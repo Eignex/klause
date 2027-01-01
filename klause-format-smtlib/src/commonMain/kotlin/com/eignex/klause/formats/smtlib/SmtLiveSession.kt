@@ -156,6 +156,25 @@ internal class SmtLiveSession(
         return state
     }
 
+    // A descent yields at each improving model. Outside a portfolio the same caller can keep going.
+    inline fun drive(
+        stop: ExecutionControl,
+        cut: ExecutionControl,
+        noinline pause: () -> Boolean,
+        capture: (SmtCapturedModel) -> Unit = {},
+    ): SmtLiveState {
+        var last: SmtCapturedModel? = null
+        while (true) {
+            val current = advance(stop, cut, pause)
+            val found = admission?.model
+            if (found != null && found !== last) {
+                last = found
+                capture(found)
+            }
+            if (current != SmtLiveState.Paused || pause()) return current
+        }
+    }
+
     // A descent that proves an outside point the best has no model of that cost to answer with.
     private fun settles(): Boolean {
         val running = descent ?: return model != null || isRefuted
@@ -232,9 +251,7 @@ internal class SmtLiveSession(
     fun result(): SmtSessionResult {
         answer?.let { return it }
         val held = backend ?: return SmtSessionResult("unknown", reasonUnknown = unknownReason())
-        val found = admission?.model
-        val status = if (found != null) "sat" else if (isRefuted) "unsat" else "unknown"
-        return held.resultOf(status, found, unknownReason().takeIf { status == "unknown" }, descent)
+        return held.resultOf(admission?.model, isRefuted, unknownReason(), descent)
     }
 
     // Whether this answer goes further than [other], which another search gave the same script. A model checked against

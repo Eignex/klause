@@ -1,29 +1,36 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.engine.LEADING_SEARCH_SHARE
+import com.eignex.klause.engine.ResumableHandle
+import com.eignex.klause.lowering.PolynomialSourceInterrupted
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.resources.SliceBudget
 import com.eignex.klause.solver.resources.SliceControl
 import com.eignex.klause.solver.source.SourceCompletion
 import com.eignex.klause.solver.source.SourcePoint
 import com.eignex.klause.solver.source.SourcePointCompletion
+import com.eignex.klause.stats.RunStats
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.smt.SmtCheckCounts
+import com.eignex.klause.theory.smt.SmtTermModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedMul
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
 // The turns a portfolio worker gives its session, with the stop, the limits and the completed points of that worker.
-internal class SmtSessionHost(
-    val live: SmtLiveSession,
+internal abstract class SmtSessionWorker<R : Any>(
+    private val arm: SmtSessionArm,
+    protected val live: SmtLiveSession,
     private val params: TheoryParams,
     private val completion: SourcePointCompletion,
-) : AutoCloseable {
+) : ResumableHandle {
     // A session that ran before this worker brings its own counts, which are reported there.
     private val countsBefore = live.counts
     private val workBefore = live.nodeWork
@@ -33,7 +40,7 @@ internal class SmtSessionHost(
         lifetime = ExecutionControl.Never,
         bindGlobal = false,
     )
-    val stop: ExecutionControl = params.cancellation or params.timeout or decisions.runEnd
+    protected val stop: ExecutionControl = params.cancellation or params.timeout or decisions.runEnd
 
     // The end of the share of a session that had no opening turn. Its steps end there, as those of an opening turn do.
     // A slice that starts later runs its steps to their end, so a long one is finished all the same.
@@ -49,27 +56,55 @@ internal class SmtSessionHost(
     private var point: SourcePoint? = null
     private var attempts = 0
 
-    val outOfDecisions: Boolean get() = live.decisions >= params.maxDecisions
+    private var verdict: R? = null
+    private var closed = false
 
-    val work: Long get() = saturatedAdd(live.nodeWork - workBefore, completion.work)
+    override val isDone: Boolean get() = verdict != null
 
-    val stats: SolveStats get() = (live.counts - countsBefore).solveStats
+    private val outOfDecisions: Boolean get() = live.decisions >= params.maxDecisions
 
-    fun beginSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long) {
+    override val work: Long get() = saturatedAdd(live.nodeWork - workBefore, completion.work)
+
+    override val stats: SolveStats get() = (live.counts - countsBefore).solveStats()
+
+    protected abstract fun unfinished(reason: TerminationReason): R
+
+    protected fun stopped(): R =
+        unfinished(if (stop()) TerminationReason.Cancelled else TerminationReason.BudgetExhausted)
+
+    protected fun paused(): R? = if (outOfDecisions) unfinished(TerminationReason.BudgetExhausted) else null
+
+    protected inline fun turn(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long, run: () -> R?): R? {
+        verdict?.let { return it }
+        check(!closed) { "SMT session arm is closed" }
         cut = shareEnd?.takeUnless { it() } ?: ExecutionControl.Never
         began = TimeSource.Monotonic.markNow()
         this.sliceMillis = sliceMillis
         this.sliceNodes = sliceNodes
         decisions.beginSlice(global, sliceMillis, sliceNodes)
+        val result = try {
+            run()
+        } catch (_: CancellationException) {
+            unfinished(TerminationReason.Cancelled)
+        } catch (_: PolynomialSourceInterrupted) {
+            unfinished(TerminationReason.Cancelled)
+        }
+        if (result != null) {
+            verdict = result
+            close()
+        }
+        return result
     }
 
-    fun advance(): SmtLiveState = live.advance(limited, cut, pause)
+    // A paused completion owns the current model until the next attempt finishes it.
+    protected fun advance(): SmtLiveState =
+        if (point == null) live.advance(limited, cut, pause) else SmtLiveState.Paused
 
     // A completion cannot pause, so each attempt on one point may take one more slice than the last until one runs to
     // its end. The time counts from the start of the slice that asks, which the search may have used up already.
-    fun complete(point: SourcePoint): SourceCompletion {
-        if (this.point !== point) {
-            this.point = point
+    protected fun complete(model: SmtTermModel): SourceCompletion {
+        val pending = point ?: arm.pointOf(checkNotNull(live.backend), model).also {
+            point = it
             attempts = 0
         }
         attempts++
@@ -82,10 +117,12 @@ internal class SmtSessionHost(
         if (sliceMillis != Long.MAX_VALUE) {
             slice = slice or ExecutionControl.until(began + sliceMillis.milliseconds * attempts)
         }
-        return completion.complete(point, slice)
+        return completion.complete(pending, slice).also { if (it != SourceCompletion.Stopped) point = null }
     }
 
-    override fun close() {
+    final override fun close() {
+        if (closed) return
+        closed = true
         try {
             live.close()
         } finally {
@@ -94,12 +131,12 @@ internal class SmtSessionHost(
     }
 }
 
-private val SmtCheckCounts.solveStats: SolveStats
-    get() = SolveStats(
-        search = SearchStats(
-            nodes = SumResult(decisions.toDouble()),
-            fails = SumResult(conflicts.toDouble()),
-            restarts = SumResult(restarts.toDouble()),
-            learnedClauses = SumResult(learned.toDouble()),
-        ),
-    )
+internal fun SmtCheckCounts.solveStats(run: RunStats = RunStats()): SolveStats = SolveStats(
+    run = run,
+    search = SearchStats(
+        nodes = SumResult(decisions.toDouble()),
+        fails = SumResult(conflicts.toDouble()),
+        restarts = SumResult(restarts.toDouble()),
+        learnedClauses = SumResult(learned.toDouble()),
+    ),
+)

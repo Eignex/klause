@@ -542,13 +542,23 @@ class SmtLibSession private constructor(
         handoffLimits: SmtProbeLimits,
     ): IncrementalCheckOutcome? {
         val controls = queryControls()
-        return SmtLibIncrementalBackend.solveSnapshot(
-            commands = snapshot.commands,
-            cancellation = cancellation,
-            handoffLimits = handoffLimits,
-            reproducibleResourceLimit = reproducibleResourceLimit,
-            controls = controls.copy(nodeBudget = snapshot.nodeBudget(controls.nodeBudget)),
-        )
+        val query = controls.copy(nodeBudget = snapshot.nodeBudget(controls.nodeBudget))
+        return SmtLibIncrementalBackend(cancellation, handoffLimits).use { backend ->
+            val commands = normalizeSmtSourceCommands(snapshot.commands, SmtLibScope(cancellation), cancellation)
+            if (!commands.all(backend::onSourceCommand)) return null
+            val assertions = commands.filter { it.headText == "assert" }
+            val context = commands.filter { it.headText !in TERM_COMMANDS }
+            backend.checkSat(
+                assumptions = emptyList(),
+                extraDefinitions = emptyList(),
+                globalDefinitions = false,
+                assertions = { assertions.map { it.items[1] } },
+                modelCommands = { context },
+                reproducibleResourceLimit = reproducibleResourceLimit,
+                minimizeCore = false,
+                controls = query,
+            )
+        }
     }
 
     private fun getValue(command: SExpr.SList) {

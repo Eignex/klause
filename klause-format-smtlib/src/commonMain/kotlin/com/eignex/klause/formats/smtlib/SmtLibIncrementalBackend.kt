@@ -434,26 +434,14 @@ internal class SmtLibIncrementalBackend(
             activeQueryStop = previousQueryStop
         }
 
-        val workLimit = when {
-            reproducibleResourceLimit > 0L && controls.workLimit > 0L ->
-                minOf(reproducibleResourceLimit, controls.workLimit)
-            reproducibleResourceLimit > 0L -> reproducibleResourceLimit
-            else -> controls.workLimit
-        }
-        val maxDecisions = if (reproducibleResourceLimit > 0L) {
-            minOf(reproducibleResourceLimit, controls.maxDecisions)
-        } else {
-            controls.maxDecisions
-        }
+        val effectiveControls = if (reproducibleResourceLimit > 0L) controls.copy(
+            maxDecisions = minOf(reproducibleResourceLimit, controls.maxDecisions),
+            workLimit = if (controls.workLimit > 0L) minOf(reproducibleResourceLimit, controls.workLimit)
+            else reproducibleResourceLimit,
+        ) else controls
         val handsOver = reproducibleResourceLimit == 0L &&
             controls.workLimit == 0L &&
             (declaredLogic in NONLINEAR_LOGICS || termSession.hasNonlinearProducts())
-        val effectiveControls = SmtIncrementalQueryControls(
-            cancellation = controls.cancellation,
-            nodeBudget = controls.nodeBudget,
-            maxDecisions = maxDecisions,
-            workLimit = workLimit,
-        )
         val probe = if (handsOver) handoffLimits else SmtProbeLimits.None
         val admission = SmtModelAdmission(this, assertions, assumptions, modelCommands, controls.cancellation)
         val descent = objective?.let {
@@ -469,29 +457,15 @@ internal class SmtLibIncrementalBackend(
             probe = probe,
         )
         if (descent == null && verdict is SmtTermCheckResult.Satisfiable) admission.admits(verdict.model)
-        val found = admission.model
-        val status = when {
-            found != null -> "sat"
-            verdict is SmtTermCheckResult.Unsatisfiable -> "unsat"
-            else -> "unknown"
-        }
         val handedOver = handsOver && termSession.checks.probeExhausted
         if (handedOver) {
             rollbackExtraDefinitions()
-            if (found == null) return null
+            if (admission.model == null) return null
         }
         val unsat = verdict as? SmtTermCheckResult.Unsatisfiable
+        val reason = (verdict as? SmtTermCheckResult.Unknown)?.reason ?: admission.refutation
         return IncrementalCheckOutcome(
-            result = resultOf(
-                status,
-                model = found,
-                reasonUnknown = when {
-                    status != "unknown" -> null
-                    verdict is SmtTermCheckResult.Unknown -> verdict.reason
-                    else -> admission.refutation
-                },
-                descent = descent,
-            ),
+            result = resultOf(admission.model, unsat != null, reason, descent),
             unsatCoreNames = unsat?.unsatCore,
             unsatAssumptionIndices = unsat?.unsatAssumptionIndices,
             provisional = handedOver,
@@ -500,18 +474,25 @@ internal class SmtLibIncrementalBackend(
 
     // The answer to a query of the session, whose objective [descent] minimized if it has one.
     fun resultOf(
-        status: String,
         model: SmtSessionModel?,
-        reasonUnknown: String?,
+        refuted: Boolean,
+        reasonUnknown: String,
         descent: SmtObjectiveDescent?,
-    ): SmtSessionResult = SmtSessionResult(
-        status,
-        model = model,
-        reasonUnknown = reasonUnknown,
-        observations = descent?.let { objective?.observations(status, it) }.orEmpty(),
-        statistics = buildCheckStatistics(descent?.counts ?: SmtCheckCounts(termSession)),
-        objectiveValue = descent?.let { objective?.unboundedValue(it) },
-    )
+    ): SmtSessionResult {
+        val status = when {
+            model != null -> "sat"
+            refuted -> "unsat"
+            else -> "unknown"
+        }
+        return SmtSessionResult(
+            status,
+            model = model,
+            reasonUnknown = reasonUnknown.takeIf { status == "unknown" },
+            observations = descent?.let { objective?.observations(status, it) }.orEmpty(),
+            statistics = buildCheckStatistics(descent?.counts ?: SmtCheckCounts(termSession)),
+            objectiveValue = descent?.let { objective?.unboundedValue(it) },
+        )
+    }
 
     private fun buildCheckStatistics(counts: SmtCheckCounts): List<Pair<String, String>> = listOf(
         "solvePipeline" to "smt-incremental",
@@ -776,30 +757,6 @@ internal class SmtLibIncrementalBackend(
 
     companion object {
         fun bail(reason: String? = null): Nothing = throw Bailout(reason)
-
-        // Decides one snapshot in a session of its own, or answers null when the session declines it.
-        fun solveSnapshot(
-            commands: List<SExpr>,
-            cancellation: ExecutionControl,
-            handoffLimits: SmtProbeLimits,
-            reproducibleResourceLimit: Long,
-            controls: SmtIncrementalQueryControls,
-        ): IncrementalCheckOutcome? = SmtLibIncrementalBackend(cancellation, handoffLimits).use { backend ->
-            val normalized = normalizeSmtSourceCommands(commands, SmtLibScope(cancellation), cancellation)
-            if (!normalized.all(backend::onSourceCommand)) return null
-            val asserted = normalized.filter { it.headText == "assert" }
-            val context = normalized.filter { it.headText !in setOf("assert", "minimize", "maximize") }
-            backend.checkSat(
-                assumptions = emptyList(),
-                extraDefinitions = emptyList(),
-                globalDefinitions = false,
-                assertions = { asserted.map { it.items[1] } },
-                modelCommands = { context },
-                reproducibleResourceLimit = reproducibleResourceLimit,
-                minimizeCore = false,
-                controls = controls,
-            )
-        }
 
         private val wordPrefixes = listOf("BV", "ABV", "UFBV", "AUFBV")
         private val wordDatatypePrefixes = listOf("", "UF", "AUF")
