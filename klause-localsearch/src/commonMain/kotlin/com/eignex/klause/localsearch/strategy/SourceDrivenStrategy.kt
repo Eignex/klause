@@ -298,7 +298,7 @@ class SourceDrivenStrategy(
         }
         return chooseFromSinks(
             state, effectiveAcceptance, noisePool, scoreAdmitted, extraScore, useFeasibleObjective,
-            preselected?.first, preselected?.second ?: Double.POSITIVE_INFINITY,
+            preselected,
         )
     }
 
@@ -306,35 +306,14 @@ class SourceDrivenStrategy(
         state: LocalSearchState,
         noisePool: IntArrayList,
         useFeasibleObjective: Boolean,
-    ): Pair<Move, Double>? {
+    ): CandidateScan? {
         val pickLimit = state.tuning.maxPickProbeWork
         if (altAdmitted.size == 0 || state.probe.shouldStopPick(pickLimit)) return null
-        var bestSink: MoveSink? = null
-        var bestIdx = -1
-        var bestKey = Double.POSITIVE_INFINITY
-        var ties = 0
-        fun consider(sink: MoveSink, idx: Int, score: Double) {
-            if (score < bestKey) {
-                bestSink = sink
-                bestIdx = idx
-                bestKey = score
-                ties = 1
-            } else if (score == bestKey && state.rng.nextInt(++ties) == 0) {
-                bestSink = sink
-                bestIdx = idx
-            }
-        }
-        fun scanPrimary(sink: MoveSink, pool: IntArrayList) {
-            for (i in 0 until pool.size) {
-                if (bestSink != null && state.probe.shouldStopPick(pickLimit)) return
-                val idx = pool[i]
-                consider(sink, idx, state.scoreCandidate(sink, idx, scoring, useFeasibleObjective))
-            }
-        }
         gradeTogether(state, useFeasibleObjective, noisePool, scoreAdmitted, null)
-        scanPrimary(noiseSink, noisePool)
-        scanPrimary(scoreSink, scoreAdmitted)
-        val bestPrimary = bestKey
+        val best = CandidateScan(state, useFeasibleObjective)
+        best.scan(noiseSink, noisePool)
+        best.scan(scoreSink, scoreAdmitted)
+        val bestPrimary = best.key
         if (bestPrimary >= 0.0 && !state.probe.shouldStopPick(pickLimit)) {
             gradeTogether(state, useFeasibleObjective, null, null, altAdmitted)
             for (i in 0 until altAdmitted.size) {
@@ -343,11 +322,11 @@ class SourceDrivenStrategy(
                 val s = state.scoreCandidate(alternativeSink, idx, scoring, useFeasibleObjective)
                 if (s < bestPrimary) {
                     extraScore.add(idx)
-                    consider(alternativeSink, idx, s)
+                    best.consider(alternativeSink, idx, s)
                 }
             }
         }
-        return bestSink?.let { it.moveAt(bestIdx) to bestKey }
+        return best.takeIf { it.hasWinner }
     }
 
     @Suppress("LongParameterList")
@@ -358,14 +337,13 @@ class SourceDrivenStrategy(
         scorePool: IntArrayList,
         altPool: IntArrayList,
         useFeasibleObjective: Boolean,
-        preselected: Move? = null,
-        preselectedKey: Double = Double.POSITIVE_INFINITY,
+        preselected: CandidateScan?,
     ): Move? {
         val rng = state.rng
         return when (rule) {
             AcceptanceRule.Greedy, AcceptanceRule.GreedyDescent -> bestFromSinks(
                 state, noisePool, scorePool, altPool, useFeasibleObjective,
-                strictDescent = rule == AcceptanceRule.GreedyDescent, preselected, preselectedKey,
+                strictDescent = rule == AcceptanceRule.GreedyDescent, preselected,
             )
 
             is AcceptanceRule.WalkSatNoise -> {
@@ -373,7 +351,7 @@ class SourceDrivenStrategy(
                     noiseSink.moveAt(noisePool[rng.nextInt(noisePool.size)])
                 } else {
                     bestFromSinks(
-                        state, noisePool, scorePool, altPool, useFeasibleObjective, false, preselected, preselectedKey,
+                        state, noisePool, scorePool, altPool, useFeasibleObjective, false, preselected,
                     )
                 }
             }
@@ -455,15 +433,18 @@ class SourceDrivenStrategy(
         altPool: IntArrayList,
         useFeasibleObjective: Boolean,
         strictDescent: Boolean,
-        preselected: Move? = null,
-        preselectedKey: Double = Double.POSITIVE_INFINITY,
+        preselected: CandidateScan? = null,
     ): Move? {
         if (preselected != null && state.scoredGuide == null) {
-            return if (strictDescent && preselectedKey >= 0.0) null else preselected
+            return preselected.move(strictDescent)
         }
         val guide = gradeTogether(state, useFeasibleObjective, noisePool, scorePool, altPool)
         while (true) {
-            val move = scanSinks(state, noisePool, scorePool, altPool, useFeasibleObjective, strictDescent)
+            val best = CandidateScan(state, useFeasibleObjective)
+            best.scan(noiseSink, noisePool)
+            best.scan(scoreSink, scorePool)
+            best.scan(alternativeSink, altPool)
+            val move = best.move(strictDescent)
             if (guide == null || !strictDescent || !useFeasibleObjective) return move
             if (move == null) return guide.admittedNeighbour()
             // A refuted improvement keeps its scalar grade, so the next scan passes over it.
@@ -471,43 +452,37 @@ class SourceDrivenStrategy(
         }
     }
 
-    @Suppress("LongParameterList")
-    private fun scanSinks(
-        state: LocalSearchState,
-        noisePool: IntArrayList?,
-        scorePool: IntArrayList,
-        altPool: IntArrayList,
-        useFeasibleObjective: Boolean,
-        strictDescent: Boolean,
-    ): Move? {
-        val rng = state.rng
-        val pickLimit = state.tuning.maxPickProbeWork
-        var bestSink: MoveSink? = null
-        var bestIdx = -1
-        var bestKey = Double.POSITIVE_INFINITY
-        var tieCount = 0
+    private inner class CandidateScan(
+        private val state: LocalSearchState,
+        private val useFeasibleObjective: Boolean,
+    ) {
+        private val pickLimit = state.tuning.maxPickProbeWork
+        private var bestSink: MoveSink? = null
+        private var bestIdx = -1
+        private var ties = 0
+        var key = Double.POSITIVE_INFINITY
+            private set
+        val hasWinner: Boolean get() = bestSink != null
+
         fun scan(sink: MoveSink, pool: IntArrayList?) {
             if (pool == null) return
             for (i in 0 until pool.size) {
-                if (bestSink != null && state.probe.shouldStopPick(pickLimit)) return
+                if (hasWinner && state.probe.shouldStopPick(pickLimit)) return
                 val idx = pool[i]
-                val k = state.scoreCandidate(sink, idx, scoring, useFeasibleObjective)
-                if (k < bestKey) {
-                    bestSink = sink
-                    bestIdx = idx
-                    bestKey = k
-                    tieCount = 1
-                } else if (k == bestKey && rng.nextInt(++tieCount) == 0) {
-                    bestSink = sink
-                    bestIdx = idx
-                }
+                consider(sink, idx, state.scoreCandidate(sink, idx, scoring, useFeasibleObjective))
             }
         }
-        scan(noiseSink, noisePool)
-        scan(scoreSink, scorePool)
-        scan(alternativeSink, altPool)
-        val winner = bestSink ?: return null
-        if (strictDescent && bestKey >= 0.0) return null
-        return winner.moveAt(bestIdx)
+
+        fun consider(sink: MoveSink, idx: Int, score: Double) {
+            if (score < key) {
+                key = score
+                ties = 1
+            } else if (score != key || state.rng.nextInt(++ties) != 0) return
+            bestSink = sink
+            bestIdx = idx
+        }
+
+        fun move(strictDescent: Boolean): Move? =
+            if (strictDescent && key >= 0.0) null else bestSink?.moveAt(bestIdx)
     }
 }
