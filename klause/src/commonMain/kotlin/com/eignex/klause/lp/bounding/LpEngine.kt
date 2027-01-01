@@ -11,6 +11,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.builtInRelaxation
+import com.eignex.klause.lp.certificationObserver
 import com.eignex.klause.lp.cut.AggregationMirSeparator
 import com.eignex.klause.lp.cut.AllDifferentSeparator
 import com.eignex.klause.lp.cut.AssignmentObjectiveCut
@@ -1829,8 +1830,3 @@ internal inline fun LpCertificationObserver.charging(crossinline charge: (Long) 
         }
     }
 }
-
-internal fun LpModel.nonzeros(): Long = (doubleView?.colVal?.size ?: csc.rowIdx.size).toLong()
-
-// Rows, columns and nonzeros: the size every whole-model pass is linear in.
-internal fun LpModel.extent(): Long = saturatedAdd(saturatedAdd(n.toLong(), m.toLong()), nonzeros())

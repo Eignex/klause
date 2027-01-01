@@ -30,6 +30,7 @@ import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.bounding.shaveObjectiveLb
 import com.eignex.klause.lp.bounding.shaveVariableBounds
 import com.eignex.klause.lp.bounding.withLp
+import com.eignex.klause.lp.certificationObserver
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.lp

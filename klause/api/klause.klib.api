@@ -6,117 +6,6 @@
 // - Show declarations: true
 
 // Library unique name: <com.eignex:klause>
-final enum class com.eignex.klause.lp.bounding/LpEmphasis : kotlin/Enum<com.eignex.klause.lp.bounding/LpEmphasis> { // com.eignex.klause.lp.bounding/LpEmphasis|null[0]
-    enum entry AGGRESSIVE // com.eignex.klause.lp.bounding/LpEmphasis.AGGRESSIVE|null[0]
-    enum entry CONSERVATIVE // com.eignex.klause.lp.bounding/LpEmphasis.CONSERVATIVE|null[0]
-    enum entry DEFAULT // com.eignex.klause.lp.bounding/LpEmphasis.DEFAULT|null[0]
-    enum entry OFF // com.eignex.klause.lp.bounding/LpEmphasis.OFF|null[0]
-
-    final val entries // com.eignex.klause.lp.bounding/LpEmphasis.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.lp.bounding/LpEmphasis> // com.eignex.klause.lp.bounding/LpEmphasis.entries.<get-entries>|<get-entries>#static(){}[0]
-    final val id // com.eignex.klause.lp.bounding/LpEmphasis.id|{}id[0]
-        final fun <get-id>(): kotlin/String // com.eignex.klause.lp.bounding/LpEmphasis.id.<get-id>|<get-id>(){}[0]
-    final val timings // com.eignex.klause.lp.bounding/LpEmphasis.timings|{}timings[0]
-        final fun <get-timings>(): kotlin.collections/Set<com.eignex.klause.lp.bounding/LpTiming> // com.eignex.klause.lp.bounding/LpEmphasis.timings.<get-timings>|<get-timings>(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.lp.bounding/LpEmphasis // com.eignex.klause.lp.bounding/LpEmphasis.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.lp.bounding/LpEmphasis> // com.eignex.klause.lp.bounding/LpEmphasis.values|values#static(){}[0]
-
-    final object Companion { // com.eignex.klause.lp.bounding/LpEmphasis.Companion|null[0]
-        final fun fromId(kotlin/String?): com.eignex.klause.lp.bounding/LpEmphasis? // com.eignex.klause.lp.bounding/LpEmphasis.Companion.fromId|fromId(kotlin.String?){}[0]
-        final fun ids(): kotlin/String // com.eignex.klause.lp.bounding/LpEmphasis.Companion.ids|ids(){}[0]
-    }
-}
-
-final enum class com.eignex.klause.lp.bounding/LpTechnique : kotlin/Enum<com.eignex.klause.lp.bounding/LpTechnique> { // com.eignex.klause.lp.bounding/LpTechnique|null[0]
-    enum entry BOOLEAN_RLT // com.eignex.klause.lp.bounding/LpTechnique.BOOLEAN_RLT|null[0]
-    enum entry BOUNDING // com.eignex.klause.lp.bounding/LpTechnique.BOUNDING|null[0]
-    enum entry CIRCUIT // com.eignex.klause.lp.bounding/LpTechnique.CIRCUIT|null[0]
-    enum entry CUMULATIVE_FLOW // com.eignex.klause.lp.bounding/LpTechnique.CUMULATIVE_FLOW|null[0]
-    enum entry CUMULATIVE_TIME_INDEXED // com.eignex.klause.lp.bounding/LpTechnique.CUMULATIVE_TIME_INDEXED|null[0]
-    enum entry CUTS // com.eignex.klause.lp.bounding/LpTechnique.CUTS|null[0]
-    enum entry DIFFN // com.eignex.klause.lp.bounding/LpTechnique.DIFFN|null[0]
-    enum entry ELEMENT // com.eignex.klause.lp.bounding/LpTechnique.ELEMENT|null[0]
-    enum entry ENERGETIC // com.eignex.klause.lp.bounding/LpTechnique.ENERGETIC|null[0]
-    enum entry FLOW_COVER // com.eignex.klause.lp.bounding/LpTechnique.FLOW_COVER|null[0]
-    enum entry GCC_COUNT // com.eignex.klause.lp.bounding/LpTechnique.GCC_COUNT|null[0]
-    enum entry IMPLIED_BOUND // com.eignex.klause.lp.bounding/LpTechnique.IMPLIED_BOUND|null[0]
-    enum entry LAGRANGIAN // com.eignex.klause.lp.bounding/LpTechnique.LAGRANGIAN|null[0]
-    enum entry LINMAX_TIGHT // com.eignex.klause.lp.bounding/LpTechnique.LINMAX_TIGHT|null[0]
-    enum entry MDD // com.eignex.klause.lp.bounding/LpTechnique.MDD|null[0]
-    enum entry NVALUE // com.eignex.klause.lp.bounding/LpTechnique.NVALUE|null[0]
-    enum entry PRODUCT_MCCORMICK // com.eignex.klause.lp.bounding/LpTechnique.PRODUCT_MCCORMICK|null[0]
-    enum entry SCHEDULING_COMPLETION // com.eignex.klause.lp.bounding/LpTechnique.SCHEDULING_COMPLETION|null[0]
-    enum entry TABLE // com.eignex.klause.lp.bounding/LpTechnique.TABLE|null[0]
-
-    final val entries // com.eignex.klause.lp.bounding/LpTechnique.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.lp.bounding/LpTechnique> // com.eignex.klause.lp.bounding/LpTechnique.entries.<get-entries>|<get-entries>#static(){}[0]
-    final val id // com.eignex.klause.lp.bounding/LpTechnique.id|{}id[0]
-        final fun <get-id>(): kotlin/String // com.eignex.klause.lp.bounding/LpTechnique.id.<get-id>|<get-id>(){}[0]
-    final val timing // com.eignex.klause.lp.bounding/LpTechnique.timing|{}timing[0]
-        final fun <get-timing>(): com.eignex.klause.lp.bounding/LpTiming // com.eignex.klause.lp.bounding/LpTechnique.timing.<get-timing>|<get-timing>(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.lp.bounding/LpTechnique // com.eignex.klause.lp.bounding/LpTechnique.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.lp.bounding/LpTechnique> // com.eignex.klause.lp.bounding/LpTechnique.values|values#static(){}[0]
-
-    final object Companion { // com.eignex.klause.lp.bounding/LpTechnique.Companion|null[0]
-        final fun fromId(kotlin/String?): com.eignex.klause.lp.bounding/LpTechnique? // com.eignex.klause.lp.bounding/LpTechnique.Companion.fromId|fromId(kotlin.String?){}[0]
-        final fun ids(): kotlin/String // com.eignex.klause.lp.bounding/LpTechnique.Companion.ids|ids(){}[0]
-    }
-}
-
-final enum class com.eignex.klause.lp.bounding/LpTiming : kotlin/Enum<com.eignex.klause.lp.bounding/LpTiming> { // com.eignex.klause.lp.bounding/LpTiming|null[0]
-    enum entry EXHAUSTIVE // com.eignex.klause.lp.bounding/LpTiming.EXHAUSTIVE|null[0]
-    enum entry FAST // com.eignex.klause.lp.bounding/LpTiming.FAST|null[0]
-    enum entry MEDIUM // com.eignex.klause.lp.bounding/LpTiming.MEDIUM|null[0]
-
-    final val entries // com.eignex.klause.lp.bounding/LpTiming.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.lp.bounding/LpTiming> // com.eignex.klause.lp.bounding/LpTiming.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.lp.bounding/LpTiming // com.eignex.klause.lp.bounding/LpTiming.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.lp.bounding/LpTiming> // com.eignex.klause.lp.bounding/LpTiming.values|values#static(){}[0]
-}
-
-final enum class com.eignex.klause.lp.relaxation/LpSourcePreparation : kotlin/Enum<com.eignex.klause.lp.relaxation/LpSourcePreparation> { // com.eignex.klause.lp.relaxation/LpSourcePreparation|null[0]
-    enum entry ADMITTED // com.eignex.klause.lp.relaxation/LpSourcePreparation.ADMITTED|null[0]
-    enum entry DISABLED // com.eignex.klause.lp.relaxation/LpSourcePreparation.DISABLED|null[0]
-    enum entry INDEX // com.eignex.klause.lp.relaxation/LpSourcePreparation.INDEX|null[0]
-    enum entry OBJECT // com.eignex.klause.lp.relaxation/LpSourcePreparation.OBJECT|null[0]
-
-    final val entries // com.eignex.klause.lp.relaxation/LpSourcePreparation.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.lp.relaxation/LpSourcePreparation> // com.eignex.klause.lp.relaxation/LpSourcePreparation.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.lp.relaxation/LpSourcePreparation // com.eignex.klause.lp.relaxation/LpSourcePreparation.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.lp.relaxation/LpSourcePreparation> // com.eignex.klause.lp.relaxation/LpSourcePreparation.values|values#static(){}[0]
-}
-
-final enum class com.eignex.klause.lp/Contribution : kotlin/Enum<com.eignex.klause.lp/Contribution> { // com.eignex.klause.lp/Contribution|null[0]
-    enum entry CORE // com.eignex.klause.lp/Contribution.CORE|null[0]
-    enum entry HULL // com.eignex.klause.lp/Contribution.HULL|null[0]
-
-    final val entries // com.eignex.klause.lp/Contribution.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.lp/Contribution> // com.eignex.klause.lp/Contribution.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.lp/Contribution // com.eignex.klause.lp/Contribution.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.lp/Contribution> // com.eignex.klause.lp/Contribution.values|values#static(){}[0]
-}
-
-final enum class com.eignex.klause.lp/HullFamily : kotlin/Enum<com.eignex.klause.lp/HullFamily> { // com.eignex.klause.lp/HullFamily|null[0]
-    enum entry ARRAY_MIN_MAX // com.eignex.klause.lp/HullFamily.ARRAY_MIN_MAX|null[0]
-    enum entry ELEMENT // com.eignex.klause.lp/HullFamily.ELEMENT|null[0]
-    enum entry GCC_COUNT // com.eignex.klause.lp/HullFamily.GCC_COUNT|null[0]
-    enum entry MDD // com.eignex.klause.lp/HullFamily.MDD|null[0]
-    enum entry NVALUE // com.eignex.klause.lp/HullFamily.NVALUE|null[0]
-    enum entry PRODUCT // com.eignex.klause.lp/HullFamily.PRODUCT|null[0]
-    enum entry TABLE // com.eignex.klause.lp/HullFamily.TABLE|null[0]
-
-    final val entries // com.eignex.klause.lp/HullFamily.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.lp/HullFamily> // com.eignex.klause.lp/HullFamily.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.lp/HullFamily // com.eignex.klause.lp/HullFamily.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.lp/HullFamily> // com.eignex.klause.lp/HullFamily.values|values#static(){}[0]
-}
-
 final enum class com.eignex.klause.model/ConstraintRole : kotlin/Enum<com.eignex.klause.model/ConstraintRole> { // com.eignex.klause.model/ConstraintRole|null[0]
     enum entry IMPLIED // com.eignex.klause.model/ConstraintRole.IMPLIED|null[0]
     enum entry REQUIRED // com.eignex.klause.model/ConstraintRole.REQUIRED|null[0]
@@ -645,10 +534,6 @@ abstract fun interface com.eignex.klause.formats.smtlib/SmtSourceCheck { // com.
     abstract fun check(com.eignex.klause.formats.smtlib/SmtModelValues): kotlin/Boolean // com.eignex.klause.formats.smtlib/SmtSourceCheck.check|check(com.eignex.klause.formats.smtlib.SmtModelValues){}[0]
 }
 
-abstract fun interface com.eignex.klause.lp/RelaxationProjectionProvider { // com.eignex.klause.lp/RelaxationProjectionProvider|null[0]
-    abstract fun select(com.eignex.klause.ir/Factor): com.eignex.klause.lp/RelaxationProjection? // com.eignex.klause.lp/RelaxationProjectionProvider.select|select(com.eignex.klause.ir.Factor){}[0]
-}
-
 abstract fun interface com.eignex.klause.portfolio/WitnessCheck { // com.eignex.klause.portfolio/WitnessCheck|null[0]
     abstract fun refute(com.eignex.klause.solution/Sample, kotlin/Double?): kotlin/String? // com.eignex.klause.portfolio/WitnessCheck.refute|refute(com.eignex.klause.solution.Sample;kotlin.Double?){}[0]
 }
@@ -688,41 +573,6 @@ abstract interface com.eignex.klause.formats.smtlib/SmtSessionModel { // com.eig
 
 abstract interface com.eignex.klause.formats.smtlib/SmtSessionSink : kotlin/AutoCloseable { // com.eignex.klause.formats.smtlib/SmtSessionSink|null[0]
     abstract fun write(kotlin/String) // com.eignex.klause.formats.smtlib/SmtSessionSink.write|write(kotlin.String){}[0]
-}
-
-abstract interface com.eignex.klause.lp.cut/CutExchange { // com.eignex.klause.lp.cut/CutExchange|null[0]
-    abstract fun exchange(com.eignex.klause.lp.cut/CutSharing) // com.eignex.klause.lp.cut/CutExchange.exchange|exchange(com.eignex.klause.lp.cut.CutSharing){}[0]
-}
-
-abstract interface com.eignex.klause.lp.cut/CutSharing { // com.eignex.klause.lp.cut/CutSharing|null[0]
-    abstract fun exportGlobalCuts(): kotlin.collections/List<com.eignex.klause.lp.cut/SharedCut> // com.eignex.klause.lp.cut/CutSharing.exportGlobalCuts|exportGlobalCuts(){}[0]
-    abstract fun importCuts(kotlin.collections/List<com.eignex.klause.lp.cut/SharedCut>, kotlin/IntArray = ...) // com.eignex.klause.lp.cut/CutSharing.importCuts|importCuts(kotlin.collections.List<com.eignex.klause.lp.cut.SharedCut>;kotlin.IntArray){}[0]
-    open fun drainImportUses(kotlin/Function2<kotlin/Int, kotlin/Long, kotlin/Unit>) // com.eignex.klause.lp.cut/CutSharing.drainImportUses|drainImportUses(kotlin.Function2<kotlin.Int,kotlin.Long,kotlin.Unit>){}[0]
-    open fun exportNewGlobalCuts(): kotlin.collections/List<com.eignex.klause.lp.cut/SharedCut> // com.eignex.klause.lp.cut/CutSharing.exportNewGlobalCuts|exportNewGlobalCuts(){}[0]
-}
-
-abstract interface com.eignex.klause.lp/RelaxationBuilder { // com.eignex.klause.lp/RelaxationBuilder|null[0]
-    abstract fun auxColumn(kotlin/Long, kotlin/Long, kotlin/LongArray? = ..., com.eignex.klause.lp/LpAuxiliaryColumn? = ...): kotlin/Int // com.eignex.klause.lp/RelaxationBuilder.auxColumn|auxColumn(kotlin.Long;kotlin.Long;kotlin.LongArray?;com.eignex.klause.lp.LpAuxiliaryColumn?){}[0]
-    abstract fun bigMRow(kotlin/IntArray, kotlin/LongArray, com.eignex.klause.ir/LinearOp, kotlin/Long, kotlin/Boolean, kotlin/Boolean) // com.eignex.klause.lp/RelaxationBuilder.bigMRow|bigMRow(kotlin.IntArray;kotlin.LongArray;com.eignex.klause.ir.LinearOp;kotlin.Long;kotlin.Boolean;kotlin.Boolean){}[0]
-    abstract fun boolColumn(kotlin/Int): kotlin/Int // com.eignex.klause.lp/RelaxationBuilder.boolColumn|boolColumn(kotlin.Int){}[0]
-    abstract fun boolRow(kotlin/IntArray, kotlin/LongArray?, com.eignex.klause.ir/LinearOp, kotlin/Long, com.eignex.klause.lp/Contribution = ...) // com.eignex.klause.lp/RelaxationBuilder.boolRow|boolRow(kotlin.IntArray;kotlin.LongArray?;com.eignex.klause.ir.LinearOp;kotlin.Long;com.eignex.klause.lp.Contribution){}[0]
-    abstract fun hullEnabled(): kotlin/Boolean // com.eignex.klause.lp/RelaxationBuilder.hullEnabled|hullEnabled(){}[0]
-    abstract fun intColumn(kotlin/Int): kotlin/Int // com.eignex.klause.lp/RelaxationBuilder.intColumn|intColumn(kotlin.Int){}[0]
-    abstract fun linearRow(com.eignex.klause.ir/LinearOp, kotlin/IntArray, kotlin/LongArray, kotlin/Long, com.eignex.klause.lp/Contribution = ...) // com.eignex.klause.lp/RelaxationBuilder.linearRow|linearRow(com.eignex.klause.ir.LinearOp;kotlin.IntArray;kotlin.LongArray;kotlin.Long;com.eignex.klause.lp.Contribution){}[0]
-    abstract fun liveDomain(kotlin/Int): com.eignex.klause.ir/IntDomain // com.eignex.klause.lp/RelaxationBuilder.liveDomain|liveDomain(kotlin.Int){}[0]
-    abstract fun rootDomain(kotlin/Int): com.eignex.klause.ir/IntDomain // com.eignex.klause.lp/RelaxationBuilder.rootDomain|rootDomain(kotlin.Int){}[0]
-    abstract fun row(kotlin/IntArray, kotlin/LongArray, com.eignex.klause.ir/LinearOp, kotlin/Long, com.eignex.klause.lp/Contribution = ...) // com.eignex.klause.lp/RelaxationBuilder.row|row(kotlin.IntArray;kotlin.LongArray;com.eignex.klause.ir.LinearOp;kotlin.Long;com.eignex.klause.lp.Contribution){}[0]
-    abstract fun statesLowerBound(kotlin/Int): kotlin/Boolean // com.eignex.klause.lp/RelaxationBuilder.statesLowerBound|statesLowerBound(kotlin.Int){}[0]
-    abstract fun statesUpperBound(kotlin/Int): kotlin/Boolean // com.eignex.klause.lp/RelaxationBuilder.statesUpperBound|statesUpperBound(kotlin.Int){}[0]
-    open fun conditionedRow(kotlin/IntArray, kotlin/LongArray, com.eignex.klause.ir/LinearOp, kotlin/Long, kotlin/Int) // com.eignex.klause.lp/RelaxationBuilder.conditionedRow|conditionedRow(kotlin.IntArray;kotlin.LongArray;com.eignex.klause.ir.LinearOp;kotlin.Long;kotlin.Int){}[0]
-    open fun liveBool(kotlin/Int): kotlin/Boolean? // com.eignex.klause.lp/RelaxationBuilder.liveBool|liveBool(kotlin.Int){}[0]
-    open fun realColumn(kotlin/Int): kotlin/Int // com.eignex.klause.lp/RelaxationBuilder.realColumn|realColumn(kotlin.Int){}[0]
-    open fun realLower(kotlin/Int): kotlin/Double // com.eignex.klause.lp/RelaxationBuilder.realLower|realLower(kotlin.Int){}[0]
-    open fun realRow(kotlin/IntArray, kotlin/DoubleArray, com.eignex.klause.ir/LinearOp, kotlin/Double, kotlin/Boolean = ..., kotlin/IntArray = ...) // com.eignex.klause.lp/RelaxationBuilder.realRow|realRow(kotlin.IntArray;kotlin.DoubleArray;com.eignex.klause.ir.LinearOp;kotlin.Double;kotlin.Boolean;kotlin.IntArray){}[0]
-    open fun realRowForIntValue(kotlin/Int, kotlin/Long, kotlin/IntArray, kotlin/DoubleArray, com.eignex.klause.ir/LinearOp, kotlin/Double) // com.eignex.klause.lp/RelaxationBuilder.realRowForIntValue|realRowForIntValue(kotlin.Int;kotlin.Long;kotlin.IntArray;kotlin.DoubleArray;com.eignex.klause.ir.LinearOp;kotlin.Double){}[0]
-    open fun realUpper(kotlin/Int): kotlin/Double // com.eignex.klause.lp/RelaxationBuilder.realUpper|realUpper(kotlin.Int){}[0]
-    open fun statesBothBounds(kotlin/Int): kotlin/Boolean // com.eignex.klause.lp/RelaxationBuilder.statesBothBounds|statesBothBounds(kotlin.Int){}[0]
-    open fun statesBothBounds(kotlin/IntArray): kotlin/Boolean // com.eignex.klause.lp/RelaxationBuilder.statesBothBounds|statesBothBounds(kotlin.IntArray){}[0]
 }
 
 abstract interface com.eignex.klause.model/BoolTerm { // com.eignex.klause.model/BoolTerm|null[0]
@@ -3347,236 +3197,6 @@ final class com.eignex.klause.lp.bounding/LpBacktrackConfig : com.eignex.klause.
     final fun runtimeHandle(): com.eignex.klause.backtrack/BacktrackRelaxationHandle // com.eignex.klause.lp.bounding/LpBacktrackConfig.runtimeHandle|runtimeHandle(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.lp.bounding/LpBacktrackConfig.toString|toString(){}[0]
     final fun withoutExternalState(): com.eignex.klause.backtrack/BacktrackRelaxationConfig? // com.eignex.klause.lp.bounding/LpBacktrackConfig.withoutExternalState|withoutExternalState(){}[0]
-}
-
-final class com.eignex.klause.lp.bounding/LpConfig { // com.eignex.klause.lp.bounding/LpConfig|null[0]
-    constructor <init>(com.eignex.klause.lp.bounding/LpEmphasis = ..., kotlin.collections/Map<com.eignex.klause.lp.bounding/LpTechnique, kotlin/Boolean> = ..., com.eignex.klause.lp.relaxation/LpSourcePreparation? = ...) // com.eignex.klause.lp.bounding/LpConfig.<init>|<init>(com.eignex.klause.lp.bounding.LpEmphasis;kotlin.collections.Map<com.eignex.klause.lp.bounding.LpTechnique,kotlin.Boolean>;com.eignex.klause.lp.relaxation.LpSourcePreparation?){}[0]
-
-    final val emphasis // com.eignex.klause.lp.bounding/LpConfig.emphasis|{}emphasis[0]
-        final fun <get-emphasis>(): com.eignex.klause.lp.bounding/LpEmphasis // com.eignex.klause.lp.bounding/LpConfig.emphasis.<get-emphasis>|<get-emphasis>(){}[0]
-    final val overrides // com.eignex.klause.lp.bounding/LpConfig.overrides|{}overrides[0]
-        final fun <get-overrides>(): kotlin.collections/Map<com.eignex.klause.lp.bounding/LpTechnique, kotlin/Boolean> // com.eignex.klause.lp.bounding/LpConfig.overrides.<get-overrides>|<get-overrides>(){}[0]
-    final val sourcePreparation // com.eignex.klause.lp.bounding/LpConfig.sourcePreparation|{}sourcePreparation[0]
-        final fun <get-sourcePreparation>(): com.eignex.klause.lp.relaxation/LpSourcePreparation? // com.eignex.klause.lp.bounding/LpConfig.sourcePreparation.<get-sourcePreparation>|<get-sourcePreparation>(){}[0]
-
-    final fun cappedUnder(com.eignex.klause.lp.bounding/LpConfig): com.eignex.klause.lp.bounding/LpConfig // com.eignex.klause.lp.bounding/LpConfig.cappedUnder|cappedUnder(com.eignex.klause.lp.bounding.LpConfig){}[0]
-    final fun resolved(com.eignex.klause.lp.bounding/LpTechnique): kotlin/Boolean // com.eignex.klause.lp.bounding/LpConfig.resolved|resolved(com.eignex.klause.lp.bounding.LpTechnique){}[0]
-
-    final object Companion { // com.eignex.klause.lp.bounding/LpConfig.Companion|null[0]
-        final val AGGRESSIVE // com.eignex.klause.lp.bounding/LpConfig.Companion.AGGRESSIVE|{}AGGRESSIVE[0]
-            final fun <get-AGGRESSIVE>(): com.eignex.klause.lp.bounding/LpConfig // com.eignex.klause.lp.bounding/LpConfig.Companion.AGGRESSIVE.<get-AGGRESSIVE>|<get-AGGRESSIVE>(){}[0]
-        final val AUTO // com.eignex.klause.lp.bounding/LpConfig.Companion.AUTO|{}AUTO[0]
-            final fun <get-AUTO>(): com.eignex.klause.lp.bounding/LpConfig // com.eignex.klause.lp.bounding/LpConfig.Companion.AUTO.<get-AUTO>|<get-AUTO>(){}[0]
-        final val OFF // com.eignex.klause.lp.bounding/LpConfig.Companion.OFF|{}OFF[0]
-            final fun <get-OFF>(): com.eignex.klause.lp.bounding/LpConfig // com.eignex.klause.lp.bounding/LpConfig.Companion.OFF.<get-OFF>|<get-OFF>(){}[0]
-
-        final fun parse(kotlin/String?): com.eignex.klause.lp.bounding/LpConfig // com.eignex.klause.lp.bounding/LpConfig.Companion.parse|parse(kotlin.String?){}[0]
-    }
-}
-
-final class com.eignex.klause.lp.bounding/LpParams { // com.eignex.klause.lp.bounding/LpParams|null[0]
-    constructor <init>() // com.eignex.klause.lp.bounding/LpParams.<init>|<init>(){}[0]
-    constructor <init>(com.eignex.klause.lp.bounding/LpPlan = ..., com.eignex.klause.lp.bounding/LpConfig? = ..., com.eignex.klause.util/ExecutionControl = ..., kotlin/Long? = ..., kotlin/Long? = ...) // com.eignex.klause.lp.bounding/LpParams.<init>|<init>(com.eignex.klause.lp.bounding.LpPlan;com.eignex.klause.lp.bounding.LpConfig?;com.eignex.klause.util.ExecutionControl;kotlin.Long?;kotlin.Long?){}[0]
-
-    final val cancellation // com.eignex.klause.lp.bounding/LpParams.cancellation|{}cancellation[0]
-        final fun <get-cancellation>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.lp.bounding/LpParams.cancellation.<get-cancellation>|<get-cancellation>(){}[0]
-    final val lpConfig // com.eignex.klause.lp.bounding/LpParams.lpConfig|{}lpConfig[0]
-        final fun <get-lpConfig>(): com.eignex.klause.lp.bounding/LpConfig? // com.eignex.klause.lp.bounding/LpParams.lpConfig.<get-lpConfig>|<get-lpConfig>(){}[0]
-    final val lpPlan // com.eignex.klause.lp.bounding/LpParams.lpPlan|{}lpPlan[0]
-        final fun <get-lpPlan>(): com.eignex.klause.lp.bounding/LpPlan // com.eignex.klause.lp.bounding/LpParams.lpPlan.<get-lpPlan>|<get-lpPlan>(){}[0]
-    final val randomSeed // com.eignex.klause.lp.bounding/LpParams.randomSeed|{}randomSeed[0]
-        final fun <get-randomSeed>(): kotlin/Long? // com.eignex.klause.lp.bounding/LpParams.randomSeed.<get-randomSeed>|<get-randomSeed>(){}[0]
-    final val solveBudgetMillis // com.eignex.klause.lp.bounding/LpParams.solveBudgetMillis|{}solveBudgetMillis[0]
-        final fun <get-solveBudgetMillis>(): kotlin/Long? // com.eignex.klause.lp.bounding/LpParams.solveBudgetMillis.<get-solveBudgetMillis>|<get-solveBudgetMillis>(){}[0]
-
-    final fun copy(com.eignex.klause.lp.bounding/LpPlan = ...): com.eignex.klause.lp.bounding/LpParams // com.eignex.klause.lp.bounding/LpParams.copy|copy(com.eignex.klause.lp.bounding.LpPlan){}[0]
-}
-
-final class com.eignex.klause.lp.bounding/LpPlan { // com.eignex.klause.lp.bounding/LpPlan|null[0]
-    constructor <init>(kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.eignex.klause.lp.relaxation/LpSourcePreparation = ..., kotlin/Boolean = ...) // com.eignex.klause.lp.bounding/LpPlan.<init>|<init>(kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Long;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Double;kotlin.Double;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;com.eignex.klause.lp.relaxation.LpSourcePreparation;kotlin.Boolean){}[0]
-
-    final val booleanRlt // com.eignex.klause.lp.bounding/LpPlan.booleanRlt|{}booleanRlt[0]
-        final fun <get-booleanRlt>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.booleanRlt.<get-booleanRlt>|<get-booleanRlt>(){}[0]
-    final val boundEvery // com.eignex.klause.lp.bounding/LpPlan.boundEvery|{}boundEvery[0]
-        final fun <get-boundEvery>(): kotlin/Int // com.eignex.klause.lp.bounding/LpPlan.boundEvery.<get-boundEvery>|<get-boundEvery>(){}[0]
-    final val boundMaxDepth // com.eignex.klause.lp.bounding/LpPlan.boundMaxDepth|{}boundMaxDepth[0]
-        final fun <get-boundMaxDepth>(): kotlin/Int // com.eignex.klause.lp.bounding/LpPlan.boundMaxDepth.<get-boundMaxDepth>|<get-boundMaxDepth>(){}[0]
-    final val boundMaxOpsPerNode // com.eignex.klause.lp.bounding/LpPlan.boundMaxOpsPerNode|{}boundMaxOpsPerNode[0]
-        final fun <get-boundMaxOpsPerNode>(): kotlin/Long // com.eignex.klause.lp.bounding/LpPlan.boundMaxOpsPerNode.<get-boundMaxOpsPerNode>|<get-boundMaxOpsPerNode>(){}[0]
-    final val bounding // com.eignex.klause.lp.bounding/LpPlan.bounding|{}bounding[0]
-        final fun <get-bounding>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.bounding.<get-bounding>|<get-bounding>(){}[0]
-    final val branching // com.eignex.klause.lp.bounding/LpPlan.branching|{}branching[0]
-        final fun <get-branching>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.branching.<get-branching>|<get-branching>(){}[0]
-    final val circuit // com.eignex.klause.lp.bounding/LpPlan.circuit|{}circuit[0]
-        final fun <get-circuit>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.circuit.<get-circuit>|<get-circuit>(){}[0]
-    final val cumulative // com.eignex.klause.lp.bounding/LpPlan.cumulative|{}cumulative[0]
-        final fun <get-cumulative>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.cumulative.<get-cumulative>|<get-cumulative>(){}[0]
-    final val cumulativeFlow // com.eignex.klause.lp.bounding/LpPlan.cumulativeFlow|{}cumulativeFlow[0]
-        final fun <get-cumulativeFlow>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.cumulativeFlow.<get-cumulativeFlow>|<get-cumulativeFlow>(){}[0]
-    final val cumulativeFlowEvery // com.eignex.klause.lp.bounding/LpPlan.cumulativeFlowEvery|{}cumulativeFlowEvery[0]
-        final fun <get-cumulativeFlowEvery>(): kotlin/Int // com.eignex.klause.lp.bounding/LpPlan.cumulativeFlowEvery.<get-cumulativeFlowEvery>|<get-cumulativeFlowEvery>(){}[0]
-    final val cumulativeTimeIndexed // com.eignex.klause.lp.bounding/LpPlan.cumulativeTimeIndexed|{}cumulativeTimeIndexed[0]
-        final fun <get-cumulativeTimeIndexed>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.cumulativeTimeIndexed.<get-cumulativeTimeIndexed>|<get-cumulativeTimeIndexed>(){}[0]
-    final val cutSearchMaxDepth // com.eignex.klause.lp.bounding/LpPlan.cutSearchMaxDepth|{}cutSearchMaxDepth[0]
-        final fun <get-cutSearchMaxDepth>(): kotlin/Int // com.eignex.klause.lp.bounding/LpPlan.cutSearchMaxDepth.<get-cutSearchMaxDepth>|<get-cutSearchMaxDepth>(){}[0]
-    final val cuts // com.eignex.klause.lp.bounding/LpPlan.cuts|{}cuts[0]
-        final fun <get-cuts>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.cuts.<get-cuts>|<get-cuts>(){}[0]
-    final val diffn // com.eignex.klause.lp.bounding/LpPlan.diffn|{}diffn[0]
-        final fun <get-diffn>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.diffn.<get-diffn>|<get-diffn>(){}[0]
-    final val element // com.eignex.klause.lp.bounding/LpPlan.element|{}element[0]
-        final fun <get-element>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.element.<get-element>|<get-element>(){}[0]
-    final val energeticEvery // com.eignex.klause.lp.bounding/LpPlan.energeticEvery|{}energeticEvery[0]
-        final fun <get-energeticEvery>(): kotlin/Int // com.eignex.klause.lp.bounding/LpPlan.energeticEvery.<get-energeticEvery>|<get-energeticEvery>(){}[0]
-    final val energeticReasoning // com.eignex.klause.lp.bounding/LpPlan.energeticReasoning|{}energeticReasoning[0]
-        final fun <get-energeticReasoning>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.energeticReasoning.<get-energeticReasoning>|<get-energeticReasoning>(){}[0]
-    final val flowCoverCuts // com.eignex.klause.lp.bounding/LpPlan.flowCoverCuts|{}flowCoverCuts[0]
-        final fun <get-flowCoverCuts>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.flowCoverCuts.<get-flowCoverCuts>|<get-flowCoverCuts>(){}[0]
-    final val gccCount // com.eignex.klause.lp.bounding/LpPlan.gccCount|{}gccCount[0]
-        final fun <get-gccCount>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.gccCount.<get-gccCount>|<get-gccCount>(){}[0]
-    final val gomory // com.eignex.klause.lp.bounding/LpPlan.gomory|{}gomory[0]
-        final fun <get-gomory>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.gomory.<get-gomory>|<get-gomory>(){}[0]
-    final val gomoryEnabled // com.eignex.klause.lp.bounding/LpPlan.gomoryEnabled|{}gomoryEnabled[0]
-        final fun <get-gomoryEnabled>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.gomoryEnabled.<get-gomoryEnabled>|<get-gomoryEnabled>(){}[0]
-    final val impliedBoundCuts // com.eignex.klause.lp.bounding/LpPlan.impliedBoundCuts|{}impliedBoundCuts[0]
-        final fun <get-impliedBoundCuts>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.impliedBoundCuts.<get-impliedBoundCuts>|<get-impliedBoundCuts>(){}[0]
-    final val lagrangian // com.eignex.klause.lp.bounding/LpPlan.lagrangian|{}lagrangian[0]
-        final fun <get-lagrangian>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.lagrangian.<get-lagrangian>|<get-lagrangian>(){}[0]
-    final val lagrangianIterations // com.eignex.klause.lp.bounding/LpPlan.lagrangianIterations|{}lagrangianIterations[0]
-        final fun <get-lagrangianIterations>(): kotlin/Int // com.eignex.klause.lp.bounding/LpPlan.lagrangianIterations.<get-lagrangianIterations>|<get-lagrangianIterations>(){}[0]
-    final val learn // com.eignex.klause.lp.bounding/LpPlan.learn|{}learn[0]
-        final fun <get-learn>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.learn.<get-learn>|<get-learn>(){}[0]
-    final val linMaxTightFace // com.eignex.klause.lp.bounding/LpPlan.linMaxTightFace|{}linMaxTightFace[0]
-        final fun <get-linMaxTightFace>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.linMaxTightFace.<get-linMaxTightFace>|<get-linMaxTightFace>(){}[0]
-    final val lpWorkBudgetFraction // com.eignex.klause.lp.bounding/LpPlan.lpWorkBudgetFraction|{}lpWorkBudgetFraction[0]
-        final fun <get-lpWorkBudgetFraction>(): kotlin/Double // com.eignex.klause.lp.bounding/LpPlan.lpWorkBudgetFraction.<get-lpWorkBudgetFraction>|<get-lpWorkBudgetFraction>(){}[0]
-    final val mdd // com.eignex.klause.lp.bounding/LpPlan.mdd|{}mdd[0]
-        final fun <get-mdd>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.mdd.<get-mdd>|<get-mdd>(){}[0]
-    final val mir // com.eignex.klause.lp.bounding/LpPlan.mir|{}mir[0]
-        final fun <get-mir>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.mir.<get-mir>|<get-mir>(){}[0]
-    final val mirEnabled // com.eignex.klause.lp.bounding/LpPlan.mirEnabled|{}mirEnabled[0]
-        final fun <get-mirEnabled>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.mirEnabled.<get-mirEnabled>|<get-mirEnabled>(){}[0]
-    final val nValue // com.eignex.klause.lp.bounding/LpPlan.nValue|{}nValue[0]
-        final fun <get-nValue>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.nValue.<get-nValue>|<get-nValue>(){}[0]
-    final val objectiveShaving // com.eignex.klause.lp.bounding/LpPlan.objectiveShaving|{}objectiveShaving[0]
-        final fun <get-objectiveShaving>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.objectiveShaving.<get-objectiveShaving>|<get-objectiveShaving>(){}[0]
-    final val probe // com.eignex.klause.lp.bounding/LpPlan.probe|{}probe[0]
-        final fun <get-probe>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.probe.<get-probe>|<get-probe>(){}[0]
-    final val productMcCormick // com.eignex.klause.lp.bounding/LpPlan.productMcCormick|{}productMcCormick[0]
-        final fun <get-productMcCormick>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.productMcCormick.<get-productMcCormick>|<get-productMcCormick>(){}[0]
-    final val realResidual // com.eignex.klause.lp.bounding/LpPlan.realResidual|{}realResidual[0]
-        final fun <get-realResidual>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.realResidual.<get-realResidual>|<get-realResidual>(){}[0]
-    final val rootCutHarvest // com.eignex.klause.lp.bounding/LpPlan.rootCutHarvest|{}rootCutHarvest[0]
-        final fun <get-rootCutHarvest>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.rootCutHarvest.<get-rootCutHarvest>|<get-rootCutHarvest>(){}[0]
-    final val rootMaxWork // com.eignex.klause.lp.bounding/LpPlan.rootMaxWork|{}rootMaxWork[0]
-        final fun <get-rootMaxWork>(): kotlin/Long // com.eignex.klause.lp.bounding/LpPlan.rootMaxWork.<get-rootMaxWork>|<get-rootMaxWork>(){}[0]
-    final val rootWorkFraction // com.eignex.klause.lp.bounding/LpPlan.rootWorkFraction|{}rootWorkFraction[0]
-        final fun <get-rootWorkFraction>(): kotlin/Double // com.eignex.klause.lp.bounding/LpPlan.rootWorkFraction.<get-rootWorkFraction>|<get-rootWorkFraction>(){}[0]
-    final val schedulingCompletionCuts // com.eignex.klause.lp.bounding/LpPlan.schedulingCompletionCuts|{}schedulingCompletionCuts[0]
-        final fun <get-schedulingCompletionCuts>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.schedulingCompletionCuts.<get-schedulingCompletionCuts>|<get-schedulingCompletionCuts>(){}[0]
-    final val sourcePreparation // com.eignex.klause.lp.bounding/LpPlan.sourcePreparation|{}sourcePreparation[0]
-        final fun <get-sourcePreparation>(): com.eignex.klause.lp.relaxation/LpSourcePreparation // com.eignex.klause.lp.bounding/LpPlan.sourcePreparation.<get-sourcePreparation>|<get-sourcePreparation>(){}[0]
-    final val table // com.eignex.klause.lp.bounding/LpPlan.table|{}table[0]
-        final fun <get-table>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.table.<get-table>|<get-table>(){}[0]
-    final val variableShaving // com.eignex.klause.lp.bounding/LpPlan.variableShaving|{}variableShaving[0]
-        final fun <get-variableShaving>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.variableShaving.<get-variableShaving>|<get-variableShaving>(){}[0]
-    final val warmStart // com.eignex.klause.lp.bounding/LpPlan.warmStart|{}warmStart[0]
-        final fun <get-warmStart>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.warmStart.<get-warmStart>|<get-warmStart>(){}[0]
-
-    final fun component1(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component1|component1(){}[0]
-    final fun component10(): kotlin/Int // com.eignex.klause.lp.bounding/LpPlan.component10|component10(){}[0]
-    final fun component11(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component11|component11(){}[0]
-    final fun component12(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component12|component12(){}[0]
-    final fun component13(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component13|component13(){}[0]
-    final fun component14(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component14|component14(){}[0]
-    final fun component15(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component15|component15(){}[0]
-    final fun component16(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component16|component16(){}[0]
-    final fun component17(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component17|component17(){}[0]
-    final fun component18(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component18|component18(){}[0]
-    final fun component19(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component19|component19(){}[0]
-    final fun component2(): kotlin/Int // com.eignex.klause.lp.bounding/LpPlan.component2|component2(){}[0]
-    final fun component20(): kotlin/Double // com.eignex.klause.lp.bounding/LpPlan.component20|component20(){}[0]
-    final fun component21(): kotlin/Double // com.eignex.klause.lp.bounding/LpPlan.component21|component21(){}[0]
-    final fun component22(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component22|component22(){}[0]
-    final fun component23(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component23|component23(){}[0]
-    final fun component24(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component24|component24(){}[0]
-    final fun component25(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component25|component25(){}[0]
-    final fun component26(): kotlin/Int // com.eignex.klause.lp.bounding/LpPlan.component26|component26(){}[0]
-    final fun component27(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component27|component27(){}[0]
-    final fun component28(): kotlin/Int // com.eignex.klause.lp.bounding/LpPlan.component28|component28(){}[0]
-    final fun component29(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component29|component29(){}[0]
-    final fun component3(): kotlin/Int // com.eignex.klause.lp.bounding/LpPlan.component3|component3(){}[0]
-    final fun component30(): kotlin/Int // com.eignex.klause.lp.bounding/LpPlan.component30|component30(){}[0]
-    final fun component31(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component31|component31(){}[0]
-    final fun component32(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component32|component32(){}[0]
-    final fun component33(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component33|component33(){}[0]
-    final fun component34(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component34|component34(){}[0]
-    final fun component35(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component35|component35(){}[0]
-    final fun component36(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component36|component36(){}[0]
-    final fun component37(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component37|component37(){}[0]
-    final fun component38(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component38|component38(){}[0]
-    final fun component39(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component39|component39(){}[0]
-    final fun component4(): kotlin/Long // com.eignex.klause.lp.bounding/LpPlan.component4|component4(){}[0]
-    final fun component40(): com.eignex.klause.lp.relaxation/LpSourcePreparation // com.eignex.klause.lp.bounding/LpPlan.component40|component40(){}[0]
-    final fun component41(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component41|component41(){}[0]
-    final fun component5(): kotlin/Long // com.eignex.klause.lp.bounding/LpPlan.component5|component5(){}[0]
-    final fun component6(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component6|component6(){}[0]
-    final fun component7(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component7|component7(){}[0]
-    final fun component8(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component8|component8(){}[0]
-    final fun component9(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component9|component9(){}[0]
-    final fun copy(kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.eignex.klause.lp.relaxation/LpSourcePreparation = ..., kotlin/Boolean = ...): com.eignex.klause.lp.bounding/LpPlan // com.eignex.klause.lp.bounding/LpPlan.copy|copy(kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Long;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Double;kotlin.Double;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;com.eignex.klause.lp.relaxation.LpSourcePreparation;kotlin.Boolean){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.lp.bounding/LpPlan.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.lp.bounding/LpPlan.toString|toString(){}[0]
-}
-
-final class com.eignex.klause.lp.cut/SharedCut // com.eignex.klause.lp.cut/SharedCut|null[0]
-
-final class com.eignex.klause.lp/HullFlags { // com.eignex.klause.lp/HullFlags|null[0]
-    constructor <init>(kotlin/Boolean, kotlin/Boolean, kotlin/Boolean, kotlin/Boolean, kotlin/Boolean, kotlin/Boolean, kotlin/Boolean) // com.eignex.klause.lp/HullFlags.<init>|<init>(kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
-
-    final val arrayMinMax // com.eignex.klause.lp/HullFlags.arrayMinMax|{}arrayMinMax[0]
-        final fun <get-arrayMinMax>(): kotlin/Boolean // com.eignex.klause.lp/HullFlags.arrayMinMax.<get-arrayMinMax>|<get-arrayMinMax>(){}[0]
-    final val element // com.eignex.klause.lp/HullFlags.element|{}element[0]
-        final fun <get-element>(): kotlin/Boolean // com.eignex.klause.lp/HullFlags.element.<get-element>|<get-element>(){}[0]
-    final val gccCount // com.eignex.klause.lp/HullFlags.gccCount|{}gccCount[0]
-        final fun <get-gccCount>(): kotlin/Boolean // com.eignex.klause.lp/HullFlags.gccCount.<get-gccCount>|<get-gccCount>(){}[0]
-    final val mdd // com.eignex.klause.lp/HullFlags.mdd|{}mdd[0]
-        final fun <get-mdd>(): kotlin/Boolean // com.eignex.klause.lp/HullFlags.mdd.<get-mdd>|<get-mdd>(){}[0]
-    final val nValue // com.eignex.klause.lp/HullFlags.nValue|{}nValue[0]
-        final fun <get-nValue>(): kotlin/Boolean // com.eignex.klause.lp/HullFlags.nValue.<get-nValue>|<get-nValue>(){}[0]
-    final val product // com.eignex.klause.lp/HullFlags.product|{}product[0]
-        final fun <get-product>(): kotlin/Boolean // com.eignex.klause.lp/HullFlags.product.<get-product>|<get-product>(){}[0]
-    final val table // com.eignex.klause.lp/HullFlags.table|{}table[0]
-        final fun <get-table>(): kotlin/Boolean // com.eignex.klause.lp/HullFlags.table.<get-table>|<get-table>(){}[0]
-
-    final fun enabled(com.eignex.klause.lp/HullFamily): kotlin/Boolean // com.eignex.klause.lp/HullFlags.enabled|enabled(com.eignex.klause.lp.HullFamily){}[0]
-}
-
-final class com.eignex.klause.lp/LpAuxiliaryColumn { // com.eignex.klause.lp/LpAuxiliaryColumn|null[0]
-    constructor <init>(kotlin.collections/List<kotlin/Long>, kotlin/Long, kotlin/Boolean) // com.eignex.klause.lp/LpAuxiliaryColumn.<init>|<init>(kotlin.collections.List<kotlin.Long>;kotlin.Long;kotlin.Boolean){}[0]
-
-    final val integralExtension // com.eignex.klause.lp/LpAuxiliaryColumn.integralExtension|{}integralExtension[0]
-        final fun <get-integralExtension>(): kotlin/Boolean // com.eignex.klause.lp/LpAuxiliaryColumn.integralExtension.<get-integralExtension>|<get-integralExtension>(){}[0]
-    final val presentUpper // com.eignex.klause.lp/LpAuxiliaryColumn.presentUpper|{}presentUpper[0]
-        final fun <get-presentUpper>(): kotlin/Long // com.eignex.klause.lp/LpAuxiliaryColumn.presentUpper.<get-presentUpper>|<get-presentUpper>(){}[0]
-    final val role // com.eignex.klause.lp/LpAuxiliaryColumn.role|{}role[0]
-        final fun <get-role>(): kotlin.collections/List<kotlin/Long> // com.eignex.klause.lp/LpAuxiliaryColumn.role.<get-role>|<get-role>(){}[0]
-}
-
-final class com.eignex.klause.lp/LpSizeEstimate { // com.eignex.klause.lp/LpSizeEstimate|null[0]
-    constructor <init>(kotlin/Long, kotlin/Long) // com.eignex.klause.lp/LpSizeEstimate.<init>|<init>(kotlin.Long;kotlin.Long){}[0]
-
-    final val cols // com.eignex.klause.lp/LpSizeEstimate.cols|{}cols[0]
-        final fun <get-cols>(): kotlin/Long // com.eignex.klause.lp/LpSizeEstimate.cols.<get-cols>|<get-cols>(){}[0]
-    final val rows // com.eignex.klause.lp/LpSizeEstimate.rows|{}rows[0]
-        final fun <get-rows>(): kotlin/Long // com.eignex.klause.lp/LpSizeEstimate.rows.<get-rows>|<get-rows>(){}[0]
-}
-
-final class com.eignex.klause.lp/RelaxationProjection { // com.eignex.klause.lp/RelaxationProjection|null[0]
-    constructor <init>(com.eignex.klause.ir/RelaxationCapability, kotlin/Function2<com.eignex.klause.ir/Factor, com.eignex.klause.lp/RelaxationBuilder, kotlin/Unit>) // com.eignex.klause.lp/RelaxationProjection.<init>|<init>(com.eignex.klause.ir.RelaxationCapability;kotlin.Function2<com.eignex.klause.ir.Factor,com.eignex.klause.lp.RelaxationBuilder,kotlin.Unit>){}[0]
-
-    final val capability // com.eignex.klause.lp/RelaxationProjection.capability|{}capability[0]
-        final fun <get-capability>(): com.eignex.klause.ir/RelaxationCapability // com.eignex.klause.lp/RelaxationProjection.capability.<get-capability>|<get-capability>(){}[0]
 }
 
 final class com.eignex.klause.model/AllDifferent : com.eignex.klause.model/BoolExpr { // com.eignex.klause.model/AllDifferent|null[0]
@@ -8029,20 +7649,6 @@ final object com.eignex.klause.formats.xcsp3/Xcsp3 { // com.eignex.klause.format
     final fun parse(kotlin/String, com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.xcsp3/Xcsp3Problem // com.eignex.klause.formats.xcsp3/Xcsp3.parse|parse(kotlin.String;com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides){}[0]
 }
 
-final object com.eignex.klause.lp.bounding/LpAutoConfig { // com.eignex.klause.lp.bounding/LpAutoConfig|null[0]
-    final const val ENERGETIC_OPS_PER_CHECK // com.eignex.klause.lp.bounding/LpAutoConfig.ENERGETIC_OPS_PER_CHECK|{}ENERGETIC_OPS_PER_CHECK[0]
-        final fun <get-ENERGETIC_OPS_PER_CHECK>(): kotlin/Long // com.eignex.klause.lp.bounding/LpAutoConfig.ENERGETIC_OPS_PER_CHECK.<get-ENERGETIC_OPS_PER_CHECK>|<get-ENERGETIC_OPS_PER_CHECK>(){}[0]
-    final const val SMALL_HULL_DIM // com.eignex.klause.lp.bounding/LpAutoConfig.SMALL_HULL_DIM|{}SMALL_HULL_DIM[0]
-        final fun <get-SMALL_HULL_DIM>(): kotlin/Long // com.eignex.klause.lp.bounding/LpAutoConfig.SMALL_HULL_DIM.<get-SMALL_HULL_DIM>|<get-SMALL_HULL_DIM>(){}[0]
-
-    final fun recommend(com.eignex.klause.ir/Problem, com.eignex.klause.lp.bounding/LpPlan = ...): com.eignex.klause.lp.bounding/LpPlan // com.eignex.klause.lp.bounding/LpAutoConfig.recommend|recommend(com.eignex.klause.ir.Problem;com.eignex.klause.lp.bounding.LpPlan){}[0]
-    final fun resolve(com.eignex.klause.ir/Problem, com.eignex.klause.lp.bounding/LpConfig, com.eignex.klause.lp.bounding/LpPlan = ...): com.eignex.klause.lp.bounding/LpPlan // com.eignex.klause.lp.bounding/LpAutoConfig.resolve|resolve(com.eignex.klause.ir.Problem;com.eignex.klause.lp.bounding.LpConfig;com.eignex.klause.lp.bounding.LpPlan){}[0]
-}
-
-final object com.eignex.klause.lp/BuiltInRelaxationProjectionProvider : com.eignex.klause.lp/RelaxationProjectionProvider { // com.eignex.klause.lp/BuiltInRelaxationProjectionProvider|null[0]
-    final fun select(com.eignex.klause.ir/Factor): com.eignex.klause.lp/RelaxationProjection? // com.eignex.klause.lp/BuiltInRelaxationProjectionProvider.select|select(com.eignex.klause.ir.Factor){}[0]
-}
-
 final object com.eignex.klause.model/BoolExprSerializer : com.eignex.skema.serialization/CompactSerializer<com.eignex.klause.model/BoolExpr> { // com.eignex.klause.model/BoolExprSerializer|null[0]
     final fun deserialize(kotlinx.serialization.encoding/Decoder): com.eignex.klause.model/BoolExpr // com.eignex.klause.model/BoolExprSerializer.deserialize|deserialize(kotlinx.serialization.encoding.Decoder){}[0]
     final fun serialize(kotlinx.serialization.encoding/Encoder, com.eignex.klause.model/BoolExpr) // com.eignex.klause.model/BoolExprSerializer.serialize|serialize(kotlinx.serialization.encoding.Encoder;com.eignex.klause.model.BoolExpr){}[0]
@@ -8145,8 +7751,6 @@ final val com.eignex.klause.lp.bounding/lpConfig // com.eignex.klause.lp.boundin
     final fun (com.eignex.klause.backtrack/BacktrackParams).<get-lpConfig>(): com.eignex.klause.lp.bounding/LpConfig? // com.eignex.klause.lp.bounding/lpConfig.<get-lpConfig>|<get-lpConfig>@com.eignex.klause.backtrack.BacktrackParams(){}[0]
 final val com.eignex.klause.lp.bounding/lpPlan // com.eignex.klause.lp.bounding/lpPlan|@com.eignex.klause.backtrack.BacktrackParams{}lpPlan[0]
     final fun (com.eignex.klause.backtrack/BacktrackParams).<get-lpPlan>(): com.eignex.klause.lp.bounding/LpPlan // com.eignex.klause.lp.bounding/lpPlan.<get-lpPlan>|<get-lpPlan>@com.eignex.klause.backtrack.BacktrackParams(){}[0]
-final val com.eignex.klause.lp/relaxation // com.eignex.klause.lp/relaxation|@com.eignex.klause.projection.FactorProjectionProviders{}relaxation[0]
-    final fun (com.eignex.klause.projection/FactorProjectionProviders).<get-relaxation>(): com.eignex.klause.lp/RelaxationProjectionProvider? // com.eignex.klause.lp/relaxation.<get-relaxation>|<get-relaxation>@com.eignex.klause.projection.FactorProjectionProviders(){}[0]
 final val com.eignex.klause.solver.source/executionKind // com.eignex.klause.solver.source/executionKind|@com.eignex.klause.solver.source.PreparedSourceInvocation{}executionKind[0]
     final fun (com.eignex.klause.solver.source/PreparedSourceInvocation).<get-executionKind>(): com.eignex.klause.solver.source/SourceExecutionKind // com.eignex.klause.solver.source/executionKind.<get-executionKind>|<get-executionKind>@com.eignex.klause.solver.source.PreparedSourceInvocation(){}[0]
 final val com.eignex.klause.solver.source/maximizeSourceObjective // com.eignex.klause.solver.source/maximizeSourceObjective|@com.eignex.klause.solver.source.PreparedSourceInvocation{}maximizeSourceObjective[0]
@@ -8248,7 +7852,6 @@ final fun (com.eignex.klause.model/SetTerm).com.eignex.klause.schema/ne(com.eign
 final fun (com.eignex.klause.model/SetTerm).com.eignex.klause.schema/subsetOf(com.eignex.klause.model/SetTerm): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/subsetOf|subsetOf@com.eignex.klause.model.SetTerm(com.eignex.klause.model.SetTerm){}[0]
 final fun (com.eignex.klause.model/SetTerm).com.eignex.klause.schema/union(com.eignex.klause.model/SetTerm): com.eignex.klause.model/SetExpr // com.eignex.klause.schema/union|union@com.eignex.klause.model.SetTerm(com.eignex.klause.model.SetTerm){}[0]
 final fun (com.eignex.klause.presolve/PresolveConfig).com.eignex.klause.presolve/effortStats(com.eignex.klause.presolve/PresolveBudget?, kotlin.time/Duration): com.eignex.klause.stats/PresolveEffortStats // com.eignex.klause.presolve/effortStats|effortStats@com.eignex.klause.presolve.PresolveConfig(com.eignex.klause.presolve.PresolveBudget?;kotlin.time.Duration){}[0]
-final fun (com.eignex.klause.projection/FactorProjectionProviders).com.eignex.klause.lp/withRelaxation(com.eignex.klause.lp/RelaxationProjectionProvider): com.eignex.klause.projection/FactorProjectionProviders // com.eignex.klause.lp/withRelaxation|withRelaxation@com.eignex.klause.projection.FactorProjectionProviders(com.eignex.klause.lp.RelaxationProjectionProvider){}[0]
 final fun (com.eignex.klause.projection/FactorProjectionProviders).com.eignex.klause.theory/withEncoder(com.eignex.klause.theory/EncoderProvider, kotlin.collections/Set<com.eignex.klause.theory/EncodingTarget> = ...): com.eignex.klause.projection/FactorProjectionProviders // com.eignex.klause.theory/withEncoder|withEncoder@com.eignex.klause.projection.FactorProjectionProviders(com.eignex.klause.theory.EncoderProvider;kotlin.collections.Set<com.eignex.klause.theory.EncodingTarget>){}[0]
 final fun (com.eignex.klause.projection/FactorProjectionProviders.Companion).com.eignex.klause.solver.plan/default(): com.eignex.klause.projection/FactorProjectionProviders // com.eignex.klause.solver.plan/default|default@com.eignex.klause.projection.FactorProjectionProviders.Companion(){}[0]
 final fun (com.eignex.klause.projection/PreparedFactorProjections).com.eignex.klause.theory/encoder(kotlin/Int, com.eignex.klause.theory/EncodingTarget): com.eignex.klause.theory/Encoder // com.eignex.klause.theory/encoder|encoder@com.eignex.klause.projection.PreparedFactorProjections(kotlin.Int;com.eignex.klause.theory.EncodingTarget){}[0]

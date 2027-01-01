@@ -10,23 +10,6 @@ import com.eignex.util.linalg.SparseMatrix
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 
-internal enum class FloatLpStatus { OPTIMAL, INDETERMINATE }
-
-internal class LpSolution(
-    val status: FloatLpStatus,
-    val objectiveValue: Double,
-    private val primalValues: DoubleArray,
-) {
-    fun primal(col: Int): Double = primalValues[col]
-}
-
-// A null float solve is not an infeasibility proof; only an exact Farkas ray certifies that.
-internal fun solveLp(model: LpModel): LpSolution {
-    val r = RevisedSimplex(model).solve()
-        ?: return LpSolution(FloatLpStatus.INDETERMINATE, Double.NaN, DoubleArray(model.n))
-    return LpSolution(FloatLpStatus.OPTIMAL, r.objective, r.primal)
-}
-
 internal fun coverModel(upper: Long = 10L): LpModel {
     val b = LpBuilder()
     val x1 = b.addVar(0L, upper, cost = 1L)
@@ -76,17 +59,6 @@ internal fun unevenComponents(blocks: Int = 3): LpModel = LpBuilder().apply {
     addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 1L)
     addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 2L)
     for (column in 1 until blocks) addRow(intArrayOf(column), longArrayOf(2L), Relation.GE, 1L)
-}.build(Sense.MINIMIZE)
-
-// One row over all the columns that `columns` adds, in their order.
-internal fun singleRowLp(
-    coefficients: LongArray,
-    relation: Relation,
-    rhs: Long,
-    columns: LpBuilder.() -> Unit,
-): LpModel = LpBuilder().apply {
-    columns()
-    addRow(IntArray(coefficients.size) { it }, coefficients, relation, rhs)
 }.build(Sense.MINIMIZE)
 
 // One column per cost and one row per neighbouring pair of columns, the last pair wrapping around.

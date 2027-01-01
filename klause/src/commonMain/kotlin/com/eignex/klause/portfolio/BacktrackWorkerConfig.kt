@@ -312,9 +312,10 @@ internal fun BacktrackRecipe.capLp(ceiling: LpConfig): BacktrackRecipe =
     BacktrackRecipe(origin, label) { seed, onEvent ->
         val p = build(seed, onEvent)
         val intended = p.lpConfig
+        val prep = ceiling.sourcePreparation
         if (intended != null) p.withLp(lpConfig = intended.cappedUnder(ceiling))
-        else if (ceiling.sourcePreparation == null || p.lpPlan.hasDefaultNumericalSettings()) p
-        else p.withLp(lpPlan = p.lpPlan.copy(sourcePreparation = ceiling.sourcePreparation))
+        else if (prep == null || p.lpPlan.hasDefaultNumericalSettings()) p
+        else p.withLp(lpPlan = p.lpPlan.copy(sourcePreparation = prep))
     }
 
 internal fun BacktrackRecipe.spending(budget: NodeBudget?): BacktrackRecipe {
