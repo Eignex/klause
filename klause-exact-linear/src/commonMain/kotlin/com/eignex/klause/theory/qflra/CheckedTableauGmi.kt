@@ -85,8 +85,6 @@ private class TableauGmiSeparation(
     private val model = state.model
 
     fun separate(point: List<BigFraction>): CheckedTableauGmi? {
-        // The SMT LP keeps structural coordinates in source units.
-        if (authority.origins.any { !it.isZero }) return null
         val slots = IntArrayList()
         for (slot in authority.headings.indices) {
             meter.charge()

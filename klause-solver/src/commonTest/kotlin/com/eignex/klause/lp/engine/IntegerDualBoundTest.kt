@@ -62,9 +62,7 @@ class IntegerDualBoundTest {
             "coefficient" to { it.csc.colVal[0] = -2L },
             "matrix row" to { it.csc.rowIdx[0] = 1 },
             "matrix column" to { it.csc.colPtr[1] = 0 },
-            "origin" to { it.loShift[0] = 1L },
             "tag" to { it.tag[0] = 4 },
-            "source rhs" to { it.flippedRhs[0] = -2L },
             "global row" to { it.rowGlobal[0] = true },
             "strict row" to { it.rowStrict[0] = true },
             "premise variable" to { assertNotNull(it.rowPremises[0]).vars[0] = 1 },
@@ -285,7 +283,6 @@ class IntegerDualBoundTest {
     fun `an inexact binary objective constant should not be accepted as zero`() {
         val model = LpBuilder().apply { addRealVar(0.0, 1.0, cost = 1.0) }.build(Sense.MINIMIZE)
         val view = requireNotNull(model.doubleView)
-        view.loShift[0] = 1e-10
         view.objConstant = 1e-10
 
         assertEquals(false, assertNotNull(rationalizeToIntegerModel(model, true)).objConstantExact)

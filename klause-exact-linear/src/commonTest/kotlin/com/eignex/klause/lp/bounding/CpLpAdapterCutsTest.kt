@@ -368,10 +368,7 @@ class CpLpAdapterCutsTest {
                     if (entry.row == row) coefficients[column] = assertNotNull(entry.number.exactLong())
                 }
             }
-            val rhs = assertNotNull(authority.rhs(row).exactLong()) + coefficients.indices.sumOf {
-                coefficients[it] * assertNotNull(authority.column(it).origin.exactLong())
-            } -
-                coefficients[boolColumn]
+            val rhs = assertNotNull(authority.rhs(row).exactLong()) - coefficients[boolColumn]
             assertEquals(1L, rhs)
             val facts = assertNotNull(authority.row(row).premises).boundEntries().map { premise ->
                 CutProofFact(

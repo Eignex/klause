@@ -17,8 +17,6 @@ internal fun integralRowBounds(
     for (term in terms) {
         meter.step()
         if (term.integerCoefficient == null) return null
-        if (state.model.column(term.column).integral &&
-            state.model.column(term.column).origin.exactLong() == null) return null
     }
     val minimum = integralEndpointSum(state, terms, true, meter) ?: return null
     val maximum = integralEndpointSum(state, terms, false, meter) ?: return null
@@ -127,8 +125,7 @@ private fun integralRowProjection(
     val exactResidual = meter.read(BigFraction.of(
         (bigIntOf(residual.hi) shl 64) + bigIntOf(residual.lo.toULong()), bigIntOf(1L),
     ))
-    val value = meter.read(meter.read(exactResidual * meter.read(term.coefficient.reciprocal())) +
-        meter.read(state.model.column(term.column).origin.value))
+    val value = meter.read(exactResidual * meter.read(term.coefficient.reciprocal()))
     meter.reserve(48L)
     return IntegralRowProjection(value, upper, strict)
 }

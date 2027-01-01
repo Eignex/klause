@@ -114,7 +114,7 @@ class SparseSourceLp private constructor(
             }
             for (column in columns.indices) {
                 val descriptor = columns[column]
-                if (!meter.number(costs[column]) || !meter.number(descriptor.origin.value) ||
+                if (!meter.number(costs[column]) ||
                     descriptor.bounds.lower?.let { !meter.side(it) } == true ||
                     descriptor.bounds.upper?.let { !meter.side(it) } == true
                 ) return result()

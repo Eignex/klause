@@ -4,9 +4,9 @@ import com.eignex.klause.InternalKlauseApi
 
 internal fun LpModel.validForCapture(): Boolean {
     if (n < 0 || m < 0 || n.toLong() + m > Int.MAX_VALUE || rowPremises.size != m) return false
-    if (!validMatrix(csc.colPtr, csc.rowIdx, csc.colVal.size) || rhs.size != m || flippedRhs.size != m ||
+    if (!validMatrix(csc.colPtr, csc.rowIdx, csc.colVal.size) || rhs.size != m ||
         cost.size != numVars || lower.size != numVars || hasLower.size != numVars ||
-        upper.size != numVars || hasUpper.size != numVars || loShift.size != n || tag.size != n ||
+        upper.size != numVars || hasUpper.size != numVars || tag.size != n ||
         rowGlobal.size != m || rowStrict.size != m || colContinuous.size != n
     ) return false
     for (premise in rowPremises) {
@@ -18,7 +18,7 @@ internal fun LpModel.validForCapture(): Boolean {
     val view = doubleView ?: return colContinuous.none { it } && rowStrict.none { it }
     if (!validMatrix(view.colPtr, view.rowIdx, view.colVal.size) || view.rhs.size != m ||
         view.cost.size != numVars || view.lower.size != numVars || view.hasLower.size != numVars ||
-        view.upper.size != numVars || view.hasUpper.size != numVars || view.loShift.size != n
+        view.upper.size != numVars || view.hasUpper.size != numVars
     ) return false
     if (!view.shifts.isInitialized()) return true
     val exact = view.shifts.value

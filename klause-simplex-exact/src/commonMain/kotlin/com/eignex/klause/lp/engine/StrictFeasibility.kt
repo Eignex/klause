@@ -13,7 +13,7 @@ internal fun LpModel.hasStrictSides(meter: RefinementMeter): Boolean {
     return strict
 }
 
-// Auxiliary structural coordinates include source logicals; source origins are restored only on export.
+// Auxiliary structural coordinates include source logicals.
 internal class StrictFeasibility(private val source: RefinementAuthority) {
     private val meter = source.meter
     val marginColumn = source.source.numVars

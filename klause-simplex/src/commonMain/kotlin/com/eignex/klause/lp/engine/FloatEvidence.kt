@@ -171,8 +171,7 @@ class RowView(private val exact: FloatEvidenceModel, keepMembers: Boolean = true
 
 private const val CITED_ALL: Int = -2
 
-// An unrounded source projection has the same numeric data as its exact working model. Rounded bounds or shifts
-// require importing authority before solving; their projected feasible regions can differ.
+// Rounded bounds or right-hand sides can change the feasible region, so import exact authority before solving.
 @InternalKlauseApi
 fun LpModel.floatProjectionAuthoritative(): Boolean {
     if (exactState != null) return true
@@ -180,12 +179,11 @@ fun LpModel.floatProjectionAuthoritative(): Boolean {
     val view = doubleView
     if (view != null) {
         val shifts = view.shifts.value
-        return shifts.rows.isEmpty() && shifts.columns.isEmpty() && shifts.lowerColumns.isEmpty() &&
-            view.exactObjConstant() == exactDouble(view.objConstant)
+        return shifts.rows.isEmpty() && shifts.columns.isEmpty() && shifts.lowerColumns.isEmpty()
     }
     val exactRange = -MAX_EXACT_INTEGER..MAX_EXACT_INTEGER
     return csc.colVal.all { it in exactRange } && rhs.all { it in exactRange } &&
-        cost.all { it in exactRange } && loShift.all { it in exactRange } &&
+        cost.all { it in exactRange } &&
         lower.indices.all { !hasLower[it] || lower[it] in exactRange } &&
         upper.indices.all { !hasUpper[it] || upper[it] in exactRange } && objConstant in exactRange
 }
@@ -211,11 +209,6 @@ class FloatEvidenceModel(val model: LpModel, private val child: FloatChildSide? 
         ?: source?.objective?.cost(column)?.approximation
         ?: model.costD(column)
     fun rhs(row: Int): Double = dv?.rhs?.get(row) ?: source?.rhs(row)?.approximation ?: model.rhsD(row)
-    fun origin(column: Int): Double = if (dv != null && column < dv.loShift.size) {
-        dv.loShift[column]
-    } else {
-        source?.column(column)?.origin?.approximation ?: model.loShiftD(column)
-    }
     fun fixed(column: Int): Boolean = model.fixed(column)
     fun integral(column: Int): Boolean =
         column < n && (source?.column(column)?.integral ?: !model.colContinuous[column])

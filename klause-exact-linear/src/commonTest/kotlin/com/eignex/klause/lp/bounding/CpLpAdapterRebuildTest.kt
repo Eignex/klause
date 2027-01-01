@@ -11,7 +11,6 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.FloatLpStatus
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.authoritativeModel
-import com.eignex.klause.lp.engine.recentered
 import com.eignex.klause.lp.engine.solveLp
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpRelaxation
@@ -38,22 +37,21 @@ class CpLpAdapterRebuildTest {
         val actualAuthority = assertNotNull(actual.authoritativeModel())
         assertEquals(expectedAuthority.n, actualAuthority.n, "n")
         assertEquals(expectedAuthority.m, actualAuthority.m, "m")
-        val recentered = actualAuthority.recentered(List(expected.n) { expectedAuthority.column(it).origin })
         for (column in 0 until expectedAuthority.numVars) {
-            assertEquals(expectedAuthority.column(column), recentered.column(column), "column $column")
+            assertEquals(expectedAuthority.column(column), actualAuthority.column(column), "column $column")
             if (column < expected.n) {
                 assertEquals(
                     expectedAuthority.columnEntries(column),
-                    recentered.columnEntries(column),
+                    actualAuthority.columnEntries(column),
                     "matrix $column",
                 )
             }
         }
         for (row in 0 until expected.m) {
-            assertEquals(expectedAuthority.rhs(row), recentered.rhs(row), "rhs $row")
-            assertEquals(expectedAuthority.row(row), recentered.row(row), "row $row")
+            assertEquals(expectedAuthority.rhs(row), actualAuthority.rhs(row), "rhs $row")
+            assertEquals(expectedAuthority.row(row), actualAuthority.row(row), "row $row")
         }
-        assertEquals(expectedAuthority.objective, recentered.objective, "objective")
+        assertEquals(expectedAuthority.objective, actualAuthority.objective, "objective")
     }
 
     @Test
@@ -146,7 +144,6 @@ class CpLpAdapterRebuildTest {
         for (column in 0 until expectedAuthority.numVars) {
             val expectedCol = expectedAuthority.column(column)
             val actualCol = actualAuthority.column(column)
-            assertEquals(expectedCol.origin.value, actualCol.origin.value, "origin $column")
             assertEquals(expectedCol.integral, actualCol.integral, "integral $column")
             assertEquals(expectedCol.tag, actualCol.tag, "tag $column")
             assertEquals(expectedCol.bounds.lower?.number?.value, actualCol.bounds.lower?.number?.value, "lo $column")

@@ -139,7 +139,7 @@ class CpToLpRelaxationTest {
     private fun feasibleAt(p: Problem, bits: BooleanArray): Boolean {
         val r = CpToLpRelaxation(p, null).build(PropagationSession(p))
         val m = r.model
-        val x = LongArray(m.n) { col -> (if (bits[r.colVarId[col]]) 1L else 0L) - m.loShift[col] }
+        val x = LongArray(m.n) { col -> if (bits[r.colVarId[col]]) 1L else 0L }
         val s = LongArray(m.m)
         for (j in 0 until m.n) m.forEachInColumn(j) { i, v -> s[i] += v * x[j] }
         for (i in 0 until m.m) if (s[i] > m.rhs[i]) return false

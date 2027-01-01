@@ -69,16 +69,14 @@ private class IntegerAuthority(model: LpModel) {
     private val hasLower = model.hasLower.copyOf()
     private val upper = model.upper.copyOf()
     private val hasUpper = model.hasUpper.copyOf()
-    private val loShift = model.loShift.copyOf()
     private val tag = model.tag.copyOf()
     private val rowGlobal = model.rowGlobal.copyOf()
     private val rowStrict = model.rowStrict.copyOf()
     private val rowPremises = Array(model.m) { model.rowPremises[it]?.snapshot() }
-    private val flippedRhs = model.flippedRhs.copyOf()
 
     val storageUnits: Long = colPtr.size.toLong() + rowIdx.size + colVal.size + rhs.size + cost.size +
-        lower.size + hasLower.size + upper.size + hasUpper.size + loShift.size + tag.size + rowGlobal.size +
-        rowStrict.size + rowPremises.size + flippedRhs.size + model.colContinuous.size + 2L +
+        lower.size + hasLower.size + upper.size + hasUpper.size + tag.size + rowGlobal.size +
+        rowStrict.size + rowPremises.size + model.colContinuous.size + 2L +
         rowPremises.sumOf { (it?.vars?.size ?: 0).toLong() * 3L + (it?.boolLits?.size ?: 0) }
 
     // Integer Lagrangian data remains valid after an integrality flag changes; deductions check their own lattice.
@@ -91,8 +89,7 @@ private class IntegerAuthority(model: LpModel) {
     private fun matchesIntegerVectors(model: LpModel): Boolean =
         rhs.contentEquals(model.rhs) && cost.contentEquals(model.cost) &&
             lower.contentEquals(model.lower) && hasLower.contentEquals(model.hasLower) &&
-            upper.contentEquals(model.upper) && hasUpper.contentEquals(model.hasUpper) &&
-            loShift.contentEquals(model.loShift) && flippedRhs.contentEquals(model.flippedRhs)
+            upper.contentEquals(model.upper) && hasUpper.contentEquals(model.hasUpper)
 
     private fun matchesIntegerSources(model: LpModel): Boolean =
         tag.contentEquals(model.tag) && rowGlobal.contentEquals(model.rowGlobal) &&
@@ -451,7 +448,7 @@ private fun rationalizeToIntegerModelUnchecked(model: LpModel, outwardRealUppers
     val rhs = List(model.m) { dv.exactRhs(it) }
     val logicalLowers = List(model.m) { if (dv.hasLower[n + it]) dv.exactLower(n + it) else BigFraction.ZERO }
     val logicalUppers = List(model.m) { if (dv.hasUpper[n + it]) dv.exactUpper(n + it) else BigFraction.ZERO }
-    val exactObjConstant = dv.exactObjConstant()
+    val exactObjConstant = exactDouble(dv.objConstant)
     val bits = commonScale(model, rhs, logicalLowers, logicalUppers, exactObjConstant) ?: return null
     val s = (1L shl bits).toDouble()
     val lower = LongArray(numVars)
@@ -487,7 +484,6 @@ private fun rationalizeToIntegerModelUnchecked(model: LpModel, outwardRealUppers
             cost = LongArray(numVars) { checkNotNull(scaledInteger(dv.cost[it], if (it < n) s else 1.0)) },
             upper = upper,
             hasUpper = dv.hasUpper.copyOf(),
-            loShift = LongArray(n),
             objConstant = objConstant ?: 0L,
             sense = model.sense,
             tag = model.tag.copyOf(),

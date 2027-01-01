@@ -492,7 +492,6 @@ internal class RefinementAuthority(val state: LpExactState, val meter: Refinemen
             source.column(j).bounds.also { b ->
                 b.lower?.let { meter.number(it.number.value) }
                 b.upper?.let { meter.number(it.number.value) }
-                meter.number(source.column(j).origin.value)
             }
         }
         meter.number(source.objective.constant.value)
@@ -531,20 +530,14 @@ internal class RefinementAuthority(val state: LpExactState, val meter: Refinemen
 
     fun fullPoint(primal: List<BigFraction>): List<BigFraction> {
         val x = MutableList(source.numVars) { j ->
-            if (j < source.n) {
-                meter.add(primal[j], source.column(j).origin.value.negated())
-            } else {
-                BigFraction.ZERO
-            }
+            if (j < source.n) meter.number(primal[j]) else BigFraction.ZERO
         }
         val activity = activity(x)
         for (row in rhs.indices) x[source.n + row] = meter.add(rhs[row], activity[row].negated())
         return x
     }
 
-    fun sourcePoint(x: List<BigFraction>): List<BigFraction> = List(source.n) { j ->
-        meter.add(x[j], source.column(j).origin.value)
-    }
+    fun sourcePoint(x: List<BigFraction>): List<BigFraction> = List(source.n) { meter.number(x[it]) }
 
     fun seed(primal: DoubleArray, basis: Basis?): List<BigFraction> {
         if (primal.size != source.n) meter.stop(LpRefinementDecline.CANDIDATE)

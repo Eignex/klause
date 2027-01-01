@@ -50,7 +50,7 @@ class LpCaptureTest {
     @Test
     fun `the exact state key should decline oversized rational bytes below the value budget`() {
         val large = ExactLpNumber.of(BigFraction.ofInteger(BIG_ONE shl 4096))
-        val model = exactModel(List(40) { ExactLpColumn(ExactLpBounds(), origin = large) })
+        val model = exactModel(List(40) { ExactLpColumn(ExactLpBounds(lower = ExactLpSide(large))) })
 
         assertNull(LpExactCapture.stateKey(LpExactState(model)))
     }
@@ -66,11 +66,9 @@ class LpCaptureTest {
             { it.hasLower[0] = true },
             { it.upper[0]-- },
             { it.hasUpper[0] = false },
-            { it.loShift[0]-- },
             { it.tag[0]-- },
             { it.rowGlobal[0] = true },
             { it.rowStrict[0] = false },
-            { it.flippedRhs[0]-- },
             { it.colContinuous[0] = false },
             { assertNotNull(it.rowPremises[0]).thresholds[0]-- },
             { assertNotNull(it.rowPremises[0]).boolLits[0]-- },
@@ -80,7 +78,6 @@ class LpCaptureTest {
             { assertNotNull(it.doubleView).cost[0] = 0.0 },
             { assertNotNull(it.doubleView).lower[1] = 0.0 },
             { assertNotNull(it.doubleView).upper[1] = 0.0 },
-            { assertNotNull(it.doubleView).loShift[0] = 0.0 },
         )
         val key = assertNotNull(exactLpStateKey(mixedAuthorityModel()))
 
@@ -102,7 +99,6 @@ class LpCaptureTest {
             cost = longArrayOf(large + 2L, -13L, 0L, 0L),
             upper = longArrayOf(large + 3L, 0L, 0L, Long.MAX_VALUE),
             hasUpper = booleanArrayOf(true, false, false, true),
-            loShift = longArrayOf(-large, 17L),
             objConstant = large + 4L,
             sense = Sense.MAXIMIZE,
             tag = intArrayOf(31, -9),
@@ -117,7 +113,6 @@ class LpCaptureTest {
                 ),
                 null,
             ),
-            flippedRhs = longArrayOf(large + 6L, -23L),
             lower = longArrayOf(-large, 1L, 0L, 0L),
             hasLower = booleanArrayOf(false, true, true, true),
             colContinuous = booleanArrayOf(true, false),
@@ -130,7 +125,6 @@ class LpCaptureTest {
                 doubleArrayOf(Double.POSITIVE_INFINITY, -0.0, 0.0, Double.NEGATIVE_INFINITY),
                 booleanArrayOf(false, true, false, true),
                 Double.fromBits(nanBits),
-                doubleArrayOf(-0.0, Double.NEGATIVE_INFINITY),
                 lower = doubleArrayOf(Double.NEGATIVE_INFINITY, -0.0, 0.0, Double.POSITIVE_INFINITY),
                 hasLower = booleanArrayOf(false, true, true, true),
             ),

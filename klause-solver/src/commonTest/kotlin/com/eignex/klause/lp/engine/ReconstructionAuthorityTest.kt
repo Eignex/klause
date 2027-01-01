@@ -38,8 +38,8 @@ class ReconstructionAuthorityTest {
     }
 
     @Test
-    fun `a shared matrix should read current bounds origins and objective`() {
-        val column = exactColumn(-1L, 4L).copy(origin = ExactLpNumber.of(1L))
+    fun `a shared matrix should read current bounds and objective`() {
+        val column = exactColumn(-1L, 4L)
         val source = exactModel(
             listOf(column, exactColumn(0L)), rhs = longArrayOf(6L),
             matrix = listOf(exactEntries(3L)), costs = longArrayOf(2L, 0L),
@@ -59,7 +59,6 @@ class ReconstructionAuthorityTest {
         assertEquals(BigFraction.ZERO, current.bounds[0].lower?.number?.value)
         assertEquals(BigFraction.ofLong(3L), current.bounds[0].upper?.number?.value)
         assertEquals(listOf(BigFraction.ofLong(4L)), current.rhs)
-        assertEquals(listOf(BigFraction.ONE), current.origins)
         assertEquals(BigFraction.ofLong(5L), current.costs[0])
         assertEquals(BigFraction.ofLong(5L), current.constant)
     }

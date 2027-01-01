@@ -174,7 +174,6 @@ data class LpIntegerBoundTemplate(
                 if (openLower) null else ExactLpSide(ExactLpNumber.of(lower)),
                 if (openUpper) null else ExactLpSide(ExactLpNumber.of(upper)),
             ),
-            origin = ExactLpNumber.of(0L),
             integral = true,
             tag = variable,
         )
@@ -192,7 +191,7 @@ data class LpIntegerBoundTemplate(
     }
 
     private fun matchesColumn(current: ExactLpColumn): Boolean =
-        current.integral && current.tag == variable && current.origin.integerModelLong() == 0L &&
+        current.integral && current.tag == variable &&
             matchesSide(current.bounds.lower, lower) && matchesSide(current.bounds.upper, upper)
 
     private fun matchesSide(side: ExactLpSide?, expected: Long): Boolean {
@@ -203,7 +202,7 @@ data class LpIntegerBoundTemplate(
 
     fun compatibleColumn(model: LpModel, index: Int, cancellation: ExecutionControl): ExactLpColumn? {
         if (model.doubleView != null || model.exactState != null || model.colContinuous[index] ||
-            model.tag[index] != variable || model.loShift[index] != 0L
+            model.tag[index] != variable
         ) return null
         val openLower = !model.hasFiniteLower(index)
         val openUpper = !model.hasFiniteUpper(index)

@@ -25,7 +25,6 @@ import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.compareStrength
 import com.eignex.klause.lp.engine.exactBounds
-import com.eignex.klause.lp.engine.exactShift
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.work.PollStride
 import com.eignex.util.collections.IntArrayList
@@ -173,17 +172,16 @@ class LpRetainedSources(
             ) {
                 return previous
             }
-            val origin = if (variable >= 0) source.origin.value else BigFraction.ZERO
             val next = ExactLpBounds(
                 when {
                     openLower -> null
                     previous != null && !lastOpenLower && lastLower == finiteLower -> previous.lower
-                    else -> ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(lower) - origin))
+                    else -> ExactLpSide(ExactLpNumber.of(lower))
                 },
                 when {
                     openUpper -> null
                     previous != null && !lastOpenUpper && lastUpper == finiteUpper -> previous.upper
-                    else -> ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(upper) - origin))
+                    else -> ExactLpSide(ExactLpNumber.of(upper))
                 },
             )
             lastLower = finiteLower
@@ -320,7 +318,6 @@ class LpRetainedSources(
         val saved = trail.asReversed().takeWhile { it.depth == state.depth }.mapTo(HashSet()) { it.index }
         var lastId = state.rows.lastId
         var epoch = columnEpoch
-        var constant = state.model.objective.constant.value
         val emittedExtent = update.changed.sumOf { index ->
             val model = update.emissions[index].relaxation.model
             model.n.toLong() + model.m + (model.doubleView?.colVal?.size ?: model.csc.rowIdx.size)
@@ -347,7 +344,6 @@ class LpRetainedSources(
                 val old = keys[key]
                 if (old != null) {
                     // Integer and mixed emitters can encode the same coordinate in Long and IEEE forms.
-                    check(staged[old].source.origin.value == source.column(local).origin.value)
                     check(staged[old].cost.value == source.objective.cost(local).value)
                     mapped[local] = old
                 } else {
@@ -376,20 +372,14 @@ class LpRetainedSources(
                         fragment.colPresentUpper[local], definition,
                     ))
                     added.add(LpStructuralColumn(column, cost))
-                    constant += cost.value * column.origin.value
                 }
             }
             epoch++
             val rowTerms = Array(source.m) { ExactLpRowTerms.Builder() }
-            val rhs = List(source.m) { source.rhs(it) }.toMutableList()
             for (local in mapped.indices) {
                 val global = mapped[local]
-                val delta = source.column(local).origin.value - staged[global].source.origin.value
                 for (entry in source.columnEntries(local)) {
                     rowTerms[entry.row].add(global, entry.number)
-                    if (!delta.isZero) {
-                        rhs[entry.row] = ExactLpNumber.of(rhs[entry.row].value + entry.number.value * delta)
-                    }
                 }
             }
             val rowIds = LongArray(source.m)
@@ -403,7 +393,7 @@ class LpRetainedSources(
                 check(lastId < Long.MAX_VALUE)
                 val id = ++lastId
                 val row = LpScopedRow(
-                    id, rowTerms[local].buildInColumnOrder(), rhs[local], source.column(source.n + local),
+                    id, rowTerms[local].buildInColumnOrder(), source.rhs(local), source.column(source.n + local),
                     source.row(local), source.objective.cost(source.n + local),
                 )
                 rows.add(row)
@@ -449,7 +439,7 @@ class LpRetainedSources(
         val objective = if (added.isEmpty()) null else ExactLpObjective(
             List(state.model.n) { state.model.objective.cost(it) } + added.map { it.cost } +
                 List(state.model.m) { state.model.objective.cost(state.model.n + it) } + rows.map { it.cost },
-            ExactLpNumber.of(constant), sense = Sense.MINIMIZE,
+            state.model.objective.constant, sense = Sense.MINIMIZE,
         )
         return LpSourceEdit(
             state, retired, added, rows, permanent, objective, liveBounds(staged, domains), emittedExtent,
@@ -608,8 +598,7 @@ class LpRetainedSources(
                 val pinned = domains.pinnedRealValue(column.real)
                 val exact = if (pinned.isFinite()) BigFraction.ofDouble(pinned) else null
                 if (exact != null) {
-                    val shifted = (if (column.sign < 0) exact.negated() else exact) - column.source.origin.value
-                    val side = ExactLpSide(ExactLpNumber.of(shifted))
+                    val side = ExactLpSide(ExactLpNumber.of(if (column.sign < 0) exact.negated() else exact))
                     ExactLpBounds(side, side)
                 } else column.source.bounds
             }
@@ -725,9 +714,7 @@ class LpRetainedSources(
                 emptyMap(),
                 work::add,
                 boundIdentity = state.boundSnapshotIdentity,
-            ) { column ->
-                model.exactBounds(column) to model.exactShift(column)
-            }
+            ) { column -> model.exactBounds(column) }
         } else {
             null
         }

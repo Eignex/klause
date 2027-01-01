@@ -112,9 +112,8 @@ internal class SimplexBasicValues {
         val after = model.exactState ?: return false
         if (previousNumerical.version != numerical.version || !before.sameMatrix(after)) return false
         val popped = before.popRevision != after.popRevision
-        // Bound and scope revisions keep the base model's RHS and coordinate origins.
+        // Bound and scope revisions keep the base model's RHS.
         if (before.baseModel !== after.baseModel) {
-            if ((0 until n).any { previous.exactShift(it) != model.exactShift(it) }) return false
             if ((0 until m).any { previous.exactRhs(it) != model.exactRhs(it) }) return false
         }
         work.add(numVars)

@@ -10,7 +10,6 @@ import com.eignex.klause.ir.RelaxationCapability
 import com.eignex.klause.lp.RelaxationProjection
 import com.eignex.klause.lp.RelaxationProjectionProvider
 import com.eignex.klause.lp.engine.authoritativeModel
-import com.eignex.klause.lp.engine.recentered
 import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -156,7 +155,6 @@ class LpEmissionTest {
         assertContentEquals(intArrayOf(1), child.changed)
         val cached = assertNotNull(child.emissions[1].relaxation.model.authoritativeModel())
         val fresh = assertNotNull(relaxer.build(domains).model.authoritativeModel())
-            .recentered(List(cached.n) { cached.column(it).origin })
         assertTrue(cached.copy(columns = List(fresh.numVars) { fresh.column(it) }).sameAuthority(fresh))
     }
 

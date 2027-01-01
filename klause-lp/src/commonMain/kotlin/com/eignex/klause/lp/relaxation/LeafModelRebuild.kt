@@ -204,7 +204,7 @@ private class FixedColumnRemoval(private val model: LpModel) : LeafChange {
     private val fixedShift = arrayOfNulls<MeasuredReal.Sum>(model.m)
 
     override fun keeps(column: Int): Boolean {
-        if (!model.colContinuous[column] && model.fixed(column) && model.loShiftD(column) == 0.0) {
+        if (!model.colContinuous[column] && model.fixed(column)) {
             val value = model.lowerD(column)
             if (value.isFinite()) {
                 dropped[column] = true

@@ -28,7 +28,6 @@ import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.stats.LpPhaseStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
 
 internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
     // CP decisions reach the LP in a bound batch; its scopes are synchronized when that batch is assembled.
@@ -216,7 +215,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
             fixedColumnBounds = it
         }
         val current = requireNotNull(core.state).model
-        bounds.refresh(current, session)
+        bounds.refresh(session)
         // Standalone callers may replace a root or sibling without delivering shared retract events.
         if (bounds.weakens(current)) {
             if (!core.resetRoot()) {
@@ -226,7 +225,6 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
                 cuts.retract(0)
             }
             if (!core.atLevel(depth)) return null
-            bounds.refresh(requireNotNull(core.state).model, session)
         }
         val result = core.assertBounds(bounds.lower, bounds.upper)
         if (result !is LpBoundBatchResult.Applied) return null
@@ -239,7 +237,6 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
 
     private class FixedColumnBounds(val base: LpRelaxation) {
         private val size = base.model.n
-        private val origins = arrayOfNulls<BigFraction>(size)
         private val lowerValues = LongArray(size)
         private val upperValues = LongArray(size)
         private val lowerSides = arrayOfNulls<ExactLpSide>(size)
@@ -247,7 +244,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         val lower: List<ExactLpSide?> = view(lowerSides)
         val upper: List<ExactLpSide?> = view(upperSides)
 
-        fun refresh(model: ExactLpModel, session: PropagationSession) {
+        fun refresh(session: PropagationSession) {
             for (column in 0 until size) {
                 if (base.colRealId[column] >= 0 || base.model.colContinuous[column]) {
                     lowerSides[column] = null
@@ -284,17 +281,14 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
                         hi = d.max
                     }
                 }
-                val origin = model.column(column).origin.value
-                val changedOrigin = origins[column] != origin
-                if (changedOrigin || lowerSides[column] == null || lowerValues[column] != lo) {
-                    lowerSides[column] = side(lo, origin)
+                if (lowerSides[column] == null || lowerValues[column] != lo) {
+                    lowerSides[column] = ExactLpSide(ExactLpNumber.of(lo))
                     lowerValues[column] = lo
                 }
-                if (changedOrigin || upperSides[column] == null || upperValues[column] != hi) {
-                    upperSides[column] = side(hi, origin)
+                if (upperSides[column] == null || upperValues[column] != hi) {
+                    upperSides[column] = ExactLpSide(ExactLpNumber.of(hi))
                     upperValues[column] = hi
                 }
-                origins[column] = origin
             }
         }
 
@@ -305,9 +299,6 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
             (targetLower != null && bounds.lower?.strongerThan(targetLower, upper = false) == true) ||
                 (targetUpper != null && bounds.upper?.strongerThan(targetUpper, upper = true) == true)
         }
-
-        private fun side(endpoint: Long, origin: BigFraction): ExactLpSide =
-            ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(endpoint) - origin))
 
         private fun view(sides: Array<ExactLpSide?>): List<ExactLpSide?> = object : AbstractList<ExactLpSide?>() {
             override val size: Int get() = sides.size

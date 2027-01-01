@@ -82,7 +82,6 @@ internal class CaptureWriter(
         bools(value.hasLower)
         longs(value.upper)
         bools(value.hasUpper)
-        longs(value.loShift)
         long(value.objConstant)
         int(senseWireCode(value.sense))
         ints(value.tag)
@@ -97,7 +96,6 @@ internal class CaptureWriter(
                 ints(it.boolLits)
             }
         }
-        longs(value.flippedRhs)
         bools(value.colContinuous)
         int(if (value.doubleView == null) 1 else 2)
         nullable(value.doubleView) {
@@ -111,7 +109,6 @@ internal class CaptureWriter(
             doubles(it.upper)
             bools(it.hasUpper)
             long(it.objConstant.toRawBits())
-            doubles(it.loShift)
             bool(it.inexactCoefficients)
             exactShifts(it.shifts.value)
         }
@@ -221,7 +218,6 @@ private fun CaptureWriter.exactSide(side: ExactLpSide?) = nullable(side) {
 private fun CaptureWriter.exactColumn(column: ExactLpColumn) {
     exactSide(column.bounds.lower)
     exactSide(column.bounds.upper)
-    exactNumber(column.origin)
     bool(column.integral)
     int(column.tag)
 }

@@ -98,7 +98,6 @@ data class ExactLpBounds(val lower: ExactLpSide? = null, val upper: ExactLpSide?
 @InternalKlauseApi
 data class ExactLpColumn(
     val bounds: ExactLpBounds,
-    val origin: ExactLpNumber = ExactLpNumber.of(0L),
     val integral: Boolean = true,
     val tag: Int = -1,
 )
@@ -190,7 +189,6 @@ class ExactLpModel private constructor(
                     previousRow = entry.row
                 }
             }
-            require((n until numVars).all { this.columns[it].origin.value.isZero }) { "slack origins must be zero" }
         }
     }
 
@@ -208,7 +206,6 @@ class ExactLpModel private constructor(
     ): ExactLpModel {
         val additions = arrayOfNulls<ArrayList<ExactLpEntry>>(n + addedColumns.size)
         for ((index, row) in addedRows.withIndex()) {
-            require(row.logical.origin.value.isZero) { "slack origins must be zero" }
             val rowIndex = m + index
             val terms = row.terms
             for (term in 0 until terms.size) {
@@ -254,9 +251,7 @@ class ExactLpModel private constructor(
         rows: List<ExactLpRow> = this.rows,
         objective: ExactLpObjective = this.objective,
     ): ExactLpModel {
-        require(columns.size == numVars && columns.indices.all { columns[it].origin == this.columns[it].origin }) {
-            "copy requires unchanged column origins"
-        }
+        require(columns.size == numVars)
         require(rhs.size == m)
         return ExactLpModel(
             matrix,

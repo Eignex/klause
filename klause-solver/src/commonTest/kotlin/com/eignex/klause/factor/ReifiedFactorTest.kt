@@ -60,12 +60,11 @@ class ReifiedFactorTest {
             for (sample in witnesses) {
                 val point = LongArray(model.n) { col ->
                     val v = relaxation.colVarId[col]
-                    val value = if (relaxation.colIsBool[col]) {
+                    if (relaxation.colIsBool[col]) {
                         if (sample.bools[v]) 1L else 0L
                     } else {
                         sample.ints[v]
                     }
-                    value - model.loShift[col]
                 }
                 val sums = LongArray(model.m)
                 for (col in point.indices) {

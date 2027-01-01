@@ -133,7 +133,7 @@ class LpScopedRowsTest {
         val trail = LpBoundTrail(assertNotNull(source.authoritativeModel()))
         assertTrue(trail.assertBound(1, true, ExactLpSide(one), 7))
         assertTrue(trail.push())
-        val column = ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), third, false, 8)
+        val column = ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), integral = false, tag = 8)
         val metadata = ExactLpRow(false, premises = ExactLpPremises(emptyList(), listOf(3)))
         val row = LpScopedRow(9, listOf(0 to one, 1 to third), one, exactColumn(), metadata)
 
@@ -146,11 +146,12 @@ class LpScopedRowsTest {
         assertEquals(7L, trail.state.assertions.single().witness)
         assertEquals(one, trail.state.model.column(2).bounds.upper?.number)
         assertEquals(third, trail.state.model.entries(1).single().number)
-        assertNull(checkedLpWitness(assertNotNull(trail.state.toWorkingModel()), listOf(BigFraction.ZERO, third.value)))
+        val invalid = listOf(BigFraction.ZERO, BigFraction.ZERO)
+        assertNull(checkedLpWitness(assertNotNull(trail.state.toWorkingModel()), invalid))
         assertNotNull(
             checkedLpWitness(
                 assertNotNull(trail.state.toWorkingModel()),
-                listOf(BigFraction.ONE, third.value),
+                listOf(BigFraction.ONE, BigFraction.ZERO),
             ),
         )
         assertTrue(trail.pop(0))
@@ -158,7 +159,7 @@ class LpScopedRowsTest {
         assertEquals(metadata, trail.state.model.row(1))
         assertEquals(one, trail.state.model.column(2).bounds.upper?.number)
         assertEquals(2, trail.state.model.n)
-        assertNull(checkedLpWitness(assertNotNull(trail.state.toWorkingModel()), listOf(BigFraction.ZERO, third.value)))
+        assertNull(checkedLpWitness(assertNotNull(trail.state.toWorkingModel()), invalid))
     }
 
     @Test

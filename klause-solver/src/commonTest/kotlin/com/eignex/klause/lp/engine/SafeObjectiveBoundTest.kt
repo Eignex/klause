@@ -128,17 +128,6 @@ class SafeObjectiveBoundTest {
     }
 
     @Test
-    fun `source objective lattice should include the exact coordinate origin`() {
-        val model = LpBuilder().apply {
-            addVar(0L, 1L, cost = 1L)
-            addRealVar(0.0, 1.0)
-        }.build(Sense.MINIMIZE)
-        model.doubleView!!.loShift[0] = 0.5
-
-        assertEquals(1L, model.exactObjectiveLowerBoundCeil(doubleArrayOf()))
-    }
-
-    @Test
     fun `safe bound should decline nonfinite or malformed inputs`() {
         val model = singleRealRowLp(doubleArrayOf(1.0), Relation.EQ, 0.5) { addRealVar(0.0, 1.0) }
 

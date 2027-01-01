@@ -99,19 +99,16 @@ class ExactBasisVerifyTest {
 
     @Test
     fun `verification should treat logical basic cost and source objective units as authoritative`() {
-        val zero = ExactLpNumber.of(0L)
         val source = exactModel(
             listOf(
-                ExactLpColumn(
-                    ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(3L))), origin = ExactLpNumber.of(4L),
-                ),
+                exactColumn(4L, 7L),
                 exactColumn(0L),
             ),
             matrix = listOf(exactEntries(2L)),
-            rhs = longArrayOf(10L),
+            rhs = longArrayOf(18L),
             objective = ExactLpObjective(
                 listOf(ExactLpNumber.of(5L), ExactLpNumber.of(2L)),
-                constant = ExactLpNumber.of(7L),
+                constant = ExactLpNumber.of(-13L),
                 scale = ExactLpNumber.of(3L),
                 externalConstant = ExactLpNumber.of(11L),
             ),

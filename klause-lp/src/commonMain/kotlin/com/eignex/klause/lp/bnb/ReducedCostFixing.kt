@@ -1,11 +1,9 @@
 package com.eignex.klause.lp.bnb
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.exactBounds
-import com.eignex.klause.lp.engine.exactShift
 import com.eignex.klause.util.outwardAddLower
 import com.eignex.klause.util.outwardAddUpper
 import com.eignex.util.numbers.saturatedAdd
@@ -57,7 +55,7 @@ class ReducedCostFixing private constructor(
         val upper = boundsAbove(col)
         val bounds = model.exactBounds(col)
         val side = (if (upper) bounds.lower else bounds.upper) ?: return
-        val endpoint = ExactLpNumber.of(model.exactShift(col) + side.number.value).exactLong() ?: return
+        val endpoint = side.number.exactLong() ?: return
         val move = integerMove(limit).toLong()
         action(upper, saturatedAdd(endpoint, if (upper) move else -move))
     }

@@ -256,12 +256,7 @@ object ModelCutSeparator {
         for (col in 0 until n) {
             val entries = model.columnEntries(col)
             if (!charge(1L + entries.size)) return emptyList()
-            val hasOrigin = !model.column(col).origin.value.isZero
             for (e in entries) {
-                if (hasOrigin) {
-                    rowInvalid[e.row] = true
-                    continue
-                }
                 if (e.number.value.isZero) continue
                 val a = e.number.approximation
                 if (a == 0.0 || !a.isFinite()) {

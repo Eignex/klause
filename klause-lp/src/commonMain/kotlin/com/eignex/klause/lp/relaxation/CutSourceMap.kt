@@ -15,7 +15,6 @@ import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.LpLayoutWeight
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.exactBounds
-import com.eignex.klause.lp.engine.exactShift
 import com.eignex.klause.solver.search.DomainView
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -92,7 +91,7 @@ private class CutSourceDefinition(
 private class CutLpBounds(
     val identity: Any?,
     columns: List<CutColumnSource?>,
-    geometry: Array<Pair<ExactLpBounds, BigFraction>?>,
+    geometry: Array<ExactLpBounds?>,
 ) {
     val facts: Set<CutPremise> by lazy(LazyThreadSafetyMode.PUBLICATION) { columnBounds(columns, geometry) }
 }
@@ -228,7 +227,7 @@ class CutSourceMap private constructor(
         parents: Map<Int, CutProvenance>,
         onWork: ((CutSourceWork) -> Unit)? = null,
         boundIdentity: Any? = null,
-        bound: (Int) -> Pair<ExactLpBounds, BigFraction>,
+        bound: (Int) -> ExactLpBounds,
     ): CutSourceMap = measureCutSourceWork(onWork) { work ->
         val lp = captureBounds(boundIdentity, work, bound)
         val active = domainExclusions(domains, work)
@@ -237,26 +236,23 @@ class CutSourceMap private constructor(
     }
 
     private fun captureBounds(model: LpModel, work: CutSourceWorkMeter): CutLpBounds =
-        captureBounds(model.exactState?.boundSnapshotIdentity, work) { column ->
-            model.exactBounds(column) to model.exactShift(column)
-        }
+        captureBounds(model.exactState?.boundSnapshotIdentity, work, model::exactBounds)
 
     private fun captureBounds(
         identity: Any?,
         work: CutSourceWorkMeter,
-        bound: (Int) -> Pair<ExactLpBounds, BigFraction>,
+        bound: (Int) -> ExactLpBounds,
     ): CutLpBounds {
         work.structural()
         lpBounds?.takeIf { identity != null && it.identity === identity }?.let { return it }
         val columns = sourceDefinition.columns
-        val geometry = arrayOfNulls<Pair<ExactLpBounds, BigFraction>>(columns.size)
+        val geometry = arrayOfNulls<ExactLpBounds>(columns.size)
         for ((index, column) in columns.withIndex()) {
             work.structural()
             if (column == null) continue
-            val pair = bound(index)
-            val bounds = pair.first
+            val bounds = bound(index)
             if (bounds.lower == null && bounds.upper == null) continue
-            geometry[index] = pair
+            geometry[index] = bounds
             // Reserve exact materialization while the containing binding can still charge it.
             if (bounds.lower != null) work.exact()
             if (bounds.upper != null) work.exact()
@@ -352,7 +348,7 @@ fun cpCutSources(
     onWork: ((CutSourceWork) -> Unit)? = null,
 ): CutSourceMap = cpCutSources(
     problem, vars, booleans, realIds, realSigns, parents, presence, auxiliarySources, domains, onWork,
-) { column -> model.exactBounds(column) to model.exactShift(column) }
+) { column -> model.exactBounds(column) }
 
 @InternalKlauseApi
 fun cpCutSources(
@@ -366,7 +362,7 @@ fun cpCutSources(
     auxiliarySources: LpAuxiliarySources,
     domains: RelaxationDomains?,
     onWork: ((CutSourceWork) -> Unit)? = null,
-    bound: (Int) -> Pair<ExactLpBounds, BigFraction>,
+    bound: (Int) -> ExactLpBounds,
 ): CutSourceMap = measureCutSourceWork(onWork) { work ->
     cpCutSourceLayout(problem, vars, booleans, realIds, realSigns, presence, auxiliarySources, work::add)
         .bindCpLayout(domains, parents, work::add, bound = bound)
@@ -472,28 +468,28 @@ fun cpCutSourceLayout(
 
 private fun columnBounds(
     columns: List<CutColumnSource?>,
-    geometry: Array<Pair<ExactLpBounds, BigFraction>?>,
+    geometry: Array<ExactLpBounds?>,
 ): Set<CutPremise> {
     val active = HashSet<CutPremise>()
     for (index in geometry.indices) {
-        val (bounds, origin) = geometry[index] ?: continue
+        val bounds = geometry[index] ?: continue
         val column = checkNotNull(columns[index])
         val expression = column.expression()
         bounds.lower?.let {
             active.add(
-                CutPremise.Bound(expression, false, it.number.value + origin, it.strict),
+                CutPremise.Bound(expression, false, it.number.value, it.strict),
             )
         }
         bounds.upper?.let {
             active.add(
-                CutPremise.Bound(expression, true, it.number.value + origin, it.strict),
+                CutPremise.Bound(expression, true, it.number.value, it.strict),
             )
         }
         if (column.source.kind == CutSourceKind.BOOLEAN) {
-            if (bounds.lower?.number?.value?.plus(origin) == BigFraction.ONE) {
+            if (bounds.lower?.number?.value == BigFraction.ONE) {
                 active.add(CutPremise.Literal(column.source.id shl 1))
             }
-            if (bounds.upper?.number?.value?.plus(origin) == BigFraction.ZERO) {
+            if (bounds.upper?.number?.value == BigFraction.ZERO) {
                 active.add(CutPremise.Literal((column.source.id shl 1) or 1))
             }
         }

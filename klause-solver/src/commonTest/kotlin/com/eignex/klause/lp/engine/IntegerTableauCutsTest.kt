@@ -59,7 +59,6 @@ class IntegerTableauCutsTest {
 
                     assertTrue(cuts.isNotEmpty())
                     assertEquals(expected.map { it.key() }, cuts.map { it.key() })
-                    assertEquals(BigFraction.ZERO, model.exactShift(0))
                     for (cut in cuts) {
                         val proof = assertNotNull(cut.tableau)
                         assertEquals(lower, proof.columns.single().lower)

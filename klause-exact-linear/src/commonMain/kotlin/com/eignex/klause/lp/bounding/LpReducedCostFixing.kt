@@ -18,7 +18,6 @@ import com.eignex.klause.lp.engine.exactBits
 import com.eignex.klause.lp.engine.exactBounds
 import com.eignex.klause.lp.engine.exactConstant
 import com.eignex.klause.lp.engine.exactCost
-import com.eignex.klause.lp.engine.exactShift
 import com.eignex.klause.lp.engine.finiteExactInput
 import com.eignex.klause.lp.engine.hasIntegralObjective
 import com.eignex.klause.lp.engine.mixedRowBounds
@@ -312,7 +311,7 @@ internal fun LpEngine.applySparseReducedCostFixing(
         if (sign == 0) continue
         val bounds = relaxation.model.exactBounds(col)
         val side = (if (sign > 0) bounds.lower else bounds.upper) ?: continue
-        val endpoint = ExactLpNumber.of(relaxation.model.exactShift(col) + side.number.value).exactLong() ?: continue
+        val endpoint = side.number.exactLong() ?: continue
         noteNodeOverhead(cert.rationalFixingWork(col, improvingMax))
         val distance = try {
             if (sign > 0) subExact(liveMax, endpoint) else subExact(endpoint, liveMin)
@@ -534,10 +533,6 @@ internal fun LpEngine.sourceObjectiveRange(relaxation: LpRelaxation): LongRange?
         val cost = costAt(j) ?: return null
         if (cost == 0L) continue
         if (j >= model.n || model.colContinuous[j]) return null
-        if (source == null && model.exactShift(j) != BigFraction.ofLong(model.loShift[j])) return null
-        val origin = ExactLpNumber.of(model.exactShift(j)).exactLong() ?: return null
-        val shift = Int128().also { it.addProduct(cost, origin) }
-        constant.subtract(shift)
     }
     val minimum = constant.copy()
     val maximum = constant.copy()
@@ -602,8 +597,7 @@ private fun LpRelaxation.objectiveVariableValue(variable: Int, value: BigFractio
     if (coefficient.signum() <= 0 || (0 until model.numVars).any { it != column && !model.exactCost(it).isZero }) {
         return null
     }
-    val constant = BigFraction.ofLong(objectiveConstant) +
-        model.sourceObjective(model.exactConstant() - coefficient * model.exactShift(column))
+    val constant = BigFraction.ofLong(objectiveConstant) + model.sourceObjective(model.exactConstant())
     val scale = model.exactState?.model?.objective?.scale?.value ?: BigFraction.ONE
     return (value - constant) * scale * coefficient.reciprocal()
 }

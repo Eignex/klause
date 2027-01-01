@@ -338,7 +338,6 @@ class ReconstructionAuthority private constructor(
     val hasOpenStructuralBounds: Boolean
     val costs: List<BigFraction>
     val rhs: List<BigFraction>
-    val origins: List<BigFraction>
     val constant: BigFraction
     val scale: BigFraction
     val external: BigFraction
@@ -414,9 +413,6 @@ class ReconstructionAuthority private constructor(
             meter.fraction(source?.objective?.cost(it)?.value ?: requireNotNull(floating).exactCost(it))
         }
         rhs = List(m) { meter.fraction(source?.rhs(it)?.value ?: requireNotNull(floating).exactRhs(it)) }
-        origins = List(n) {
-            meter.fraction(source?.column(it)?.origin?.value ?: requireNotNull(floating).exactShift(it))
-        }
         constant = meter.fraction(source?.objective?.constant?.value ?: requireNotNull(floating).exactConstant())
         scale = meter.fraction(source?.objective?.scale?.value ?: BigFraction.ONE)
         external = meter.fraction(source?.objective?.externalConstant?.value ?: BigFraction.ZERO)

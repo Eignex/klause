@@ -168,7 +168,6 @@ class ExactBasisAuthority(
     val seats: List<BigFraction>
     val rhs: List<BigFraction>
     val costs: List<BigFraction>
-    val origins: List<BigFraction>
     val hasStrictNonbasicSeat: Boolean
 
     init {
@@ -251,7 +250,6 @@ class ExactBasisAuthority(
         }
         rhs = List(model.m) { meter.fraction(model.exactRhs(it)) }
         costs = List(model.m) { meter.fraction(model.exactCost(headings[it])) }
-        origins = List(model.n) { meter.fraction(model.exactShift(it)) }
         meter.eligible = true
     }
 
@@ -267,9 +265,9 @@ class ExactBasisAuthority(
     }
 
     fun sourcePrimal(basics: List<BigFraction>): List<BigFraction> {
-        meter.charge(bytes = model.numVars * 32L)
-        val point = seats.toMutableList()
-        for (i in headings.indices) point[headings[i]] = basics[i]
-        return List(model.n) { meter.add(point[it], origins[it]) }
+        meter.charge(model.numVars.toLong(), model.n * 32L)
+        val point = MutableList(model.n) { seats[it] }
+        for (i in headings.indices) if (headings[i] < model.n) point[headings[i]] = basics[i]
+        return point
     }
 }

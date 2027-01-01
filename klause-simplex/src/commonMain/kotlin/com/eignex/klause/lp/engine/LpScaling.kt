@@ -52,7 +52,7 @@ data class LpScalingMetrics(
 )
 
 // Exact authority never enters this view. With row exponents p, column exponents q and objective cost exponent k,
-// the simplex sees 2^p M 2^q z = 2^p b with scaled costs 2^(q + k) c, where source shifted coordinates satisfy
+// the simplex sees 2^p M 2^q z = 2^p b with scaled costs 2^(q + k) c, where source coordinates satisfy
 // x = 2^q z, source duals satisfy y(i) = 2^(p(i) - k) y_s(i), and the source objective sum satisfies
 // c^T x = 2^(-k) c_s^T z. The logical exponent q(n+i) = -p(i) keeps every logical column equal to e_i.
 @InternalKlauseApi
@@ -730,7 +730,6 @@ private fun projectionLostNonzero(model: LpModel): Boolean {
         val bounds = exact.column(j).bounds
         if (bounds.lower?.number?.value?.isZero == false && model.lowerD(j) == 0.0) return true
         if (bounds.upper?.number?.value?.isZero == false && model.upperD(j) == 0.0) return true
-        if (j < model.n && !exact.column(j).origin.value.isZero && model.loShiftD(j) == 0.0) return true
     }
     return false
 }

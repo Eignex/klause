@@ -18,7 +18,6 @@ import com.eignex.klause.lp.engine.CutWeightedRow
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.exactRhs
-import com.eignex.klause.lp.engine.exactShift
 import com.eignex.klause.lp.engine.remapSources
 import com.eignex.klause.lp.engine.toCutPremises
 import com.eignex.klause.lp.relaxation.CutColumnBinding
@@ -496,7 +495,6 @@ private class SourceCutMapper(
                     for ((r, value) in entries(j)) {
                         if (r != row) continue
                         columns[j] = checked((columns[j] ?: BigFraction.ZERO) - coefficient * value)
-                        constant = checked(constant + coefficient * value * checked(model.exactShift(j)))
                     }
                 }
             } else {

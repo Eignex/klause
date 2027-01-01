@@ -96,8 +96,8 @@ fun recoverExactPointWitness(
                 candidate[correction.column],
                 correction.delta,
             )
-            scan.shifted[correction.column] = meter.pointAdd(
-                scan.shifted[correction.column],
+            scan.values[correction.column] = meter.pointAdd(
+                scan.values[correction.column],
                 correction.delta,
             )
             model.forEachRationalColumn(correction.column) { row, coefficient ->
@@ -142,7 +142,7 @@ fun recoverExactPointWitness(
 
 private data class PointViolation(val row: Int, val slack: BigFraction, val target: BigFraction)
 private data class PointScan(
-    val shifted: MutableList<BigFraction>,
+    val values: MutableList<BigFraction>,
     val slacks: MutableList<BigFraction>,
     val violations: MutableList<PointViolation>,
 )
@@ -150,21 +150,18 @@ private data class PointCorrection(val column: Int, val delta: BigFraction, val 
 
 private fun scanPoint(model: LpModel, candidate: List<BigFraction>, meter: RefinementMeter): PointScan? {
     meter.charge(model.n.toLong() + model.m, 24L * (model.n.toLong() + model.m))
-    val shifted = candidate.mapIndexed { j, value ->
-        val origin = model.exactShift(j)
-        if (origin.isZero) value else meter.pointAdd(value, meter.number(origin.negated()))
-    }.toMutableList()
+    val values = candidate.toMutableList()
     val activity = MutableList(model.m) { BigFraction.ZERO }
     var entries = 0
-    for (j in shifted.indices) {
+    for (j in values.indices) {
         meter.charge()
-        if (!model.withinExactBounds(j, shifted[j], meter)) return null
+        if (!model.withinExactBounds(j, values[j], meter)) return null
         model.forEachRationalColumn(j) { row, coefficient ->
             meter.charge()
             if (++entries > meter.limits.maxEntries) meter.stop(LpRefinementDecline.DIMENSION)
             activity[row] = meter.pointAdd(
                 activity[row],
-                meter.pointMultiply(coefficient, shifted[j]),
+                meter.pointMultiply(coefficient, values[j]),
             )
         }
     }
@@ -196,7 +193,7 @@ private fun scanPoint(model: LpModel, candidate: List<BigFraction>, meter: Refin
             violations += PointViolation(row, slack, target.number.value)
         }
     }
-    return PointScan(shifted, slacks, violations)
+    return PointScan(values, slacks, violations)
 }
 
 private fun choosePointCorrection(
@@ -222,7 +219,7 @@ private fun choosePointCorrection(
         if (a.isZero) continue
         if (++candidates > maxRepairCandidates) return null
         val bounds = model.exactBounds(j)
-        val value = scan.shifted[j]
+        val value = scan.values[j]
         if (bounds.lower?.let { meter.pointCompare(value, it.number.value) <= 0 } == true ||
             bounds.upper?.let { meter.pointCompare(value, it.number.value) >= 0 } == true
         ) {

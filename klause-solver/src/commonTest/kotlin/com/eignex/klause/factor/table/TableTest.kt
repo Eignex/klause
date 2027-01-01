@@ -150,7 +150,7 @@ class TableTest {
         for (value in listOf(0L, 2L)) {
             val point = LongArray(model.n) { col ->
                 if (relaxation.colVarId[col] >= 0) {
-                    value - model.loShift[col]
+                    value
                 } else {
                     val requirements = relaxation.colReq[col]!!
                     if ((requirements.indices step 2).all { requirements[it + 1] == value }) 1L else 0L

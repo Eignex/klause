@@ -63,18 +63,16 @@ internal class ExactRelaxationRows {
         val rhs = MutableList(model.m) { original.rhs(it) }
         for ((index, row) in rows) {
             if (cancellation()) return null
-            var shifted = row.rhs
             val summed = LinkedHashMap<Int, BigFraction>()
             for (entry in row.columns.indices) {
                 val column = row.columns[entry]
                 val coefficient = row.coefficients[entry]
                 summed[column] = (summed[column] ?: BigFraction.ZERO) + coefficient
-                shifted -= coefficient * original.column(column).origin.value
             }
             for ((column, coefficient) in summed) {
                 if (!coefficient.isZero) matrix[column].add(ExactLpEntry(index, ExactLpNumber.of(coefficient)))
             }
-            rhs[index] = ExactLpNumber.of(shifted)
+            rhs[index] = ExactLpNumber.of(row.rhs)
         }
         val exact = ExactLpModel(
             matrix.map { column -> column.sortedBy { it.row } }, rhs,

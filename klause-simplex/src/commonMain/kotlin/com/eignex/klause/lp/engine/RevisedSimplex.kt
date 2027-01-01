@@ -322,10 +322,8 @@ class RevisedSimplex(
             next.n != n || next.m != m || token()
         ) return null
         val view = numerical
-        staging.reserve(numVars.toLong() + 1L)
-        if (!source.sameMatrix(target) ||
-            (0 until numVars).any { source.model.column(it).origin != target.model.column(it).origin }
-        ) return null
+        staging.reserve(1L)
+        if (!source.sameMatrix(target)) return null
 
         staging.reserve(dualBoundPresence.adoptionWork(previous, next))
         val nextView = stagedRefresh(view, next, staging) ?: return null
@@ -1484,7 +1482,6 @@ class RevisedSimplex(
     }
 
     private fun objectiveAt(beta: DoubleArray): Double {
-        // The shifted model's constant includes the objective contribution from its origins.
         var scaledSum = 0.0
         for (j in 0 until numVars) {
             val c = cost(j)
@@ -1500,11 +1497,11 @@ class RevisedSimplex(
     private fun sourcePrimalPoint(beta: DoubleArray): DoubleArray {
         val primal = DoubleArray(n)
         for (j in 0 until n) {
-            primal[j] = model.loShiftD(j) + numerical.sourceCoordinate(j, numerical.seat(status[j], j))
+            primal[j] = numerical.sourceCoordinate(j, numerical.seat(status[j], j))
         }
         for (i in 0 until m) {
             val v = basicVar[i]
-            if (v < n) primal[v] = model.loShiftD(v) + numerical.sourceCoordinate(v, beta[i])
+            if (v < n) primal[v] = numerical.sourceCoordinate(v, beta[i])
         }
         return primal
     }

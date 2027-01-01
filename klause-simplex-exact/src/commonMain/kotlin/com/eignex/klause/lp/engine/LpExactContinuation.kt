@@ -13,7 +13,6 @@ import com.eignex.klause.simplex.exact.ExactContinuationInput
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.TimeSource
@@ -257,10 +256,7 @@ private fun runContinuation(
             var checked: ReconstructedCertificate? = null
             try {
                 verification.step()
-                val source = result.values?.take(authority.origins.size)?.mapIndexed { j, value ->
-                    verification.preflight(value, authority.origins[j])
-                    verification.fraction(value + authority.origins[j])
-                }
+                val source = result.values?.let { values -> List(authority.n) { verification.fraction(values[it]) } }
                 val token = if (cancellation.workScheduled) {
                     cancellation
                 } else {
@@ -462,22 +458,20 @@ private fun selectContinuation(
     return combineContinuationMetrics(exported, cache.settleAdmission(budget, decline, invalidated))
 }
 
-private sealed class ContinuationAuthority(val session: ExactContinuation, val origins: List<BigFraction>)
+private sealed class ContinuationAuthority(val session: ExactContinuation, val n: Int)
 
 private class FullContinuation(
     val model: LpModel,
     val input: ExactContinuationInput,
     session: ExactContinuation,
-    origins: List<BigFraction>,
-) : ContinuationAuthority(session, origins)
+) : ContinuationAuthority(session, model.n)
 
 private class BoundContinuation(
     val state: LpExactState,
     val update: ExactContinuationBoundUpdate,
     val allowStrict: Boolean,
     session: ExactContinuation,
-    origins: List<BigFraction>,
-) : ContinuationAuthority(session, origins)
+) : ContinuationAuthority(session, state.model.n)
 
 private fun captureBoundUpdate(
     state: LpExactState,
@@ -508,8 +502,7 @@ private fun captureBoundUpdate(
         lowerStrict = if (strict) bounds.map { it.lower?.strict == true } else emptyList(),
         upperStrict = if (strict) bounds.map { it.upper?.strict == true } else emptyList(),
     )
-    val origins = List(source.n) { budget.fraction(source.column(it).origin.value) }
-    return BoundContinuation(state, update, allowStrict, session, origins)
+    return BoundContinuation(state, update, allowStrict, session)
 }
 
 private fun captureContinuation(
@@ -566,8 +559,7 @@ private fun captureContinuation(
         lowerStrict = if (strict) bounds.map { it.lower?.strict == true } else emptyList(),
         upperStrict = if (strict) bounds.map { it.upper?.strict == true } else emptyList(),
     )
-    val origins = List(model.n) { budget.fraction(model.exactShift(it)) }
-    return FullContinuation(model, input, cache.initialize(input), origins)
+    return FullContinuation(model, input, cache.initialize(input))
 }
 
 private fun combineContinuationMetrics(a: ExactContinuationMetrics, b: ExactContinuationMetrics) = b.copy(

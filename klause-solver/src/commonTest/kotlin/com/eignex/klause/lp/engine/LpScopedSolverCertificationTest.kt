@@ -9,20 +9,17 @@ import kotlin.test.assertTrue
 
 class LpScopedSolverCertificationTest {
     @Test
-    fun `exact source validation should use shifted coordinates logical costs and minimized scale`() {
-        val zero = ExactLpNumber.of(0L)
+    fun `exact source validation should use logical costs and minimized scale`() {
         val model = exactModel(
             listOf(
-                ExactLpColumn(
-                    ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(10L))), origin = ExactLpNumber.of(1L),
-                ),
+                exactColumn(1L, 11L),
                 exactColumn(0L),
             ),
             matrix = listOf(exactEntries(-1L)),
-            rhs = longArrayOf(-1L),
+            rhs = longArrayOf(-2L),
             objective = ExactLpObjective(
                 listOf(ExactLpNumber.of(2L), ExactLpNumber.of(3L)),
-                constant = ExactLpNumber.of(4L),
+                constant = ExactLpNumber.of(2L),
                 scale = ExactLpNumber.of(2L),
                 externalConstant = ExactLpNumber.of(5L),
             ),
@@ -300,22 +297,19 @@ private object IndependentExactSourceValidator {
     fun validate(state: LpExactState, result: CertifiedLpResult) {
         val primal = assertNotNull(result.exactPrimal)
         assertEquals(state.model.n, primal.size)
-        val shifted = List(state.model.n) { column ->
-            primal[column] - state.model.column(column).origin.value
-        }
-        for (column in shifted.indices) validateBounds(shifted[column], state.model.column(column).bounds)
+        for (column in primal.indices) validateBounds(primal[column], state.model.column(column).bounds)
         val logicals = MutableList(state.model.m) { BigFraction.ZERO }
         for (row in 0 until state.model.m) {
             var logical = state.model.rhs(row).value
             for (column in 0 until state.model.n) {
                 val coefficient = state.model.entries(column).firstOrNull { it.row == row }?.number?.value
                     ?: BigFraction.ZERO
-                logical -= coefficient * shifted[column]
+                logical -= coefficient * primal[column]
             }
             validateBounds(logical, state.model.column(state.model.n + row).bounds)
             logicals[row] = logical
         }
-        val coordinates = shifted + logicals
+        val coordinates = primal + logicals
         var objective = state.model.objective.constant.value
         for (column in coordinates.indices) {
             objective += state.model.objective.cost(column).value * coordinates[column]

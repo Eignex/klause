@@ -108,7 +108,6 @@ class LpNeighborhoodTest {
         val nb = base.columnNeighborhood(intArrayOf(x0), maxRows = 4, rowIndex = base.rowIndex())
         val c = nb.colOf(x0)
         assertEquals(base.upper[x0], nb.model.upper[c])
-        assertEquals(base.loShift[x0], nb.model.loShift[c])
         assertTrue(nb.model.hasUpper[nb.model.slackCol(0)])
     }
 

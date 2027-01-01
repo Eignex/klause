@@ -408,29 +408,29 @@ class ReconstructedCertificateTest {
 
     @Test
     fun `exact seeds should preserve constants beyond double integer precision`() {
-        val origin = BigFraction.ofInteger(BIG_ONE shl 80)
+        val constant = BigFraction.ofInteger(BIG_ONE shl 80)
         val third = BigFraction.of(BIG_ONE, bigIntOf(3))
         val zero = ExactLpNumber.of(0L)
         val state = LpExactState(
             exactModel(
                 listOf(
-                    ExactLpColumn(ExactLpBounds(), origin = ExactLpNumber.of(origin), integral = false),
+                    ExactLpColumn(ExactLpBounds(), integral = false),
                     exactColumn(0L, 0L, integral = false),
                 ),
                 matrix = listOf(exactEntries(3L)),
                 rhs = longArrayOf(1L),
-                objective = ExactLpObjective(listOf(ExactLpNumber.of(1L), zero), constant = ExactLpNumber.of(origin)),
+                objective = ExactLpObjective(listOf(ExactLpNumber.of(1L), zero), constant = ExactLpNumber.of(constant)),
             ),
         )
 
         val result = reconstructRationalCertificate(
             assertNotNull(state.toWorkingModel()),
-            listOf(origin + third),
+            listOf(third),
             listOf(third),
         )
 
-        assertEquals(listOf(origin + third), assertNotNull(result.witness).primal)
-        assertEquals(origin + third, assertNotNull(result.bound).value)
+        assertEquals(listOf(third), assertNotNull(result.witness).primal)
+        assertEquals(constant + third, assertNotNull(result.bound).value)
         assertTrue(result.complementary)
     }
 

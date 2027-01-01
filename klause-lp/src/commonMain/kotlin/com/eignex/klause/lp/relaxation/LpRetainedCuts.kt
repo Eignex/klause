@@ -196,12 +196,11 @@ class LpRetainedCuts(private val observe: (CutFamily, String) -> Unit = { _, _ -
     private fun row(state: LpExactState, id: Long, cut: Cut, proof: CutProvenance): LpScopedRow {
         val terms = cut.terms
         val sign = if (cut.rel == Relation.GE) BigFraction.MINUS_ONE else BigFraction.ONE
-        var rhs = BigFraction.ofLong(cut.rhs) * sign
+        val rhs = BigFraction.ofLong(cut.rhs) * sign
         var integralColumns = true
         val rowTerms = ExactLpRowTerms.generate(terms.size, terms::columnAt) { index ->
             val column = terms.columnAt(index)
             val coefficient = BigFraction.ofLong(terms.coefficientAt(index)) * sign
-            rhs -= coefficient * state.model.column(column).origin.value
             if (!state.model.column(column).integral) integralColumns = false
             ExactLpNumber.of(coefficient)
         }

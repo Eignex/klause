@@ -15,7 +15,6 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntDoubleMap
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
@@ -61,8 +60,7 @@ enum class Sense { MINIMIZE, MAXIMIZE }
 // The Long core holds integer data; real data rides in `doubleView` and exact rational data in `exactState`.
 // `LpBuilder` preserves native [lower, upper] bounds per column (an absent side is open, ±∞), negates >= rows to <=,
 // and appends logical slack column n + i per row so the all-slack basis is the identity. An equality has a fixed
-// slack [0, 0], and the width of a ranged row bounds its slack above. `loShift` holds per-column coordinate origins
-// (0 for builder-built models; non-zero only for recentered exact models).
+// slack [0, 0], and the width of a ranged row bounds its slack above.
 @InternalKlauseApi
 class LpModel(
     val n: Int,
@@ -75,8 +73,7 @@ class LpModel(
     // Meaningful only where `hasUpper` is true.
     val upper: LongArray,
     val hasUpper: BooleanArray,
-    val loShift: LongArray,
-    // The true objective is c·x' + objConstant.
+    // The true objective is c·x + objConstant.
     val objConstant: Long,
     val sense: Sense,
     val tag: IntArray,
@@ -92,8 +89,6 @@ class LpModel(
     // Citation fallback for non-global rows; null when validity is not expressible as bound atoms, and a certificate
     // leaning on such a row is withheld. Always null where `rowGlobal` is true.
     val rowPremises: Array<LpRowPremises?> = arrayOfNulls(m),
-    // Unshifted right-hand sides retained for capture compatibility.
-    val flippedRhs: LongArray = rhs,
     // LP-only real columns, absent from CP search.
     val colContinuous: BooleanArray = BooleanArray(n),
     // Present when real data is; the engine then solves it instead of the Long fields.
@@ -140,8 +135,6 @@ class LpModel(
         value / scale + constant
     } ?: value
 
-    fun loShiftD(j: Int): Double = doubleView?.loShift?.get(j) ?: loShift[j].toDouble()
-
     val objConstantD: Double get() = doubleView?.objConstant ?: objConstant.toDouble()
 
     // From `doubleView` when present, else the Long CSC widened.
@@ -160,27 +153,17 @@ class LpModel(
         require(exactState == null) { "exact state objectives require the bound trail" }
         require(cols.size == coeffs.size && cols.all { it in 0 until n })
         val cost = LongArray(numVars)
-        var constant = 0L
+        val dv = doubleView?.copyObjective(coeffs.any { !it.isExactDouble() })
         for (k in cols.indices) {
             cost[cols[k]] = coeffs[k]
-            constant = addExact(constant, mulExact(coeffs[k], loShift[cols[k]]))
-        }
-        val dv = doubleView?.copyObjective(coeffs.any { !it.isExactDouble() })
-        if (dv != null) {
-            dv.cost.fill(0.0)
-            var dc = 0.0
-            for (k in cols.indices) {
-                dv.cost[cols[k]] = coeffs[k].toDouble()
-                dc += dv.cost[cols[k]] * dv.loShift[cols[k]]
-            }
-            dv.objConstant = dc
+            if (dv != null) dv.cost[cols[k]] = coeffs[k].toDouble()
         }
         return LpModel(
             n = n, m = m, csc = csc, rhs = rhs, cost = cost,
-            upper = upper, hasUpper = hasUpper, loShift = loShift,
-            objConstant = constant, sense = sense, tag = tag,
+            upper = upper, hasUpper = hasUpper,
+            objConstant = 0L, sense = sense, tag = tag,
             lower = lower, hasLower = hasLower,
-            rowGlobal = rowGlobal, rowStrict = rowStrict, rowPremises = rowPremises, flippedRhs = flippedRhs,
+            rowGlobal = rowGlobal, rowStrict = rowStrict, rowPremises = rowPremises,
             colContinuous = colContinuous, doubleView = dv,
         )
     }
@@ -212,10 +195,8 @@ class LpDoubleView(
     cost: DoubleArray,
     upper: DoubleArray,
     hasUpper: BooleanArray,
-    // Mutable because `LpModel.withRowObjective` replaces it along with a copied `cost`.
     var objConstant: Double,
-    val loShift: DoubleArray,
-    // `colVal`, `cost` or `loShift` rounded on conversion or when summing repeated entries. The engines and exact
+    // `colVal` or `cost` rounded on conversion or when summing repeated entries. The engines and exact
     // readers share these arrays, so no exact certificate may be taken over such a view.
     val inexactCoefficients: Boolean = false,
     // The float engines solve the rounded arrays; every exact reader goes through `exactRhs`, `exactLower` and
@@ -284,20 +265,6 @@ class LpDoubleView(
         return (if (outward) ceil(upperD(j)) else floor(upperD(j))).toLongOrNull()
     }
 
-    // `objConstant` is its binary64 rounding.
-    fun exactObjConstant(): BigFraction {
-        val arithmetic = ExactDoubleArithmetic()
-        var sum = 0.0
-        for (j in loShift.indices) sum = arithmetic.sum(sum, arithmetic.product(costD(j), loShift[j]))
-        if (!arithmetic.rounded) return exactDouble(sum)
-        var exact = BigFraction.ZERO
-        for (j in loShift.indices) {
-            val c = costD(j)
-            if (c != 0.0 && loShift[j] != 0.0) exact += exactDouble(c) * exactDouble(loShift[j])
-        }
-        return exact
-    }
-
     @InternalKlauseApi
     companion object {
         private val EMPTY_DOUBLES = DoubleArray(0)
@@ -314,7 +281,6 @@ class LpDoubleView(
             upper: LpDoubleVector,
             hasUpper: LpBitVector,
             objConstant: Double,
-            loShift: DoubleArray,
         ): LpDoubleView = LpDoubleView(
             colPtr = colPtr,
             rowIdx = rowIdx,
@@ -324,7 +290,6 @@ class LpDoubleView(
             upper = EMPTY_DOUBLES,
             hasUpper = EMPTY_BOOLEANS,
             objConstant = objConstant,
-            loShift = loShift,
             lower = EMPTY_DOUBLES,
             hasLower = EMPTY_BOOLEANS,
             sharedCost = cost,
@@ -708,7 +673,6 @@ class LpBuilder {
         val n = lo.size
         val m = rows.size
         val rhs = LongArray(m)
-        val loShift = LongArray(n)
         val hasDoubleView = !continuousCols.isEmpty() || anyRealRow
         var doubleOnlyRows: BooleanArray? = null
 
@@ -757,13 +721,12 @@ class LpBuilder {
         return LpModel(
             n = n, m = m, csc = csc,
             rhs = rhs, cost = cost,
-            upper = upper, hasUpper = hasUpper, loShift = loShift,
+            upper = upper, hasUpper = hasUpper,
             objConstant = 0L, sense = sense, tag = IntArray(n) { tags[it] },
             lower = lower, hasLower = hasLower,
             rowGlobal = BooleanArray(m) { rows[it].global },
             rowStrict = BooleanArray(m) { rows[it].strict },
             rowPremises = Array(m) { rows[it].premises },
-            flippedRhs = rhs,
             colContinuous = BooleanArray(n) { it in continuousCols },
             doubleView = doubleView,
         )
@@ -771,7 +734,6 @@ class LpBuilder {
 
     // Integer columns and rows contribute their Long values widened to double.
     private fun buildDoubleView(n: Int, m: Int, signedSense: Long): LpDoubleView {
-        val loD = DoubleArray(n)
         var roundedSource = rows.any { it.inexactCoefficients }
         val rhsD = DoubleArray(m)
         val roundedRows = IntArrayList()
@@ -830,7 +792,7 @@ class LpBuilder {
             }
         }
         return LpDoubleView(
-            columns.offsets, columns.rows, columns.values, rhsD, costD, upperD, hasUpperD, 0.0, loD,
+            columns.offsets, columns.rows, columns.values, rhsD, costD, upperD, hasUpperD, 0.0,
             roundedSource,
             exactShifts(roundedRows.toIntArray(), roundedLowerCols.toIntArray(), roundedUpperCols.toIntArray()),
             rowMajor,
@@ -895,6 +857,6 @@ class LpBuilder {
 }
 
 private fun LpDoubleView.copyObjective(roundedCost: Boolean): LpDoubleView = LpDoubleView(
-    colPtr, rowIdx, colVal, rhs, cost.copyOf(), upper, hasUpper, objConstant, loShift,
+    colPtr, rowIdx, colVal, rhs, DoubleArray(cost.size), upper, hasUpper, 0.0,
     inexactCoefficients || roundedCost, shifts, rowMajor, lower, hasLower,
 )

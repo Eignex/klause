@@ -107,11 +107,6 @@ private fun exactData(model: LpModel, enforcedRows: BooleanArray?): ExactModelDa
     } else {
         view.cost.take(model.n).exact() ?: return null
     }
-    val shifts = if (view == null) {
-        List(model.n) { BigFraction.ofLong(model.loShift[it]) }
-    } else {
-        view.loShift.toList().exact() ?: return null
-    }
     val objectiveConstant = if (view == null) {
         BigFraction.ofLong(model.objConstant)
     } else {
@@ -133,7 +128,7 @@ private fun exactData(model: LpModel, enforcedRows: BooleanArray?): ExactModelDa
         view.upper.toList().exact() ?: return null
     }
     if ((0 until model.n).any { !model.hasFiniteLower(it) }) return null
-    val effectiveShifts = List(model.n) { column -> shifts[column] + allLower[column] }
+    val effectiveShifts = allLower.take(model.n)
     var effectiveConstant = objectiveConstant
     for (column in 0 until model.n) {
         effectiveConstant += costs[column] * allLower[column]

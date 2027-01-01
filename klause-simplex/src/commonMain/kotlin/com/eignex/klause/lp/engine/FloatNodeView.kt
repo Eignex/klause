@@ -150,19 +150,11 @@ private fun directIntegralObjective(
     if (scale != 1.0 && (arith.product(base, scale) != constant || arith.rounded)) return null
     val baseFrac = base - round(base)
     val constArith = ExactDoubleArithmetic()
-    var constSum = constArith.sum(baseFrac, extFrac)
+    val constSum = constArith.sum(baseFrac, extFrac)
     for (j in 0 until view.n) {
         val c = view.cost(j)
         if (c == 0.0) continue
-        val intCost = exactScaledInteger(c, scale, arith)
-        if (intCost.isNaN()) return null
-        val origin = view.origin(j)
-        if (origin == 0.0) continue
-        if (!origin.isFinite() || abs(origin) >= INTEGRAL_DOUBLE_LIMIT) return null
-        val originFrac = origin - round(origin)
-        if (originFrac != 0.0) {
-            constSum = constArith.sum(constSum, -constArith.product(intCost, originFrac))
-        }
+        if (exactScaledInteger(c, scale, arith).isNaN()) return null
     }
     return if (!constArith.rounded && exactFloatInteger(constSum)) EMPTY_INTEGRAL_ROWS else null
 }
@@ -205,8 +197,6 @@ private fun equalityIntegralObjective(
     }
     val arith = ExactDoubleArithmetic()
     val valid = BooleanArray(count) { true }
-    val constSum = DoubleArray(count)
-    val constRounded = BooleanArray(count)
     var active = 0
     for (k in 0 until count) {
         if (stride.due(1L) && cancellation()) return null
@@ -220,8 +210,7 @@ private fun equalityIntegralObjective(
         if (scale == 1.0 && mExact && exactFloatInteger(constant) &&
             exactFloatInteger(rhs) && exactFloatInteger(fixed)
         ) {
-            constSum[k] = extFrac
-            constRounded[k] = false
+            if (!exactFloatInteger(extFrac)) valid[k] = false
         } else {
             val base = exactEqualityBase(constant, objCost, aObjs[k], rhs, fixed, scale, arith)
             if (base.isNaN()) {
@@ -230,10 +219,9 @@ private fun equalityIntegralObjective(
             }
             val baseFrac = base - round(base)
             arith.reset()
-            constSum[k] = arith.sum(baseFrac, extFrac)
-            constRounded[k] = arith.rounded
+            if (!exactFloatInteger(arith.sum(baseFrac, extFrac)) || arith.rounded) valid[k] = false
         }
-        active++
+        if (valid[k]) active++
     }
     if (active == 0) return null
     val coeffs = DoubleArray(count)
@@ -241,7 +229,7 @@ private fun equalityIntegralObjective(
     val touchedStamp = IntArray(count)
     val touched = IntArrayList()
     var stamp = 0
-    fun checkCandidate(k: Int, c: Double, integral: Boolean, origin: Double) {
+    fun checkCandidate(k: Int, c: Double, integral: Boolean) {
         if (!valid[k]) return
         if (coeffsRounded[k]) {
             valid[k] = false
@@ -255,24 +243,9 @@ private fun equalityIntegralObjective(
             active--
             return
         }
-        val intCost = exactEqualityScaledInteger(c, a, objCost, aObjs[k], scale, arith)
-        if (intCost.isNaN()) {
+        if (exactEqualityScaledInteger(c, a, objCost, aObjs[k], scale, arith).isNaN()) {
             valid[k] = false
             active--
-            return
-        }
-        if (intCost != 0.0 && origin != 0.0) {
-            if (!origin.isFinite() || abs(origin) >= INTEGRAL_DOUBLE_LIMIT) {
-                valid[k] = false
-                active--
-                return
-            }
-            val originFrac = origin - round(origin)
-            if (originFrac != 0.0 && !constRounded[k]) {
-                arith.reset()
-                constSum[k] = arith.sum(constSum[k], -arith.product(intCost, originFrac))
-                if (arith.rounded) constRounded[k] = true
-            }
         }
     }
     for (j in 0 until view.n) {
@@ -297,16 +270,15 @@ private fun equalityIntegralObjective(
         }
         val c = view.cost(j)
         val integral = view.integral(j)
-        val origin = view.origin(j)
         if (c == 0.0) {
             for (idx in 0 until touched.size) {
                 if (stride.due(1L) && cancellation()) return null
-                checkCandidate(touched[idx], 0.0, integral, origin)
+                checkCandidate(touched[idx], 0.0, integral)
             }
         } else {
             for (k in 0 until count) {
                 if (stride.due(1L) && cancellation()) return null
-                checkCandidate(k, c, integral, origin)
+                checkCandidate(k, c, integral)
             }
         }
         for (idx in 0 until touched.size) {
@@ -317,7 +289,7 @@ private fun equalityIntegralObjective(
         if (active == 0) return null
     }
     for (k in 0 until count) {
-        if (valid[k] && !constRounded[k] && exactFloatInteger(constSum[k])) return intArrayOf(rows[k])
+        if (valid[k]) return intArrayOf(rows[k])
     }
     return null
 }

@@ -13,7 +13,6 @@ import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpRowBound
 import com.eignex.klause.lp.engine.exactBounds
-import com.eignex.klause.lp.engine.exactShift
 import com.eignex.klause.lp.engine.integerFarkasRay
 import com.eignex.klause.lp.engine.integerRayColumnCombination
 import com.eignex.klause.lp.engine.toCutPremises
@@ -71,9 +70,8 @@ object LpExplanation {
         val model = relaxation.model
         val side = if (lowerSide) model.exactBounds(col).lower else model.exactBounds(col).upper
         side ?: return PREMISE_AUX
-        val value = model.exactShift(col) + side.number.value
         val kind = if (relaxation.colIsBool[col]) CutSourceKind.BOOLEAN else CutSourceKind.INTEGER
-        return boundLiteral(CutSource(kind, varId), value, !lowerSide, side.strict, session)
+        return boundLiteral(CutSource(kind, varId), side.number.value, !lowerSide, side.strict, session)
     }
 
     // False when the premise has no expressible CP atom.
@@ -122,7 +120,7 @@ object LpExplanation {
         val model = relaxation.model
         val side = (if (lowerSide) model.exactBounds(column).lower else model.exactBounds(column).upper) ?: return false
         val upper = !lowerSide
-        val threshold = integerEndpoint(model.exactShift(column) + side.number.value, upper, side.strict)
+        val threshold = integerEndpoint(side.number.value, upper, side.strict)
         if (variable !in 0 until session.problem.numIntVars) return false
         if (threshold < minimumLong) return !upper
         if (threshold > maximumLong) return upper
@@ -142,7 +140,6 @@ object LpExplanation {
         val required = relaxation.colReq.getOrNull(column) ?: return PREMISE_AUX
         if (required.size % 2 != 0 || relaxation.colPresentUpper[column] < 0L) return PREMISE_AUX
         val model = relaxation.model
-        if (!model.exactShift(column).isZero) return PREMISE_AUX
         val bounds = model.exactBounds(column)
         if (lowerSide) {
             val lower = bounds.lower

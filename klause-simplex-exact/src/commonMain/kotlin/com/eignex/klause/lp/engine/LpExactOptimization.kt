@@ -255,11 +255,7 @@ private class ExactOptimizationRun(
 
     private fun originalPoint(point: List<BigFraction>): List<BigFraction> = metered { budget ->
         budget.step(source.n.toLong(), source.n * 8L)
-        List(source.n) { j ->
-            val origin = source.column(j).origin.value
-            budget.preflight(point[j], origin)
-            budget.fraction(point[j] + origin)
-        }
+        List(source.n) { budget.fraction(point[it]) }
     }
 
     private fun liveLimits() = limits.copy(

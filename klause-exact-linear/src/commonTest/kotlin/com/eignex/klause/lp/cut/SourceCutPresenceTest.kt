@@ -281,7 +281,7 @@ class SourceCutPresenceTest {
                     activity[row] += coefficient * values[column]
                 }
             }
-            for (row in activity.indices) assertEquals(relaxation.model.flippedRhs[row], activity[row])
+            for (row in activity.indices) assertEquals(relaxation.model.rhs[row], activity[row])
         }
     }
 

@@ -4,7 +4,6 @@ import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.util.arrays.argsortBy
-import com.eignex.util.numbers.subExact
 import kotlin.math.abs
 
 internal fun hasZeroLogicalGain(
@@ -135,9 +134,7 @@ internal fun checkNumericalDualPair(
     cancellation: ExecutionControl, retainDeductions: Boolean, observe: (LpProbeMetrics) -> Unit,
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
 ): LpNumericalDirectionalBounds? {
-    val origin = model.exactState?.model?.column(column)?.origin?.exactLong() ?: return null
-    val relative = subExact(split, origin)
-    if (relative !in -MAX_EXACT_INTEGER until MAX_EXACT_INTEGER) return null
+    if (model.exactState == null || split !in -MAX_EXACT_INTEGER until MAX_EXACT_INTEGER) return null
     val meter = LpProjectionMeter(allowance, minOf(allowance, Long.MAX_VALUE / 16L) * 16L, cancellation)
     val checker = FloatDeductionCertificate.ChildBounds(model, meter, retainDeductions, feasibilityTolerance)
 
@@ -159,7 +156,7 @@ internal fun checkNumericalDualPair(
         observe(LpProbeMetrics(meter.work - workBefore, if (decline == null) 1 else 0, decline))
         return bound.takeIf { decline == null }
     }
-    val below = down?.let { child(it.duals, relative, upper = true) }
-    val above = up?.takeIf { meter.decline == null }?.let { child(it.duals, relative + 1L, upper = false) }
+    val below = down?.let { child(it.duals, split, upper = true) }
+    val above = up?.takeIf { meter.decline == null }?.let { child(it.duals, split + 1L, upper = false) }
     return if (below == null && above == null) null else LpNumericalDirectionalBounds(below, above)
 }
