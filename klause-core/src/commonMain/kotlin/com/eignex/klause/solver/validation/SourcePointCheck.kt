@@ -18,10 +18,10 @@ import com.eignex.util.numbers.BigFraction
 class SourceCheckEnded(val verdict: LinearSourceCheck) : Exception()
 
 // One walk over a source point: its lifted graph, declarations, rows and extensions. A subclass supplies the
-// arithmetic, orders the stages and reports the point. Every value a walk reads is a `V` of that one arithmetic, so a
-// check is exact or measured throughout.
+// arithmetic, orders the stages and reports the point. Coordinates have type V and the reported miss has type M.
+// An algebraic coordinate can have a rational bound on its miss.
 @InternalKlauseApi
-abstract class SourcePointCheck<V : Any>(
+abstract class SourcePointCheck<V : Any, M : Any>(
     protected val source: LinearSourceProblem,
     // The original coordinates, followed by the lifted ones. The graph defines only those the caller leaves out.
     protected val coordinates: ArrayList<V>,
@@ -79,14 +79,16 @@ abstract class SourcePointCheck<V : Any>(
     // The absolute tolerance in source units on a row of equilibrated exponent `exponent`.
     protected abstract fun rowSlack(exponent: Int): V
 
-    // Records the miss of a band and answers whether it exceeds the absolute tolerance; rejects one beyond its slack.
+    // Records and returns the miss of a band, rejecting one beyond its slack.
     protected abstract fun checkBand(
         value: V,
         lower: SemanticRational?,
         upper: SemanticRational?,
         magnitude: V,
         floor: V,
-    ): Boolean
+    ): M
+
+    protected abstract fun exceedsAbsolute(missed: M): Boolean
 
     protected abstract fun checkExtension(extension: LinearSourceExtension)
 
@@ -133,7 +135,8 @@ abstract class SourcePointCheck<V : Any>(
             if (row.indicator?.let { matches(coordinates[it.column], it.whenOne) } == false) continue
             val (activity, magnitude) = measure(row)
             val exponent = scale?.exponent(id) ?: 0
-            if (checkBand(activity, row.lower, row.upper, magnitude, rowSlack(exponent))) scaledRows[id] = exponent
+            val missed = checkBand(activity, row.lower, row.upper, magnitude, rowSlack(exponent))
+            if (exceedsAbsolute(missed)) scaledRows[id] = exponent
         }
         return scaledRows
     }
@@ -153,7 +156,7 @@ abstract class ResidualPointCheck<V : Any>(
     coordinates: ArrayList<V>,
     stop: ExecutionControl,
     quadratic: QuadraticSourceProblem?,
-) : SourcePointCheck<V>(source, coordinates, stop, quadratic) {
+) : SourcePointCheck<V, V>(source, coordinates, stop, quadratic) {
     private val order = Comparator<V> { left, right -> compare(left, right) }
     private var visits = 0
 
@@ -173,8 +176,6 @@ abstract class ResidualPointCheck<V : Any>(
     // The positive part of `miss` when `slack` covers it, or null when it does not.
     protected abstract fun covered(miss: V, slack: V): V?
 
-    protected abstract fun exceedsAbsolute(missed: V): Boolean
-
     protected abstract fun record(missed: V)
 
     final override fun checkBand(
@@ -183,11 +184,7 @@ abstract class ResidualPointCheck<V : Any>(
         upper: SemanticRational?,
         magnitude: V,
         floor: V,
-    ): Boolean {
-        val missed = bandMiss(value, lower?.let(::constant), upper?.let(::constant), magnitude, floor) ?: reject()
-        record(missed)
-        return exceedsAbsolute(missed)
-    }
+    ): V = bandMiss(value, lower?.let(::constant), upper?.let(::constant), magnitude, floor)?.also(::record) ?: reject()
 
     // The miss of an extension the point satisfies within its slack; rejects the point otherwise.
     fun extensionMiss(extension: LinearSourceExtension): V = violation(extension) ?: reject()
