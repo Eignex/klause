@@ -74,8 +74,16 @@ class LpScalingView private constructor(
     fun matchesScalePrefix(prefixRows: Int, prefixCols: Int, expectedVersion: Long): Boolean =
         prefixRows in 0..rowExponents.size && prefixCols in 0..n &&
             prefixScaleVersion(prefixRows, prefixCols) == expectedVersion
-    fun lowerD(column: Int): Double = lower[column]
-    fun upperD(column: Int): Double = upper[column]
+
+    fun lowerD(column: Int): Double {
+        val value = lower[column]
+        return if (value == Double.NEGATIVE_INFINITY && lower === source.doubleView?.sharedLower) 0.0 else value
+    }
+
+    fun upperD(column: Int): Double {
+        val value = upper[column]
+        return if (value == Double.POSITIVE_INFINITY && upper === source.doubleView?.sharedUpper) 0.0 else value
+    }
 
     // The value a nonbasic column holds at its bound. Basic and free columns have none.
     fun seat(side: VarStatus, column: Int): Double = when (side) {
@@ -232,42 +240,16 @@ class LpScalingView private constructor(
         val vectors = if (applied) {
             refreshScaledTracked(next, boundColumns, costColumns)
         } else {
-            refreshUnscaledTracked(next, boundColumns, costColumns)
+            val shared = checkNotNull(next.doubleView)
+            val nextCost = if (costColumns.isEmpty()) cost else checkNotNull(shared.sharedCost)
+            val nextLower = checkNotNull(shared.sharedLower)
+            val nextUpper = checkNotNull(shared.sharedUpper)
+            TrackedRefreshResult(NumericalVectors(rhs, nextCost, nextLower, nextUpper), 0L)
         } ?: return null
         val work = 2L * boundColumns.size + costColumns.size +
             (if (applied) boundColumns.size.toLong() + costColumns.size else 0L) +
             vectors.copied
         return refreshedView(next, vectors.vectors, work)
-    }
-
-    private fun refreshUnscaledTracked(
-        next: LpModel,
-        boundColumns: IntArray,
-        costColumns: IntArray,
-    ): TrackedRefreshResult {
-        var nextLower = lower
-        var nextUpper = upper
-        var nextCost = cost
-        var copied = 0L
-        val onCopy: (Int, Int) -> Unit = { leafValues, _ -> copied += leafValues }
-        val shared = next.doubleView
-        if (boundColumns.isNotEmpty()) {
-            val sharedLower = shared?.sharedLower
-            val sharedUpper = shared?.sharedUpper
-            if (sharedLower != null && sharedUpper != null) {
-                nextLower = sharedLower
-                nextUpper = sharedUpper
-            } else {
-                nextLower = lower.withColumns(boundColumns, onCopy) { next.lowerD(it) }
-                nextUpper = upper.withColumns(boundColumns, onCopy) { next.upperD(it) }
-            }
-        }
-        if (costColumns.isNotEmpty()) {
-            val sharedCost = shared?.sharedCost
-            nextCost = if (sharedCost != null && cost === source.doubleView?.sharedCost) sharedCost
-            else cost.withColumns(costColumns, onCopy) { next.costD(it) }
-        }
-        return TrackedRefreshResult(NumericalVectors(rhs, nextCost, nextLower, nextUpper), copied)
     }
 
     private fun refreshScaledTracked(
@@ -544,17 +526,6 @@ private inline fun refreshedRhsValue(
     return next
 }
 
-// This vector with the ascending `columns` reading `valueAt`. A lone column goes without a scratch array.
-private inline fun LpDoubleVector.withColumns(
-    columns: IntArray,
-    noinline onCopy: (Int, Int) -> Unit,
-    valueAt: (Int) -> Double,
-): LpDoubleVector = when (columns.size) {
-    0 -> this
-    1 -> with(columns[0], valueAt(columns[0]), onCopy)
-    else -> withSorted(columns, DoubleArray(columns.size) { valueAt(columns[it]) }, onCopy)
-}
-
 private fun exactBoundLostNonzero(next: LpModel, column: Int): Boolean {
     val bounds = requireNotNull(next.exactState).model.column(column).bounds
     return (next.lowerD(column) == 0.0 && bounds.lower?.number?.value?.isZero == false) ||
@@ -592,12 +563,15 @@ private fun scaledVectors(
 }
 
 private fun projectionLostNonzero(model: LpModel): Boolean {
-    model.exactState?.projectionLostNonzero(model)?.let { return it }
-    val exact = model.exactState?.model ?: return false
-    for (i in 0 until model.m) if (!exact.rhs(i).value.isZero && model.rhsD(i) == 0.0) return true
+    val state = model.exactState ?: return false
+    return state.projectionLostNonzero(model) ?: state.model.lostNonzeroIn(model)
+}
+
+internal fun ExactLpModel.lostNonzeroIn(model: LpModel): Boolean {
+    for (i in 0 until model.m) if (!rhs(i).value.isZero && model.rhsD(i) == 0.0) return true
     for (j in 0 until model.numVars) {
-        if (!exact.objective.cost(j).value.isZero && model.costD(j) == 0.0) return true
-        val bounds = exact.column(j).bounds
+        if (!objective.cost(j).value.isZero && model.costD(j) == 0.0) return true
+        val bounds = column(j).bounds
         if (bounds.lower?.number?.value?.isZero == false && model.lowerD(j) == 0.0) return true
         if (bounds.upper?.number?.value?.isZero == false && model.upperD(j) == 0.0) return true
     }

@@ -21,13 +21,15 @@ class LpExactStateProjectionTest {
         val state = LpExactState(source)
         val owner = assertNotNull(state.ownerWorkingModel())
         val caller = assertNotNull(state.toWorkingModel())
-        assertNotNull(caller.doubleView).upper[0] = -1.0
+        assertNotNull(caller.doubleView).upper[0] = 0.0
         val meter = LpProjectionMeter(workLimit = 1L, allocationLimit = 0L)
 
         val repeated = assertNotNull(state.ownerWorkingModel(meter))
 
         assertSame(owner, repeated)
         assertEquals(9.0, repeated.upperD(0))
+        assertEquals(true, state.projectionLostNonzero(caller))
+        assertEquals(false, state.projectionLostNonzero(repeated))
         assertEquals(0L, meter.allocation)
         assertNull(state.ownerWorkingModel(LpProjectionMeter(cancellation = ExecutionControl { true })))
         assertSame(owner, assertNotNull(state.ownerWorkingModel()))
@@ -77,6 +79,7 @@ class LpExactStateProjectionTest {
                 assertEquals(fresh.costD(j).toRawBits(), incremental.costD(j).toRawBits())
                 assertEquals(fresh.lowerD(j).toRawBits(), incremental.lowerD(j).toRawBits())
                 assertEquals(fresh.upperD(j).toRawBits(), incremental.upperD(j).toRawBits())
+                assertEquals(fresh.hasFiniteLower(j), incremental.hasFiniteLower(j))
                 assertEquals(fresh.hasFiniteUpper(j), incremental.hasFiniteUpper(j))
             }
             assertEquals(fresh.objConstantD.toRawBits(), incremental.objConstantD.toRawBits())
@@ -128,19 +131,25 @@ class LpExactStateProjectionTest {
         val zero = ExactLpNumber.of(0L)
         val tiny = ExactLpNumber.of(BigFraction.of(BIG_ONE, BIG_ONE shl 2048))
         for (upper in listOf(false, true)) {
-            val source = exactModel(listOf(exactColumn(0L, 10L)))
+            val source = exactModel(List(2) { exactColumn(0L, 10L) })
             val trail = LpBoundTrail(source)
-            val root = assertNotNull(trail.state.toWorkingModel())
+            val root = assertNotNull(trail.state.ownerWorkingModel())
             assertTrue(trail.push())
             assertTrue(trail.assertBound(0, upper, ExactLpSide(tiny), 0L))
-            val underflowed = assertNotNull(trail.state.toWorkingModel())
-            assertTrue(trail.assertBound(0, upper, ExactLpSide(if (upper) zero else ExactLpNumber.of(1L)), 1L))
-            val recovered = assertNotNull(trail.state.toWorkingModel())
+            val underflowed = assertNotNull(trail.state.ownerWorkingModel())
+            assertTrue(trail.assertBound(1, upper, ExactLpSide(tiny), 1L))
+            assertNotNull(trail.state.ownerWorkingModel())
+            val tighter = ExactLpSide(if (upper) zero else ExactLpNumber.of(1L))
+            assertTrue(trail.assertBound(0, upper, tighter, 2L))
+            val partial = assertNotNull(trail.state.ownerWorkingModel())
+            assertEquals(true, trail.state.projectionLostNonzero(partial))
+            assertTrue(trail.assertBound(1, upper, tighter, 3L))
+            val recovered = assertNotNull(trail.state.ownerWorkingModel())
 
             assertEquals(false, trail.state.projectionLostNonzero(recovered))
             assertEquals(true, underflowed.exactState?.projectionLostNonzero(underflowed))
             assertTrue(trail.pop(0))
-            val restored = assertNotNull(trail.state.toWorkingModel())
+            val restored = assertNotNull(trail.state.ownerWorkingModel())
             assertEquals(false, trail.state.projectionLostNonzero(restored))
             assertEquals(false, root.exactState?.projectionLostNonzero(root))
         }

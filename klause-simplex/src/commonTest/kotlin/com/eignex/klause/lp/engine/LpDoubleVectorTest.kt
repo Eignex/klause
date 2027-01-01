@@ -4,13 +4,12 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-class LpPersistentVectorsTest {
+class LpDoubleVectorTest {
     @Test
     fun `double vector preserves values across single and multi-level boundaries`() {
         for (size in intArrayOf(0, 1, 32, 33, 1024, 1025)) {
@@ -125,54 +124,5 @@ class LpPersistentVectorsTest {
 
         assertTrue(totalEntries < size.toLong() * 96L)
         for (index in 0 until size) assertEquals(index + 1.0, current[index])
-    }
-
-    @Test
-    fun `bit vector preserves values and snapshot isolation across chunk boundaries`() {
-        for (size in intArrayOf(0, 1, 63, 64, 65, 2048, 2049)) {
-            val base = LpBitVector.build(size) { it % 7 == 0 }
-            val flat = base.toBooleanArray()
-            assertEquals(size, flat.size)
-            val visited = ArrayList<Int>()
-            assertTrue(
-                base.forEachSetBit {
-                    visited.add(it)
-                    true
-                },
-            )
-            val expectedSet = (0 until size).filter { it % 7 == 0 }
-            assertEquals(expectedSet, visited)
-            for (index in 0 until size) {
-                assertEquals(index % 7 == 0, base[index])
-                assertEquals(index % 7 == 0, flat[index])
-            }
-        }
-
-        val size = 2200
-        val base = LpBitVector.build(size) { false }
-        assertSame(base, base.with(2048, false))
-
-        val indices = intArrayOf(0, 1, 63, 64, 2047, 2048, 2199)
-        val flags = BooleanArray(indices.size) { true }
-        val set = base.withSorted(indices, flags)
-        val cleared = set.with(64, false).with(2048, false)
-
-        assertNotSame(base, set)
-        for (index in indices) assertFalse(base[index])
-        for (index in indices) assertTrue(set[index])
-        assertFalse(cleared[64])
-        assertFalse(cleared[2048])
-        assertTrue(cleared[63])
-        assertTrue(cleared[2047])
-        assertTrue(cleared[2199])
-
-        val stopped = ArrayList<Int>()
-        assertFalse(
-            set.forEachSetBit {
-                stopped.add(it)
-                it != 64
-            },
-        )
-        assertEquals(listOf(0, 1, 63, 64), stopped)
     }
 }
