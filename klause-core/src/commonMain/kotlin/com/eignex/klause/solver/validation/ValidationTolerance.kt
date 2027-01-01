@@ -174,9 +174,9 @@ inline fun <V : Any, M : Any> bandViolation(
     subtract: (V, V) -> V,
     sideMiss: (miss: V, bound: V) -> M?,
 ): M? {
-    val low = lower?.let { sideMiss(subtract(it, value), it) ?: return null }
-    val high = upper?.let { sideMiss(subtract(value, it), it) ?: return null }
-    return largerMiss(low ?: zeroMiss, high ?: zeroMiss)
+    val low = if (lower == null) zeroMiss else sideMiss(subtract(lower, value), lower) ?: return null
+    if (upper == null) return low
+    return largerMiss(low, sideMiss(subtract(value, upper), upper) ?: return null)
 }
 
 // Evaluates the three complementarity branches (body zero, active lower bound, active upper bound) and returns the
