@@ -208,9 +208,7 @@ class RunsDomain(
             val nextLo: Long
             val nextHi: Long
             if (vi < count && (ri >= runs.size || values[vi] < runs[ri])) {
-                val v = values[vi]
-                require(v > min && v < max) { "includeInteriorValues($v) outside ($min, $max)" }
-                if (vi > 0) require(v > values[vi - 1]) { "includeInteriorValues must be strictly sorted" }
+                val v = interiorValueAt(values, vi)
                 require(v > curHi) { "includeInteriorValues($v): not a hole" }
                 nextLo = v
                 nextHi = v

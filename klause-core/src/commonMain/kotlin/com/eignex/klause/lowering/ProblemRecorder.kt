@@ -19,16 +19,12 @@ import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.minus
-import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
-import kotlin.math.abs
 
 // Keeps what a lowering states as the factors of a problem: clauses, linear rows, distinct columns and products, over
 // Booleans and integer and real columns that are each numbered in the order they were asked for. A clause of one
@@ -304,160 +300,29 @@ class ProblemRecorder(
     }
 
     fun integerBounds(boundCancellation: ExecutionControl = ExecutionControl.Never): IntBounds {
-        val lo = lowerBounds.toLongArray()
-        val hi = upperBounds.toLongArray()
-        val openLo = openIntegerBits()
-        val openHi = openIntegerBits()
-        if (lo.isNotEmpty() && !boundCancellation()) {
-            tightenIntegerBounds(lo, hi, openLo, openHi, boundCancellation)
-        }
-        return IntBounds.fromModelBounds(
-            lo, hi, openLo?.takeIf { it.cardinality() > 0 }, openHi?.takeIf { it.cardinality() > 0 },
+        val bounds = RecordedIntegerBounds(
+            lowerBounds.toLongArray(), upperBounds.toLongArray(), openIntegerBits(), openIntegerBits(),
         )
+        if (integerCount > 0 && !boundCancellation()) inferBounds(bounds, boundCancellation)
+        hasEmptyIntBound = bounds.empty
+        return bounds.bounds()
     }
 
-    private fun tightenIntegerBounds(
-        lo: LongArray,
-        hi: LongArray,
-        openLo: Bits?,
-        openHi: Bits?,
-        boundCancellation: ExecutionControl,
-    ) {
-        hasEmptyIntBound = false
-        val productResults = BooleanArray(integerCount)
+    private fun inferBounds(bounds: RecordedIntegerBounds, stop: ExecutionControl) {
         for (start in 0 until products.size step PRODUCT_SIZE) {
-            if (products[start + 3] == PRODUCT_INT) productResults[products[start + 2]] = true
+            if (stop()) return
+            if (products[start + 3] == PRODUCT_INT) bounds.productResults[products[start + 2]] = true
         }
-        fun tightenLower(col: Int, value: Long) {
-            if (openHi?.get(col) != true && value > hi[col]) {
-                hasEmptyIntBound = true
-                return
-            }
-            if (openLo?.get(col) == true) {
-                lo[col] = value
-                openLo.clear(col)
-            } else if (value > lo[col]) {
-                lo[col] = value
-            }
-        }
-        fun tightenUpper(col: Int, value: Long) {
-            if (openLo?.get(col) != true && value < lo[col]) {
-                hasEmptyIntBound = true
-                return
-            }
-            if (openHi?.get(col) == true) {
-                hi[col] = value
-                openHi.clear(col)
-            } else if (value < hi[col]) {
-                hi[col] = value
-            }
-        }
-        fun singleIntBounds(
-            coeff: BigFraction,
-            relation: LinearOp,
-            rhsBound: BigFraction,
-            strict: Boolean,
-        ): Pair<Long?, Long?> {
-            val rhs = rhsBound * coeff.reciprocal()
-            val effectiveOp = if (coeff.signum() < 0) relation.mirrored() else relation
-            val upper = if (effectiveOp == LinearOp.LE || effectiveOp == LinearOp.EQ) {
-                val bound = if (strict) rhs.ceilInteger() - BIG_ONE else rhs.floorInteger()
-                if (bound.fitsLong()) bound.toLongExact() else null
-            } else null
-            val lower = if (effectiveOp == LinearOp.GE || effectiveOp == LinearOp.EQ) {
-                val bound = if (strict) rhs.floorInteger() + BIG_ONE else rhs.ceilInteger()
-                if (bound.fitsLong()) bound.toLongExact() else null
-            } else null
-            return lower to upper
-        }
-        val guardedBounds = HashMap<Int, Triple<Int, Long?, Long?>>()
-        var cancelled = false
-        forEachRow { row, guard, relation, strict ->
-            if (cancelled) return@forEachRow
-            if (boundCancellation()) {
-                cancelled = true
-                return@forEachRow
-            }
-            if (row.columns.size != 1 || !Term.isInt(row.columns[0])) return@forEachRow
-            val c = row.coefficients[0]
-            if (c.isZero) return@forEachRow
-            val col = Term.intVar(row.columns[0])
-            if (productResults[col]) return@forEachRow
-            if (guard == Lit.NONE) {
-                if (relation == LinearOp.NE) return@forEachRow
-                val (lower, upper) = singleIntBounds(c, relation, row.bound, strict)
-                if (upper != null) tightenUpper(col, upper)
-                if (lower != null) tightenLower(col, lower)
-            } else {
-                fun recordGuarded(lit: Int, op: LinearOp, isStrict: Boolean) {
-                    if (op == LinearOp.NE) return
-                    val (lower, upper) = singleIntBounds(c, op, row.bound, isStrict)
-                    if (lower != null || upper != null) guardedBounds[lit] = Triple(col, lower, upper)
-                }
-                recordGuarded(guard, relation, strict)
-                val negated = relation.complemented()
-                recordGuarded(Lit.negate(guard), negated, (negated == LinearOp.LE || negated == LinearOp.GE) && !strict)
-            }
-        }
-        if (cancelled) return
-        if (guardedBounds.isNotEmpty()) {
-            forEachClause { lits ->
-                if (cancelled) return@forEachClause
-                if (boundCancellation()) {
-                    cancelled = true
-                    return@forEachClause
-                }
-                if (lits.size < 2) return@forEachClause
-                val first = guardedBounds[lits[0]] ?: return@forEachClause
-                val col = first.first
-                var minLo = first.second
-                var maxHi = first.third
-                for (i in 1 until lits.size) {
-                    val (entryCol, entryLo, entryHi) = guardedBounds[lits[i]] ?: return@forEachClause
-                    if (entryCol != col) return@forEachClause
-                    minLo = if (minLo != null && entryLo != null) minOf(minLo, entryLo) else null
-                    maxHi = if (maxHi != null && entryHi != null) maxOf(maxHi, entryHi) else null
-                    if (minLo == null && maxHi == null) return@forEachClause
-                }
-                if (minLo != null) tightenLower(col, minLo)
-                if (maxHi != null) tightenUpper(col, maxHi)
-            }
-            if (cancelled) return
-        }
+        if (!scanRows(stop, bounds::row)) return
+        if (bounds.hasGuards && !scanClauses(stop, bounds::clause)) return
         for (start in 0 until absEntries.size step ABS_SIZE) {
-            if (boundCancellation()) return
-            if (absEntries[start + 2] != 0) continue
-            val operand = absEntries[start]
-            val result = absEntries[start + 1]
-            tightenLower(result, 0L)
-            if (openLo?.get(operand) == true || openHi?.get(operand) == true) continue
-            val opLo = lo[operand]
-            val opHi = hi[operand]
-            if (opLo > opHi || opLo == Long.MIN_VALUE) continue
-            val absLo = when {
-                opLo > 0L -> opLo
-                opHi < 0L -> -opHi
-                else -> 0L
-            }
-            val absHi = maxOf(abs(opLo), abs(opHi))
-            tightenLower(result, absLo)
-            tightenUpper(result, absHi)
+            if (stop()) return
+            if (absEntries[start + 2] == 0) bounds.absolute(absEntries[start], absEntries[start + 1])
         }
         for (start in 0 until products.size step PRODUCT_SIZE) {
-            if (boundCancellation()) return
+            if (stop()) return
             if (products[start + 3] != PRODUCT_INT) continue
-            val left = products[start]
-            val right = products[start + 1]
-            val result = products[start + 2]
-            if (openLo?.get(left) == true || openHi?.get(left) == true ||
-                openLo?.get(right) == true || openHi?.get(right) == true
-            ) continue
-            if (lo[left] > hi[left] || lo[right] > hi[right]) continue
-            val range = productBounds(lo[left], hi[left], lo[right], hi[right]) ?: continue
-            if (range.first != Long.MIN_VALUE) {
-                tightenLower(result, range.first)
-                tightenUpper(result, range.last)
-            }
+            bounds.product(products[start], products[start + 1], products[start + 2])
         }
     }
 
@@ -605,13 +470,19 @@ class ProblemRecorder(
     }
 
     fun forEachClause(action: (literals: IntArray) -> Unit) {
+        scanClauses(ExecutionControl.Never, action)
+    }
+
+    private inline fun scanClauses(stop: ExecutionControl, action: (IntArray) -> Unit): Boolean {
         var next = 0
         while (next < clauses.size) {
+            if (stop()) return false
             control.polynomialSourceCheckpoint(1)
             val start = next + 1
             next = start + clauses[next]
             action(IntArray(next - start) { clauses[start + it] })
         }
+        return true
     }
 
     // The products as the tagged columns of both operands and of the result.
@@ -668,8 +539,13 @@ class ProblemRecorder(
     // The rows with the guard that decides them, or [Lit.NONE] for one that holds in every model. A guard that is fixed
     // leaves the row, or its negation, without a guard. The routes that prove bounds read those.
     fun forEachRow(action: (row: Row, guard: Int, relation: LinearOp, strict: Boolean) -> Unit) {
+        scanRows(ExecutionControl.Never, action)
+    }
+
+    private inline fun scanRows(stop: ExecutionControl, action: (Row, Int, LinearOp, Boolean) -> Unit): Boolean {
         var next = 0
         while (next < rows.size) {
+            if (stop()) return false
             val size = rows[next]
             control.polynomialSourceCheckpoint(size.toLong())
             val terms = next + ROW_HEADER
@@ -691,6 +567,7 @@ class ProblemRecorder(
             val ordered = stated == LinearOp.LE || stated == LinearOp.GE
             action(row, Lit.NONE, stated, ordered && strict != (truth == FALSE))
         }
+        return true
     }
 
     private fun addRow(row: Row, guard: Int, relation: LinearOp, strict: Boolean, factors: MutableList<Factor>) {

@@ -4,10 +4,34 @@ import com.eignex.klause.ir.DomainStorageSettings
 import com.eignex.klause.ir.IntDomain
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class AbstractIntDomainTest {
+    @Test
+    fun `batch restoration should require strictly increasing interior values`() {
+        val domains = listOf(
+            RunsDomain(0, 200, longArrayOf(0, 10, 20, 200)),
+            SurvivorsDomain(0, 200, longArrayOf(0, 10, 200)),
+            IntDomain(0, 200).excludeValues(longArrayOf(12, 13, 15))!!,
+            IntDomain(0, 30).excludeValues(longArrayOf(12, 13, 15))!!,
+        )
+        for (domain in domains) {
+            val invalid = listOf(
+                longArrayOf(15, 12), longArrayOf(12, 12), longArrayOf(0, 15), longArrayOf(12, domain.max),
+            )
+            for (values in invalid) assertFailsWith<IllegalArgumentException> { domain.includeInteriorValues(values) }
+            if (domain !is BitsetDomain) {
+                assertFailsWith<IllegalArgumentException> { domain.includeInteriorValues(longArrayOf(10, 15)) }
+            }
+
+            val restored = domain.includeInteriorValues(longArrayOf(12, 15))
+
+            assertTrue(12L in restored && 15L in restored && 13L !in restored)
+        }
+    }
+
     @Test
     fun `equals should distinguish sparse sets with saturated hole counts`() {
         val a = intDomainFromSurvivors(

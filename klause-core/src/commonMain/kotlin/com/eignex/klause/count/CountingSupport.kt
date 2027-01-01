@@ -1,7 +1,6 @@
 package com.eignex.klause.count
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
@@ -36,11 +35,6 @@ interface CountingRunner {
     fun count(config: CountConfig, assumptions: Assumptions): Count
 
     fun accurateSamples(assumptions: Assumptions, config: SamplingConfig): Sequence<Sample>
-}
-
-@InternalKlauseApi
-fun interface CountingSupport {
-    fun open(problem: BakedProblem, completer: LeafCandidateCompleter?): CountingRunner
 }
 
 @InternalKlauseApi
