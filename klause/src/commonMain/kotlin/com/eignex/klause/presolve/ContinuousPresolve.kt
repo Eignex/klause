@@ -31,6 +31,7 @@ internal class ContinuousPresolve(
     private val cooldown = PresolveRoundEngine.Cooldown(tuning)
     private val retries = mutableSetOf<PresolvePass>()
     private var deferredElimination = false
+    private var extendedElimination = false
     private var reserved = 0L
     private var deductionEpoch = 0L
     private var refuted = false
@@ -84,7 +85,7 @@ internal class ContinuousPresolve(
         // writers drain so another publication cannot invalidate the same work twice.
         val elimination = PresolvePass.ELIMINATE_BOOL_VARS
         val pass = pending.firstOrNull { !(deferredElimination && it == elimination) && mayStart(it) }
-            ?: elimination.takeIf { deferredElimination && active.isEmpty() && mayStart(it) }
+            ?: elimination.takeIf { deferredElimination && active.isEmpty() && host.isEligible(it) }
             ?: return null
         val share = minOf(grant, free())
         if (share <= current.snapshotWork()) return null
@@ -238,6 +239,15 @@ internal class ContinuousPresolve(
                 } else {
                     visits[pass] = (visits[pass] ?: 0) + 1
                     if (covered || visits.getValue(pass) >= maxVisits) pending.remove(pass)
+                    // A productive partial sweep has more candidates even without a new writer.
+                    // Fund one continuation from the same lane budget once other passes drain.
+                    if (pass == PresolvePass.ELIMINATE_BOOL_VARS && !extendedElimination &&
+                        !stale && current.liveSlotCount < previous.liveSlotCount &&
+                        result.interrupted && task.state.bveResume.hasPending && visits.getValue(pass) < maxVisits
+                    ) {
+                        deferredElimination = true
+                        extendedElimination = true
+                    }
                 }
             } finally {
                 parent.settlePass(task.budget, retained)
