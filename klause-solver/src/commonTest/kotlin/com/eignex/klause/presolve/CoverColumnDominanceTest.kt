@@ -31,7 +31,7 @@ class CoverColumnDominanceTest {
         control: ExecutionControl = ExecutionControl.Never,
     ): List<Clause> {
         val matrix = assertNotNull(
-            PresolveMatrixCodec.load(problem, control = ExecutionControl.Never, foldSingleVar = false),
+            PresolveMatrixCodec.load(problem, control = ExecutionControl.Never),
         )
         val result = CoverColumnDominance.pinOnMatrix(matrix, costs, control)
         if (!result.changed) return emptyList()
@@ -65,7 +65,7 @@ class CoverColumnDominanceTest {
         val numBools = 512
         val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
         val problem = Problem(numBools, 0, emptyArray(), listOf(clause))
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val costs = mapOf(0 to 2L, 1 to 1L)
         val budget = PresolveBudget(64)
 
@@ -104,7 +104,7 @@ class CoverColumnDominanceTest {
         val problem = Problem(3, 0, emptyArray(), listOf(blocker, covered, privateReader))
         val costs = mapOf(0 to 2L, 1 to 1L)
         val token = ExecutionControl.Never
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         assertFalse(CoverColumnDominance.pinOnMatrix(matrix, costs, token).changed)
         matrix.tombstone(0)
 
@@ -259,7 +259,7 @@ class CoverColumnDominanceTest {
         val problem = Problem(width + 3, 0, emptyArray(), factors)
         val costs = (0 until width).associateWith { it.toLong() + 1L } +
             mapOf(width to 5L, width + 1 to 1L, width + 2 to 1L)
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val resume = PassResume()
 
         val firstBudget = PresolveBudget(6_000L)

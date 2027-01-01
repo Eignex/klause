@@ -21,7 +21,7 @@ internal fun probeSource(
     control: ExecutionControl = ExecutionControl.Never,
     resume: PassResume = PassResume(),
 ): Pair<PresolveMatrix, MatrixPassResult> {
-    val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+    val matrix = checkNotNull(PresolveMatrixCodec.load(problem))
     val result = Probing.probeIntervalOnMatrix(matrix, matrix.newCursor(), control, resume)
     return matrix to result
 }
@@ -108,7 +108,7 @@ class ProbingTest {
         )
         assertTrue(Lit.make(1, false) in unitLiterals(probed(problem)))
         val baked = problem.bake()
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked))
         Probing.probeFiniteOnMatrix(matrix, matrix.newCursor(), baked, ExecutionControl.Never)
         assertEquals(setOf(Lit.make(1, false)), pinnedUnits(matrix))
     }
@@ -199,7 +199,7 @@ class ProbingTest {
             Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
             Clause(intArrayOf(Lit.make(2, true), Lit.make(3, false))),
         ).bake()
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem))
 
         Probing.probeFiniteOnMatrix(matrix, matrix.newCursor(), problem, ExecutionControl.Never)
 
@@ -216,7 +216,7 @@ class ProbingTest {
         )
         val problem = Problem(target + 2, 0, emptyArray(), clauses)
 
-        val sourceMatrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val sourceMatrix = checkNotNull(PresolveMatrixCodec.load(problem))
         val sourceRes = Probing.probeIntervalOnMatrix(sourceMatrix, sourceMatrix.newCursor())
         assertTrue(sourceRes.changed)
         assertTrue(Lit.make(target, false) in pinnedUnits(sourceMatrix))
@@ -231,7 +231,7 @@ class ProbingTest {
             Clause(intArrayOf(Lit.make(target, false), Lit.make(target + 1, false))),
         )
         val baked = Problem(target + 2, 0, emptyArray(), clauses).bake()
-        val finiteMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
+        val finiteMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked))
         val finiteRes = Probing.probeFiniteOnMatrix(finiteMatrix, finiteMatrix.newCursor(), baked)
         assertTrue(finiteRes.changed)
         assertTrue(Lit.make(target, false) in pinnedUnits(finiteMatrix))
@@ -246,7 +246,7 @@ class ProbingTest {
             Clause(intArrayOf(Lit.make(20, false), Lit.make(21, false))),
         )
         val problem = Problem(22, 0, emptyArray(), clauses)
-        val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = checkNotNull(PresolveMatrixCodec.load(problem))
         val cursor = matrix.newCursor()
         val resume = PassResume()
 
@@ -271,7 +271,7 @@ class ProbingTest {
             Clause(intArrayOf(Lit.make(0, false), Lit.make(3, false))),
         )
         val problem = Problem(4, 0, emptyArray(), clauses)
-        val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = checkNotNull(PresolveMatrixCodec.load(problem))
         val cursor = matrix.newCursor()
         val resume = PassResume()
 
@@ -448,7 +448,7 @@ class ProbingTest {
         assertEquals(2, expectedImplied)
 
         val slicedTuning = PresolveTuning(probeLiftSliceFloor = 1, probeLiftSliceRatio = 0.0)
-        val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false, tuning = slicedTuning))
+        val matrix = checkNotNull(PresolveMatrixCodec.load(problem, tuning = slicedTuning))
         val cursor = matrix.newCursor()
         val resume = PassResume()
 
@@ -486,7 +486,7 @@ class ProbingTest {
             numBoolVars = 2,
         )
         val baked = problem.bake()
-        val unsliced = checkNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
+        val unsliced = checkNotNull(PresolveMatrixCodec.loadFinite(baked))
         val unslicedRes = Probing.probeFiniteOnMatrix(unsliced, unsliced.newCursor(), baked)
         assertTrue(unslicedRes.changed)
         assertFalse(unslicedRes.interrupted)
@@ -494,7 +494,7 @@ class ProbingTest {
         assertTrue(expectedImplied >= 2)
 
         val slicedTuning = PresolveTuning(probeLiftSliceFloor = 1, probeLiftSliceRatio = 0.0)
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false, tuning = slicedTuning))
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked, tuning = slicedTuning))
         val cursor = matrix.newCursor()
         val resume = PassResume()
 

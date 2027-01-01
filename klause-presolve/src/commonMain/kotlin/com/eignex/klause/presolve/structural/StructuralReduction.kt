@@ -223,13 +223,9 @@ internal object StructuralReduction {
                         origin = card,
                     )
                 } else {
-                    var commitWork = PresolveMatrixCodec.tombstoneWork(matrix, slot)
-                    for (rep in reduction.replacement) {
-                        commitWork = saturatedAdd(
-                            commitWork,
-                            PresolveMatrixCodec.ingestWork(rep, markAsModified = true),
-                        )
-                    }
+                    var commitWork = PresolveMatrixCodec.replacementWork(
+                        reduction.replacement, PresolveMatrixCodec.tombstoneWork(matrix, slot),
+                    )
                     commitWork = saturatedAdd(commitWork, saturatedMul(2L, reduction.tightenedBounds.size.toLong()))
                     if (!scan.fitsOrStop(commitWork) || scan.isCancelled()) {
                         interrupted = true
@@ -237,16 +233,7 @@ internal object StructuralReduction {
                     }
                     val wasImplied = matrix.isImplied(slot)
                     matrix.tombstone(slot, scan)
-                    for (rep in reduction.replacement) {
-                        PresolveMatrixCodec.ingestReservedFactor(
-                            matrix = matrix,
-                            factor = rep,
-                            isImplied = wasImplied,
-                            scan = scan,
-                            foldSingleVar = false,
-                            markAsModified = true,
-                        )
-                    }
+                    PresolveMatrixCodec.ingestReservedFactors(matrix, reduction.replacement, wasImplied, scan)
                     for ((v, range) in reduction.tightenedBounds) {
                         val lo = range.first.toLong()
                         val hi = range.last.toLong()

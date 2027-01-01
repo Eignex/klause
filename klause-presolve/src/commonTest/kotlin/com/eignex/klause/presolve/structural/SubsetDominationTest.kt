@@ -23,7 +23,7 @@ class SubsetDominationTest {
         private val state: SubsetDomination = SubsetDomination(),
         allowance: Long = Long.MAX_VALUE,
     ) {
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val budget = PresolveBudget(allowance)
         private val cursor = matrix.newCursor()
         private val token = budget.orSpent(ExecutionControl.Never)
@@ -41,7 +41,7 @@ class SubsetDominationTest {
             val large = Linear(intArrayOf(2, 3, -5, 3, 0), intArrayOf(0, 1, 2, 3, 4), LinearOp.LE, bound)
             val problem = Problem(0, 5, Array(5) { IntDomain(1, 4) }, arrayOf(small, large),
                 openIntLo = booleanArrayOf(false, true, false, false, true))
-            val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+            val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
             val dropped = SubsetDomination().removeDominatedOnMatrix(
                 matrix, matrix.newCursor(), ExecutionControl.Never,
@@ -59,7 +59,7 @@ class SubsetDominationTest {
         val large = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1)
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf(small, large),
             openIntLo = booleanArrayOf(false, true))
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
         val dropped = SubsetDomination().removeDominatedOnMatrix(
             matrix, matrix.newCursor(), ExecutionControl.Never,
@@ -75,7 +75,7 @@ class SubsetDominationTest {
         val large = Linear(intArrayOf(1, 1, 1, -1), intArrayOf(0, 1, 2, 3), LinearOp.LE, 2)
         val high = IntDomain(Long.MAX_VALUE, Long.MAX_VALUE)
         val problem = Problem(0, 4, arrayOf(IntDomain(0, 1), high, IntDomain(2, 2), high), listOf(small, large))
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
         val dropped = SubsetDomination().removeDominatedOnMatrix(
             matrix, matrix.newCursor(), ExecutionControl.Never,
@@ -251,7 +251,7 @@ class SubsetDominationTest {
             factors = listOf(small, large),
             semantics = mps,
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
         val dropped = SubsetDomination().removeDominatedOnMatrix(
             matrix, matrix.newCursor(), ExecutionControl.Never,
@@ -273,7 +273,7 @@ class SubsetDominationTest {
             factors = listOf(small, large),
             semantics = mps,
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
         val dropped = SubsetDomination().removeDominatedOnMatrix(
             matrix, matrix.newCursor(), ExecutionControl.Never,
@@ -296,7 +296,7 @@ class SubsetDominationTest {
             factors = listOf(small, large),
             semantics = mps,
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
         val dropped = SubsetDomination().removeDominatedOnMatrix(
             matrix, matrix.newCursor(), ExecutionControl.Never,

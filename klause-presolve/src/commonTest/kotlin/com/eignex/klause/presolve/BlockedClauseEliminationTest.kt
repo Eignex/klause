@@ -33,9 +33,9 @@ class BlockedClauseEliminationTest {
             for (finite in listOf(false, true)) {
                 val matrix = assertNotNull(
                     if (finite) {
-                        PresolveMatrixCodec.loadFinite(problem.bake(), foldSingleVar = false)
+                        PresolveMatrixCodec.loadFinite(problem.bake())
                     } else {
-                        PresolveMatrixCodec.load(problem, foldSingleVar = false)
+                        PresolveMatrixCodec.load(problem)
                     },
                 )
                 val budget = PresolveBudget(problem.factors.size * 10L + 500L)
@@ -64,7 +64,7 @@ class BlockedClauseEliminationTest {
             val clauses = listOf(Clause((0..width).map(::pos).toIntArray())) +
                 List(width) { clause(neg(it)) }
             val problem = Problem(width + 1, 0, emptyArray(), clauses)
-            val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+            val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
             val budget = PresolveBudget(Long.MAX_VALUE)
 
             val result = BlockedClauseElimination.eliminateOnMatrix(
@@ -89,7 +89,7 @@ class BlockedClauseEliminationTest {
             listOf(clause(pos(40), pos(41)))
         val protected = (0 until 40).toSet()
         val problem = Problem(42, 0, emptyArray(), clauses)
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val cursor = matrix.newCursor()
         val resume = ClauseSweepResume()
 
@@ -119,13 +119,13 @@ class BlockedClauseEliminationTest {
         )
         val problem = Problem(8, 0, emptyArray(), clauses)
         val full = PresolveBudget(Long.MAX_VALUE)
-        val probeMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val probeMatrix = assertNotNull(PresolveMatrixCodec.load(problem))
         BlockedClauseElimination.eliminateOnMatrix(
             probeMatrix, probeMatrix.newCursor(), control = full.orSpent(ExecutionControl.Never),
         )
         var sawPartial = false
         for (step in 1..20) {
-            val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+            val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
             val cursor = matrix.newCursor()
             val resume = ClauseSweepResume()
             val budget = PresolveBudget(full.spent() * step / 21)
@@ -148,7 +148,7 @@ class BlockedClauseEliminationTest {
     @Test
     fun `a deletion can enable the next blocked clause and both repairs run in reverse order`() {
         val problem = Problem(3, 0, emptyArray(), listOf(clause(pos(0), pos(1)), clause(neg(0), pos(2))))
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
         val result = BlockedClauseElimination.eliminateOnMatrix(matrix, matrix.newCursor(), setOf(2))
 
@@ -205,7 +205,7 @@ class BlockedClauseEliminationTest {
         val clauses = List(count) { i -> clause(pos(2 * i), pos(2 * i + 1)) }
         val problem = Problem(2 * count, 0, emptyArray(), clauses)
 
-        val singleMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val singleMatrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val singleRes = BlockedClauseElimination.eliminateOnMatrix(
             singleMatrix,
             singleMatrix.newCursor(),
@@ -216,7 +216,7 @@ class BlockedClauseEliminationTest {
         assertFalse(singleRes.interrupted)
         assertEquals(0, singleMatrix.liveSlotCount)
 
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val cursor = matrix.newCursor()
         val resume = ClauseSweepResume()
         var finished = false
@@ -247,7 +247,7 @@ class BlockedClauseEliminationTest {
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7),
             *clauses.toTypedArray(),
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val cursor = matrix.newCursor()
         val resume = ClauseSweepResume()
 

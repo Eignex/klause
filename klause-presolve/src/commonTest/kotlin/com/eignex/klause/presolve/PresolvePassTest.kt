@@ -25,7 +25,7 @@ class PresolvePassTest {
         val control = context.cancellation
         if (control()) return MatrixPassResult(changed = false, infeasible = false, interrupted = true) to null
         val matrix = PresolveMatrixCodec.loadFinite(
-            problem, objective = context.linearObjective, control = control, foldSingleVar = false,
+            problem, objective = context.linearObjective, control = control,
         ) ?: return MatrixPassResult(changed = false, infeasible = false, interrupted = true) to null
         val state = MatrixPassState(isFinite = true, passes = listOf(pass), finiteBase = problem)
         return pass.applyMatrix(matrix, state, context, control) to matrix
@@ -39,7 +39,7 @@ class PresolvePassTest {
         val control = context.cancellation
         if (control()) return MatrixPassResult(changed = false, infeasible = false, interrupted = true) to null
         val matrix = PresolveMatrixCodec.load(
-            problem, objective = context.linearObjective, control = control, foldSingleVar = false,
+            problem, objective = context.linearObjective, control = control,
         ) ?: return MatrixPassResult(changed = false, infeasible = false, interrupted = true) to null
         val state = MatrixPassState(isFinite = false, passes = listOf(pass))
         return pass.applyMatrix(matrix, state, context, control) to matrix

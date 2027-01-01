@@ -99,7 +99,7 @@ class PresolveSharedTest {
             openIntLo = booleanArrayOf(false, false, true, true),
             openIntHi = booleanArrayOf(false, false, false, true),
         )
-        val sourceMatrix = checkNotNull(PresolveMatrixCodec.load(sourceProblem, foldSingleVar = false))
+        val sourceMatrix = checkNotNull(PresolveMatrixCodec.load(sourceProblem))
         assertEquals(PresolveShared.sourceProblemComplexity(sourceProblem), matrixComplexity(sourceMatrix))
 
         val finiteSource = realProblem(
@@ -115,7 +115,7 @@ class PresolveSharedTest {
             realLower = doubleArrayOf(0.0, 2.5),
             realUpper = doubleArrayOf(10.0, 2.5),
         ).bake()
-        val finiteMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(finiteSource, foldSingleVar = false))
+        val finiteMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(finiteSource))
         assertEquals(PresolveShared.finiteProblemComplexity(finiteSource), matrixComplexity(finiteMatrix))
     }
 

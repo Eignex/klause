@@ -39,6 +39,7 @@ import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
@@ -49,17 +50,15 @@ import kotlin.math.abs
 @InternalKlauseApi
 object PresolveMatrixCodec {
 
-    // Ingests Problem into a session-owned PresolveMatrix, folding unconditional 0/1-var rows when
-    // foldSingleVar is true. Returns null if control stops before load completes; charged work stays on control.
+    // Load the source intact. The matrix sweep specializes indicators and folds single-variable rows.
     fun load(
         problem: Problem,
         objective: LinearObjective? = null,
         control: ExecutionControl = ExecutionControl.Never,
-        foldSingleVar: Boolean = true,
         seedUnitClauses: Boolean = true,
         tuning: PresolveTuning = PresolveTuning.DEFAULT,
     ): PresolveMatrix? = PresolveScan(control).use { scan ->
-        ingest(problem, objective, scan, foldSingleVar, seedUnitClauses, tuning) { MatrixColumns.fromProblem(problem) }
+        ingest(problem, objective, scan, seedUnitClauses, tuning) { MatrixColumns.fromProblem(problem) }
     }
 
     // Ingests BakedProblem using its root-propagated domains and Boolean pins.
@@ -68,19 +67,17 @@ object PresolveMatrixCodec {
         problem: BakedProblem,
         objective: LinearObjective? = null,
         control: ExecutionControl = ExecutionControl.Never,
-        foldSingleVar: Boolean = true,
         tuning: PresolveTuning = PresolveTuning.DEFAULT,
     ): PresolveMatrix? = PresolveScan(control).use { scan ->
-        ingest(problem, objective, scan, foldSingleVar, tuning = tuning) { MatrixColumns.fromBakedProblem(problem) }
+        ingest(problem, objective, scan, seedUnitClauses = true, tuning) { MatrixColumns.fromBakedProblem(problem) }
     }
 
     private inline fun ingest(
         problem: Problem,
         objective: LinearObjective?,
         scan: PresolveScan,
-        foldSingleVar: Boolean,
-        seedUnitClauses: Boolean = true,
-        tuning: PresolveTuning = PresolveTuning.DEFAULT,
+        seedUnitClauses: Boolean,
+        tuning: PresolveTuning,
         columns: () -> MatrixColumns,
     ): PresolveMatrix? {
         if (!chargeColumns(problem, scan)) return null
@@ -88,11 +85,7 @@ object PresolveMatrixCodec {
         val mask = problem.impliedFactorMask
         for (i in problem.factors.indices) {
             if (scan.poll()) return null
-            val factor = problem.factors[i]
-            val isImplied = mask?.get(i) == true
-            ingestFactor(matrix, factor, isImplied, scan, foldSingleVar, seedUnitClauses, sourceFactorId = i) {
-                return null
-            }
+            if (!ingestFactor(matrix, problem.factors[i], mask?.get(i) == true, scan, i, seedUnitClauses)) return null
         }
         return matrix
     }
@@ -200,9 +193,19 @@ object PresolveMatrixCodec {
         return 1L + factorOccurrenceBound(factor)
     }
 
-    internal fun ingestWork(factor: Factor, markAsModified: Boolean = false): Long = when (factor) {
+    internal inline fun replacementWork(
+        factors: List<Factor>,
+        initial: Long,
+        minimum: (Factor) -> Long = { 0L },
+    ): Long {
+        var work = initial
+        for (factor in factors) work = saturatedAdd(work, maxOf(minimum(factor), ingestWork(factor)))
+        return work
+    }
+
+    private fun ingestWork(factor: Factor): Long = when (factor) {
         is Clause -> {
-            val pinCost = if (markAsModified && factor.literals.size == 1) 1L else 0L
+            val pinCost = if (factor.literals.size == 1) 1L else 0L
             1L + pinCost + maxOf(factor.literals.size, factor.boolVars.size)
         }
         is Linear -> 1L + maxOf(factor.size.toLong(), factorOccurrenceBound(factor))
@@ -229,97 +232,33 @@ object PresolveMatrixCodec {
             factor.boolVars.size.toLong() + factor.intVars.size + factor.variables.reals.size
         }
 
-    // Ingests [factor], invoking [onStopped] if presolve work or cancellation prevents ingestion.
-    @Suppress("LongParameterList")
-    internal inline fun ingestFactor(
+    // A reserved rewrite must finish all replacements without a cancellation poll midway through the commit.
+    internal fun ingestReservedFactors(
         matrix: PresolveMatrix,
-        factor: Factor,
+        factors: List<Factor>,
         isImplied: Boolean,
         scan: ExecutionControl,
-        foldSingleVar: Boolean = true,
-        seedUnitClauses: Boolean = true,
-        markAsModified: Boolean = false,
-        sourceFactorId: Int = -1,
-        onStopped: () -> Nothing,
     ) {
-        if (!tryIngestFactor(
-                matrix = matrix,
-                factor = factor,
-                isImplied = isImplied,
-                scan = scan,
-                foldSingleVar = foldSingleVar,
-                seedUnitClauses = seedUnitClauses,
-                markAsModified = markAsModified,
-                sourceFactorId = sourceFactorId,
-            )
-        ) {
-            onStopped()
+        for (factor in factors) {
+            check(ingestFactor(matrix, factor, isImplied, scan, allowStop = false)) {
+                "reserved presolve commit work unexpectedly exhausted during ingestion"
+            }
         }
     }
 
-    // Ingests a factor whose work was reserved on [scan] before mutating the matrix.
-    // Never polls cancellation mid-commit so an already-started rewrite cannot drop a replacement.
     @Suppress("LongParameterList")
-    internal fun ingestReservedFactor(
+    internal fun ingestFactor(
         matrix: PresolveMatrix,
         factor: Factor,
         isImplied: Boolean,
         scan: ExecutionControl,
-        foldSingleVar: Boolean = true,
-        seedUnitClauses: Boolean = true,
-        markAsModified: Boolean = false,
         sourceFactorId: Int = -1,
-    ) {
-        check(
-            tryIngestFactor(
-                matrix = matrix,
-                factor = factor,
-                isImplied = isImplied,
-                scan = scan,
-                foldSingleVar = foldSingleVar,
-                seedUnitClauses = seedUnitClauses,
-                markAsModified = markAsModified,
-                sourceFactorId = sourceFactorId,
-                allowStop = false,
-            ),
-        ) {
-            "reserved presolve commit work unexpectedly exhausted during ingestion"
-        }
-    }
-
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
-    internal fun tryIngestFactor(
-        matrix: PresolveMatrix,
-        factor: Factor,
-        isImplied: Boolean,
-        scan: ExecutionControl,
-        foldSingleVar: Boolean = true,
         seedUnitClauses: Boolean = true,
-        markAsModified: Boolean = false,
-        sourceFactorId: Int = -1,
         allowStop: Boolean = true,
     ): Boolean {
         val columns = matrix.columns
-        fun addSourceRow(row: MatrixRow, unchanged: Boolean = true): Boolean {
-            matrix.addRow(
-                row = row,
-                implied = isImplied,
-                origin = if (unchanged) factor else null,
-                foldSingleVar = foldSingleVar,
-                markAsModified = markAsModified || !unchanged,
-                control = scan,
-                sourceFactorId = sourceFactorId,
-            )
-            return true
-        }
-        fun addSourceFactor(): Boolean {
-            matrix.addFactor(
-                factor, implied = isImplied, markAsModified = markAsModified,
-                control = scan, sourceFactorId = sourceFactorId,
-            )
-            return true
-        }
-        return when (factor) {
+        val markAsModified = sourceFactorId < 0
+        val row = when (factor) {
             is Clause -> {
                 if (!scan.fitsPresolveWork(1L + factor.literals.size)) return false
                 if (seedUnitClauses && factor.literals.size == 1) {
@@ -330,59 +269,41 @@ object PresolveMatrixCodec {
                         columns.seedInitialBoolPin(Lit.variable(lit), Lit.isPositive(lit))
                     }
                 }
-                addSourceFactor()
+                null
             }
-
-            is Linear -> {
-                val exactRow = !columns.semantics.relaxesRows(factor.realVars.size)
-                if (factor.isImplied) {
-                    val lit = factor.activatorLit
-                    val boolVar = Lit.variable(lit)
-                    val pinned = columns.boolValueOrNull(boolVar)
-                    when {
-                        foldSingleVar && pinned != null && pinned == Lit.isPositive(lit) -> {
-                            val row = rowFromLinearUnconditionalOrNull(factor, exact = exactRow)
-                            if (row != null) addSourceRow(row, unchanged = false) else addSourceFactor()
-                        }
-                        foldSingleVar && pinned != null && pinned != Lit.isPositive(lit) -> {
-                            scan.charge(1L)
-                            matrix.markModified()
-                            true
-                        }
-                        else -> addSourceFactor()
-                    }
-                } else {
-                    val row = rowFromLinearOrNull(factor, exact = exactRow)
-                    if (row != null) addSourceRow(row) else addSourceFactor()
-                }
+            is Linear -> if (factor.isImplied) null else {
+                rowFromLinearOrNull(factor, exact = !columns.semantics.relaxesRows(factor.realVars.size))
             }
-
-            is PseudoBoolean -> addSourceRow(rowFromLinearRow(factor))
-
-            is ReifiedPseudoBoolean -> addSourceRow(rowFromLinearRow(factor))
-
-            is Cardinality -> addSourceRow(rowFromCardinality(factor))
-
-            is ReifiedCardinality -> addSourceRow(rowFromReifiedCardinality(factor))
-
-            is ExactSearchRow -> addSourceRow(rowFromLinearRow(factor))
-
-            else -> {
-                val singleRow = (factor.linearForm as? LinearForm.Conjunction)?.rows?.singleOrNull()
-                if (singleRow != null) {
-                    val row = rowFromLinearRowOrNull(singleRow, scan, columns, allowStop)
-                    if (row != null) {
-                        addSourceRow(row)
-                    } else if (allowStop && ((scan as? PresolveScan)?.isCancelled() == true || scan())) {
-                        false
-                    } else {
-                        addSourceFactor()
-                    }
-                } else {
-                    addSourceFactor()
+            is PseudoBoolean -> rowFromLinearRow(factor)
+            is ReifiedPseudoBoolean -> rowFromLinearRow(factor)
+            is Cardinality -> rowFromCardinality(factor)
+            is ReifiedCardinality -> rowFromReifiedCardinality(factor)
+            is ExactSearchRow -> rowFromLinearRow(factor)
+            else -> (factor.linearForm as? LinearForm.Conjunction)?.rows?.singleOrNull()?.let { singleRow ->
+                val converted = rowFromLinearRowOrNull(singleRow, scan, columns, allowStop)
+                if (converted == null && allowStop && ((scan as? PresolveScan)?.isCancelled() == true || scan())) {
+                    return false
                 }
+                converted
             }
         }
+        if (row == null) {
+            matrix.addFactor(
+                factor, implied = isImplied, markAsModified = markAsModified,
+                control = scan, sourceFactorId = sourceFactorId,
+            )
+        } else {
+            matrix.addRow(
+                row = row,
+                implied = isImplied,
+                origin = factor,
+                foldSingleVar = false,
+                markAsModified = markAsModified,
+                control = scan,
+                sourceFactorId = sourceFactorId,
+            )
+        }
+        return true
     }
 
     internal fun rowFromLinear(factor: Linear): MatrixRow = checkNotNull(rowFromLinearOrNull(factor, exact = true))

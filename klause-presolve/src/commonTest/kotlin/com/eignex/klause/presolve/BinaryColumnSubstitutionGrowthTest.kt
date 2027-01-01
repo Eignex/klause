@@ -19,7 +19,7 @@ class BinaryColumnSubstitutionGrowthTest {
     fun `growth must fund copying the existing Boolean columns`() {
         val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1)
         val problem = Problem(1024, 2, Array(2) { IntDomain(0, 1) }, listOf(row))
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val budget = PresolveBudget(128L)
 
         val result = BinaryColumnSubstitution.substituteOnMatrix(matrix, control = budget.slice(128L))
@@ -36,7 +36,7 @@ class BinaryColumnSubstitutionGrowthTest {
         val row = Linear(IntArray(5) { 1 }, IntArray(5) { it }, LinearOp.GE, 1)
         val problem = Problem(1, 5, Array(5) { IntDomain(0, 1) }, listOf(channel, row))
         val objective = LinearObjective(intCoefficients = longArrayOf(0, 3, 5, 0, 7))
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, objective, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, objective))
         val stop = ExecutionControl { matrix.numBoolVars == 5 }
 
         assertTrue(BinaryColumnSubstitution.substituteOnMatrix(matrix, control = stop).interrupted)

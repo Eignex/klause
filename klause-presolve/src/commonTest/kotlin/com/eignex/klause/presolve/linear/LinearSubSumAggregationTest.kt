@@ -53,7 +53,7 @@ class LinearSubSumAggregationTest {
         control: ExecutionControl = ExecutionControl.Never,
     ): MatrixPassRun {
         val matrix = assertNotNull(
-            PresolveMatrixCodec.load(problem, control = ExecutionControl.Never, foldSingleVar = false),
+            PresolveMatrixCodec.load(problem, control = ExecutionControl.Never),
         )
         val res = LinearSubSumAggregation.aggregateOnMatrix(matrix, matrix.newCursor(), control)
         return collectRun(problem, matrix, res.changed, res.infeasible)
@@ -64,7 +64,7 @@ class LinearSubSumAggregationTest {
         control: ExecutionControl = ExecutionControl.Never,
     ): MatrixPassRun {
         val matrix = assertNotNull(
-            PresolveMatrixCodec.load(problem, control = ExecutionControl.Never, foldSingleVar = false),
+            PresolveMatrixCodec.load(problem, control = ExecutionControl.Never),
         )
         val res = LinearSubSumAggregation.sparsifyOnMatrix(matrix, matrix.newCursor(), control)
         return collectRun(problem, matrix, res.changed, res.infeasible)
@@ -490,7 +490,7 @@ class LinearSubSumAggregationTest {
             ),
         )
 
-        val singleMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val singleMatrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val singleRes = LinearSubSumAggregation.sparsifyOnMatrix(
             singleMatrix,
             singleMatrix.newCursor(),
@@ -502,7 +502,7 @@ class LinearSubSumAggregationTest {
         val singleRow = assertNotNull(singleMatrix.rowOrNull(1))
         assertEquals(2, singleRow.size)
 
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val cursor = matrix.newCursor()
         val resume = SparsifyResume()
         var finished = false
@@ -549,7 +549,7 @@ class LinearSubSumAggregationTest {
                 Linear(ineqCoeffs, vars, LinearOp.LE, 122),
             ),
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val cursor = matrix.newCursor()
         val resume = SparsifyResume()
 
@@ -566,7 +566,6 @@ class LinearSubSumAggregationTest {
         val updatedMatrix = assertNotNull(
             PresolveMatrixCodec.load(
                 Problem(0, width, Array(width) { IntDomain(0, 2) }, listOf(updatedEq)),
-                foldSingleVar = false,
             ),
         )
         val updatedRow = assertNotNull(updatedMatrix.rowOrNull(0))

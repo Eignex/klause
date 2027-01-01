@@ -17,7 +17,7 @@ class MatrixParallelRowsGrantsTest {
     fun `short grants retain the tightest of thirty two parallel rows`() {
         val rows = List(32) { i -> Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 50 - i) }
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 50) }, rows)
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val parallel = MatrixParallelRows()
         val budget = PresolveBudget(8192L)
 
@@ -33,7 +33,7 @@ class MatrixParallelRowsGrantsTest {
     fun `an edit to an indexed prefix replaces its bound before reconciliation`() {
         val rows = List(16) { i -> Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10 + i) }
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 50) }, rows)
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val parallel = MatrixParallelRows()
         val budget = PresolveBudget(8192L)
         assertTrue(parallel.reconcile(matrix, budget.slice(128L)).interrupted)
@@ -51,7 +51,7 @@ class MatrixParallelRowsGrantsTest {
     fun `cancellation during the merge rolls back the rows and permits a retry`() {
         val rows = List(3) { i -> Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10 + i) }
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 50) }, rows)
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val parallel = MatrixParallelRows()
 
         val result = parallel.reconcile(matrix, ExecutionControl { matrix.liveRowCount < rows.size })

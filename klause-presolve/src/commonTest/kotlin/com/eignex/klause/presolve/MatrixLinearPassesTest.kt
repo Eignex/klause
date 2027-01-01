@@ -39,7 +39,7 @@ class MatrixLinearPassesTest {
         val problem = Problem(0, count + 1, Array(count + 1) { IntDomain(0, 200) }, factors)
 
         val fullBudget = PresolveBudget(Long.MAX_VALUE)
-        val fullMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val fullMatrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val fullRes = fullBudget.observe("affine-full", PresolveLane.SOURCE, {
             PresolveSizeStats(count, 0, count + 1)
         }, null) {
@@ -56,7 +56,7 @@ class MatrixLinearPassesTest {
         assertTrue(fullBudget.invocations.single().rowVisits >= count.toLong())
 
         val tightBudget = PresolveBudget(fullBudget.spent() / 4L)
-        val tightMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val tightMatrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val tightRes = AffineSingletons.eliminateOnMatrix(
             tightMatrix,
             tightMatrix.newCursor(),
@@ -78,7 +78,7 @@ class MatrixLinearPassesTest {
             0, 2, Array(2) { IntDomain(0, 5) },
             listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 6)),
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem.bake(), foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem.bake()))
 
         matrix.beginTransaction()
         assertTrue(matrix.widenIntColumn(0, 0L, 10L))
@@ -102,7 +102,7 @@ class MatrixLinearPassesTest {
             ),
             semantics = mpsSemantics.resolve(),
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
         val result = AffineSingletons.eliminateOnMatrix(
             matrix, matrix.newCursor(), AffineMatrixOptions(isFinite = true),
@@ -145,7 +145,7 @@ class MatrixLinearPassesTest {
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 6),
             Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 20),
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val result = SingletonInequalityProjection.projectOnMatrix(
             matrix, matrix.newCursor(), objectiveIntVars = setOf(2),
         )
@@ -175,7 +175,7 @@ class MatrixLinearPassesTest {
             factors = listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)),
             semantics = relSemantics,
         )
-        val shiftedMatrix = assertNotNull(PresolveMatrixCodec.load(shiftedProblem, foldSingleVar = false))
+        val shiftedMatrix = assertNotNull(PresolveMatrixCodec.load(shiftedProblem))
         assertFalse(
             SingletonInequalityProjection.projectOnMatrix(
                 shiftedMatrix, shiftedMatrix.newCursor(), objectiveIntVars = setOf(1),
@@ -189,7 +189,7 @@ class MatrixLinearPassesTest {
             factors = listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10)),
             semantics = relSemantics,
         )
-        val zeroShiftMatrix = assertNotNull(PresolveMatrixCodec.load(zeroShiftProblem, foldSingleVar = false))
+        val zeroShiftMatrix = assertNotNull(PresolveMatrixCodec.load(zeroShiftProblem))
         assertTrue(
             SingletonInequalityProjection.projectOnMatrix(
                 zeroShiftMatrix, zeroShiftMatrix.newCursor(), objectiveIntVars = setOf(1),
@@ -205,7 +205,7 @@ class MatrixLinearPassesTest {
             Linear(intArrayOf(1, 1, -3), intArrayOf(0, 1, 2), LinearOp.EQ, 1),
             Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.LE, 10),
         ).bake()
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem))
 
         val result = AffineSingletons.eliminateOnMatrix(
             matrix, matrix.newCursor(), AffineMatrixOptions(isFinite = true),
@@ -229,7 +229,7 @@ class MatrixLinearPassesTest {
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, 0.0, Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(10.0, 10.0, 10.0),
         ).withSourceSemantics(mpsSemantics.resolve())
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
         val result = RealLinearElimination.projectSingletonInequalitiesOnMatrix(
             matrix = matrix,
@@ -255,7 +255,7 @@ class MatrixLinearPassesTest {
             realLower = doubleArrayOf(0.0, 0.0, 0.0),
             realUpper = doubleArrayOf(10.0, 10.0, 10.0),
         ).withSourceSemantics(mpsSemantics.resolve())
-        val matrix = assertNotNull(PresolveMatrixCodec.load(redundant, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(redundant))
 
         val result = DependentEqualities.dropImpliedOnMatrix(matrix, matrix.newCursor())
 
@@ -273,7 +273,7 @@ class MatrixLinearPassesTest {
             realLower = doubleArrayOf(0.0, 0.0, 0.0),
             realUpper = doubleArrayOf(10.0, 10.0, 10.0),
         ).withSourceSemantics(mpsSemantics.resolve())
-        val matrix = assertNotNull(PresolveMatrixCodec.load(infeasible, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(infeasible))
 
         val result = DependentEqualities.dropImpliedOnMatrix(matrix, matrix.newCursor())
 

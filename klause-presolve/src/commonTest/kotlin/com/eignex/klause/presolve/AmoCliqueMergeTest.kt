@@ -56,7 +56,7 @@ class AmoCliqueMergeTest {
     @Test
     fun `clauses should be kept when cancellation follows clique analysis`() {
         val problem = boolProblem(3, clause(pos(0), pos(1)), clause(pos(0), pos(2)), clause(pos(1), pos(2)))
-        val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = checkNotNull(PresolveMatrixCodec.load(problem))
         var polls = 0
 
         val result = AmoCliqueMerge.mergeOnMatrix(
@@ -123,7 +123,7 @@ class AmoCliqueMergeTest {
             }
         }
         val baked = Problem(n, 0, emptyArray(), clauses).bake()
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked))
         val cursor = matrix.newCursor()
         // Enough to collect all 66 binary clauses, but too tight for conflict-graph construction and merging.
         val budget = PresolveBudget(12_000L)

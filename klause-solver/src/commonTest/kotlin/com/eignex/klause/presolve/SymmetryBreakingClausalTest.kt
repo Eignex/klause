@@ -139,7 +139,7 @@ class SymmetryBreakingClausalTest {
             clause(neg(5), pos(6)),
             clause(neg(6), pos(7)),
         ).bake()
-        val fundedMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val fundedMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem))
         val fundedBudget = PresolveBudget(Long.MAX_VALUE)
 
         val funded = SymmetryBreaking.breakOnMatrix(
@@ -153,7 +153,7 @@ class SymmetryBreakingClausalTest {
         assertTrue(fundedMatrix.numBoolVars > problem.numBoolVars)
 
         val tightLimit = fundedBudget.spent() - 10L
-        val tightMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val tightMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem))
         val tightBudget = PresolveBudget(tightLimit)
         val tight = SymmetryBreaking.breakOnMatrix(
             tightMatrix,
@@ -181,7 +181,7 @@ class SymmetryBreakingClausalTest {
             }
         }
         val problem = boolProblem(pigeons * holes, *clauses.toTypedArray()).bake()
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem))
         val budget = PresolveBudget(600_000L)
 
         val result = SymmetryBreaking.breakOnMatrix(

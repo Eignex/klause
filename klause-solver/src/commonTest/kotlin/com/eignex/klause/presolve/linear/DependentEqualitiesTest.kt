@@ -67,7 +67,7 @@ class DependentEqualitiesTest {
     }
 
     private fun dropped(p: Problem, control: ExecutionControl = ExecutionControl.Never): DropOutcome {
-        val matrix = assertNotNull(PresolveMatrixCodec.load(p, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(p))
         val result = DependentEqualities.dropImpliedOnMatrix(
             matrix, matrix.newCursor(), control, BareissExactEqualityEchelon,
         )
@@ -402,7 +402,7 @@ class DependentEqualitiesTest {
 
         assertEquals(listOf(1), dropped(problem).droppedIndices.toList())
 
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val tight = PresolveBudget(100L)
         val interrupted = DependentEqualities.dropImpliedOnMatrix(
             matrix, matrix.newCursor(), tight.orSpent(ExecutionControl.Never), BareissExactEqualityEchelon,
@@ -421,7 +421,7 @@ class DependentEqualitiesTest {
 
         assertEquals(listOf(1), dropped(p).droppedIndices.toList())
 
-        val matrix = assertNotNull(PresolveMatrixCodec.load(p, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(p))
         val tight = PresolveBudget(500L)
         val interrupted = DependentEqualities.dropImpliedOnMatrix(
             matrix, matrix.newCursor(), tight.orSpent(ExecutionControl.Never), BareissExactEqualityEchelon,
@@ -448,7 +448,7 @@ class DependentEqualitiesTest {
 
         assertEquals(listOf(1), dropped(p).droppedIndices.toList())
 
-        val matrix = assertNotNull(PresolveMatrixCodec.load(p, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(p))
         val tight = PresolveBudget(500L)
         val interrupted = DependentEqualities.dropImpliedOnMatrix(
             matrix, matrix.newCursor(), tight.orSpent(ExecutionControl.Never), BareissExactEqualityEchelon,

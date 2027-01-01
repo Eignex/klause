@@ -56,9 +56,9 @@ class DuplicateColumnsTest {
             val loadToken = ExecutionControl { forms >= 3 }
             val loaded = assertNotNull(
                 if (source) {
-                    PresolveMatrixCodec.load(problem, control = loadToken, foldSingleVar = false)
+                    PresolveMatrixCodec.load(problem, control = loadToken)
                 } else {
-                    PresolveMatrixCodec.loadFinite(problem, control = loadToken, foldSingleVar = false)
+                    PresolveMatrixCodec.loadFinite(problem, control = loadToken)
                 },
             )
             val loadRes = DuplicateColumns.mergeOnMatrix(
@@ -75,9 +75,9 @@ class DuplicateColumnsTest {
             // Interrupt during merge scan / rewrite transaction.
             val mergeMatrix = assertNotNull(
                 if (source) {
-                    PresolveMatrixCodec.load(problem, foldSingleVar = false)
+                    PresolveMatrixCodec.load(problem)
                 } else {
-                    PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false)
+                    PresolveMatrixCodec.loadFinite(problem)
                 },
             )
             val mergeBudget = PresolveBudget(60L)
@@ -134,7 +134,7 @@ class DuplicateColumnsTest {
         val domains = arrayOf(IntDomain(0, top), IntDomain(0, top), IntDomain(0, 5), IntDomain(0, 5))
         val problem = BakedProblem(0, 4, domains, arrayOf(wide, narrow), alreadyFolded = true)
 
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem))
         val res = DuplicateColumns.mergeOnMatrix(matrix, matrix.newCursor(), emptySet(), isFinite = true)
 
         assertTrue(res.changed)
@@ -162,7 +162,7 @@ class DuplicateColumnsTest {
             alreadyFolded = true,
         )
 
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem))
         val res = DuplicateColumns.mergeOnMatrix(matrix, matrix.newCursor(), emptySet(), isFinite = true)
 
         assertTrue(res.changed)
@@ -295,7 +295,7 @@ class DuplicateColumnsTest {
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
             Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 12),
         ).bake()
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(model, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(model))
         val cursor = matrix.newCursor()
         assertFalse(DuplicateColumns.mergeOnMatrix(matrix, cursor, emptySet(), isFinite = true).changed)
         matrix.tombstone(1)
@@ -321,7 +321,7 @@ class DuplicateColumnsTest {
         for ((keep, drop) in cases) {
             val row = Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 1_000)
             val problem = BakedProblem(0, 2, arrayOf(keep, drop), arrayOf(row), alreadyFolded = true)
-            val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+            val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem))
             assertTrue(DuplicateColumns.mergeOnMatrix(matrix, matrix.newCursor(), emptySet(), isFinite = true).changed)
             val rebuild = matrix.composedRebuilds()
             for (z in (keep.min + drop.min)..(keep.max + drop.max)) {
@@ -348,7 +348,7 @@ class DuplicateColumnsTest {
             factors = arrayOf(Linear(coeffs, vars, LinearOp.LE, 10_000L)),
             alreadyFolded = true,
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem))
         val budget = PresolveBudget(n * 2_000L)
 
         val res = DuplicateColumns.mergeOnMatrix(
