@@ -64,14 +64,14 @@ open class LearnedRowPolicy(val rows: LearnedPolicyRows, val lifecycle: LearnedL
 
     // Marks the row used since the last reduction; true on the first use of its lifetime.
     fun noteUse(index: Int, kind: LearnedKind): Boolean {
-        val first = !hasStage(index, LearnedRowStage.CONSUMED)
+        val stages = rows[index, LearnedRowColumn.STAGES]
+        rows[index, LearnedRowColumn.STAGES] = stages or LearnedRowStage.CONSUMED or LearnedRowStage.USED
+        val first = stages and LearnedRowStage.CONSUMED == 0
         if (first) {
-            addStage(index, LearnedRowStage.CONSUMED)
             if (originOf(index) == RETAINED_QUERY_ORIGIN) retainedQueryUses++
             lifecycle.note(kind, LearnedStage.Consumed)
         }
-        if (!usedOf(index)) importUses.note(originOf(index))
-        addStage(index, LearnedRowStage.USED)
+        if (stages and LearnedRowStage.USED == 0) importUses.note(originOf(index))
         return first
     }
 
