@@ -16,9 +16,8 @@ class LpSolverTest {
         val factory = object : DecoratedLpEngineFactory() {
             override fun componentSolver(
                 create: () -> RetainedComponentLpSolverCapability,
-            ): RetainedComponentLpSolverCapability {
-                return object : RetainedComponentLpSolverCapability, RetainedLpSolver by create() {}
-            }
+            ): RetainedComponentLpSolverCapability =
+                object : RetainedComponentLpSolverCapability, RetainedLpSolver by create() {}
         }
 
         val result = solveAndCertify(model, context = LpSolveContext(engineFactory = factory))
