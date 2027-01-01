@@ -17,7 +17,6 @@ import com.eignex.klause.util.work.ArithmeticBudget
 import com.eignex.klause.util.work.RetainedArithmeticCursor
 import com.eignex.klause.util.work.awaitNext
 import com.eignex.klause.util.work.awaitResult
-import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 
 internal fun preparePolynomialObjectiveImage(

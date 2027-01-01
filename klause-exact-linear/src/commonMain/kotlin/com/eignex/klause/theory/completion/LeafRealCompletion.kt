@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.completion
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.ir.Problem
@@ -51,6 +52,7 @@ class LeafRealCompletion(
     private val context: LpSolveContext = LpSolveContext.forProblem(problem, numericalLp, tuning = lpEngineTuning)
         .copy(sparsePointRecovery = !toleranceCheck.permitsToleranceOptimum()),
     private val encoders: PreparedFactorProjections = problem.selectedEncoderProjections(),
+    private val realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::ExactRationalArithmetic,
 ) : ResumableCandidateCompletion, AutoCloseable {
     constructor(problem: Problem, objective: LinearObjective?) : this(problem, objective, null)
 
@@ -139,7 +141,7 @@ class LeafRealCompletion(
             is RealOptimizationResult.Undecided -> result.incumbent ?: return kept
         }
         return candidate.copy(reals = DoubleArray(reals.size) { reals[it].toDouble() }, exactReals = reals)
-            .takeIf { verifyRealCoordinates(problem, it) is Verification.Accepted }
+            .takeIf { verifyRealCoordinates(problem, it, realArithmetic = realArithmetic) is Verification.Accepted }
             ?.let { Completion.Witness(it, work) } ?: kept
     }
 
@@ -150,8 +152,9 @@ class LeafRealCompletion(
             is AbsRealCompletion.Result.Witness -> {
                 val coordinates = DoubleArray(result.reals.size) { result.reals[it].toDouble() }
                 val sample = candidate.copy(reals = coordinates, exactReals = result.reals)
-                if (verifyRealCoordinates(problem, sample) is Verification.Accepted) Completion.Witness(sample, work)
-                else Completion.Undecided(work)
+                if (verifyRealCoordinates(problem, sample, realArithmetic = realArithmetic) is Verification.Accepted) {
+                    Completion.Witness(sample, work)
+                } else Completion.Undecided(work)
             }
             AbsRealCompletion.Result.Refuted -> Completion.Refuted(realFactors, work)
             AbsRealCompletion.Result.Undecided -> Completion.Undecided(work)

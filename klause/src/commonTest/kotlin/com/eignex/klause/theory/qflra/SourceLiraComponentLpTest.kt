@@ -10,9 +10,6 @@ import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.RealConsts
 import com.eignex.klause.ir.TaggedLinearRow
 import com.eignex.klause.ir.Term
-import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.TrackingLpFactory
-import com.eignex.klause.lp.engine.declinedReconstruction
 import com.eignex.klause.openBounds
 import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.realProblem

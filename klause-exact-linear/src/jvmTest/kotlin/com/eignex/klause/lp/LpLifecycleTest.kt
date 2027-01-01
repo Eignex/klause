@@ -36,8 +36,6 @@ import com.eignex.klause.lp.engine.TableauCuts
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.realProblem
-import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.sixVariableCover
 import com.eignex.klause.solution.Assumptions

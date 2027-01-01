@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.finite
 
+import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.BacktrackSolver
@@ -235,6 +236,7 @@ private fun FiniteExecutionRequest.backtrackSolver(problem: BakedProblem = this.
     BacktrackSolver.withLp(
         problem, lpSolveContext, tuning = settings.executionOptions.tuning.backtrack,
         lpTuning = settings.executionOptions.tuning.lp, clauseEliminator = PresolveClauseEliminator,
+        realArithmetic = ::TranscendentalArithmetic,
     )
 
 private inline fun <T> FiniteExecutionRequest.withLocalSearch(
@@ -245,13 +247,14 @@ private inline fun <T> FiniteExecutionRequest.withLocalSearch(
         LeafRealCompletion(
             problem, objective, toleranceCheck, numericalLp = lpSolveContext.numericalDeductions,
             lpEngineTuning = settings.executionOptions.tuning.lpEngine,
+            realArithmetic = ::TranscendentalArithmetic,
         )
     } else null
     return try {
         run(
             LocalSearchSolver(problem, completion = completion)
                 .withTuning(settings.executionOptions.tuning.localSearch)
-                .withContinuousSupport(DefaultContinuousLocalSupport),
+                .withContinuousSupport(DefaultContinuousLocalSupport(::TranscendentalArithmetic)),
         )
     } finally {
         completion?.close()
@@ -701,7 +704,10 @@ private fun backtrackDryRun(
     kind: Kind,
 ): FiniteSolveOutcome.DryRun {
     val recipes = pool?.map { it() } ?: BacktrackCatalog.ranked(kind)
-    val solver = BacktrackSolver.withLp(problem, lpSolveContext, clauseEliminator = PresolveClauseEliminator)
+    val solver = BacktrackSolver.withLp(
+        problem, lpSolveContext, clauseEliminator = PresolveClauseEliminator,
+        realArithmetic = ::TranscendentalArithmetic,
+    )
     return FiniteSolveOutcome.DryRun(
         heading = "solver dry-run: ${recipes.size} backtrack arm(s)",
         lines = buildList {

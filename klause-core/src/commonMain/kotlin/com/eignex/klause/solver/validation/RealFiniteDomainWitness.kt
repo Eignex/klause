@@ -118,9 +118,5 @@ private fun evaluateSparseZero(
         value = scaled + coefficients[next]
         degree = next
     }
-    val result = if (value.isZero) value else value * (power(degree) ?: return null)
-    return if (cancellation()) null else result.isZero
+    return if (cancellation()) null else value.isZero
 }
-
-// Charge work before allocating a sparse power whose result spans more than this many bits.
-private const val SPARSE_ROOT_CHECKPOINT_BITS = 1024L

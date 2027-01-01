@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
+import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.engine.ResumableSolve
@@ -46,7 +47,7 @@ internal class FiniteCompletionSearch(
     // The theory routes decide exact semantics, so their LP deductions are certified exactly.
     fun backtrack() = BacktrackSolver.withLp(
         finite, LpSolveContext.Production.copy(tuning = tuning.lpEngine), tuning = tuning.backtrack,
-        clauseEliminator = PresolveClauseEliminator,
+        clauseEliminator = PresolveClauseEliminator, realArithmetic = ::TranscendentalArithmetic,
     )
 
     fun localSearch(optimizing: Boolean = false, arm: LocalSearchArm? = null): LocalSearchSolver =

@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
+import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.compile.CompiledSchema
 import com.eignex.klause.compile.compile
@@ -32,4 +33,4 @@ fun LocalSearchSolver.Companion.source(schema: VariableSchema): SourceStrategy =
 
 /** Attach default LP/theory continuous completion and segment moves to this local-search solver. */
 fun LocalSearchSolver.withContinuousSupport(): LocalSearchSolver =
-    withContinuousSupport(DefaultContinuousLocalSupport)
+    withContinuousSupport(DefaultContinuousLocalSupport(::TranscendentalArithmetic))

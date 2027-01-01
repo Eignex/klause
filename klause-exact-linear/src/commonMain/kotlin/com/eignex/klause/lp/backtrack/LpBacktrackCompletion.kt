@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.backtrack
 
+import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.backtrack.BacktrackCompletion
 import com.eignex.klause.backtrack.BacktrackCompletionRequest
 import com.eignex.klause.backtrack.BacktrackFeasibilityRelaxation
@@ -47,6 +48,7 @@ internal fun openLpCompletion(
     request: BacktrackCompletionRequest,
     solveContext: LpSolveContext,
     lpTuning: LpTuning,
+    realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::ExactRationalArithmetic,
 ): BacktrackCompletion = if (request.problem.numRealVars == 0) {
     BacktrackCompletion.Discrete
 } else {
@@ -60,6 +62,7 @@ internal fun openLpCompletion(
             request.cancellation,
             request.slice,
             lpTuning,
+            realArithmetic,
         ),
     )
 }
@@ -193,6 +196,7 @@ private class ResidualRealComponent(
     private val cancellation: ExecutionControl,
     private val slice: TraversalSlice?,
     lpTuning: LpTuning = LpTuning.DEFAULT,
+    private val realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::ExactRationalArithmetic,
 ) : SearchComponent,
     BacktrackSearchResource {
     private val toleranceCheck = params.toleranceCheck
@@ -256,7 +260,7 @@ private class ResidualRealComponent(
                 val sample = discrete().copy(reals = result.reals, exactReals = result.exactReals)
                 val tolerated = result.toleranceCompletion && toleranceCheck?.invoke(sample) == true
                 if ((problem as? BakedProblem)?.factorProjections?.requiresRealSourceCheck == true && !tolerated &&
-                    verifyRealCoordinates(problem, sample) !is Verification.Accepted
+                    verifyRealCoordinates(problem, sample, realArithmetic = realArithmetic) !is Verification.Accepted
                 ) ComponentCheck.Indeterminate
                 else ComponentCheck.Feasible.also { completed = sample }
             }
@@ -297,7 +301,7 @@ private class ResidualRealComponent(
             AbsRealCompletion.Result.Refuted -> ComponentCheck.Infeasible()
             AbsRealCompletion.Result.Undecided -> ComponentCheck.Indeterminate
             is AbsRealCompletion.Result.Witness -> discrete.withExactReals(result.reals)
-                .takeIf { verifyRealCoordinates(problem, it, stop) is Verification.Accepted }
+                .takeIf { verifyRealCoordinates(problem, it, stop, realArithmetic) is Verification.Accepted }
                 ?.let { sample -> ComponentCheck.Feasible.also { completed = sample } }
                 ?: ComponentCheck.Indeterminate
         }

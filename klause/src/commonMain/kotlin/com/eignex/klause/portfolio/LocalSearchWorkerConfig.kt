@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.localsearch.CostShaping
 import com.eignex.klause.localsearch.DefinitionalSweep
@@ -104,7 +105,12 @@ internal data class LocalSearchWorkerConfig(
         }
         val completion = if (problem.numRealVars > 0) {
             LeafRealCompletion(
-                problem, objective, toleranceCheck, numericalLp = numericalLp, lpEngineTuning = lpEngineTuning,
+                problem,
+                objective,
+                toleranceCheck,
+                numericalLp = numericalLp,
+                lpEngineTuning = lpEngineTuning,
+                realArithmetic = ::TranscendentalArithmetic,
             )
         } else null
         val session = recipeSolver(
@@ -152,7 +158,7 @@ internal data class LocalSearchWorkerConfig(
         definitionalSweep = sweep,
         perMoveInvariants = sweep != null && recipe.perMoveInvariants,
         completion = completion,
-    ).withTuning(localSearchTuning).withContinuousSupport(DefaultContinuousLocalSupport)
+    ).withTuning(localSearchTuning).withContinuousSupport(DefaultContinuousLocalSupport(::TranscendentalArithmetic))
 
     // Local search neither learns nor consumes clauses or cuts, so the solutions are all it reads from the pools.
     private fun searchParams(site: WorkerSite, pools: SharedPools?) = LocalSearchParams(

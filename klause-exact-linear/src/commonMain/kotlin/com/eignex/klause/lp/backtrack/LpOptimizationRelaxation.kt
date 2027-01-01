@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.backtrack
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.backtrack.BacktrackBranching
 import com.eignex.klause.backtrack.BacktrackCompletion
 import com.eignex.klause.backtrack.BacktrackCompletionRequest
@@ -52,9 +53,10 @@ import kotlin.time.TimeSource
 class LpBacktrackRelaxationProvider(
     private val solveContext: LpSolveContext,
     private val lpTuning: LpTuning = LpTuning.DEFAULT,
+    private val realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::ExactRationalArithmetic,
 ) : BacktrackRelaxationProvider {
     override fun openCompletion(request: BacktrackCompletionRequest): BacktrackCompletion =
-        openLpCompletion(request, solveContext, lpTuning)
+        openLpCompletion(request, solveContext, lpTuning, realArithmetic)
 
     override fun openFeasibility(request: BacktrackFeasibilityRequest): BacktrackFeasibilityRelaxation? {
         val params = request.params
@@ -66,7 +68,7 @@ class LpBacktrackRelaxationProvider(
     }
 
     override fun openRealLeaf(request: BacktrackLeafRequest): BacktrackRealLeaf =
-        RealLeafCompletion(request, solveContext)
+        RealLeafCompletion(request, solveContext, realArithmetic)
 
     override fun openOptimization(request: BacktrackOptimizationRequest): BacktrackOptimizationRelaxation =
         LpOptimizationRelaxation(request, solveContext, lpTuning)

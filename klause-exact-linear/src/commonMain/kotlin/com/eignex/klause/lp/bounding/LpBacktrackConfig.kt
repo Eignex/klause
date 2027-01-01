@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRelaxationConfig
 import com.eignex.klause.backtrack.BacktrackRelaxationHandle
@@ -13,6 +14,7 @@ import com.eignex.klause.lp.cut.CutExchange
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
+import com.eignex.klause.util.ExecutionControl
 
 /**
  * LP-relaxation and cut-exchange configuration carried on [BacktrackParams.relaxation].
@@ -107,10 +109,11 @@ fun BacktrackSolver.Companion.withLp(
     tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
     lpTuning: LpTuning = LpTuning.DEFAULT,
     clauseEliminator: ClausePrimalEliminator? = null,
+    realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::ExactRationalArithmetic,
 ): BacktrackSolver = BacktrackSolver(
     problem,
     nativeProjection = nativeProjection,
     tuning = tuning,
-    relaxation = LpBacktrackRelaxationProvider(solveContext, lpTuning),
+    relaxation = LpBacktrackRelaxationProvider(solveContext, lpTuning, realArithmetic),
     clauseEliminator = clauseEliminator,
 )

@@ -18,7 +18,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
-import com.eignex.klause.lp.bounding.boundingEngine
 import com.eignex.klause.lp.bounding.redundantConstraintReductions
 import com.eignex.klause.lp.bounding.rootLpBoundsNoBake
 import com.eignex.klause.lp.bounding.rootLpInfeasibleNoBake
@@ -224,8 +223,11 @@ class LpDeclineDisciplineTest {
             )
 
             val rootProblem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2), IntDomain(0, 1))
-            boundingEngine(
-                rootProblem, LinearObjective(intCoefficients = longArrayOf(0L)), SolveStatsSink("runtime-warmup"),
+            LpEngine(
+                rootProblem,
+                LinearObjective(intCoefficients = longArrayOf(0L)),
+                LpParams(lpPlan = LpPlan(bounding = true)),
+                SolveStatsSink("runtime-warmup"),
             ).rootLpInfeasibleNoBake(ExecutionControl.Never)
 
             val gatedProblem = gatedRealProblem()
