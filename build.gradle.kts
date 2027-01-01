@@ -32,6 +32,7 @@ val publishedLibraryModules = listOf(
     ":klause-simplex",
     ":klause-simplex-exact",
     ":klause-lp",
+    ":klause-numerical",
     ":klause",
 )
 
