@@ -10,19 +10,8 @@ private val EMPTY_DOUBLES = DoubleArray(0)
 private val EMPTY_LONGS = LongArray(0)
 private val EMPTY_BOOLEANS = BooleanArray(0)
 
-// The leaf chunk covering `index`, at a fixed depth for up to three levels.
-@Suppress("UNCHECKED_CAST", "NOTHING_TO_INLINE")
-private inline fun leafAt(root: Any, rootShift: Int, index: Int): Any = when (rootShift) {
-    0 -> root
-    CHUNK_SHIFT -> (root as Array<Any>)[index ushr CHUNK_SHIFT]
-    2 * CHUNK_SHIFT ->
-        ((root as Array<Any>)[index ushr (2 * CHUNK_SHIFT)] as Array<Any>)[(index ushr CHUNK_SHIFT) and CHUNK_MASK]
-
-    else -> deepLeafAt(root, rootShift, index)
-}
-
 @Suppress("UNCHECKED_CAST")
-private fun deepLeafAt(root: Any, rootShift: Int, index: Int): Any {
+private fun leafAt(root: Any, rootShift: Int, index: Int): Any {
     var node = root
     var shift = rootShift
     while (shift > 0) {
