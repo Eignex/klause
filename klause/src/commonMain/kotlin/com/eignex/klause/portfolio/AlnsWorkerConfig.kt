@@ -100,9 +100,9 @@ internal data class AlnsWorkerConfig(
             problem, definitionalSweep = sweep, perMoveInvariants = sweep != null, completion = completion,
         ).withTuning(localSearchTuning)
             .withContinuousSupport(DefaultContinuousLocalSupport(::TranscendentalArithmetic)).apply {
-            if (scorer == null) engine.sharedRootLpPoint = pools?.rootLpPoint
-            reuse(pools?.localSearchProjection, pools?.localSearchInvariants)
-        }
+                if (scorer == null) engine.sharedRootLpPoint = pools?.rootLpPoint
+                reuse(pools?.localSearchProjection, pools?.localSearchInvariants)
+            }
         val scored = scorer?.let { ScoredAlns(it, problem, sweep) }
         val alns = Alns(
             inner = local,

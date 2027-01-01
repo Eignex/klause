@@ -22,10 +22,26 @@ class LpBoundingContinuousMpsTest {
     fun `continuous bounds should retain original MPS objective constants scales and sense`() {
         for ((sense, minimum) in listOf("MIN" to 0.5, "MAX" to -1.125)) {
             val compiled = Mps.parse(
-                "NAME SOURCE\nOBJSENSE\n $sense\nROWS\n N COST\nCOLUMNS\n" +
-                    " M0 'MARKER' 'INTORG'\n I COST 0.125\n M1 'MARKER' 'INTEND'\n X COST 0.5\n" +
-                    "RHS\n R COST -0.375\nBOUNDS\n LO B I 0\n UP B I 1\n" +
-                    " LO B X 0.25\n UP B X 1.25\nENDATA",
+                """
+                NAME SOURCE
+                OBJSENSE
+                 $sense
+                ROWS
+                 N COST
+                COLUMNS
+                 M0 'MARKER' 'INTORG'
+                 I COST 0.125
+                 M1 'MARKER' 'INTEND'
+                 X COST 0.5
+                RHS
+                 R COST -0.375
+                BOUNDS
+                 LO B I 0
+                 UP B I 1
+                 LO B X 0.25
+                 UP B X 1.25
+                ENDATA
+                """.trimIndent(),
                 SemanticOverrides(feasibilityTolerance = SourceTolerance()),
             ).toProblem()
             val sourceObjective = assertNotNull(compiled.objective).toLinearObjective()
