@@ -11,6 +11,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.FloatLpStatus
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.authoritativeModel
+import com.eignex.klause.lp.engine.recentered
 import com.eignex.klause.lp.engine.solveLp
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpRelaxation

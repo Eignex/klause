@@ -30,112 +30,6 @@ final enum class com.eignex.klause.portfolio/Kind : kotlin/Enum<com.eignex.klaus
     final fun values(): kotlin/Array<com.eignex.klause.portfolio/Kind> // com.eignex.klause.portfolio/Kind.values|values#static(){}[0]
 }
 
-final enum class com.eignex.klause.presolve/PresolveEmphasis : kotlin/Enum<com.eignex.klause.presolve/PresolveEmphasis> { // com.eignex.klause.presolve/PresolveEmphasis|null[0]
-    enum entry AGGRESSIVE // com.eignex.klause.presolve/PresolveEmphasis.AGGRESSIVE|null[0]
-    enum entry CONSERVATIVE // com.eignex.klause.presolve/PresolveEmphasis.CONSERVATIVE|null[0]
-    enum entry DEFAULT // com.eignex.klause.presolve/PresolveEmphasis.DEFAULT|null[0]
-    enum entry OFF // com.eignex.klause.presolve/PresolveEmphasis.OFF|null[0]
-
-    final val entries // com.eignex.klause.presolve/PresolveEmphasis.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.presolve/PresolveEmphasis> // com.eignex.klause.presolve/PresolveEmphasis.entries.<get-entries>|<get-entries>#static(){}[0]
-    final val id // com.eignex.klause.presolve/PresolveEmphasis.id|{}id[0]
-        final fun <get-id>(): kotlin/String // com.eignex.klause.presolve/PresolveEmphasis.id.<get-id>|<get-id>(){}[0]
-    final val maxRounds // com.eignex.klause.presolve/PresolveEmphasis.maxRounds|{}maxRounds[0]
-        final fun <get-maxRounds>(): kotlin/Int // com.eignex.klause.presolve/PresolveEmphasis.maxRounds.<get-maxRounds>|<get-maxRounds>(){}[0]
-    final val probeBudgetPerVar // com.eignex.klause.presolve/PresolveEmphasis.probeBudgetPerVar|{}probeBudgetPerVar[0]
-        final fun <get-probeBudgetPerVar>(): kotlin/Int // com.eignex.klause.presolve/PresolveEmphasis.probeBudgetPerVar.<get-probeBudgetPerVar>|<get-probeBudgetPerVar>(){}[0]
-    final val probeTotalBudget // com.eignex.klause.presolve/PresolveEmphasis.probeTotalBudget|{}probeTotalBudget[0]
-        final fun <get-probeTotalBudget>(): kotlin/Int // com.eignex.klause.presolve/PresolveEmphasis.probeTotalBudget.<get-probeTotalBudget>|<get-probeTotalBudget>(){}[0]
-    final val timings // com.eignex.klause.presolve/PresolveEmphasis.timings|{}timings[0]
-        final fun <get-timings>(): kotlin.collections/Set<com.eignex.klause.presolve/PresolveTiming> // com.eignex.klause.presolve/PresolveEmphasis.timings.<get-timings>|<get-timings>(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.presolve/PresolveEmphasis // com.eignex.klause.presolve/PresolveEmphasis.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.presolve/PresolveEmphasis> // com.eignex.klause.presolve/PresolveEmphasis.values|values#static(){}[0]
-
-    final object Companion { // com.eignex.klause.presolve/PresolveEmphasis.Companion|null[0]
-        final fun fromId(kotlin/String?): com.eignex.klause.presolve/PresolveEmphasis? // com.eignex.klause.presolve/PresolveEmphasis.Companion.fromId|fromId(kotlin.String?){}[0]
-        final fun ids(): kotlin/String // com.eignex.klause.presolve/PresolveEmphasis.Companion.ids|ids(){}[0]
-    }
-}
-
-final enum class com.eignex.klause.presolve/PresolvePass : kotlin/Enum<com.eignex.klause.presolve/PresolvePass> { // com.eignex.klause.presolve/PresolvePass|null[0]
-    enum entry AGGREGATE_SUB_SUMS // com.eignex.klause.presolve/PresolvePass.AGGREGATE_SUB_SUMS|null[0]
-    enum entry BREAK_OBJECTIVE_SYMMETRIES // com.eignex.klause.presolve/PresolvePass.BREAK_OBJECTIVE_SYMMETRIES|null[0]
-    enum entry BREAK_SYMMETRIES // com.eignex.klause.presolve/PresolvePass.BREAK_SYMMETRIES|null[0]
-    enum entry DERIVE_XOR_UNITS // com.eignex.klause.presolve/PresolvePass.DERIVE_XOR_UNITS|null[0]
-    enum entry DROP_DEPENDENT_EQUALITIES // com.eignex.klause.presolve/PresolvePass.DROP_DEPENDENT_EQUALITIES|null[0]
-    enum entry DUAL_FIX // com.eignex.klause.presolve/PresolvePass.DUAL_FIX|null[0]
-    enum entry ELIMINATE_AFFINE_SINGLETONS // com.eignex.klause.presolve/PresolvePass.ELIMINATE_AFFINE_SINGLETONS|null[0]
-    enum entry ELIMINATE_BLOCKED_CLAUSES // com.eignex.klause.presolve/PresolvePass.ELIMINATE_BLOCKED_CLAUSES|null[0]
-    enum entry ELIMINATE_BOOL_VARS // com.eignex.klause.presolve/PresolvePass.ELIMINATE_BOOL_VARS|null[0]
-    enum entry FOLD_COMPARISON_CLAUSES // com.eignex.klause.presolve/PresolvePass.FOLD_COMPARISON_CLAUSES|null[0]
-    enum entry IMPLICATION_GRAPH // com.eignex.klause.presolve/PresolvePass.IMPLICATION_GRAPH|null[0]
-    enum entry LP_HARVEST // com.eignex.klause.presolve/PresolvePass.LP_HARVEST|null[0]
-    enum entry MERGE_AMO_CLIQUES // com.eignex.klause.presolve/PresolvePass.MERGE_AMO_CLIQUES|null[0]
-    enum entry MERGE_DUPLICATE_COLUMNS // com.eignex.klause.presolve/PresolvePass.MERGE_DUPLICATE_COLUMNS|null[0]
-    enum entry PROBE // com.eignex.klause.presolve/PresolvePass.PROBE|null[0]
-    enum entry PROBE_FAILED_LITERALS // com.eignex.klause.presolve/PresolvePass.PROBE_FAILED_LITERALS|null[0]
-    enum entry PROBE_INT_BOUNDS // com.eignex.klause.presolve/PresolvePass.PROBE_INT_BOUNDS|null[0]
-    enum entry PROBE_INT_HOLES // com.eignex.klause.presolve/PresolvePass.PROBE_INT_HOLES|null[0]
-    enum entry PROBE_OPEN_RANGES // com.eignex.klause.presolve/PresolvePass.PROBE_OPEN_RANGES|null[0]
-    enum entry PROJECT_SINGLETON_INEQUALITIES // com.eignex.klause.presolve/PresolvePass.PROJECT_SINGLETON_INEQUALITIES|null[0]
-    enum entry RECOVER_INTEGER_STRUCTURE // com.eignex.klause.presolve/PresolvePass.RECOVER_INTEGER_STRUCTURE|null[0]
-    enum entry REDUCE_DIOPHANTINE // com.eignex.klause.presolve/PresolvePass.REDUCE_DIOPHANTINE|null[0]
-    enum entry REDUCE_STRUCTURAL // com.eignex.klause.presolve/PresolvePass.REDUCE_STRUCTURAL|null[0]
-    enum entry REMOVE_REDUNDANT // com.eignex.klause.presolve/PresolvePass.REMOVE_REDUNDANT|null[0]
-    enum entry SPARSIFY_LINEAR_ROWS // com.eignex.klause.presolve/PresolvePass.SPARSIFY_LINEAR_ROWS|null[0]
-    enum entry STRENGTHEN_COEFFICIENTS // com.eignex.klause.presolve/PresolvePass.STRENGTHEN_COEFFICIENTS|null[0]
-    enum entry SUBSTITUTE_BINARY_COLUMNS // com.eignex.klause.presolve/PresolvePass.SUBSTITUTE_BINARY_COLUMNS|null[0]
-    enum entry SUBSUME_CLAUSES // com.eignex.klause.presolve/PresolvePass.SUBSUME_CLAUSES|null[0]
-
-    final val entries // com.eignex.klause.presolve/PresolvePass.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.presolve/PresolvePass> // com.eignex.klause.presolve/PresolvePass.entries.<get-entries>|<get-entries>#static(){}[0]
-    final val guarantees // com.eignex.klause.presolve/PresolvePass.guarantees|{}guarantees[0]
-        final fun <get-guarantees>(): com.eignex.klause.presolve/TransformationGuarantees // com.eignex.klause.presolve/PresolvePass.guarantees.<get-guarantees>|<get-guarantees>(){}[0]
-    final val id // com.eignex.klause.presolve/PresolvePass.id|{}id[0]
-        final fun <get-id>(): kotlin/String // com.eignex.klause.presolve/PresolvePass.id.<get-id>|<get-id>(){}[0]
-    final val preservesSolutionSet // com.eignex.klause.presolve/PresolvePass.preservesSolutionSet|{}preservesSolutionSet[0]
-        final fun <get-preservesSolutionSet>(): kotlin/Boolean // com.eignex.klause.presolve/PresolvePass.preservesSolutionSet.<get-preservesSolutionSet>|<get-preservesSolutionSet>(){}[0]
-    final val skipAfterEmpty // com.eignex.klause.presolve/PresolvePass.skipAfterEmpty|{}skipAfterEmpty[0]
-        final fun <get-skipAfterEmpty>(): kotlin/Boolean // com.eignex.klause.presolve/PresolvePass.skipAfterEmpty.<get-skipAfterEmpty>|<get-skipAfterEmpty>(){}[0]
-    final val stage // com.eignex.klause.presolve/PresolvePass.stage|{}stage[0]
-        final fun <get-stage>(): com.eignex.klause.presolve/PresolvePass.Stage // com.eignex.klause.presolve/PresolvePass.stage.<get-stage>|<get-stage>(){}[0]
-    final val timing // com.eignex.klause.presolve/PresolvePass.timing|{}timing[0]
-        final fun <get-timing>(): com.eignex.klause.presolve/PresolveTiming // com.eignex.klause.presolve/PresolvePass.timing.<get-timing>|<get-timing>(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.presolve/PresolvePass // com.eignex.klause.presolve/PresolvePass.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.presolve/PresolvePass> // com.eignex.klause.presolve/PresolvePass.values|values#static(){}[0]
-
-    final enum class Stage : kotlin/Enum<com.eignex.klause.presolve/PresolvePass.Stage> { // com.eignex.klause.presolve/PresolvePass.Stage|null[0]
-        enum entry CONSTRUCTION // com.eignex.klause.presolve/PresolvePass.Stage.CONSTRUCTION|null[0]
-        enum entry EXTERNAL // com.eignex.klause.presolve/PresolvePass.Stage.EXTERNAL|null[0]
-        enum entry PROBLEM // com.eignex.klause.presolve/PresolvePass.Stage.PROBLEM|null[0]
-
-        final val entries // com.eignex.klause.presolve/PresolvePass.Stage.entries|#static{}entries[0]
-            final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.presolve/PresolvePass.Stage> // com.eignex.klause.presolve/PresolvePass.Stage.entries.<get-entries>|<get-entries>#static(){}[0]
-
-        final fun valueOf(kotlin/String): com.eignex.klause.presolve/PresolvePass.Stage // com.eignex.klause.presolve/PresolvePass.Stage.valueOf|valueOf#static(kotlin.String){}[0]
-        final fun values(): kotlin/Array<com.eignex.klause.presolve/PresolvePass.Stage> // com.eignex.klause.presolve/PresolvePass.Stage.values|values#static(){}[0]
-    }
-
-    final object Companion { // com.eignex.klause.presolve/PresolvePass.Companion|null[0]
-        final fun fromId(kotlin/String): com.eignex.klause.presolve/PresolvePass? // com.eignex.klause.presolve/PresolvePass.Companion.fromId|fromId(kotlin.String){}[0]
-        final fun ids(): kotlin/String // com.eignex.klause.presolve/PresolvePass.Companion.ids|ids(){}[0]
-    }
-}
-
-final enum class com.eignex.klause.presolve/PresolveTiming : kotlin/Enum<com.eignex.klause.presolve/PresolveTiming> { // com.eignex.klause.presolve/PresolveTiming|null[0]
-    enum entry EXHAUSTIVE // com.eignex.klause.presolve/PresolveTiming.EXHAUSTIVE|null[0]
-    enum entry FAST // com.eignex.klause.presolve/PresolveTiming.FAST|null[0]
-    enum entry MEDIUM // com.eignex.klause.presolve/PresolveTiming.MEDIUM|null[0]
-
-    final val entries // com.eignex.klause.presolve/PresolveTiming.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.presolve/PresolveTiming> // com.eignex.klause.presolve/PresolveTiming.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.presolve/PresolveTiming // com.eignex.klause.presolve/PresolveTiming.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.presolve/PresolveTiming> // com.eignex.klause.presolve/PresolveTiming.values|values#static(){}[0]
-}
-
 final enum class com.eignex.klause.solver.execution/FiniteSolveVerdict : kotlin/Enum<com.eignex.klause.solver.execution/FiniteSolveVerdict> { // com.eignex.klause.solver.execution/FiniteSolveVerdict|null[0]
     enum entry BEST_FOUND // com.eignex.klause.solver.execution/FiniteSolveVerdict.BEST_FOUND|null[0]
     enum entry OPTIMAL // com.eignex.klause.solver.execution/FiniteSolveVerdict.OPTIMAL|null[0]
@@ -1033,138 +927,6 @@ final class com.eignex.klause.portfolio/PortfolioWorker : kotlin/AutoCloseable {
     }
 }
 
-final class com.eignex.klause.presolve/BakeConfig { // com.eignex.klause.presolve/BakeConfig|null[0]
-    constructor <init>(kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Long = ...) // com.eignex.klause.presolve/BakeConfig.<init>|<init>(kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Long){}[0]
-
-    final val anyEnabled // com.eignex.klause.presolve/BakeConfig.anyEnabled|{}anyEnabled[0]
-        final fun <get-anyEnabled>(): kotlin/Boolean // com.eignex.klause.presolve/BakeConfig.anyEnabled.<get-anyEnabled>|<get-anyEnabled>(){}[0]
-    final val probeBudgetPerVar // com.eignex.klause.presolve/BakeConfig.probeBudgetPerVar|{}probeBudgetPerVar[0]
-        final fun <get-probeBudgetPerVar>(): kotlin/Int // com.eignex.klause.presolve/BakeConfig.probeBudgetPerVar.<get-probeBudgetPerVar>|<get-probeBudgetPerVar>(){}[0]
-    final val probeFailedLiterals // com.eignex.klause.presolve/BakeConfig.probeFailedLiterals|{}probeFailedLiterals[0]
-        final fun <get-probeFailedLiterals>(): kotlin/Boolean // com.eignex.klause.presolve/BakeConfig.probeFailedLiterals.<get-probeFailedLiterals>|<get-probeFailedLiterals>(){}[0]
-    final val probeIntBounds // com.eignex.klause.presolve/BakeConfig.probeIntBounds|{}probeIntBounds[0]
-        final fun <get-probeIntBounds>(): kotlin/Boolean // com.eignex.klause.presolve/BakeConfig.probeIntBounds.<get-probeIntBounds>|<get-probeIntBounds>(){}[0]
-    final val probeIntHoles // com.eignex.klause.presolve/BakeConfig.probeIntHoles|{}probeIntHoles[0]
-        final fun <get-probeIntHoles>(): kotlin/Boolean // com.eignex.klause.presolve/BakeConfig.probeIntHoles.<get-probeIntHoles>|<get-probeIntHoles>(){}[0]
-    final val probeSeed // com.eignex.klause.presolve/BakeConfig.probeSeed|{}probeSeed[0]
-        final fun <get-probeSeed>(): kotlin/Long // com.eignex.klause.presolve/BakeConfig.probeSeed.<get-probeSeed>|<get-probeSeed>(){}[0]
-    final val probeTotalBudget // com.eignex.klause.presolve/BakeConfig.probeTotalBudget|{}probeTotalBudget[0]
-        final fun <get-probeTotalBudget>(): kotlin/Int // com.eignex.klause.presolve/BakeConfig.probeTotalBudget.<get-probeTotalBudget>|<get-probeTotalBudget>(){}[0]
-
-    final object Companion { // com.eignex.klause.presolve/BakeConfig.Companion|null[0]
-        final val NONE // com.eignex.klause.presolve/BakeConfig.Companion.NONE|{}NONE[0]
-            final fun <get-NONE>(): com.eignex.klause.presolve/BakeConfig // com.eignex.klause.presolve/BakeConfig.Companion.NONE.<get-NONE>|<get-NONE>(){}[0]
-
-        final fun from(com.eignex.klause.presolve/PresolveConfig, com.eignex.klause.presolve/PresolveContext = ...): com.eignex.klause.presolve/BakeConfig // com.eignex.klause.presolve/BakeConfig.Companion.from|from(com.eignex.klause.presolve.PresolveConfig;com.eignex.klause.presolve.PresolveContext){}[0]
-    }
-}
-
-final class com.eignex.klause.presolve/PresolveBudget : com.eignex.klause.util/WorkMeter { // com.eignex.klause.presolve/PresolveBudget|null[0]
-    constructor <init>(kotlin/Long) // com.eignex.klause.presolve/PresolveBudget.<init>|<init>(kotlin.Long){}[0]
-
-    final val allowance // com.eignex.klause.presolve/PresolveBudget.allowance|{}allowance[0]
-        final fun <get-allowance>(): kotlin/Long // com.eignex.klause.presolve/PresolveBudget.allowance.<get-allowance>|<get-allowance>(){}[0]
-    final val invocations // com.eignex.klause.presolve/PresolveBudget.invocations|{}invocations[0]
-        final fun <get-invocations>(): kotlin.collections/List<com.eignex.klause.stats/PresolveInvocationStats> // com.eignex.klause.presolve/PresolveBudget.invocations.<get-invocations>|<get-invocations>(){}[0]
-    final val passCalls // com.eignex.klause.presolve/PresolveBudget.passCalls|{}passCalls[0]
-        final fun <get-passCalls>(): kotlin.collections/Map<kotlin/String, kotlin/Int> // com.eignex.klause.presolve/PresolveBudget.passCalls.<get-passCalls>|<get-passCalls>(){}[0]
-    final val preparationStages // com.eignex.klause.presolve/PresolveBudget.preparationStages|{}preparationStages[0]
-        final fun <get-preparationStages>(): kotlin.collections/List<com.eignex.klause.stats/PresolvePreparationStats> // com.eignex.klause.presolve/PresolveBudget.preparationStages.<get-preparationStages>|<get-preparationStages>(){}[0]
-
-    final var entrySizeVisits // com.eignex.klause.presolve/PresolveBudget.entrySizeVisits|{}entrySizeVisits[0]
-        final fun <get-entrySizeVisits>(): kotlin/Long // com.eignex.klause.presolve/PresolveBudget.entrySizeVisits.<get-entrySizeVisits>|<get-entrySizeVisits>(){}[0]
-    final var probeCalls // com.eignex.klause.presolve/PresolveBudget.probeCalls|{}probeCalls[0]
-        final fun <get-probeCalls>(): kotlin/Long // com.eignex.klause.presolve/PresolveBudget.probeCalls.<get-probeCalls>|<get-probeCalls>(){}[0]
-    final var rootConstructionEntries // com.eignex.klause.presolve/PresolveBudget.rootConstructionEntries|{}rootConstructionEntries[0]
-        final fun <get-rootConstructionEntries>(): kotlin/Long // com.eignex.klause.presolve/PresolveBudget.rootConstructionEntries.<get-rootConstructionEntries>|<get-rootConstructionEntries>(){}[0]
-    final var rootPropagationWork // com.eignex.klause.presolve/PresolveBudget.rootPropagationWork|{}rootPropagationWork[0]
-        final fun <get-rootPropagationWork>(): kotlin/Long // com.eignex.klause.presolve/PresolveBudget.rootPropagationWork.<get-rootPropagationWork>|<get-rootPropagationWork>(){}[0]
-    final var rounds // com.eignex.klause.presolve/PresolveBudget.rounds|{}rounds[0]
-        final fun <get-rounds>(): kotlin/Int // com.eignex.klause.presolve/PresolveBudget.rounds.<get-rounds>|<get-rounds>(){}[0]
-
-    final fun charge(kotlin/Long) // com.eignex.klause.presolve/PresolveBudget.charge|charge(kotlin.Long){}[0]
-    final fun orSpent(com.eignex.klause.util/ExecutionControl): com.eignex.klause.util/ExecutionControl // com.eignex.klause.presolve/PresolveBudget.orSpent|orSpent(com.eignex.klause.util.ExecutionControl){}[0]
-    final fun remaining(): kotlin/Long // com.eignex.klause.presolve/PresolveBudget.remaining|remaining(){}[0]
-    final fun slice(kotlin/Long): com.eignex.klause.util/ExecutionControl // com.eignex.klause.presolve/PresolveBudget.slice|slice(kotlin.Long){}[0]
-    final fun spent(): kotlin/Long // com.eignex.klause.presolve/PresolveBudget.spent|spent(){}[0]
-}
-
-final class com.eignex.klause.presolve/PresolveConfig { // com.eignex.klause.presolve/PresolveConfig|null[0]
-    constructor <init>(com.eignex.klause.presolve/PresolveEmphasis = ..., kotlin.collections/Map<com.eignex.klause.presolve/PresolvePass, kotlin/Boolean> = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Double = ..., kotlin/Int = ...) // com.eignex.klause.presolve/PresolveConfig.<init>|<init>(com.eignex.klause.presolve.PresolveEmphasis;kotlin.collections.Map<com.eignex.klause.presolve.PresolvePass,kotlin.Boolean>;kotlin.Int?;kotlin.Int?;kotlin.Double;kotlin.Int){}[0]
-
-    final val abortFraction // com.eignex.klause.presolve/PresolveConfig.abortFraction|{}abortFraction[0]
-        final fun <get-abortFraction>(): kotlin/Double // com.eignex.klause.presolve/PresolveConfig.abortFraction.<get-abortFraction>|<get-abortFraction>(){}[0]
-    final val emphasis // com.eignex.klause.presolve/PresolveConfig.emphasis|{}emphasis[0]
-        final fun <get-emphasis>(): com.eignex.klause.presolve/PresolveEmphasis // com.eignex.klause.presolve/PresolveConfig.emphasis.<get-emphasis>|<get-emphasis>(){}[0]
-    final val maxRounds // com.eignex.klause.presolve/PresolveConfig.maxRounds|{}maxRounds[0]
-        final fun <get-maxRounds>(): kotlin/Int // com.eignex.klause.presolve/PresolveConfig.maxRounds.<get-maxRounds>|<get-maxRounds>(){}[0]
-    final val overrides // com.eignex.klause.presolve/PresolveConfig.overrides|{}overrides[0]
-        final fun <get-overrides>(): kotlin.collections/Map<com.eignex.klause.presolve/PresolvePass, kotlin/Boolean> // com.eignex.klause.presolve/PresolveConfig.overrides.<get-overrides>|<get-overrides>(){}[0]
-
-    final fun forLocalSearch(): com.eignex.klause.presolve/PresolveConfig // com.eignex.klause.presolve/PresolveConfig.forLocalSearch|forLocalSearch(){}[0]
-    final fun probeBudgetPerVar(): kotlin/Int // com.eignex.klause.presolve/PresolveConfig.probeBudgetPerVar|probeBudgetPerVar(){}[0]
-    final fun probeTotalBudget(): kotlin/Int // com.eignex.klause.presolve/PresolveConfig.probeTotalBudget|probeTotalBudget(){}[0]
-    final fun problemPasses(com.eignex.klause.presolve/PresolveContext): kotlin.collections/List<com.eignex.klause.presolve/PresolvePass> // com.eignex.klause.presolve/PresolveConfig.problemPasses|problemPasses(com.eignex.klause.presolve.PresolveContext){}[0]
-    final fun resolved(com.eignex.klause.presolve/PresolvePass, com.eignex.klause.presolve/PresolveContext): kotlin/Boolean // com.eignex.klause.presolve/PresolveConfig.resolved|resolved(com.eignex.klause.presolve.PresolvePass;com.eignex.klause.presolve.PresolveContext){}[0]
-    final fun withEffort(kotlin/Double = ..., kotlin/Int = ..., kotlin/Int? = ..., kotlin/Int? = ...): com.eignex.klause.presolve/PresolveConfig // com.eignex.klause.presolve/PresolveConfig.withEffort|withEffort(kotlin.Double;kotlin.Int;kotlin.Int?;kotlin.Int?){}[0]
-
-    final object Companion { // com.eignex.klause.presolve/PresolveConfig.Companion|null[0]
-        final val AUTO // com.eignex.klause.presolve/PresolveConfig.Companion.AUTO|{}AUTO[0]
-            final fun <get-AUTO>(): com.eignex.klause.presolve/PresolveConfig // com.eignex.klause.presolve/PresolveConfig.Companion.AUTO.<get-AUTO>|<get-AUTO>(){}[0]
-        final val DEFAULT // com.eignex.klause.presolve/PresolveConfig.Companion.DEFAULT|{}DEFAULT[0]
-            final fun <get-DEFAULT>(): com.eignex.klause.presolve/PresolveConfig // com.eignex.klause.presolve/PresolveConfig.Companion.DEFAULT.<get-DEFAULT>|<get-DEFAULT>(){}[0]
-        final val NONE // com.eignex.klause.presolve/PresolveConfig.Companion.NONE|{}NONE[0]
-            final fun <get-NONE>(): com.eignex.klause.presolve/PresolveConfig // com.eignex.klause.presolve/PresolveConfig.Companion.NONE.<get-NONE>|<get-NONE>(){}[0]
-
-        final fun parse(kotlin/String?): com.eignex.klause.presolve/PresolveConfig // com.eignex.klause.presolve/PresolveConfig.Companion.parse|parse(kotlin.String?){}[0]
-    }
-}
-
-final class com.eignex.klause.presolve/PresolveContext { // com.eignex.klause.presolve/PresolveContext|null[0]
-    constructor <init>(kotlin/Boolean = ..., kotlin.collections/Map<kotlin/Int, kotlin/Long> = ..., kotlin.collections/Map<kotlin/Int, kotlin/Long> = ..., kotlin/Boolean = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/BakeConfig = ..., kotlin/Boolean = ..., com.eignex.klause.presolve/PresolveBudget? = ..., kotlin/Boolean = ..., com.eignex.klause.solver.objective/LinearObjective? = ..., kotlin/Boolean = ...) // com.eignex.klause.presolve/PresolveContext.<init>|<init>(kotlin.Boolean;kotlin.collections.Map<kotlin.Int,kotlin.Long>;kotlin.collections.Map<kotlin.Int,kotlin.Long>;kotlin.Boolean;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.BakeConfig;kotlin.Boolean;com.eignex.klause.presolve.PresolveBudget?;kotlin.Boolean;com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean){}[0]
-
-    final val affineUnderdetermined // com.eignex.klause.presolve/PresolveContext.affineUnderdetermined|{}affineUnderdetermined[0]
-        final fun <get-affineUnderdetermined>(): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.affineUnderdetermined.<get-affineUnderdetermined>|<get-affineUnderdetermined>(){}[0]
-    final val bakeConfig // com.eignex.klause.presolve/PresolveContext.bakeConfig|{}bakeConfig[0]
-        final fun <get-bakeConfig>(): com.eignex.klause.presolve/BakeConfig // com.eignex.klause.presolve/PresolveContext.bakeConfig.<get-bakeConfig>|<get-bakeConfig>(){}[0]
-    final val cancellation // com.eignex.klause.presolve/PresolveContext.cancellation|{}cancellation[0]
-        final fun <get-cancellation>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.presolve/PresolveContext.cancellation.<get-cancellation>|<get-cancellation>(){}[0]
-    final val keepBinaryComparisons // com.eignex.klause.presolve/PresolveContext.keepBinaryComparisons|{}keepBinaryComparisons[0]
-        final fun <get-keepBinaryComparisons>(): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.keepBinaryComparisons.<get-keepBinaryComparisons>|<get-keepBinaryComparisons>(){}[0]
-    final val linearObjective // com.eignex.klause.presolve/PresolveContext.linearObjective|{}linearObjective[0]
-        final fun <get-linearObjective>(): com.eignex.klause.solver.objective/LinearObjective? // com.eignex.klause.presolve/PresolveContext.linearObjective.<get-linearObjective>|<get-linearObjective>(){}[0]
-    final val modelBreaksSymmetry // com.eignex.klause.presolve/PresolveContext.modelBreaksSymmetry|{}modelBreaksSymmetry[0]
-        final fun <get-modelBreaksSymmetry>(): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.modelBreaksSymmetry.<get-modelBreaksSymmetry>|<get-modelBreaksSymmetry>(){}[0]
-    final val objectiveBoolCoeffs // com.eignex.klause.presolve/PresolveContext.objectiveBoolCoeffs|{}objectiveBoolCoeffs[0]
-        final fun <get-objectiveBoolCoeffs>(): kotlin.collections/Map<kotlin/Int, kotlin/Long> // com.eignex.klause.presolve/PresolveContext.objectiveBoolCoeffs.<get-objectiveBoolCoeffs>|<get-objectiveBoolCoeffs>(){}[0]
-    final val objectiveBoolVars // com.eignex.klause.presolve/PresolveContext.objectiveBoolVars|{}objectiveBoolVars[0]
-        final fun <get-objectiveBoolVars>(): kotlin.collections/Set<kotlin/Int> // com.eignex.klause.presolve/PresolveContext.objectiveBoolVars.<get-objectiveBoolVars>|<get-objectiveBoolVars>(){}[0]
-    final val objectiveIntCoeffs // com.eignex.klause.presolve/PresolveContext.objectiveIntCoeffs|{}objectiveIntCoeffs[0]
-        final fun <get-objectiveIntCoeffs>(): kotlin.collections/Map<kotlin/Int, kotlin/Long> // com.eignex.klause.presolve/PresolveContext.objectiveIntCoeffs.<get-objectiveIntCoeffs>|<get-objectiveIntCoeffs>(){}[0]
-    final val objectiveIntVars // com.eignex.klause.presolve/PresolveContext.objectiveIntVars|{}objectiveIntVars[0]
-        final fun <get-objectiveIntVars>(): kotlin.collections/Set<kotlin/Int> // com.eignex.klause.presolve/PresolveContext.objectiveIntVars.<get-objectiveIntVars>|<get-objectiveIntVars>(){}[0]
-    final val presolveBudget // com.eignex.klause.presolve/PresolveContext.presolveBudget|{}presolveBudget[0]
-        final fun <get-presolveBudget>(): com.eignex.klause.presolve/PresolveBudget? // com.eignex.klause.presolve/PresolveContext.presolveBudget.<get-presolveBudget>|<get-presolveBudget>(){}[0]
-    final val solutionCoverage // com.eignex.klause.presolve/PresolveContext.solutionCoverage|{}solutionCoverage[0]
-        final fun <get-solutionCoverage>(): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.solutionCoverage.<get-solutionCoverage>|<get-solutionCoverage>(){}[0]
-    final val solutionSetSensitive // com.eignex.klause.presolve/PresolveContext.solutionSetSensitive|{}solutionSetSensitive[0]
-        final fun <get-solutionSetSensitive>(): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.solutionSetSensitive.<get-solutionSetSensitive>|<get-solutionSetSensitive>(){}[0]
-
-    final fun copy(kotlin/Boolean = ..., kotlin.collections/Map<kotlin/Int, kotlin/Long> = ..., kotlin.collections/Map<kotlin/Int, kotlin/Long> = ..., kotlin/Boolean = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/BakeConfig = ..., kotlin/Boolean = ..., com.eignex.klause.presolve/PresolveBudget? = ..., kotlin/Boolean = ..., com.eignex.klause.solver.objective/LinearObjective? = ..., kotlin/Boolean = ...): com.eignex.klause.presolve/PresolveContext // com.eignex.klause.presolve/PresolveContext.copy|copy(kotlin.Boolean;kotlin.collections.Map<kotlin.Int,kotlin.Long>;kotlin.collections.Map<kotlin.Int,kotlin.Long>;kotlin.Boolean;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.BakeConfig;kotlin.Boolean;com.eignex.klause.presolve.PresolveBudget?;kotlin.Boolean;com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean){}[0]
-    final fun withAffineUnderdetermined(kotlin/Boolean): com.eignex.klause.presolve/PresolveContext // com.eignex.klause.presolve/PresolveContext.withAffineUnderdetermined|withAffineUnderdetermined(kotlin.Boolean){}[0]
-    final fun withBakeConfig(com.eignex.klause.presolve/BakeConfig): com.eignex.klause.presolve/PresolveContext // com.eignex.klause.presolve/PresolveContext.withBakeConfig|withBakeConfig(com.eignex.klause.presolve.BakeConfig){}[0]
-    final fun withCancellation(com.eignex.klause.util/ExecutionControl): com.eignex.klause.presolve/PresolveContext // com.eignex.klause.presolve/PresolveContext.withCancellation|withCancellation(com.eignex.klause.util.ExecutionControl){}[0]
-    final fun withKeepBinaryComparisons(kotlin/Boolean): com.eignex.klause.presolve/PresolveContext // com.eignex.klause.presolve/PresolveContext.withKeepBinaryComparisons|withKeepBinaryComparisons(kotlin.Boolean){}[0]
-    final fun withPresolveBudget(com.eignex.klause.presolve/PresolveBudget?): com.eignex.klause.presolve/PresolveContext // com.eignex.klause.presolve/PresolveContext.withPresolveBudget|withPresolveBudget(com.eignex.klause.presolve.PresolveBudget?){}[0]
-
-    final object Companion { // com.eignex.klause.presolve/PresolveContext.Companion|null[0]
-        final val EMPTY // com.eignex.klause.presolve/PresolveContext.Companion.EMPTY|{}EMPTY[0]
-            final fun <get-EMPTY>(): com.eignex.klause.presolve/PresolveContext // com.eignex.klause.presolve/PresolveContext.Companion.EMPTY.<get-EMPTY>|<get-EMPTY>(){}[0]
-
-        final fun of(com.eignex.klause.solver.objective/LinearObjective?, kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...): com.eignex.klause.presolve/PresolveContext // com.eignex.klause.presolve/PresolveContext.Companion.of|of(com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
-    }
-}
-
 final class com.eignex.klause.presolve/PresolveOutcome { // com.eignex.klause.presolve/PresolveOutcome|null[0]
     constructor <init>(com.eignex.klause.ir/Problem, kotlin/Function1<com.eignex.klause.solution/Sample, com.eignex.klause.solution/Sample>, com.eignex.klause.stats/PresolveStats, kotlin/Boolean, com.eignex.klause.solver.objective/LinearObjective? = ...) // com.eignex.klause.presolve/PresolveOutcome.<init>|<init>(com.eignex.klause.ir.Problem;kotlin.Function1<com.eignex.klause.solution.Sample,com.eignex.klause.solution.Sample>;com.eignex.klause.stats.PresolveStats;kotlin.Boolean;com.eignex.klause.solver.objective.LinearObjective?){}[0]
 
@@ -1178,53 +940,6 @@ final class com.eignex.klause.presolve/PresolveOutcome { // com.eignex.klause.pr
         final fun <get-reconstruct>(): kotlin/Function1<com.eignex.klause.solution/Sample, com.eignex.klause.solution/Sample> // com.eignex.klause.presolve/PresolveOutcome.reconstruct.<get-reconstruct>|<get-reconstruct>(){}[0]
     final val stats // com.eignex.klause.presolve/PresolveOutcome.stats|{}stats[0]
         final fun <get-stats>(): com.eignex.klause.stats/PresolveStats // com.eignex.klause.presolve/PresolveOutcome.stats.<get-stats>|<get-stats>(){}[0]
-}
-
-final class com.eignex.klause.presolve/Presolved { // com.eignex.klause.presolve/Presolved|null[0]
-    constructor <init>(com.eignex.klause.propagation/BakedProblem, kotlin/Function1<com.eignex.klause.solution/Sample, com.eignex.klause.solution/Sample>, kotlin.collections/List<com.eignex.klause.presolve/PresolvePass> = ..., kotlin/Boolean = ...) // com.eignex.klause.presolve/Presolved.<init>|<init>(com.eignex.klause.propagation.BakedProblem;kotlin.Function1<com.eignex.klause.solution.Sample,com.eignex.klause.solution.Sample>;kotlin.collections.List<com.eignex.klause.presolve.PresolvePass>;kotlin.Boolean){}[0]
-
-    final val infeasible // com.eignex.klause.presolve/Presolved.infeasible|{}infeasible[0]
-        final fun <get-infeasible>(): kotlin/Boolean // com.eignex.klause.presolve/Presolved.infeasible.<get-infeasible>|<get-infeasible>(){}[0]
-    final val passesFired // com.eignex.klause.presolve/Presolved.passesFired|{}passesFired[0]
-        final fun <get-passesFired>(): kotlin.collections/List<com.eignex.klause.presolve/PresolvePass> // com.eignex.klause.presolve/Presolved.passesFired.<get-passesFired>|<get-passesFired>(){}[0]
-    final val problem // com.eignex.klause.presolve/Presolved.problem|{}problem[0]
-        final fun <get-problem>(): com.eignex.klause.propagation/BakedProblem // com.eignex.klause.presolve/Presolved.problem.<get-problem>|<get-problem>(){}[0]
-    final val reconstruct // com.eignex.klause.presolve/Presolved.reconstruct|{}reconstruct[0]
-        final fun <get-reconstruct>(): kotlin/Function1<com.eignex.klause.solution/Sample, com.eignex.klause.solution/Sample> // com.eignex.klause.presolve/Presolved.reconstruct.<get-reconstruct>|<get-reconstruct>(){}[0]
-
-    final var objective // com.eignex.klause.presolve/Presolved.objective|{}objective[0]
-        final fun <get-objective>(): com.eignex.klause.solver.objective/LinearObjective? // com.eignex.klause.presolve/Presolved.objective.<get-objective>|<get-objective>(){}[0]
-}
-
-final class com.eignex.klause.presolve/TransformationGuarantees { // com.eignex.klause.presolve/TransformationGuarantees|null[0]
-    constructor <init>(kotlin/Boolean, kotlin/Boolean, kotlin/Boolean, kotlin/Boolean, kotlin/Boolean) // com.eignex.klause.presolve/TransformationGuarantees.<init>|<init>(kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
-
-    final val bijection // com.eignex.klause.presolve/TransformationGuarantees.bijection|{}bijection[0]
-        final fun <get-bijection>(): kotlin/Boolean // com.eignex.klause.presolve/TransformationGuarantees.bijection.<get-bijection>|<get-bijection>(){}[0]
-    final val objective // com.eignex.klause.presolve/TransformationGuarantees.objective|{}objective[0]
-        final fun <get-objective>(): kotlin/Boolean // com.eignex.klause.presolve/TransformationGuarantees.objective.<get-objective>|<get-objective>(){}[0]
-    final val projectedSolutions // com.eignex.klause.presolve/TransformationGuarantees.projectedSolutions|{}projectedSolutions[0]
-        final fun <get-projectedSolutions>(): kotlin/Boolean // com.eignex.klause.presolve/TransformationGuarantees.projectedSolutions.<get-projectedSolutions>|<get-projectedSolutions>(){}[0]
-    final val reconstructability // com.eignex.klause.presolve/TransformationGuarantees.reconstructability|{}reconstructability[0]
-        final fun <get-reconstructability>(): kotlin/Boolean // com.eignex.klause.presolve/TransformationGuarantees.reconstructability.<get-reconstructability>|<get-reconstructability>(){}[0]
-    final val satisfiability // com.eignex.klause.presolve/TransformationGuarantees.satisfiability|{}satisfiability[0]
-        final fun <get-satisfiability>(): kotlin/Boolean // com.eignex.klause.presolve/TransformationGuarantees.satisfiability.<get-satisfiability>|<get-satisfiability>(){}[0]
-
-    final fun component1(): kotlin/Boolean // com.eignex.klause.presolve/TransformationGuarantees.component1|component1(){}[0]
-    final fun component2(): kotlin/Boolean // com.eignex.klause.presolve/TransformationGuarantees.component2|component2(){}[0]
-    final fun component3(): kotlin/Boolean // com.eignex.klause.presolve/TransformationGuarantees.component3|component3(){}[0]
-    final fun component4(): kotlin/Boolean // com.eignex.klause.presolve/TransformationGuarantees.component4|component4(){}[0]
-    final fun component5(): kotlin/Boolean // com.eignex.klause.presolve/TransformationGuarantees.component5|component5(){}[0]
-    final fun copy(kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ...): com.eignex.klause.presolve/TransformationGuarantees // com.eignex.klause.presolve/TransformationGuarantees.copy|copy(kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.presolve/TransformationGuarantees.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.presolve/TransformationGuarantees.hashCode|hashCode(){}[0]
-    final fun then(com.eignex.klause.presolve/TransformationGuarantees): com.eignex.klause.presolve/TransformationGuarantees // com.eignex.klause.presolve/TransformationGuarantees.then|then(com.eignex.klause.presolve.TransformationGuarantees){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.presolve/TransformationGuarantees.toString|toString(){}[0]
-
-    final object Companion { // com.eignex.klause.presolve/TransformationGuarantees.Companion|null[0]
-        final val IDENTITY // com.eignex.klause.presolve/TransformationGuarantees.Companion.IDENTITY|{}IDENTITY[0]
-            final fun <get-IDENTITY>(): com.eignex.klause.presolve/TransformationGuarantees // com.eignex.klause.presolve/TransformationGuarantees.Companion.IDENTITY.<get-IDENTITY>|<get-IDENTITY>(){}[0]
-    }
 }
 
 final class com.eignex.klause.solver.execution/FinitePipelinePreparation { // com.eignex.klause.solver.execution/FinitePipelinePreparation|null[0]
@@ -1986,16 +1701,6 @@ final object com.eignex.klause.presolve/PresolvePipeline { // com.eignex.klause.
     final fun run(com.eignex.klause.ir/Problem, com.eignex.klause.solver.objective/LinearObjective?, com.eignex.klause.presolve/PresolveConfig, kotlin/Boolean, com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/PresolveBudget? = ..., kotlin/Long? = ..., com.eignex.klause.lp.relaxation/LpSourcePreparation = ...): com.eignex.klause.presolve/PresolveOutcome // com.eignex.klause.presolve/PresolvePipeline.run|run(com.eignex.klause.ir.Problem;com.eignex.klause.solver.objective.LinearObjective?;com.eignex.klause.presolve.PresolveConfig;kotlin.Boolean;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.PresolveBudget?;kotlin.Long?;com.eignex.klause.lp.relaxation.LpSourcePreparation){}[0]
 }
 
-final object com.eignex.klause.presolve/Presolver { // com.eignex.klause.presolve/Presolver|null[0]
-    final fun run(com.eignex.klause.propagation/BakedProblem, com.eignex.klause.presolve/PresolveConfig, com.eignex.klause.presolve/PresolveContext = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.presolve/Presolved // com.eignex.klause.presolve/Presolver.run|run(com.eignex.klause.propagation.BakedProblem;com.eignex.klause.presolve.PresolveConfig;com.eignex.klause.presolve.PresolveContext;com.eignex.klause.util.ExecutionControl){}[0]
-}
-
-final object com.eignex.klause.presolve/RootBaker { // com.eignex.klause.presolve/RootBaker|null[0]
-    final fun bake(com.eignex.klause.propagation/BakedProblem, com.eignex.klause.presolve/BakeConfig): com.eignex.klause.propagation/PropagationResult // com.eignex.klause.presolve/RootBaker.bake|bake(com.eignex.klause.propagation.BakedProblem;com.eignex.klause.presolve.BakeConfig){}[0]
-    final fun provenInfeasible(com.eignex.klause.propagation/BakedProblem, com.eignex.klause.presolve/BakeConfig): com.eignex.klause.propagation/BakedProblem // com.eignex.klause.presolve/RootBaker.provenInfeasible|provenInfeasible(com.eignex.klause.propagation.BakedProblem;com.eignex.klause.presolve.BakeConfig){}[0]
-    final fun reseed(com.eignex.klause.propagation/BakedProblem, com.eignex.klause.presolve/BakeConfig): com.eignex.klause.propagation/BakedProblem // com.eignex.klause.presolve/RootBaker.reseed|reseed(com.eignex.klause.propagation.BakedProblem;com.eignex.klause.presolve.BakeConfig){}[0]
-}
-
 final object com.eignex.klause.solver.source/SourceSetup { // com.eignex.klause.solver.source/SourceSetup|null[0]
     final fun prepare(com.eignex.klause.solver.source/SourceSetupRequest): com.eignex.klause.solver.source/PreparedSourceInvocation // com.eignex.klause.solver.source/SourceSetup.prepare|prepare(com.eignex.klause.solver.source.SourceSetupRequest){}[0]
     final fun prepare(com.eignex.klause.solver.source/SourceSetupRequest, kotlin/Function1<com.eignex.klause.stats/LpStats, kotlin/Unit>): com.eignex.klause.solver.source/PreparedSourceInvocation // com.eignex.klause.solver.source/SourceSetup.prepare|prepare(com.eignex.klause.solver.source.SourceSetupRequest;kotlin.Function1<com.eignex.klause.stats.LpStats,kotlin.Unit>){}[0]
@@ -2018,7 +1723,6 @@ final fun (com.eignex.klause.ir/Problem).com.eignex.klause.solver.plan/prepareEx
 final fun (com.eignex.klause.ir/Problem).com.eignex.klause.solver.plan/prepareExecutionPlan(com.eignex.klause.solver.objective/LinearObjective? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.solver.plan/PreparedSourcePlan // com.eignex.klause.solver.plan/prepareExecutionPlan|prepareExecutionPlan@com.eignex.klause.ir.Problem(com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean;kotlin.Boolean;com.eignex.klause.util.ExecutionControl){}[0]
 final fun (com.eignex.klause.ir/Problem).com.eignex.klause.solver.plan/variablePartition(): com.eignex.klause.solver.plan/VariablePartition // com.eignex.klause.solver.plan/variablePartition|variablePartition@com.eignex.klause.ir.Problem(){}[0]
 final fun (com.eignex.klause.ir/TranscendentalProblem).com.eignex.klause.solver.plan/prepareExecutionPlan(com.eignex.klause.projection/FactorProjectionProviders = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.solver.plan/PreparedSourcePlan // com.eignex.klause.solver.plan/prepareExecutionPlan|prepareExecutionPlan@com.eignex.klause.ir.TranscendentalProblem(com.eignex.klause.projection.FactorProjectionProviders;com.eignex.klause.util.ExecutionControl){}[0]
-final fun (com.eignex.klause.presolve/PresolveConfig).com.eignex.klause.presolve/effortStats(com.eignex.klause.presolve/PresolveBudget?, kotlin.time/Duration): com.eignex.klause.stats/PresolveEffortStats // com.eignex.klause.presolve/effortStats|effortStats@com.eignex.klause.presolve.PresolveConfig(com.eignex.klause.presolve.PresolveBudget?;kotlin.time.Duration){}[0]
 final fun (com.eignex.klause.projection/FactorProjectionProviders.Companion).com.eignex.klause.solver.plan/default(): com.eignex.klause.projection/FactorProjectionProviders // com.eignex.klause.solver.plan/default|default@com.eignex.klause.projection.FactorProjectionProviders.Companion(){}[0]
 final fun (com.eignex.klause.solution/Assumptions).com.eignex.klause.solver.evidence/sourceCondition(): com.eignex.klause.evidence/SourceCondition // com.eignex.klause.solver.evidence/sourceCondition|sourceCondition@com.eignex.klause.solution.Assumptions(){}[0]
 final fun (com.eignex.klause.solution/Sample).com.eignex.klause.solver/exactRealValue(kotlin/Int): com.eignex.klause.util/ExactRealValue // com.eignex.klause.solver/exactRealValue|exactRealValue@com.eignex.klause.solution.Sample(kotlin.Int){}[0]

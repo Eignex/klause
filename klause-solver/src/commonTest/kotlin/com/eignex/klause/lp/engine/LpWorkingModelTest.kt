@@ -10,7 +10,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
-import kotlin.test.assertTrue
 
 class LpWorkingModelTest {
     @Test
@@ -21,10 +20,8 @@ class LpWorkingModelTest {
         LpScopedSolver(source).use { owner ->
             val original = assertNotNull(owner.solve())
             val sourceSolver = assertNotNull(owner.solveFloat()).first
-            val auxiliary = LpWorkingModel.overrides(
-                source,
-                ExactLpObjective(listOf(zero, one), scale = ExactLpNumber.of(2L), externalConstant = one),
-            )
+            val objective = ExactLpObjective(listOf(zero, one), scale = ExactLpNumber.of(2L), externalConstant = one)
+            val auxiliary = LpWorkingModel(source, source.model.copy(objective = objective))
             owner.withWorkingModel(auxiliary) { scope ->
                 val result = assertNotNull(scope.solve())
 
@@ -44,7 +41,7 @@ class LpWorkingModelTest {
         val source = boxedSource()
         LpScopedSolver(source).use { owner ->
             var escaped: LpWorkingScope? = null
-            owner.withWorkingModel(LpWorkingModel.overrides(source)) { scope ->
+            owner.withWorkingModel(LpWorkingModel(source, source.model)) { scope ->
                 escaped = scope
                 assertFailsWith<IllegalStateException> { owner.solve() }
             }
@@ -58,15 +55,14 @@ class LpWorkingModelTest {
         val source = boxedSource()
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val three = ExactLpNumber.of(3L)
         LpScopedSolver(source).use { owner ->
-            owner.withWorkingModel(LpWorkingModel.overrides(source)) { scope ->
-                val nested = LpWorkingModel.overrides(
-                    scope.state,
-                    ExactLpObjective(listOf(one, zero)),
-                    listOf(ExactLpBounds(ExactLpSide(one), ExactLpSide(three)), ExactLpBounds(ExactLpSide(zero))),
-                    listOf(ExactLpNumber.of(2L)),
+            owner.withWorkingModel(LpWorkingModel(source, source.model)) { scope ->
+                val revised = scope.state.model.copy(
+                    objective = ExactLpObjective(listOf(one, zero)),
+                    columns = listOf(exactColumn(1L, 3L), exactColumn(0L)),
+                    rhs = listOf(ExactLpNumber.of(2L)),
                 )
+                val nested = LpWorkingModel(scope.state, revised)
                 scope.withWorkingModel(nested) { inner ->
                     assertFailsWith<IllegalStateException> { scope.solve() }
                     val point = assertNotNull(inner.solve())
@@ -143,36 +139,13 @@ class LpWorkingModelTest {
             LpScopedSolver(source, context = LpSolveContext(engineFactory = factory)).use { owner ->
                 assertNotNull(owner.solve())
                 val failure = assertFailsWith<IllegalStateException> {
-                    owner.withWorkingModel(LpWorkingModel.overrides(source)) { it.solve() }
+                    owner.withWorkingModel(LpWorkingModel(source, source.model)) { it.solve() }
                 }
                 assertSame(primary, failure)
                 assertSame(cleanup, failure.suppressedExceptions.single())
                 assertNotNull(owner.lastWorkingMetrics)
                 assertEquals(BigFraction.ZERO, assertNotNull(owner.solve()).lowerBound)
             }
-        }
-    }
-
-    @Test
-    fun `permanent replacement should drop root deductions and rows from the old objective`() {
-        val one = ExactLpNumber.of(1L)
-        val source = LpExactState(
-            exactModel(listOf(exactColumn(0L, 3L)), costs = longArrayOf(1L)),
-        )
-        val local = ExactLpRow(global = false)
-        LpScopedSolver(source).use { owner ->
-            assertTrue(owner.assertBound(0, true, ExactLpSide(one), 0L))
-            assertTrue(owner.append(scopedRow(0L, 0 to 1L, rhs = 1L, metadata = local), false))
-            assertTrue(owner.push())
-            assertTrue(owner.append(scopedRow(1L, 0 to 1L, rhs = 0L, metadata = local), true))
-            assertNotNull(owner.solve())
-
-            assertTrue(owner.replaceObjective(ExactLpObjective(listOf(ExactLpNumber.of(-1L))), source))
-
-            assertEquals(0, owner.state.depth)
-            assertTrue(owner.state.assertions.isEmpty())
-            assertEquals(0, owner.state.model.m)
-            assertEquals(BigFraction.ofLong(-3L), assertNotNull(owner.solve()).lowerBound)
         }
     }
 
@@ -197,7 +170,7 @@ class LpWorkingModelTest {
                 }
             }
             assertEquals(ContinuationDecline.WORK, result.continuation?.decline)
-            owner.withWorkingModel(LpWorkingModel.overrides(source)) { assertNotNull(it.solve()) }
+            owner.withWorkingModel(LpWorkingModel(source, source.model)) { assertNotNull(it.solve()) }
             val exhausted = assertNotNull(owner.solve(continuationLimits = limits))
             assertEquals(ContinuationDecline.WORK, exhausted.continuation?.decline)
             assertEquals(0, exhausted.continuation?.builds)

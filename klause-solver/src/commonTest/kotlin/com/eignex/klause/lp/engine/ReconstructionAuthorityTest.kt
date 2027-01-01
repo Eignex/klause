@@ -39,16 +39,19 @@ class ReconstructionAuthorityTest {
 
     @Test
     fun `a shared matrix should read current bounds origins and objective`() {
-        val source = assertNotNull(singleRowLp(longArrayOf(3L), Relation.LE, 7L) {
-            addVar(0L, 5L, cost = 2L)
-        }.authoritativeModel())
+        val column = exactColumn(-1L, 4L).copy(origin = ExactLpNumber.of(1L))
+        val source = exactModel(
+            listOf(column, exactColumn(0L)), rhs = longArrayOf(6L),
+            matrix = listOf(exactEntries(3L)), costs = longArrayOf(2L, 0L),
+        )
         ReconstructionAuthority(assertNotNull(LpExactState(source).toWorkingModel()), ReconstructionMeter())
         val changed = source.copy(
-            columns = listOf(source.column(0).copy(bounds = ExactLpBounds(
-                ExactLpSide(ExactLpNumber.of(1L)), ExactLpSide(ExactLpNumber.of(4L)),
-            )), source.column(1)),
-            objective = ExactLpObjective(listOf(ExactLpNumber.of(5L), ExactLpNumber.of(0L))),
-        ).recentered(listOf(ExactLpNumber.of(1L)))
+            rhs = listOf(ExactLpNumber.of(4L)),
+            columns = listOf(column.copy(bounds = exactColumn(0L, 3L).bounds), source.column(1)),
+            objective = ExactLpObjective(
+                listOf(ExactLpNumber.of(5L), ExactLpNumber.of(0L)), constant = ExactLpNumber.of(5L),
+            ),
+        )
 
         val current = ReconstructionAuthority(assertNotNull(LpExactState(changed).toWorkingModel()),
             ReconstructionMeter())

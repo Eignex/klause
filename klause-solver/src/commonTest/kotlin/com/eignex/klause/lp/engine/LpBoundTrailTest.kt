@@ -192,16 +192,14 @@ class LpBoundTrailTest {
         assertFalse(trail.assertBound(2, false, ExactLpSide(zero), 1L))
         assertFalse(trail.assertBound(0, false, ExactLpSide(zero), -1L))
         assertFalse(trail.pop(1))
-        assertFalse(trail.recenter(emptyList()))
         assertFalse(trail.replaceObjective(ExactLpObjective(listOf(zero))))
         assertFalse(trail.push(ExecutionControl { true }))
         assertSame(before, trail.state)
     }
 
     @Test
-    fun `objective replacement and recenter should persist through pop with source witnesses`() {
+    fun `objective replacement should persist through pop with source witnesses`() {
         val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
         val model = exactModel(
             listOf(exactColumn(0L), exactColumn(0L)),
             matrix = listOf(exactEntries(1L)),
@@ -215,37 +213,11 @@ class LpBoundTrailTest {
         assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(4L)), 2L))
         assertTrue(trail.replaceObjective(ExactLpObjective(listOf(ExactLpNumber.of(3L), zero))))
 
-        assertTrue(trail.recenter(listOf(one)))
         assertTrue(trail.pop(0))
 
-        assertEquals(one, trail.state.model.column(0).origin)
-        assertEquals(one, trail.state.model.column(0).bounds.lower?.number)
+        assertEquals(ExactLpNumber.of(2L), trail.state.model.column(0).bounds.lower?.number)
         assertEquals(premise, trail.state.model.column(0).bounds.lower?.premises)
-        assertEquals(ExactLpNumber.of(7L), trail.state.model.rhs(0))
-        assertEquals(ExactLpNumber.of(3L), trail.state.model.objective.constant)
         assertEquals(ExactLpNumber.of(3L), trail.state.model.objective.cost(0))
-        assertEquals(2L, trail.state.objectiveRevision)
-    }
-
-    @Test
-    fun `IEEE assertions and premises should reject changed origins without erasing authority`() {
-        val zero = ExactLpNumber.of(0L)
-        val model = exactModel(listOf(exactColumn()))
-        val sides = listOf(
-            ExactLpSide(ExactLpNumber.ofIeee(0.5)),
-            ExactLpSide(zero, premises = ExactLpPremises(listOf(ExactLpPremise(3, true, ExactLpNumber.ofIeee(0.5))))),
-        )
-        for (side in sides) {
-            val trail = LpBoundTrail(model)
-            assertTrue(trail.assertBound(0, false, side, 1L))
-            val before = trail.state
-
-            assertFalse(trail.recenter(listOf(ExactLpNumber.of(1L))))
-
-            assertSame(before, trail.state)
-            assertTrue(trail.recenter(listOf(zero)))
-            assertEquals(side, trail.state.assertions.single().side)
-        }
     }
 
     @Test

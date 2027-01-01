@@ -24,6 +24,7 @@ import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lowering.lowerLinearSource
+import com.eignex.klause.presolve.BareissExactEqualityEchelon
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveMatrixCodec
@@ -67,7 +68,9 @@ class DependentEqualitiesTest {
 
     private fun dropped(p: Problem, control: ExecutionControl = ExecutionControl.Never): DropOutcome {
         val matrix = assertNotNull(PresolveMatrixCodec.load(p, foldSingleVar = false))
-        val result = DependentEqualities.dropImpliedOnMatrix(matrix, matrix.newCursor(), control)
+        val result = DependentEqualities.dropImpliedOnMatrix(
+            matrix, matrix.newCursor(), control, BareissExactEqualityEchelon,
+        )
         val droppedSlots = (0 until p.factors.size).filter { !matrix.isLive(it) }
         return DropOutcome(droppedSlots, result.infeasible, result.changed)
     }
@@ -402,7 +405,7 @@ class DependentEqualitiesTest {
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val tight = PresolveBudget(100L)
         val interrupted = DependentEqualities.dropImpliedOnMatrix(
-            matrix, matrix.newCursor(), tight.orSpent(ExecutionControl.Never),
+            matrix, matrix.newCursor(), tight.orSpent(ExecutionControl.Never), BareissExactEqualityEchelon,
         )
         assertTrue(interrupted.interrupted)
         assertFalse(interrupted.changed)
@@ -421,7 +424,7 @@ class DependentEqualitiesTest {
         val matrix = assertNotNull(PresolveMatrixCodec.load(p, foldSingleVar = false))
         val tight = PresolveBudget(500L)
         val interrupted = DependentEqualities.dropImpliedOnMatrix(
-            matrix, matrix.newCursor(), tight.orSpent(ExecutionControl.Never),
+            matrix, matrix.newCursor(), tight.orSpent(ExecutionControl.Never), BareissExactEqualityEchelon,
         )
         assertTrue(interrupted.interrupted)
         assertFalse(interrupted.changed)
@@ -448,7 +451,7 @@ class DependentEqualitiesTest {
         val matrix = assertNotNull(PresolveMatrixCodec.load(p, foldSingleVar = false))
         val tight = PresolveBudget(500L)
         val interrupted = DependentEqualities.dropImpliedOnMatrix(
-            matrix, matrix.newCursor(), tight.orSpent(ExecutionControl.Never),
+            matrix, matrix.newCursor(), tight.orSpent(ExecutionControl.Never), BareissExactEqualityEchelon,
         )
         assertTrue(interrupted.interrupted)
         assertFalse(interrupted.changed)

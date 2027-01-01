@@ -225,43 +225,6 @@ class LpBoundTrail(initial: LpExactState) {
     fun resetRoot(token: ExecutionControl = ExecutionControl.Never): Boolean =
         !token() && truncate(0, 0, LpScopeMarks.EMPTY, token)
 
-    fun recenter(origins: List<ExactLpNumber>, token: ExecutionControl = ExecutionControl.Never): Boolean {
-        if (token() || origins.size != state.model.n) return false
-        if ((0 until state.model.n).all { origins[it] == state.model.column(it).origin }) return true
-        val before = state.assertionTrail
-        if (state.boundRevision == Long.MAX_VALUE || state.objectiveRevision == Long.MAX_VALUE ||
-            before.any { it.side.number.ieeeBits != null || it.side.premises?.hasIeeeInput == true }
-        ) {
-            return false
-        }
-        val base = try {
-            state.baseModel.recentered(origins)
-        } catch (_: IllegalArgumentException) {
-            return false
-        }
-        val assertions = LpAssertionTrail.of(before.map { assertion ->
-            if (assertion.column >= state.model.n) return@map assertion
-            val delta = origins[assertion.column].value - state.model.column(assertion.column).origin.value
-            if (delta.isZero) {
-                assertion
-            } else {
-                assertion.copy(
-                    side = assertion.side.copy(number = ExactLpNumber.of(assertion.side.number.value - delta)),
-                )
-            }
-        })
-        val changed = IntArrayList()
-        for (j in 0 until state.model.n) if (origins[j] != state.model.column(j).origin) changed.add(j)
-        val next = state.derive(
-            baseModel = base,
-            assertions = assertions,
-            boundRevision = state.boundRevision + 1L,
-            objectiveRevision = state.objectiveRevision + 1L,
-            changedColumns = changed.toIntArray(),
-        )
-        return commit(next, token)
-    }
-
     fun append(row: LpScopedRow, scoped: Boolean, token: ExecutionControl = ExecutionControl.Never): Boolean =
         append(emptyList(), listOf(row), scoped, token)
 

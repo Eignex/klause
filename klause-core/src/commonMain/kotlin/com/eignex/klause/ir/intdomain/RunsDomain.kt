@@ -13,13 +13,12 @@ import com.eignex.util.collections.LongArrayList
 // runs[0] == min and runs[last] == max.
 @InternalKlauseApi
 class RunsDomain(
-    override val min: Long,
-    override val max: Long,
+    min: Long,
+    max: Long,
     @PublishedApi
     internal val runs: LongArray,
     storage: DomainStorageSettings = defaultDomainStorageSettings,
-) :
-    AbstractIntDomain(storage),
+) : AbstractIntDomain(min, max, storage),
     IntSpan {
     override fun withStorage(settings: DomainStorageSettings): IntDomain =
         if (storage == settings) this else RunsDomain(min, max, runs, settings)
@@ -27,7 +26,6 @@ class RunsDomain(
     val storedEndpointCount: Int get() = runs.size
 
     init {
-        require(min <= max) { "Empty domain: $min..$max" }
         require(runs.size >= 4 && runs.size % 2 == 0) { "RunsDomain needs >= 2 runs" }
     }
 

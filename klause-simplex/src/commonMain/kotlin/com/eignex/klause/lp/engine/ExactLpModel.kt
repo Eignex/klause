@@ -69,7 +69,6 @@ class ExactLpPremises(bounds: List<ExactLpPremise>, literals: List<Int> = emptyL
     private val bounds = bounds.toList()
     private val literals = literals.toList()
     val size: Long get() = bounds.size.toLong() * 3 + literals.size
-    val hasIeeeInput: Boolean get() = bounds.any { it.threshold.ieeeBits != null }
 
     fun boundEntries(): List<ExactLpPremise> = bounds.toList()
     fun literalEntries(): List<Int> = literals.toList()
@@ -135,24 +134,6 @@ class ExactLpObjective(
 
     fun withCosts(values: List<ExactLpNumber>): ExactLpObjective =
         ExactLpObjective(values, constant, scale, externalConstant, sense)
-
-    fun minimizedValue(point: List<BigFraction>): BigFraction {
-        require(point.size == size)
-        var value = constant.value
-        for (j in point.indices) value += costs[j].value * point[j]
-        return value * scale.value.reciprocal() + externalConstant.value
-    }
-
-    fun sourceValue(point: List<BigFraction>): BigFraction = minimizedValue(point) *
-        BigFraction.ofLong(if (sense == Sense.MINIMIZE) 1L else -1L)
-
-    fun withConstant(value: ExactLpNumber): ExactLpObjective = ExactLpObjective(
-        costs,
-        value,
-        scale,
-        externalConstant,
-        sense,
-    )
 
     override fun equals(other: Any?): Boolean = other is ExactLpObjective && costs == other.costs &&
         constant == other.constant && scale == other.scale && externalConstant == other.externalConstant &&
@@ -274,7 +255,7 @@ class ExactLpModel private constructor(
         objective: ExactLpObjective = this.objective,
     ): ExactLpModel {
         require(columns.size == numVars && columns.indices.all { columns[it].origin == this.columns[it].origin }) {
-            "coordinate changes require recentered"
+            "copy requires unchanged column origins"
         }
         require(rhs.size == m)
         return ExactLpModel(
@@ -340,44 +321,6 @@ class ExactLpModel private constructor(
         return current.isDescendantOf(ancestor)
     }
 
-    fun recentered(origins: List<ExactLpNumber>): ExactLpModel {
-        require(origins.size == n)
-        if ((0 until n).all { origins[it] == columns[it].origin }) return copy()
-        require(!hasIeeeInput() && origins.none { it.ieeeBits != null }) {
-            "IEEE source recenter requires retained input history"
-        }
-        val rhs = rightHandSide.toMutableList()
-        val columns = this.columns.toMutableList()
-        var constant = objective.constant.value
-        for (j in 0 until n) {
-            val delta = origins[j].value - columns[j].origin.value
-            if (!delta.isZero) {
-                for (entry in matrix[j]) {
-                    rhs[entry.row] = ExactLpNumber.of(rhs[entry.row].value - entry.number.value * delta)
-                }
-                constant += objective.cost(j).value * delta
-            }
-            columns[j] = columns[j].copy(bounds = columns[j].bounds.recentered(delta), origin = origins[j])
-        }
-        val nextObjective = if (constant == objective.constant.value) {
-            objective
-        } else {
-            objective.withConstant(ExactLpNumber.of(constant))
-        }
-        return ExactLpModel(matrix, rhs.toList(), columns.toList(), rows, nextObjective, false, matrixCache).also {
-            it.storageCache = layoutStorage
-        }
-    }
-
-    private fun hasIeeeInput(): Boolean = matrix.any { entries -> entries.any { it.number.ieeeBits != null } } ||
-        rightHandSide.any { it.ieeeBits != null } || columns.any { column ->
-            column.origin.ieeeBits != null || listOfNotNull(column.bounds.lower, column.bounds.upper).any {
-                it.number.ieeeBits != null || it.premises?.hasIeeeInput == true
-            }
-        } || rows.any { it.premises?.hasIeeeInput == true } ||
-        (0 until objective.size).any { objective.cost(it).ieeeBits != null } ||
-        listOf(objective.constant, objective.scale, objective.externalConstant).any { it.ieeeBits != null }
-
     // Full immutable value comparison includes raw input bits, provenance and objective units.
     fun sameAuthority(other: ExactLpModel): Boolean = matrix == other.matrix &&
         rightHandSide == other.rightHandSide && columns == other.columns && rows == other.rows &&
@@ -401,9 +344,3 @@ class ExactLpModel private constructor(
 
 @InternalKlauseApi
 fun exactDouble(value: Double): BigFraction = checkNotNull(BigFraction.ofDouble(value))
-
-private fun ExactLpBounds.recentered(delta: BigFraction): ExactLpBounds {
-    if (delta.isZero) return this
-    fun shift(side: ExactLpSide?): ExactLpSide? = side?.copy(number = ExactLpNumber.of(side.number.value - delta))
-    return ExactLpBounds(shift(lower), shift(upper))
-}
