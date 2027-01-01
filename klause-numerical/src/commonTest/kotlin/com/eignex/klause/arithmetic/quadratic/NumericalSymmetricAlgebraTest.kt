@@ -102,18 +102,15 @@ class NumericalSymmetricAlgebraTest {
 
     @Test
     fun `sparse SQD LDLT solves quasi definite KKT system accurately`() {
-        // K = [[-2, 0, 1], [0, -4, 1], [1, 1, 0]] (upper triangle stored in CSC).
+        // K = [[-2, 0, 1], [0, -4, 1], [1, 1, 0]].
         // Solve K * [x0, x1, y]^T = [2, 0, 3]^T => -2 x0 + y = 2, -4 x1 + y = 0, x0 + x1 = 3.
         // Solution: x0 = 5/3, x1 = 4/3, y = 16/3.
-        val ap = intArrayOf(0, 1, 2, 5)
-        val ai = intArrayOf(0, 1, 0, 1, 2)
-        val ax = doubleArrayOf(-2.0, -4.0, 1.0, 1.0, 0.0)
-        val pivotSign = doubleArrayOf(-1.0, -1.0, 1.0)
-        val ldl = assertNotNull(SparseSqdLdlt.analyze(3, ap, ai, pivotSign, ExecutionControl.Never))
-        ldl.setPermutedEntries(ap, ai, ax, DoubleArray(3), doubleArrayOf(-1e-11, -1e-11, 1e-11))
-        assertTrue(ldl.factorNumeric(ExecutionControl.Never))
+        val hessian = SparseSymmetricMatrix(2, intArrayOf(0, 1), intArrayOf(0, 1), doubleArrayOf(2.0, 4.0))
+        val row = KktRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), 3.0)
+        val ldl = assertNotNull(SparseSqdLdlt.analyze(KktMatrix(hessian, arrayOf(row)), ExecutionControl.Never))
+        assertTrue(ldl.factorNumeric(DoubleArray(2), ExecutionControl.Never))
         val out = DoubleArray(3)
-        assertTrue(ldl.solve(doubleArrayOf(2.0, 0.0, 3.0), out))
+        assertTrue(ldl.solve(doubleArrayOf(2.0, 0.0, row.rhs), out))
         assertTrue(abs(out[0] - 5.0 / 3.0) <= 1e-12)
         assertTrue(abs(out[1] - 4.0 / 3.0) <= 1e-12)
         assertTrue(abs(out[2] - 16.0 / 3.0) <= 1e-12)

@@ -149,18 +149,11 @@ object NumericalConvexQpSolver {
     ): IpmRawSolution? {
         val nOrig = problem.numVars
         if (nOrig <= 0) return null
-        for (j in 0 until nOrig) {
-            if (problem.varLower[j] > problem.varUpper[j]) return null
-        }
-
-        // 1. Identify fixed original variables (varLower == varUpper, finite) and free/active variables.
-        val isFixed = BooleanArray(nOrig) { j ->
-            problem.varLower[j].isFinite() && problem.varLower[j] == problem.varUpper[j]
-        }
-        val origToFree = IntArray(nOrig) { -1 }
         var nFree = 0
-        for (j in 0 until nOrig) {
-            if (!isFixed[j]) origToFree[j] = nFree++
+        val origToFree = IntArray(nOrig) { j ->
+            val lower = problem.varLower[j]
+            if (lower > problem.varUpper[j]) return null
+            if (lower.isFinite() && lower == problem.varUpper[j]) -1 else nFree++
         }
 
         // Handle all-fixed edge case directly.
@@ -169,31 +162,20 @@ object NumericalConvexQpSolver {
             return IpmRawSolution(fixedX, DoubleArray(problem.rows.size), 0, true)
         }
 
-        // 2. Standardize rows: equalities stay equalities; inequality/ranged rows gain a bounded slack variable.
+        // Each ranged or one-sided row gets a bounded slack after the free variables.
         val activeRowIndices = IntArrayList()
-        val rowSlackVar = IntArray(problem.rows.size) { -1 }
-        val slackLower = ArrayList<Double>()
-        val slackUpper = ArrayList<Double>()
+        var nTotal = nFree
         for (i in problem.rows.indices) {
             val row = problem.rows[i]
             if (!row.lower.isFinite() && !row.upper.isFinite()) continue
             if (row.lower > row.upper) return null
-            if (row.lower.isFinite() && row.lower == row.upper) {
-                activeRowIndices.add(i)
-            } else {
-                rowSlackVar[i] = nFree + slackLower.size
-                slackLower.add(row.lower)
-                slackUpper.add(row.upper)
-                activeRowIndices.add(i)
-            }
+            activeRowIndices.add(i)
+            if (row.lower != row.upper) nTotal++
         }
-        val nTotal = nFree + slackLower.size
         val mTotal = activeRowIndices.size
         val kktDim = nTotal + mTotal
         if (kktDim > QP_IPM_MAX_KKT_DIM) return null
 
-        // 3. Assemble reduced linear cost c_red (absorbing fixed variables via H_{free,fixed} * x_fixed),
-        //    reduced bounds, equality matrix A, and RHS b.
         val cRed = DoubleArray(nTotal)
         val lo = DoubleArray(nTotal)
         val hi = DoubleArray(nTotal)
@@ -204,10 +186,6 @@ object NumericalConvexQpSolver {
                 lo[f] = problem.varLower[j]
                 hi[f] = problem.varUpper[j]
             }
-        }
-        for (s in slackLower.indices) {
-            lo[nFree + s] = slackLower[s]
-            hi[nFree + s] = slackUpper[s]
         }
 
         // Extract reduced upper-triangular Hessian H_red on free variables and shift cRed by H * x_fixed.
@@ -224,14 +202,12 @@ object NumericalConvexQpSolver {
             val fc = origToFree[c]
             when {
                 fr >= 0 && fc >= 0 -> {
-                    val a = min(fr, fc)
-                    val b = max(fr, fc)
-                    hRows.add(a)
-                    hCols.add(b)
+                    hRows.add(min(fr, fc))
+                    hCols.add(max(fr, fc))
                     hVals.add(v)
                 }
-                fr >= 0 && isFixed[c] -> cRed[fr] += v * problem.varLower[c]
-                fc >= 0 && isFixed[r] -> cRed[fc] += v * problem.varLower[r]
+                fr >= 0 -> cRed[fr] += v * problem.varLower[c]
+                fc >= 0 -> cRed[fc] += v * problem.varLower[r]
             }
         }
 
@@ -239,90 +215,43 @@ object NumericalConvexQpSolver {
             nTotal, hRows.toIntArray(), hCols.toIntArray(), DoubleArray(hVals.size) { hVals[it] },
         )
 
-        // Build row-wise A and rhs b for active equality rows.
-        val rowCols = Array(mTotal) { IntArray(0) }
-        val rowVals = Array(mTotal) { DoubleArray(0) }
-        val bRhs = DoubleArray(mTotal)
-        val colToRows = Array(nTotal) { IntArrayList() }
-        val colToRowVals = Array(nTotal) { ArrayList<Double>() }
-        for (rPos in 0 until mTotal) {
-            val origRowIdx = activeRowIndices[rPos]
-            val row = problem.rows[origRowIdx]
-            val slack = rowSlackVar[origRowIdx]
-            var rhs = if (slack < 0) row.lower else 0.0
-            val cList = IntArrayList()
-            val vList = ArrayList<Double>()
+        var nextSlack = nFree
+        val rows = Array(mTotal) { i ->
+            val row = problem.rows[activeRowIndices[i]]
+            val equality = row.lower == row.upper
+            var rhs = if (equality) row.lower else 0.0
+            var size = if (equality) 0 else 1
             for (k in row.columns.indices) {
-                val origCol = row.columns[k]
-                val coeff = row.coefficients[k]
-                if (coeff == 0.0) continue
-                val f = origToFree[origCol]
-                if (f >= 0) {
-                    cList.add(f)
-                    vList.add(coeff)
-                    colToRows[f].add(rPos)
-                    colToRowVals[f].add(coeff)
-                } else {
-                    rhs -= coeff * problem.varLower[origCol]
-                }
+                val col = row.columns[k]
+                val value = row.coefficients[k]
+                if (value == 0.0) continue
+                if (origToFree[col] >= 0) size++ else rhs -= value * problem.varLower[col]
             }
-            if (slack >= 0) {
-                cList.add(slack)
-                vList.add(-1.0)
-                colToRows[slack].add(rPos)
-                colToRowVals[slack].add(-1.0)
+            val columns = IntArray(size)
+            val values = DoubleArray(size)
+            var p = 0
+            for (k in row.columns.indices) {
+                val value = row.coefficients[k]
+                if (value == 0.0) continue
+                val col = origToFree[row.columns[k]]
+                if (col < 0) continue
+                columns[p] = col
+                values[p++] = value
             }
-            val rc = cList.toIntArray()
-            val rv = DoubleArray(vList.size) { vList[it] }
-            rowCols[rPos] = rc
-            rowVals[rPos] = rv
-            bRhs[rPos] = rhs
+            if (!equality) {
+                lo[nextSlack] = row.lower
+                hi[nextSlack] = row.upper
+                columns[p] = nextSlack++
+                values[p] = -1.0
+            }
+            KktRow(columns, values, rhs)
         }
+        val ldl = SparseSqdLdlt.analyze(KktMatrix(hRed, rows), stop) ?: return null
 
-        // 4. Assemble static upper-triangular KKT matrix pattern:
-        //    [ -(H_red)  A^T ]
-        //    [    A       0  ]
-        //    (barrier -Theta and regularization -delta_p / +delta_d are supplied per iteration).
-        val kktColRows = Array(kktDim) { IntArrayList() }
-        val kktColVals = Array(kktDim) { ArrayList<Double>() }
-        for (k in 0 until hRed.nnzUpper) {
-            kktColRows[hRed.colIndices[k]].add(hRed.rowIndices[k])
-            kktColVals[hRed.colIndices[k]].add(-hRed.values[k])
-        }
-        for (rPos in 0 until mTotal) {
-            val dualCol = nTotal + rPos
-            val rc = rowCols[rPos]
-            val rv = rowVals[rPos]
-            for (k in rc.indices) {
-                kktColRows[dualCol].add(rc[k])
-                kktColVals[dualCol].add(rv[k])
-            }
-        }
-
-        val origAp = IntArray(kktDim + 1)
-        for (c in 0 until kktDim) origAp[c + 1] = origAp[c] + kktColRows[c].size
-        val origAi = IntArray(origAp[kktDim])
-        val origAx = DoubleArray(origAp[kktDim])
-        for (c in 0 until kktDim) {
-            for (k in 0 until kktColRows[c].size) {
-                origAi[origAp[c] + k] = kktColRows[c][k]
-                origAx[origAp[c] + k] = kktColVals[c][k]
-            }
-        }
-        val pivotSign = DoubleArray(kktDim) { if (it < nTotal) -1.0 else 1.0 }
-        val ldl = SparseSqdLdlt.analyze(kktDim, origAp, origAi, pivotSign, stop) ?: return null
-
-        // Bounds classification.
         val hasLo = BooleanArray(nTotal) { lo[it].isFinite() }
         val hasHi = BooleanArray(nTotal) { hi[it].isFinite() }
-        var numBounds = 0
-        for (j in 0 until nTotal) {
-            if (hasLo[j]) numBounds++
-            if (hasHi[j]) numBounds++
-        }
-
-        val diagBarrier = DoubleArray(kktDim)
-        val diagReg = DoubleArray(kktDim) { if (it < nTotal) -QP_IPM_PRIMAL_REG else QP_IPM_DUAL_REG }
+        val numBounds = hasLo.count { it } + hasHi.count { it }
+        val diagBarrier = DoubleArray(nTotal) { if (hasLo[it] || hasHi[it]) -1.0 else 0.0 }
         val rhsVec = DoubleArray(kktDim)
         val solVec = DoubleArray(kktDim)
 
@@ -339,69 +268,55 @@ object NumericalConvexQpSolver {
         var cNorm = 1.0
         for (j in 0 until nTotal) cNorm = max(cNorm, abs(cRed[j]))
         var bNorm = 1.0
-        for (r in 0 until mTotal) bNorm = max(bNorm, abs(bRhs[r]))
+        for (row in rows) bNorm = max(bNorm, abs(row.rhs))
         for (j in 0 until nTotal) {
             if (hasLo[j]) bNorm = max(bNorm, abs(lo[j]))
             if (hasHi[j]) bNorm = max(bNorm, abs(hi[j]))
         }
 
-        // The dual and primal residuals of the iterate, left in `rd` and `rp`, and the largest of each.
-        fun dualResidual(): Double {
-            hRed.multiply(x, hx)
-            var maxRd = 0.0
-            for (j in 0 until nTotal) {
-                var aTy = 0.0
-                val rowsJ = colToRows[j]
-                val valsJ = colToRowVals[j]
-                for (k in 0 until rowsJ.size) aTy += valsJ[k] * y[rowsJ[k]]
-                val v = hx[j] + cRed[j] - aTy - (if (hasLo[j]) zL[j] else 0.0) + (if (hasHi[j]) zU[j] else 0.0)
-                rd[j] = v
-                maxRd = max(maxRd, abs(v))
-            }
-            return maxRd
-        }
-        fun primalResidual(): Double {
-            var maxRp = 0.0
-            for (rPos in 0 until mTotal) {
+        // Accumulate A^T y in row order as we form A x, preserving each column's summation order.
+        fun residuals() {
+            rd.fill(0.0)
+            for (i in rows.indices) {
+                val row = rows[i]
                 var ax = 0.0
-                val rc = rowCols[rPos]
-                val rv = rowVals[rPos]
-                for (k in rc.indices) ax += rv[k] * x[rc[k]]
-                val v = ax - bRhs[rPos]
-                rp[rPos] = v
-                maxRp = max(maxRp, abs(v))
+                for (k in row.columns.indices) {
+                    val col = row.columns[k]
+                    val value = row.values[k]
+                    ax += value * x[col]
+                    rd[col] += value * y[i]
+                }
+                rp[i] = ax - row.rhs
             }
-            return maxRp
+            hRed.multiply(x, hx)
+            for (j in x.indices) {
+                rd[j] = hx[j] + cRed[j] - rd[j] - (if (hasLo[j]) zL[j] else 0.0) + (if (hasHi[j]) zU[j] else 0.0)
+            }
         }
 
-        // 5. Fast 1-step direct KKT path when there are NO inequality/box bounds (e.g. HS52, HS51, GENHS28).
-        if (numBounds == 0) {
-            ldl.setPermutedEntries(origAp, origAi, origAx, diagBarrier, diagReg)
-            if (!ldl.factorNumeric(stop)) return null
-            for (j in 0 until nTotal) rhsVec[j] = cRed[j]
-            for (rPos in 0 until mTotal) rhsVec[nTotal + rPos] = bRhs[rPos]
-            if (!ldl.solve(rhsVec, solVec)) return null
+        fun solution(iterations: Int, converged: Boolean): IpmRawSolution {
+            val primal = DoubleArray(nOrig) { j ->
+                val f = origToFree[j]
+                if (f >= 0) x[f] else problem.varLower[j]
+            }
+            val duals = DoubleArray(problem.rows.size)
+            for (i in y.indices) duals[activeRowIndices[i]] = y[i]
+            return IpmRawSolution(primal, duals, iterations, converged)
+        }
+
+        // Without bounds the initial KKT solve is the equality solution. Otherwise it seeds the iteration.
+        cRed.copyInto(rhsVec)
+        for (i in rows.indices) rhsVec[nTotal + i] = rows[i].rhs
+        if (!ldl.factorNumeric(diagBarrier, stop)) return null
+        val refinements = if (numBounds == 0) QP_IPM_MAX_REFINEMENT_STEPS else 1
+        if (ldl.solve(rhsVec, solVec, refineSteps = refinements)) {
             solVec.copyInto(x, 0, 0, nTotal)
             solVec.copyInto(y, 0, nTotal, kktDim)
-            val fullX = reconstructFullPrimal(nOrig, origToFree, problem.varLower, x)
-            val fullY = reconstructFullRowDuals(problem.rows.size, activeRowIndices, y)
+        } else if (numBounds == 0) return null
+        if (numBounds == 0) {
             val eqTol = max(QP_IPM_DEFAULT_TOL, feasibilityTolerance * QP_IPM_EQUALITY_STOP_RATIO)
-            val converged = primalResidual() / bNorm <= eqTol && dualResidual() / cNorm <= eqTol
-            return IpmRawSolution(fullX, fullY, iterations = 1, converged = converged)
-        }
-
-        // 6. General Mehrotra Predictor-Corrector Primal-Dual IPM.
-        // Initial point from KKT solve with unit barrier diagonal Theta = I.
-        for (j in 0 until nTotal) {
-            diagBarrier[j] = if (hasLo[j] || hasHi[j]) -1.0 else 0.0
-            rhsVec[j] = cRed[j]
-        }
-        for (rPos in 0 until mTotal) rhsVec[nTotal + rPos] = bRhs[rPos]
-        ldl.setPermutedEntries(origAp, origAi, origAx, diagBarrier, diagReg)
-        if (!ldl.factorNumeric(stop)) return null
-        if (ldl.solve(rhsVec, solVec, refineSteps = 1)) {
-            for (j in 0 until nTotal) x[j] = solVec[j]
-            for (rPos in 0 until mTotal) y[rPos] = solVec[nTotal + rPos]
+            residuals()
+            return solution(1, rp.maxMagnitude() / bNorm <= eqTol && rd.maxMagnitude() / cNorm <= eqTol)
         }
         for (j in 0 until nTotal) {
             if (hasLo[j] && hasHi[j]) {
@@ -494,8 +409,9 @@ object NumericalConvexQpSolver {
             if (stop.stoppedAfter((ldl.factorNnz + kktDim).toLong())) break
             iters = iter + 1
 
-            val maxRd = dualResidual()
-            val maxRp = primalResidual()
+            residuals()
+            val maxRd = rd.maxMagnitude()
+            val maxRp = rp.maxMagnitude()
             var maxBoundRes = 0.0
             var muSum = 0.0
             for (j in 0 until nTotal) {
@@ -530,9 +446,7 @@ object NumericalConvexQpSolver {
                 if (hasHi[j]) theta += zU[j] / max(sU[j], QP_IPM_STEP_MIN_BARRIER)
                 diagBarrier[j] = -theta
             }
-            for (rPos in 0 until mTotal) diagBarrier[nTotal + rPos] = 0.0
-            ldl.setPermutedEntries(origAp, origAi, origAx, diagBarrier, diagReg)
-            if (!ldl.factorNumeric(stop)) break
+            if (!ldl.factorNumeric(diagBarrier, stop)) break
 
             if (!newtonDirection(corrector = false, 0.0, dsLAff, dzLAff, dsUAff, dzUAff)) break
             val alphaPAff = maxStepLength(nTotal, hasLo, hasHi, sL, dsLAff, sU, dsUAff, 1.0)
@@ -572,9 +486,7 @@ object NumericalConvexQpSolver {
             }
         }
 
-        val fullX = reconstructFullPrimal(nOrig, origToFree, problem.varLower, x)
-        val fullY = reconstructFullRowDuals(problem.rows.size, activeRowIndices, y)
-        return IpmRawSolution(fullX, fullY, iters, converged || looselyConverged)
+        return solution(iters, converged || looselyConverged)
     }
 
     private class ColumnRowIndex(
@@ -1903,26 +1815,10 @@ object NumericalConvexQpSolver {
         return alpha.coerceIn(0.0, 1.0)
     }
 
-    private fun reconstructFullPrimal(
-        nOrig: Int,
-        origToFree: IntArray,
-        varLower: DoubleArray,
-        freeX: DoubleArray,
-    ): DoubleArray = DoubleArray(nOrig) { j ->
-        val f = origToFree[j]
-        if (f >= 0) freeX[f] else varLower[j]
-    }
-
-    private fun reconstructFullRowDuals(
-        numOrigRows: Int,
-        activeRowIndices: IntArrayList,
-        y: DoubleArray,
-    ): DoubleArray {
-        val fullY = DoubleArray(numOrigRows)
-        for (rPos in 0 until activeRowIndices.size) {
-            fullY[activeRowIndices[rPos]] = y[rPos]
-        }
-        return fullY
+    private fun DoubleArray.maxMagnitude(): Double {
+        var largest = 0.0
+        for (v in this) largest = max(largest, abs(v))
+        return largest
     }
 
     private fun evaluateObjective(problem: NumericalQpProblem, x: DoubleArray): Double {

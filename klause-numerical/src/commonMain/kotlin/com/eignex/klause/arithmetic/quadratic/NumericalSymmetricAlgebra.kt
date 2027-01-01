@@ -646,74 +646,65 @@ internal fun symmetricEigen(
     return SymmetricEigenResult(eigenvalues, eigenvectors, rowResidualSums, residualInfNorm, infNorm)
 }
 
+internal class KktRow(val columns: IntArray, val values: DoubleArray, val rhs: Double)
+
+// The upper triangle of the unregularized system consists of -H and one column per equality.
+internal class KktMatrix(val hessian: SparseSymmetricMatrix, val rows: Array<KktRow>) {
+    val dimension = hessian.dimension + rows.size
+
+    inline fun forEachEntry(visit: (Int, Int, Double) -> Unit) {
+        for (k in hessian.values.indices) {
+            visit(hessian.rowIndices[k], hessian.colIndices[k], -hessian.values[k])
+        }
+        for (i in rows.indices) {
+            val row = rows[i]
+            for (k in row.columns.indices) visit(row.columns[k], hessian.dimension + i, row.values[k])
+        }
+    }
+}
+
 /**
  * Concise sparse symmetric quasi-definite LDL^T solver (Davis 2005; Vanderbei 1995) with static symbolic
  * analysis, optional greedy minimum-degree ordering, dynamic sign-aware pivot regularization, and
  * iterative refinement. Reused across all IPM iterations with zero per-iteration allocations.
  */
 internal class SparseSqdLdlt private constructor(
-    val dimension: Int,
+    private val primalCount: Int,
     private val perm: IntArray,
-    private val invPerm: IntArray,
-    private val pivotSignPerm: DoubleArray,
     private val ap: IntArray,
     private val ai: IntArray,
+    private val ax: DoubleArray,
     private val parent: IntArray,
     private val lp: IntArray,
-    private val li: IntArray,
-    private val lx: DoubleArray,
-    private val diag: DoubleArray,
-    private val workY: DoubleArray,
-    private val workPattern: IntArray,
-    private val workFlag: IntArray,
-    private val workLnz: IntArray,
-    private val workB: DoubleArray,
-    private val workR: DoubleArray,
-    private val workStep: DoubleArray,
-    private val workDx: DoubleArray,
 ) {
+    private val dimension = perm.size
+    private val li = IntArray(lp.last())
+    private val lx = DoubleArray(li.size)
+    private val diag = DoubleArray(dimension)
+    private val workY = DoubleArray(dimension)
+    private val workPattern = IntArray(dimension)
+    private val workFlag = IntArray(dimension)
+    private val workLnz = IntArray(dimension)
+    private val workB = DoubleArray(dimension)
+    private val workR = DoubleArray(dimension)
+    private val workStep = DoubleArray(dimension)
+    private val workDx = DoubleArray(dimension)
     val factorNnz: Int get() = li.size
 
-    // Numeric values of the permuted upper-triangular KKT matrix (same sparsity pattern as ap/ai).
-    private val ax: DoubleArray = DoubleArray(ai.size)
-
-    // Primal-dual regularization shift on permuted diagonals (excluded when computing exact Newton residuals).
-    private val diagRegShift: DoubleArray = DoubleArray(dimension)
-
-    fun setPermutedEntries(
-        origAp: IntArray,
-        origAi: IntArray,
-        origAx: DoubleArray,
-        diagBarrier: DoubleArray,
-        diagReg: DoubleArray,
-    ) {
-        ax.fill(0.0)
-        // Map each original upper-triangular entry (r <= c) to permuted upper-triangular (pr <= pc).
-        for (c in 0 until dimension) {
-            val pc = invPerm[c]
-            for (p in origAp[c] until origAp[c + 1]) {
-                val r = origAi[p]
-                val pr = invPerm[r]
-                val v = origAx[p]
-                val targetCol = if (pr <= pc) pc else pr
-                val targetRow = if (pr <= pc) pr else pc
-                val pos = ai.binarySearchInt(targetRow, ap[targetCol], ap[targetCol + 1])
-                if (pos >= 0) ax[pos] += v
-            }
-        }
-        for (c in 0 until dimension) {
-            val pc = invPerm[c]
-            val add = diagBarrier[c] + diagReg[c]
-            diagRegShift[pc] = diagReg[c]
-            if (add != 0.0) {
-                val pos = ai.binarySearchInt(pc, ap[pc], ap[pc + 1])
-                if (pos >= 0) ax[pos] += add
-            }
-        }
+    // The diagonal is last in each sorted upper column. Restore it from the unshifted value
+    // each iteration so removing the previous barrier never loses bits.
+    private val originalDiagonal = DoubleArray(dimension) { ax[ap[it + 1] - 1] }
+    private val diagRegShift = DoubleArray(dimension) {
+        if (perm[it] < primalCount) -QP_IPM_PRIMAL_REG else QP_IPM_DUAL_REG
     }
 
     @Suppress("NestedBlockDepth")
-    fun factorNumeric(stop: ExecutionControl): Boolean {
+    fun factorNumeric(barrier: DoubleArray, stop: ExecutionControl): Boolean {
+        for (k in perm.indices) {
+            val j = perm[k]
+            val shift = (if (j < primalCount) barrier[j] else 0.0) + diagRegShift[k]
+            ax[ap[k + 1] - 1] = originalDiagonal[k] + shift
+        }
         val n = dimension
         val y = workY
         val pattern = workPattern
@@ -756,7 +747,7 @@ internal class SparseSqdLdlt private constructor(
                 lx[p2] = lki
                 lnzCur[i] = lnzCur[i] + 1
             }
-            val sign = pivotSignPerm[k]
+            val sign = if (perm[k] < primalCount) -1.0 else 1.0
             if (!d.isFinite() || sign * d < QP_IPM_DYNAMIC_PIVOT_FLOOR) {
                 d = sign * QP_IPM_DYNAMIC_PIVOT_REG
             }
@@ -839,47 +830,36 @@ internal class SparseSqdLdlt private constructor(
 
     companion object {
         @Suppress("LongMethod", "NestedBlockDepth", "ReturnCount")
-        fun analyze(
-            dimension: Int,
-            origAp: IntArray,
-            origAi: IntArray,
-            pivotSign: DoubleArray,
-            stop: ExecutionControl,
-            maxFactorNnz: Int = QP_IPM_MAX_FACTOR_NNZ,
-        ): SparseSqdLdlt? {
+        fun analyze(matrix: KktMatrix, stop: ExecutionControl): SparseSqdLdlt? {
+            val dimension = matrix.dimension
             if (dimension <= 0) return null
             val perm = if (dimension <= QP_LDL_MIN_DEGREE_THRESHOLD) {
                 IntArray(dimension) { it }
             } else {
-                computeMinDegreeOrder(dimension, origAp, origAi, stop) ?: return null
+                computeMinDegreeOrder(matrix, stop) ?: return null
             }
             val invPerm = IntArray(dimension)
             for (k in 0 until dimension) invPerm[perm[k]] = k
-            val pivotSignPerm = DoubleArray(dimension) { pivotSign[perm[it]] }
 
             // Build permuted upper-triangular CSC pattern (always includes every diagonal entry).
             val colSets = Array(dimension) { IntArrayList() }
             for (k in 0 until dimension) colSets[k].add(k)
-            for (c in 0 until dimension) {
-                val pc = invPerm[c]
-                for (p in origAp[c] until origAp[c + 1]) {
-                    val r = origAi[p]
-                    if (r == c) continue
+            matrix.forEachEntry { r, c, _ ->
+                if (r != c) {
                     val pr = invPerm[r]
+                    val pc = invPerm[c]
                     if (pr < pc) colSets[pc].add(pr) else colSets[pr].add(pc)
                 }
             }
             val ap = IntArray(dimension + 1)
             for (k in 0 until dimension) {
                 val list = colSets[k]
-                val sorted = list.toIntArray()
-                sorted.sort()
+                list.sort()
                 var unique = 0
-                for (i in sorted.indices) {
-                    if (i == 0 || sorted[i] != sorted[i - 1]) sorted[unique++] = sorted[i]
+                for (i in 0 until list.size) {
+                    if (unique == 0 || list[i] != list[unique - 1]) list[unique++] = list[i]
                 }
-                colSets[k].clear()
-                for (i in 0 until unique) colSets[k].add(sorted[i])
+                list.truncateTo(unique)
                 ap[k + 1] = ap[k] + unique
             }
             val ai = IntArray(ap[dimension])
@@ -912,71 +892,45 @@ internal class SparseSqdLdlt private constructor(
             val lp = IntArray(dimension + 1)
             for (k in 0 until dimension) {
                 totalLnz += lnz[k]
-                if (totalLnz > maxFactorNnz) return null
+                if (totalLnz > QP_IPM_MAX_FACTOR_NNZ) return null
                 lp[k + 1] = totalLnz.toInt()
             }
-            val factorSize = totalLnz.toInt()
-            return SparseSqdLdlt(
-                dimension = dimension,
-                perm = perm,
-                invPerm = invPerm,
-                pivotSignPerm = pivotSignPerm,
-                ap = ap,
-                ai = ai,
-                parent = parent,
-                lp = lp,
-                li = IntArray(factorSize),
-                lx = DoubleArray(factorSize),
-                diag = DoubleArray(dimension),
-                workY = DoubleArray(dimension),
-                workPattern = IntArray(dimension),
-                workFlag = IntArray(dimension),
-                workLnz = IntArray(dimension),
-                workB = DoubleArray(dimension),
-                workR = DoubleArray(dimension),
-                workStep = DoubleArray(dimension),
-                workDx = DoubleArray(dimension),
-            )
+            val ax = DoubleArray(ai.size)
+            matrix.forEachEntry { r, c, value ->
+                val row = minOf(invPerm[r], invPerm[c])
+                val col = maxOf(invPerm[r], invPerm[c])
+                ax[ai.binarySearchInt(row, ap[col], ap[col + 1])] += value
+            }
+            return SparseSqdLdlt(matrix.hessian.dimension, perm, ap, ai, ax, parent, lp)
         }
 
         // Static minimum-degree ordering over the initial symmetric adjacency graph (O(n log n) proxy without
         // dynamic clique absorption, fast and deterministic with zero allocation spikes).
-        private fun computeMinDegreeOrder(
-            n: Int,
-            origAp: IntArray,
-            origAi: IntArray,
-            stop: ExecutionControl,
-        ): IntArray? {
+        private fun computeMinDegreeOrder(matrix: KktMatrix, stop: ExecutionControl): IntArray? {
+            val n = matrix.dimension
             val deg = IntArray(n)
-            for (c in 0 until n) {
-                for (p in origAp[c] until origAp[c + 1]) {
-                    val r = origAi[p]
-                    if (r != c) {
-                        deg[r]++
-                        deg[c]++
-                    }
+            matrix.forEachEntry { r, c, _ ->
+                if (r != c) {
+                    deg[r]++
+                    deg[c]++
                 }
             }
             val adj = Array(n) { IntArrayList(deg[it]) }
-            for (c in 0 until n) {
-                for (p in origAp[c] until origAp[c + 1]) {
-                    val r = origAi[p]
-                    if (r != c) {
-                        adj[r].add(c)
-                        adj[c].add(r)
-                    }
+            matrix.forEachEntry { r, c, _ ->
+                if (r != c) {
+                    adj[r].add(c)
+                    adj[c].add(r)
                 }
             }
             val eliminated = BooleanArray(n)
             val perm = IntArray(n)
-            val remDeg = deg.copyOf()
             for (step in 0 until n) {
                 if ((step and 63) == 0 && stop.stoppedAfter(64L)) return null
                 var best = -1
                 var bestDeg = Int.MAX_VALUE
                 for (v in 0 until n) {
-                    if (!eliminated[v] && remDeg[v] < bestDeg) {
-                        bestDeg = remDeg[v]
+                    if (!eliminated[v] && deg[v] < bestDeg) {
+                        bestDeg = deg[v]
                         best = v
                         if (bestDeg <= 1) break
                     }
@@ -986,7 +940,7 @@ internal class SparseSqdLdlt private constructor(
                 val nbrs = adj[best]
                 for (i in 0 until nbrs.size) {
                     val u = nbrs[i]
-                    if (!eliminated[u] && remDeg[u] > 0) remDeg[u]--
+                    if (!eliminated[u] && deg[u] > 0) deg[u]--
                 }
             }
             return perm
