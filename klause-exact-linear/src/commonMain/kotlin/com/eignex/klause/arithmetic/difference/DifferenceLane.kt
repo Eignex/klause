@@ -580,24 +580,20 @@ private inline fun <T> scanComponent(
     var remaining = budget
     while (pos < sccEnd && remaining > 0) {
         val source = sccNodes?.get(pos) ?: scc
+        if (d < 0) d = headBySource[source]
         if (d < 0) {
-            val head = headBySource[source]
-            if (head < 0) {
-                pos++
-                remaining--
-                continue
-            }
-            d = head
-        }
-        val value = sourceValue(source)
-        val eps = sourceEps(source)
-        while (d >= 0 && remaining > 0) {
-            val target = targetByDiseq[d]
-            if (matches(value, eps, target, d)) break
-            d = nextBySource[d]
             remaining--
+        } else {
+            val value = sourceValue(source)
+            val eps = sourceEps(source)
+            do {
+                val target = targetByDiseq[d]
+                if (matches(value, eps, target, d)) break
+                d = nextBySource[d]
+                remaining--
+            } while (d >= 0 && remaining > 0)
+            if (d >= 0) break
         }
-        if (d >= 0) break
         pos++
     }
     if (budget != remaining) stop.consumeUnmeteredSteps(budget - remaining)
