@@ -201,7 +201,7 @@ private class LuBuffers(size: Int) {
     val rowBuckets = CountBuckets(size)
     val columnBuckets = CountBuckets(size)
     val lowerTranspose = LuEntries()
-    val upper = LuEntries()
+    val upper = LuEntries(size)
     val scatterCounts = IntArray(size + 1)
     val denseRowOffsets = IntArray(size)
     var denseBlock = DoubleArray(0)
@@ -1051,10 +1051,10 @@ private class LuConstruction(
     private fun rejected(reason: LuBuildRejection) = LuAttemptResult.Rejected(reason, work())
 }
 
-private class LuEntries {
-    private var rows = IntArray(16)
-    private var columns = IntArray(16)
-    private var values = DoubleArray(16)
+private class LuEntries(initialCapacity: Int = 16) {
+    private var rows = IntArray(initialCapacity)
+    private var columns = IntArray(initialCapacity)
+    private var values = DoubleArray(initialCapacity)
     private var rowsOrdered = true
     private var lastRow = -1
     var size: Int = 0
