@@ -13,8 +13,6 @@ import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.factor.DEFAULT_VIOLATION_SOFT_CAP
 import com.eignex.klause.localsearch.factor.arithmetic.LinearInvariant
-import com.eignex.klause.localsearch.factor.global.AffineDistinctInvariant
-import com.eignex.klause.localsearch.factor.global.AllDifferentInvariant
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Assumptions
@@ -643,7 +641,7 @@ class LocalSearchState private constructor(
 
         // The first contributor claims its partner, so keep occurrence order and all custom invariants.
         fun contributes(fid: Int): Boolean = when (val invariant = factors[fid]) {
-            is AllDifferentInvariant, is AffineDistinctInvariant -> false
+            is NonChannelingInvariant -> false
             is LinearInvariant -> invariant.canContributeChanneling
             else -> true
         }

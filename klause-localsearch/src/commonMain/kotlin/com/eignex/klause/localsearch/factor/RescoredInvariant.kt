@@ -1,11 +1,11 @@
 package com.eignex.klause.localsearch.factor
 
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.NonChannelingInvariant
 
 // Recomputes its whole degree from the assignment for every query and keeps no payload.
-internal abstract class RescoredInvariant : Invariant {
+internal abstract class RescoredInvariant : NonChannelingInvariant {
     // The degree with integer variable [changed] read as [value], or as assigned when [changed] is negative.
     protected abstract fun score(state: LocalSearchState, changed: Int = -1, value: Long = 0L): Int
 
