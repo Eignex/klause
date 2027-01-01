@@ -269,6 +269,14 @@ class SmtLibPolynomialProblemTest {
     }
 
     @Test
+    fun `a declared constant applied to nothing should hide the operator of its name`() {
+        val parsed = SmtLibPolynomial.parse("(declare-const pi Real) (assert (= (pi) 0))")
+
+        val atom = assertIs<PolynomialRealFormula.Atom>(parsed.formula)
+        assertEquals(PolynomialExpression.Variable(SourceRealId(0)), atom.left)
+    }
+
+    @Test
     fun `quoted numeric symbols should not change numeral meaning`() {
         val parsed = SmtLibPolynomial.parse("(declare-const |2| Real) (assert (= |2| 2))")
 
