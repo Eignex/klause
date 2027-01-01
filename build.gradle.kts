@@ -131,31 +131,40 @@ configure(listOf(project(":klause-cli-core"), project(":klause-test-fixtures"), 
 
 // Shared conventions for published KMP library modules.
 configure(publishedLibraryModules.map(::project)) {
-    pluginManager.withPlugin("com.eignex.kmp") {
-        extensions.configure<EignexPublishExtension> {
-            githubRepo.set("Eignex/klause")
-            dokkaSourceLinkRef.set("main")
-        }
-        extensions.configure<KotlinMultiplatformExtension> {
-            @OptIn(ExperimentalAbiValidation::class)
-            abiValidation {
-                filters {
-                    exclude {
-                        annotatedWith.add(internalKlauseApiAnnotation)
-                    }
+    pluginManager.apply("com.eignex.kmp")
+    extensions.configure<EignexPublishExtension> {
+        githubRepo.set("Eignex/klause")
+        dokkaSourceLinkRef.set("main")
+    }
+    extensions.configure<KotlinMultiplatformExtension> {
+        @OptIn(ExperimentalAbiValidation::class)
+        abiValidation {
+            filters {
+                exclude {
+                    annotatedWith.add(internalKlauseApiAnnotation)
                 }
             }
         }
-        tasks.withType<AbstractTestTask>().configureEach {
-            testLogging.events = testLogging.events + TestLogEvent.STARTED
-            testLogging.info.events = testLogging.info.events + TestLogEvent.STARTED
-            testLogging.showStandardStreams = true
-            testLogging.exceptionFormat = TestExceptionFormat.FULL
+    }
+    tasks.withType<AbstractTestTask>().configureEach {
+        testLogging.events = testLogging.events + TestLogEvent.STARTED
+        testLogging.info.events = testLogging.info.events + TestLogEvent.STARTED
+        testLogging.showStandardStreams = true
+        testLogging.exceptionFormat = TestExceptionFormat.FULL
+    }
+    // Coverage belongs to this solver; instrumenting dependencies adds startup work unrelated to its report.
+    tasks.withType<Test>().configureEach {
+        extensions.configure<JacocoTaskExtension> {
+            includes = listOf("com.eignex.klause.*")
         }
-        // Coverage belongs to this solver; instrumenting dependencies adds startup work unrelated to its report.
-        tasks.withType<Test>().configureEach {
-            extensions.configure<JacocoTaskExtension> {
-                includes = listOf("com.eignex.klause.*")
+    }
+}
+
+project(":klause") {
+    extensions.configure<KotlinMultiplatformExtension> {
+        sourceSets.commonMain.dependencies {
+            for (module in publishedLibraryModules) {
+                if (module != ":klause") api(project(module))
             }
         }
     }

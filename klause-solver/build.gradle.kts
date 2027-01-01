@@ -1,38 +1,33 @@
 plugins {
-    id("com.eignex.kmp")
     kotlin("plugin.serialization")
 }
 
-eignexPublish {
-    description.set("Multi-engine presolve, portfolio, ALNS, and source pipeline orchestration for the Klause constraint solver.")
-}
+eignexPublish.description.set("Multi-engine presolve, portfolio, ALNS, and source pipeline orchestration for the Klause constraint solver.")
 
 kotlin {
-    sourceSets {
-        commonMain.dependencies {
-            api(project(":klause-core"))
-            api(project(":klause-cp"))
-            api(project(":klause-presolve"))
-            api(project(":klause-localsearch"))
-            api(project(":klause-lp"))
-            api(project(":klause-exact-linear"))
-            implementation(project(":klause-simplex"))
-            implementation(project(":klause-simplex-exact"))
-            implementation(project(":klause-numerical"))
-            implementation(project(":klause-polynomial"))
-            implementation(project(":klause-transcendental"))
-            compileOnly("org.jetbrains.kotlinx:kotlinx-serialization-core")
-        }
-        commonTest.dependencies {
-            implementation(project(":klause-test-fixtures"))
-            implementation(project(":klause-dsl"))
-            implementation(project(":klause-format-discrete"))
-            implementation(project(":klause-format-flatzinc"))
-            implementation(project(":klause-format-math"))
-            implementation(project(":klause-format-smtlib"))
-            implementation("org.jetbrains.kotlinx:kotlinx-serialization-core")
-            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json")
-        }
+    sourceSets.commonMain.dependencies {
+        api(project(":klause-core"))
+        api(project(":klause-cp"))
+        api(project(":klause-presolve"))
+        api(project(":klause-localsearch"))
+        api(project(":klause-lp"))
+        api(project(":klause-exact-linear"))
+        implementation(project(":klause-simplex"))
+        implementation(project(":klause-simplex-exact"))
+        implementation(project(":klause-numerical"))
+        implementation(project(":klause-polynomial"))
+        implementation(project(":klause-transcendental"))
+        compileOnly("org.jetbrains.kotlinx:kotlinx-serialization-core")
+    }
+    sourceSets.commonTest.dependencies {
+        implementation(project(":klause-test-fixtures"))
+        implementation(project(":klause-dsl"))
+        implementation(project(":klause-format-discrete"))
+        implementation(project(":klause-format-flatzinc"))
+        implementation(project(":klause-format-math"))
+        implementation(project(":klause-format-smtlib"))
+        implementation("org.jetbrains.kotlinx:kotlinx-serialization-core")
+        implementation("org.jetbrains.kotlinx:kotlinx-serialization-json")
     }
 }
 
