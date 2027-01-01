@@ -219,6 +219,95 @@ class SatMainTest {
         assertTrue("absent.cnf" in rejected.stderr, rejected.stderr)
     }
 
+    @Test
+    fun `presolve eliminates variables and reconstructs a valid dimacs witness`() = withTempDir { dir ->
+        val cnf = dir.resolve("bve.cnf").apply {
+            writeText(
+                """
+                p cnf 4 5
+                1 2 0
+                -1 3 0
+                2 4 0
+                -2 -4 0
+                -3 4 0
+                """.trimIndent(),
+            )
+        }
+
+        val withPresolve = capture { runSatCli(arrayOf("--presolve", "aggressive", cnf.absolutePath)) }
+        val withoutPresolve = capture { runSatCli(arrayOf("--presolve", "off", cnf.absolutePath)) }
+
+        assertEquals(0, withPresolve.code)
+        assertEquals(0, withoutPresolve.code)
+        assertTrue("s SATISFIABLE" in withPresolve.stdout, withPresolve.stdout)
+        val lits = withPresolve.stdout.lineSequence()
+            .first { it.startsWith("v ") }
+            .removePrefix("v ")
+            .trim()
+            .split(' ')
+            .map { it.toInt() }
+            .filter { it != 0 }
+            .toSet()
+        assertEquals(4, lits.size, withPresolve.stdout)
+        assertTrue((1 in lits || 2 in lits) && (-1 in lits || 3 in lits), withPresolve.stdout)
+        assertTrue((2 in lits || 4 in lits) && (-2 in lits || -4 in lits), withPresolve.stdout)
+        assertTrue(-3 in lits || 4 in lits, withPresolve.stdout)
+    }
+
+    @Test
+    fun `presolve proves unsatisfiable dimacs instance before search`() = withTempDir { dir ->
+        // Variables 1..8 are free; variables 9..11 form a failed-literal contradiction with no unit clauses.
+        val unsat = dir.resolve("failed-lit.cnf").apply {
+            writeText(
+                """
+                p cnf 11 10
+                1 2 0
+                3 4 0
+                5 6 0
+                7 8 0
+                -9 10 0
+                -10 11 0
+                -9 -11 0
+                9 10 0
+                9 -11 0
+                -10 -11 0
+                """.trimIndent(),
+            )
+        }
+
+        val withPresolve = capture {
+            runSatCli(arrayOf("--presolve", "aggressive", "--node-limit", "1", unsat.absolutePath))
+        }
+        val withoutPresolve = capture {
+            runSatCli(arrayOf("--presolve", "off", "--node-limit", "1", unsat.absolutePath))
+        }
+
+        assertEquals(0, withPresolve.code)
+        assertTrue("s UNSATISFIABLE" in withPresolve.stdout, withPresolve.stdout)
+        assertEquals(0, withoutPresolve.code)
+        assertTrue("s UNKNOWN" in withoutPresolve.stdout, withoutPresolve.stdout)
+    }
+
+    @Test
+    fun `invalid presolve spec reports token and returns error exit code`() = withTempDir { dir ->
+        val sat = dir.resolve("sat.cnf").apply {
+            writeText(
+                """
+                p cnf 1 1
+                1 0
+                """.trimIndent(),
+            )
+        }
+
+        val rejected = capture { runSatCli(arrayOf("--presolve", "+bogus-pass", sat.absolutePath)) }
+        val accepted = capture { runSatCli(arrayOf("--presolve", "off", sat.absolutePath)) }
+
+        assertEquals(2, rejected.code)
+        assertTrue("bogus-pass" in rejected.stderr, rejected.stderr)
+        assertEquals(0, accepted.code)
+        assertTrue("s SATISFIABLE" in accepted.stdout, accepted.stdout)
+    }
+
     private data class RunOutput(val code: Int, val stdout: String, val stderr: String)
 
     private fun withTempDir(block: (File) -> Unit) {

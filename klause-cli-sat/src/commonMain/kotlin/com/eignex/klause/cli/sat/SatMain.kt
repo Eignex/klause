@@ -16,12 +16,28 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.presolve.BakeConfig
+import com.eignex.klause.presolve.PresolveClauseEliminator
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolveContext
+import com.eignex.klause.presolve.PresolveEmphasis
+import com.eignex.klause.presolve.PresolvePass
+import com.eignex.klause.presolve.Presolver
+import com.eignex.klause.presolve.RootBaker
+import com.eignex.klause.presolve.SourceMapping
+import com.eignex.klause.presolve.TransformationGuarantees
+import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.baked
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.UnsoundnessException
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.NumberedBooleanScope
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.bindNumberedObjective
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.DeferredSource
@@ -68,7 +84,10 @@ internal fun runSatCli(args: Array<String>): Int = try {
 private fun execute(args: Array<String>) {
     if (args.isEmpty() || "-h" in args || "--help" in args) {
         println("${BuildInfo.versionLine()} — standalone discrete CP/SAT/MaxSAT/PB/XCSP3 solver.")
-        println("Usage: klause-sat [--format dimacs|wcnf|opb|xcsp3] [-e cp|ls] [-r SEED] [--node-limit N] <file>")
+        println(
+            "Usage: klause-sat [--format dimacs|wcnf|opb|xcsp3] [-e cp|ls] [--presolve SPEC] " +
+                "[-r SEED] [--node-limit N] <file>",
+        )
         return
     }
     if (args.singleOrNull() == "--version") {
@@ -77,6 +96,7 @@ private fun execute(args: Array<String>) {
     }
     var format: String? = null
     var engine = "cp"
+    var presolveSpec: String? = null
     var seed = 0L
     var nodeLimit: Long? = null
     var path: String? = null
@@ -85,6 +105,7 @@ private fun execute(args: Array<String>) {
         when (val arg = args[i]) {
             "--format" -> format = requireArg(args, ++i, arg)
             "-e", "--engine" -> engine = requireArg(args, ++i, arg)
+            "--presolve" -> presolveSpec = requireArg(args, ++i, arg)
             "-r", "--random-seed" -> seed = requireArg(args, ++i, arg).toLongOrNull()
                 ?: badArg("$arg expects an integer")
             "--node-limit" -> nodeLimit = requireArg(args, ++i, arg).toLongOrNull()?.takeIf { it > 0 }
@@ -99,12 +120,23 @@ private fun execute(args: Array<String>) {
     }
     val input = path ?: badArg("no input file given")
     require(engine == "cp" || engine == "ls") { "unknown engine `$engine` (expected cp or ls)" }
+    val localSearch = engine == "ls"
+    val presolveConfig = parsePresolveConfig(presolveSpec, localSearch)
     val loaded = loadDiscrete(input, (format ?: detectFormat(input)).lowercase())
     if (loaded == null) {
         println("s UNSATISFIABLE")
         return
     }
-    solveInstance(loaded, engine == "ls", seed, nodeLimit?.let(::NodeBudget))
+    solveInstance(loaded, localSearch, presolveConfig, seed, nodeLimit?.let(::NodeBudget))
+}
+
+private fun parsePresolveConfig(spec: String?, localSearch: Boolean): PresolveConfig = when {
+    spec == null -> if (localSearch) PresolveConfig.AUTO.forLocalSearch() else PresolveConfig.AUTO
+    else -> try {
+        PresolveConfig.parse(spec)
+    } catch (e: IllegalStateException) {
+        badArg(e.message.orEmpty())
+    }
 }
 
 private fun badArg(message: String): Nothing = throw IllegalArgumentException(message)
@@ -112,33 +144,91 @@ private fun badArg(message: String): Nothing = throw IllegalArgumentException(me
 private fun requireArg(args: Array<String>, index: Int, flag: String): String =
     args.getOrNull(index) ?: badArg("$flag requires a value")
 
-private fun solveInstance(loaded: DiscreteInstance, localSearch: Boolean, seed: Long, budget: NodeBudget?) {
-    val baked = loaded.problem.bake()
-    val objective = loaded.objective
-    if (objective == null) {
+private class PresolvedDiscrete(
+    val problem: BakedProblem,
+    val objective: LinearObjective?,
+    val mapping: SourceMapping,
+    val scope: NumberedBooleanScope?,
+) {
+    fun lift(sample: Sample): Sample =
+        mapping.reconstructFrom(problem, sample).let { scope?.lift(it) ?: it }
+}
+
+private fun presolveDiscrete(problem: Problem, minObj: LinearObjective?, config: PresolveConfig): PresolvedDiscrete? {
+    val (boundProblem, boundObj) = if (problem.sourceLayout != null && minObj != null) {
+        val bound = requireNotNull(problem.bindNumberedObjective(minObj)) {
+            "objective support and private columns exceed the Boolean literal range"
+        }
+        bound.problem to ((bound.objective as? LinearObjective)?.compactObjective ?: minObj)
+    } else problem to minObj
+    val scope = boundProblem.sourceLayout?.let { NumberedBooleanScope(it, Assumptions.None) }
+    val compactProblem = if (scope != null) boundProblem.copy(sourceLayout = null) else boundProblem
+    val prepared = Presolver.prepareSource(compactProblem, config, boundObj, finiteLane = true)
+    if (prepared.infeasible) return null
+    val baked = prepared.problem.bake()
+    if (baked.baked is PropagationResult.Unsat) return null
+    val bakeConfig = BakeConfig.from(config)
+    val currentObjective = prepared.objective ?: boundObj
+    val explicit = RootBaker.reseed(baked, bakeConfig)
+    val boundedProbing = config.emphasis == PresolveEmphasis.DEFAULT && currentObjective == null &&
+        PresolvePass.PROBE_INT_HOLES !in config.overrides && PresolvePass.PROBE_INT_BOUNDS !in config.overrides
+    val seeded = if (boundedProbing) RootBaker.reseedBounded(explicit, bakeConfig) else explicit
+    if (seeded.baked is PropagationResult.Unsat) return null
+    val context = PresolveContext.of(
+        currentObjective,
+        modelBreaksSymmetry = prepared.problem.hasSymmetryBreaking,
+        transformObjective = prepared.transformObjective,
+    ).withBakeConfig(bakeConfig).withKeepBinaryComparisons(config.keepsBinaryComparisons(finiteLane = true))
+    val runBinarySub = config.resolved(PresolvePass.SUBSTITUTE_BINARY_COLUMNS, context)
+    val presolved = Presolver.runInternal(seeded, config, context, runBinarySubstitution = runBinarySub)
+    if (presolved.infeasible || presolved.problem.baked is PropagationResult.Unsat) return null
+    val mapping = prepared.mapping
+        .then(SourceMapping(prepared.problem, seeded, TransformationGuarantees.IDENTITY))
+        .then(presolved.mapping)
+    val rawObjective = presolved.objective ?: currentObjective
+    val targetObjective = rawObjective?.let { obj ->
+        if (obj.boolWeightValues.size >= presolved.problem.numBoolVars) obj
+        else obj.copy(boolWeights = obj.boolWeightValues.copyOf(presolved.problem.numBoolVars))
+    }
+    return PresolvedDiscrete(presolved.problem, targetObjective, mapping, scope)
+}
+
+private fun solveInstance(
+    loaded: DiscreteInstance,
+    localSearch: Boolean,
+    presolveConfig: PresolveConfig,
+    seed: Long,
+    budget: NodeBudget?,
+) {
+    val minObj = loaded.objective?.let { if (loaded.maximize) it.negated() else it }
+    val reduced = presolveDiscrete(loaded.problem, minObj, presolveConfig) ?: return println("s UNSATISFIABLE")
+    val target = reduced.problem
+    val targetObj = reduced.objective
+    if (targetObj == null) {
         val result = if (localSearch) {
-            LocalSearchSolver(baked).solve(LocalSearchParams(randomSeed = seed, nodeBudget = budget))
+            LocalSearchSolver(target).solve(LocalSearchParams(randomSeed = seed, nodeBudget = budget))
         } else {
-            BacktrackSolver(baked).solve(BacktrackParams(randomSeed = seed, nodeBudget = budget))
+            BacktrackSolver(target, clauseEliminator = PresolveClauseEliminator)
+                .solve(BacktrackParams(randomSeed = seed, nodeBudget = budget))
         }
         when (result) {
             is SolveResult.Sat -> {
                 println("s SATISFIABLE")
-                println(loaded.render(result.assignment))
+                println(loaded.render(reduced.lift(result.assignment)))
             }
             is SolveResult.Unsat -> println("s UNSATISFIABLE")
             is SolveResult.Unknown -> println("s UNKNOWN")
         }
     } else {
-        val minObj = if (loaded.maximize) objective.negated() else objective
         val result = if (localSearch) {
-            LocalSearchSolver(baked).minimize(minObj, LocalSearchParams(randomSeed = seed, nodeBudget = budget))
+            LocalSearchSolver(target).minimize(targetObj, LocalSearchParams(randomSeed = seed, nodeBudget = budget))
         } else {
-            BacktrackSolver(baked).minimize(minObj, BacktrackParams(randomSeed = seed, nodeBudget = budget))
+            BacktrackSolver(target, clauseEliminator = PresolveClauseEliminator)
+                .minimize(targetObj, BacktrackParams(randomSeed = seed, nodeBudget = budget))
         }
         when (result) {
-            is MinimizeResult.Optimal -> emitOpt(loaded, result.sample, optimal = true)
-            is MinimizeResult.BestFound -> emitOpt(loaded, result.sample, optimal = false)
+            is MinimizeResult.Optimal -> emitOpt(loaded, reduced.lift(result.sample), optimal = true)
+            is MinimizeResult.BestFound -> emitOpt(loaded, reduced.lift(result.sample), optimal = false)
             is MinimizeResult.Infeasible -> println("s UNSATISFIABLE")
             is MinimizeResult.Unbounded -> println("s UNBOUNDED")
             is MinimizeResult.Unknown -> println("s UNKNOWN")
