@@ -36,7 +36,6 @@ internal fun StatPairs.addPresolveStats(p: PresolveStats?) {
     if (p.passes.isNotEmpty()) this += "presolvePasses" to p.passes.joinToString(",")
     if (p.constraintsRemoved != 0) this += "presolveConstraintsRemoved" to "${p.constraintsRemoved}"
     if (p.infeasible) this += "presolveInfeasible" to "true"
-    if (p.componentProofRefuted) this += "presolveComponentProofRefuted" to "true"
     // Broken out so the LP harvest reads apart from the net counts above.
     p.lpHarvest?.let { lp ->
         if (lp.skipped) this += "lpHarvestSkipped" to "true"

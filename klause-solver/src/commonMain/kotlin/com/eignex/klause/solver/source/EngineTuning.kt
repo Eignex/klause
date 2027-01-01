@@ -143,7 +143,6 @@ internal val PRESOLVE_TUNING_SCHEMA: TuningSchema<PresolveTuning> = TuningSchema
         field("max-non-shrinking-rounds", positiveInt) { copy(maxNonShrinkingRounds = it) },
         field("fast-pass-cooldown-divisor", positiveInt) { copy(fastPassCooldownDivisor = it) },
         field("max-presolve-harvest-rounds", nonNegativeInt) { copy(maxPresolveHarvestRounds = it) },
-        field("pre-probing-lp-budget-divisor", positiveLong) { copy(preProbingLpBudgetDivisor = it) },
         field("max-fruitless-pre-bake-columns", positiveInt) { copy(maxFruitlessPreBakeColumns = it) },
         field("underdetermined-ratio", positiveInt) { copy(underdeterminedRatio = it) },
         field("occurrence-eager-remove-limit", nonNegativeInt) { copy(occurrenceEagerRemoveLimit = it) },
@@ -328,8 +327,6 @@ private val LP_BOUNDING_FIELDS = listOf<TuningField<LpBoundingTuning>>(
     field("component-checks-per-offer", positiveInt) { copy(componentChecksPerOffer = it) },
     field("component-restoration-work-per-check", nonNegativeLong) { copy(componentRestorationWorkPerCheck = it) },
     field("component-refutation-margin", nonNegativeLong) { copy(componentRefutationMargin = it) },
-    field("max-proof-components", nonNegativeInt) { copy(maxProofComponents = it) },
-    field("max-proof-dimension", nonNegativeInt) { copy(maxProofDimension = it) },
 )
 
 private val LP_CUT_FIELDS = listOf<TuningField<CutTuning>>(

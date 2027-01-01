@@ -3,11 +3,8 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.isClausal
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpPlan
-import com.eignex.klause.lp.bounding.admitsPresolveComponentProof
-import com.eignex.klause.lp.bounding.presolveComponentProof
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
@@ -19,7 +16,6 @@ import com.eignex.klause.propagation.supportsPropagation
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.LpHarvestReport
-import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
@@ -27,8 +23,6 @@ import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.util.ExecutionControl
 import kotlin.time.TimeSource
-
-private const val COMPONENT_PROOF_PASS = "presolve-component-proof"
 
 /**
  * The outcome of [PresolvePipeline.run]: the transformed [problem], a [reconstruct] that lifts a solution
@@ -240,8 +234,6 @@ object PresolvePipeline {
         // Step 0: the deferred base bake, after the pre-bake LP steps that must precede it. A no-op for an
         // reusable baked projection.
         val bakeStart = TimeSource.Monotonic.markNow()
-        var componentProofStats: LpStatsSink? = null
-        var componentRefuted = false
         var baseBakeComplete = false
         val bake = presolveBudget.observePreparation(
             PresolvePreparationStage.ROOT_BAKE, PresolveLane.FINITE, prebaked, cancellation,
@@ -265,20 +257,7 @@ object PresolvePipeline {
                 }
             }
             baseBakeComplete = reuse || (observation?.interrupted != true && (presolveBudget != null || !token()))
-            if (!numericalLp && harvestPlan != null && presolveBudget != null &&
-                (bakeConfig.probeIntBounds || bakeConfig.probeIntHoles) && root.baked is PropagationResult.Implied &&
-                root.admitsPresolveComponentProof(token, lpTuning.bounding)
-            ) {
-                val grant = presolveBudget.remaining() / tuning.preProbingLpBudgetDivisor
-                if (grant > 0L) {
-                    val stats = LpStatsSink(LpRoute.ROOT)
-                    componentProofStats = stats
-                    val proofToken = presolveBudget.sliceWithoutStopObservation(grant) or token
-                    componentRefuted = presolveComponentProof(root, proofToken, randomSeed, stats, lpTuning)
-                }
-            }
-            val explicit = if (componentRefuted) RootBaker.provenInfeasible(root, bakeConfig)
-            else RootBaker.reseed(root, bakeConfig, token, tuning)
+            val explicit = RootBaker.reseed(root, bakeConfig, token, tuning)
             val boundedProbing = config.emphasis == PresolveEmphasis.DEFAULT && currentObjective == null &&
                 config.overrides[PresolvePass.PROBE_INT_HOLES] == null &&
                 config.overrides[PresolvePass.PROBE_INT_BOUNDS] == null
@@ -309,12 +288,10 @@ object PresolvePipeline {
         var mapping = prepared.mapping.then(SourceMapping(sourceProblem, seeded, TransformationGuarantees.IDENTITY))
         val firedPasses = LinkedHashSet<String>() // pass ids that fired, across all rounds, in first-fire order
         prepared.passesFired.forEach { firedPasses.add(it.id) }
-        if (componentRefuted) firedPasses.add(COMPONENT_PROOF_PASS)
         val runBinarySub = config.resolved(PresolvePass.SUBSTITUTE_BINARY_COLUMNS, context)
         var current = seeded
         var harvest = LpHarvestReport() // the LP harvest's own contribution, summed over rounds
         var harvestStats = prebakeLpStats
-        componentProofStats?.let { harvestStats = harvestStats.mergedWith(it.snapshot()) }
         var infeasible = current.baked is PropagationResult.Unsat
         // On a pure clausal optimization model whose root bake derived no new Boolean deductions, every applicable
         // pass already ran in `prepareSource`; skip re-running the same pass schedule over unchanged clauses.
@@ -422,7 +399,6 @@ object PresolvePipeline {
             constraintsRemoved = problem.factors.size - current.factors.size,
             infeasible = infeasible || harvest.rootInfeasible,
             lpHarvest = harvest.takeUnless { it.isEmpty },
-            componentProofRefuted = componentRefuted,
             lpStats = harvestStats,
             bakeElapsed = bakeElapsed,
         )

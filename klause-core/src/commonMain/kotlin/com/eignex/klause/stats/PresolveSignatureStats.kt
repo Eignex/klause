@@ -5,7 +5,7 @@ import com.eignex.util.hash.Sha256
 internal fun presolveComponentSignatures(stats: PresolveStats): Map<String, String> {
     val effort = stats.effort
     if (stats.modelSignature == null && effort == null && stats.passes.isEmpty() &&
-        stats.constraintsRemoved == 0 && !stats.infeasible && !stats.componentProofRefuted &&
+        stats.constraintsRemoved == 0 && !stats.infeasible &&
         stats.lpHarvest == null && stats.components == null
     ) {
         return emptyMap()
@@ -27,9 +27,8 @@ internal fun presolveComponentSignatures(stats: PresolveStats): Map<String, Stri
 
 private fun outcomesSignature(stats: PresolveStats): String {
     val hasher = Sha256()
-    hasher.updateString("klause-presolve-outcomes-v1")
+    hasher.updateString("klause-presolve-outcomes-v2")
     hasher.updateBoolean(stats.infeasible)
-    hasher.updateBoolean(stats.componentProofRefuted)
     stats.components?.let {
         hasher.hashNullableInt(it.blocks)
         hasher.updateLong(it.detectionWork)
