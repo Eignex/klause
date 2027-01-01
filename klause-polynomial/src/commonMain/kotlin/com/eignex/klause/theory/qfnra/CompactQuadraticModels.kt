@@ -64,18 +64,35 @@ fun compactAffineRows(
 }
 
 // Null for a disequality or a polynomial that is not affine.
-private fun affineRow(atom: PolynomialAtom, dimension: Int, arithmetic: PolynomialArithmetic): QuadraticRow? {
+internal fun affineRow(
+    atom: PolynomialAtom,
+    dimension: Int,
+    arithmetic: PolynomialArithmetic,
+    columns: Map<Int, Int>? = null,
+): QuadraticRow? {
     val relation = when (atom.relation) {
         PolynomialRelation.EQ -> QuadraticRowRelation.EQ
         PolynomialRelation.LE, PolynomialRelation.GE -> QuadraticRowRelation.LE
         PolynomialRelation.LT, PolynomialRelation.GT -> QuadraticRowRelation.LT
         PolynomialRelation.NE -> return null
     }
-    val polynomial = if (atom.relation == PolynomialRelation.GE || atom.relation == PolynomialRelation.GT) {
-        arithmetic.negate(atom.polynomial)
-    } else atom.polynomial
-    val coefficients = affineCoefficients(polynomial, dimension, arithmetic) ?: return null
-    return QuadraticRow(coefficients, polynomial.coefficient(Monomial.ONE).negated(), relation)
+    val reverse = atom.relation == PolynomialRelation.GE || atom.relation == PolynomialRelation.GT
+    // Full rows normalize under the polynomial budget. A projected premise orients only the terms it admits.
+    val normalize = reverse && columns == null
+    val polynomial = if (normalize) arithmetic.negate(atom.polynomial) else atom.polynomial
+    val flip = reverse && !normalize
+    val coefficients = zeroVector(dimension, if (columns == null) null else arithmetic)
+    for ((monomial, coefficient) in polynomial.terms) {
+        arithmetic.step()
+        if (monomial == Monomial.ONE) continue
+        if (monomial.univariateDegree != 1) return null
+        val id = monomial.variableAt(0)
+        val index = if (columns == null) id else columns[id] ?: return null
+        if (index >= dimension) return null
+        coefficients[index] += if (flip) coefficient.negated() else coefficient
+    }
+    val constant = polynomial.coefficient(Monomial.ONE)
+    return QuadraticRow(coefficients, if (flip) constant else constant.negated(), relation)
 }
 
 @InternalKlauseApi
@@ -139,28 +156,41 @@ fun polynomialQuadraticModel(
     return buildQuadraticModel(polynomial, dimension, rows, arithmetic)
 }
 
-private fun buildQuadraticModel(
+private fun zeroVector(size: Int, meter: PolynomialArithmetic?): MutableList<BigFraction> =
+    MutableList(size) {
+        meter?.step()
+        BigFraction.ZERO
+    }
+
+internal fun buildQuadraticModel(
     polynomial: Polynomial,
     dimension: Int,
     rows: List<QuadraticRow>,
     arithmetic: PolynomialArithmetic,
+    columns: Map<Int, Int>? = null,
 ): QuadraticModel? {
-    val linear = MutableList(dimension) { BigFraction.ZERO }
-    val hessian = List(dimension) { MutableList(dimension) { BigFraction.ZERO } }
-    for (term in polynomial.terms) {
+    val meter = if (columns == null) null else arithmetic
+    val linear = zeroVector(dimension, meter)
+    val hessian = List(dimension) {
+        meter?.step()
+        zeroVector(dimension, meter)
+    }
+    fun column(id: Int): Int = if (columns == null) id else columns.getValue(id)
+    for ((monomial, coefficient) in polynomial.terms) {
         arithmetic.step()
-        val variables = term.monomial.variables
-        val degree = variables.sumOf { term.monomial.exponent(it).toLong() }
-        if (degree > 2 || variables.any { it >= dimension }) return null
+        if (monomial == Monomial.ONE) continue
+        val i = column(monomial.variableAt(0))
+        if (i >= dimension) return null
         when {
-            degree == 1L -> linear[variables.single()] += term.coefficient
-            degree == 2L && variables.size == 1 -> hessian[variables.single()][variables.single()] +=
-                term.coefficient * BigFraction.ofLong(2)
-            degree == 2L -> {
-                val (i, j) = variables
-                hessian[i][j] += term.coefficient
-                hessian[j][i] += term.coefficient
+            monomial.univariateDegree == 1 -> linear[i] += coefficient
+            monomial.univariateDegree == 2 -> hessian[i][i] += coefficient * BigFraction.ofLong(2)
+            monomial.variableCount == 2 && monomial.degreeAt(0) == 1 && monomial.degreeAt(1) == 1 -> {
+                val j = column(monomial.variableAt(1))
+                if (j >= dimension) return null
+                hessian[i][j] += coefficient
+                hessian[j][i] += coefficient
             }
+            else -> return null
         }
     }
     return QuadraticModel(linear, hessian, polynomial.coefficient(Monomial.ONE), rows)
@@ -193,22 +223,4 @@ private fun affineRows(
         }
     }
     return rows
-}
-
-private fun affineCoefficients(
-    polynomial: Polynomial,
-    dimension: Int,
-    arithmetic: PolynomialArithmetic,
-): List<BigFraction>? {
-    val coefficients = MutableList(dimension) { BigFraction.ZERO }
-    for (term in polynomial.terms) {
-        arithmetic.step()
-        val variables = term.monomial.variables
-        if (variables.isEmpty()) continue
-        if (variables.size != 1 || term.monomial.exponent(variables.single()) != 1) return null
-        val id = variables.single()
-        if (id >= dimension) return null
-        coefficients[id] += term.coefficient
-    }
-    return coefficients
 }
