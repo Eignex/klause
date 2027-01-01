@@ -136,6 +136,8 @@ private fun parsePresolveConfig(spec: String?, localSearch: Boolean): PresolveCo
         PresolveConfig.parse(spec)
     } catch (e: IllegalStateException) {
         badArg(e.message.orEmpty())
+    } catch (_: NoSuchElementException) {
+        badArg("invalid presolve spec `$spec`")
     }
 }
 
@@ -337,6 +339,7 @@ private fun materializeWeighted(source: WeightedClauseSource): Pair<Problem, Lin
     val combined = base.copy(
         numBoolVars = base.numBoolVars + extraVars,
         factors = base.factors + extraFactors,
+        sourceLayout = base.sourceLayout,
     )
     val objective = LinearObjectiveSpec(boolWeights = weights, constant = source.fixedCost)
         .toLinearObjective()

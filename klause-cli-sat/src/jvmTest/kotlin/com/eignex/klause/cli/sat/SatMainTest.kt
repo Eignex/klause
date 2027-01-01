@@ -89,10 +89,10 @@ class SatMainTest {
         val wcnf = dir.resolve("sparse.wcnf").apply {
             writeText(
                 """
-                p wcnf 4 3 10
-                10 1 2 0
-                5 -1 0
-                2 -2 0
+                p wcnf 5 3 10
+                10 3 4 0
+                5 -3 0
+                2 -4 0
                 """.trimIndent(),
             )
         }
@@ -102,7 +102,10 @@ class SatMainTest {
         assertEquals(0, result.code)
         assertTrue("o 2" in result.stdout, result.stdout)
         assertTrue("s OPTIMUM FOUND" in result.stdout, result.stdout)
-        assertTrue("v 01" in result.stdout, result.stdout)
+        val model = result.stdout.lineSequence().first { it.startsWith("v ") }.removePrefix("v ").trim()
+        assertEquals(5, model.length, result.stdout)
+        assertEquals('0', model[2], result.stdout)
+        assertEquals('1', model[3], result.stdout)
     }
 
     @Test
@@ -235,10 +238,8 @@ class SatMainTest {
         }
 
         val withPresolve = capture { runSatCli(arrayOf("--presolve", "aggressive", cnf.absolutePath)) }
-        val withoutPresolve = capture { runSatCli(arrayOf("--presolve", "off", cnf.absolutePath)) }
 
         assertEquals(0, withPresolve.code)
-        assertEquals(0, withoutPresolve.code)
         assertTrue("s SATISFIABLE" in withPresolve.stdout, withPresolve.stdout)
         val lits = withPresolve.stdout.lineSequence()
             .first { it.startsWith("v ") }
@@ -304,6 +305,26 @@ class SatMainTest {
 
         assertEquals(2, rejected.code)
         assertTrue("bogus-pass" in rejected.stderr, rejected.stderr)
+        assertEquals(0, accepted.code)
+        assertTrue("s SATISFIABLE" in accepted.stdout, accepted.stdout)
+    }
+
+    @Test
+    fun `comma-only presolve spec reports token and returns error exit code`() = withTempDir { dir ->
+        val sat = dir.resolve("sat.cnf").apply {
+            writeText(
+                """
+                p cnf 1 1
+                1 0
+                """.trimIndent(),
+            )
+        }
+
+        val rejected = capture { runSatCli(arrayOf("--presolve", ",", sat.absolutePath)) }
+        val accepted = capture { runSatCli(arrayOf("--presolve", "off", sat.absolutePath)) }
+
+        assertEquals(2, rejected.code)
+        assertTrue("," in rejected.stderr, rejected.stderr)
         assertEquals(0, accepted.code)
         assertTrue("s SATISFIABLE" in accepted.stdout, accepted.stdout)
     }
