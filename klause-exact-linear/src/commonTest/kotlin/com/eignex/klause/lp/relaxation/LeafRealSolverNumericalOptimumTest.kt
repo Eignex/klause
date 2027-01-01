@@ -44,14 +44,11 @@ class LeafRealSolverNumericalOptimumTest {
             { _: Sample -> false } to LpVerdict.INDETERMINATE,
             { _: Sample -> true } to LpVerdict.TOLERANCE_OPTIMUM,
         )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         for ((check, verdict) in cases) {
-            val result = leafRealFeasibility(
-                problem,
-                LinearObjective(realCoefficients = doubleArrayOf(1.0)),
-                Sample(booleanArrayOf(), longArrayOf()),
-                context = vetoed,
-                toleranceCheck = check,
-            )
+            val result = LeafRealSolver(problem, objective, context = vetoed).use {
+                it.solve(Sample(booleanArrayOf(), longArrayOf()), toleranceCheck = check)
+            }
 
             assertEquals(verdict, result.verdict)
             if (verdict == LpVerdict.TOLERANCE_OPTIMUM) assertEquals(1.0 / 3.0, result.reals.single(), 1e-9)
@@ -106,7 +103,6 @@ class LeafRealSolverNumericalOptimumTest {
             permitsToleranceOptimum = true,
         )
         val entryPoints = listOf<Pair<String, () -> LeafRealResult>>(
-            "fresh" to { leafRealFeasibility(problem, objective, leaf, context = context, toleranceCheck = accept) },
             "retained" to {
                 LeafRealSolver(problem, objective, context = context).use {
                     it.solve(leaf, toleranceCheck = accept)

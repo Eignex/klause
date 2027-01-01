@@ -8,7 +8,6 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.lp.relaxation.LeafRealSolver
-import com.eignex.klause.lp.relaxation.leafRealFeasibility
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
@@ -78,12 +77,11 @@ class ContinuousProductEncoderTest {
         for (guards in listOf(booleanArrayOf(false, false), booleanArrayOf(true, true))) {
             val point = Sample(guards, longArrayOf())
 
-            val result = leafRealFeasibility(
+            val result = LeafRealSolver(
                 source,
                 null,
-                point,
-                sourceEncoding = source.selectedFactorProjections().leafLinearEncoding(point),
-            )
+                encodingProvider = source.selectedFactorProjections().leafLinearEncodingProvider(),
+            ).use { it.solve(point) }
 
             assertEquals(LpVerdict.INFEASIBLE, result.verdict)
         }

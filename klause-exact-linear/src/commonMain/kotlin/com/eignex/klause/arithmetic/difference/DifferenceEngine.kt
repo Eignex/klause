@@ -546,30 +546,6 @@ internal class DifferenceEngine private constructor(
         return null
     }
 
-    // Filters open edges into `origin` to those violated by the current feasible potential
-    // (`gamma(e) < (0, 0)`), then runs bounded reduced-weight Dijkstra pruned at `max(-gamma(e))`.
-    // Edges already satisfied by the current potential cannot close a negative cycle.
-    @Suppress("ReturnCount")
-    fun shortestPathsForOpenBucket(
-        origin: Int,
-        openEdges: IntArrayList,
-        violatedEdges: IntArrayList,
-        paths: DifferencePathScratch,
-        stop: ExecutionControl,
-    ): DifferencePathCompletion {
-        violatedEdges.clear()
-        prepareOpenBucket(origin, paths)
-        val accounting = stop.accounting
-        for (i in 0 until openEdges.size) {
-            accounting?.charge(1)
-            if (stop()) return DifferencePathCompletion.Abandoned.also { paths.completion = it }
-            val edge = openEdges[i]
-            if (recordOpenBucketEdge(edge, paths, stop)) violatedEdges.add(edge)
-        }
-        if (violatedEdges.isEmpty()) return DifferencePathCompletion.Declined.also { paths.completion = it }
-        return resumeOpenBucketPaths(paths, stop)
-    }
-
     // Relaxes the active edges out of the settled node `x`, keeping distances below the limit when `bounded`.
     @Suppress("LongParameterList")
     private inline fun relax(

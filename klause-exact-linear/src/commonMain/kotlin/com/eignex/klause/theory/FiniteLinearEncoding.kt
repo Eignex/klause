@@ -39,12 +39,6 @@ internal class TheoryLeafLinearEncoding(private val encoded: Problem) : LeafLine
 }
 
 @InternalKlauseApi
-fun PreparedFactorProjections.leafLinearEncoding(
-    sample: Sample,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-): LeafLinearEncoding? = finiteLinearModel(sample, cancellation)?.let(::TheoryLeafLinearEncoding)
-
-@InternalKlauseApi
 fun PreparedFactorProjections.leafLinearEncodingProvider(): LeafLinearEncodingProvider =
     TheoryLeafLinearEncodingProvider(this)
 
