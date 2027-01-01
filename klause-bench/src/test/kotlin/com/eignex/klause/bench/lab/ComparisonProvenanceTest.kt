@@ -227,6 +227,11 @@ class ComparisonProvenanceTest {
             "solver-orchestrator",
             "solver-transcendental",
             "solver-cli",
+            "solver-cli-core",
+            "solver-cli-minizinc",
+            "solver-cli-mip",
+            "solver-cli-sat",
+            "solver-cli-smt",
             "aot-cache",
             "aot-release",
             "library",
@@ -256,6 +261,11 @@ class ComparisonProvenanceTest {
                 "lib/klause-solver-jvm-SNAPSHOT.jar" to "solver-orchestrator",
                 "lib/klause-transcendental-jvm-SNAPSHOT.jar" to "solver-transcendental",
                 "lib/klause-cli-jvm-SNAPSHOT.jar" to "solver-cli",
+                "lib/klause-cli-core-jvm-SNAPSHOT.jar" to "solver-cli-core",
+                "lib/klause-cli-minizinc-jvm-SNAPSHOT.jar" to "solver-cli-minizinc",
+                "lib/klause-cli-mip-jvm-SNAPSHOT.jar" to "solver-cli-mip",
+                "lib/klause-cli-sat-jvm-SNAPSHOT.jar" to "solver-cli-sat",
+                "lib/klause-cli-smt-jvm-SNAPSHOT.jar" to "solver-cli-smt",
                 "lib/klause-cli.aot" to "cache",
                 "lib/klause-cli.aot.release" to "release",
                 "lib/dependency.jar" to "library",
@@ -282,6 +292,11 @@ class ComparisonProvenanceTest {
             "solver-orchestrator" -> "lib/klause-solver-jvm-SNAPSHOT.jar"
             "solver-transcendental" -> "lib/klause-transcendental-jvm-SNAPSHOT.jar"
             "solver-cli" -> "lib/klause-cli-jvm-SNAPSHOT.jar"
+            "solver-cli-core" -> "lib/klause-cli-core-jvm-SNAPSHOT.jar"
+            "solver-cli-minizinc" -> "lib/klause-cli-minizinc-jvm-SNAPSHOT.jar"
+            "solver-cli-mip" -> "lib/klause-cli-mip-jvm-SNAPSHOT.jar"
+            "solver-cli-sat" -> "lib/klause-cli-sat-jvm-SNAPSHOT.jar"
+            "solver-cli-smt" -> "lib/klause-cli-smt-jvm-SNAPSHOT.jar"
             "aot-cache" -> "lib/klause-cli.aot"
             "aot-release" -> "lib/klause-cli.aot.release"
             "library" -> "lib/dependency.jar"

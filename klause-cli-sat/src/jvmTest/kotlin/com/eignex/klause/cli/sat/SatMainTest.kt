@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 
 class SatMainTest {
     @Test
-    fun `dimacs cnf solves sat and unsat instances`() = withTempDir { dir ->
+    fun `dimacs cnf solves satisfiable instance`() = withTempDir { dir ->
         val sat = dir.resolve("sat.cnf").apply {
             writeText(
                 """
@@ -20,6 +20,16 @@ class SatMainTest {
                 """.trimIndent(),
             )
         }
+
+        val result = capture { runSatCli(arrayOf(sat.absolutePath)) }
+
+        assertEquals(0, result.code)
+        assertTrue("s SATISFIABLE" in result.stdout, result.stdout)
+        assertTrue("2 0" in result.stdout, result.stdout)
+    }
+
+    @Test
+    fun `dimacs cnf proves unsatisfiable instance`() = withTempDir { dir ->
         val unsat = dir.resolve("unsat.cnf").apply {
             writeText(
                 """
@@ -30,14 +40,28 @@ class SatMainTest {
             )
         }
 
-        val (satCode, satOut) = capture { runSatCli(arrayOf(sat.absolutePath)) }
-        val (unsatCode, unsatOut) = capture { runSatCli(arrayOf(unsat.absolutePath)) }
+        val result = capture { runSatCli(arrayOf(unsat.absolutePath)) }
 
-        assertEquals(0, satCode)
-        assertTrue("s SATISFIABLE" in satOut, satOut)
-        assertTrue("2 0" in satOut, satOut)
-        assertEquals(0, unsatCode)
-        assertTrue("s UNSATISFIABLE" in unsatOut, unsatOut)
+        assertEquals(0, result.code)
+        assertTrue("s UNSATISFIABLE" in result.stdout, result.stdout)
+    }
+
+    @Test
+    fun `dimacs cnf with unreferenced variable publishes valid witness`() = withTempDir { dir ->
+        val sparse = dir.resolve("sparse.cnf").apply {
+            writeText(
+                """
+                p cnf 2 1
+                2 0
+                """.trimIndent(),
+            )
+        }
+
+        val result = capture { runSatCli(arrayOf(sparse.absolutePath)) }
+
+        assertEquals(0, result.code)
+        assertTrue("s SATISFIABLE" in result.stdout, result.stdout)
+        assertTrue(" 2 0" in result.stdout, result.stdout)
     }
 
     @Test
@@ -52,12 +76,33 @@ class SatMainTest {
             )
         }
 
-        val (code, out) = capture { runSatCli(arrayOf(wcnf.absolutePath)) }
+        val result = capture { runSatCli(arrayOf(wcnf.absolutePath)) }
 
-        assertEquals(0, code)
-        assertTrue("o 2" in out, out)
-        assertTrue("s OPTIMUM FOUND" in out, out)
-        assertTrue("v 01" in out, out)
+        assertEquals(0, result.code)
+        assertTrue("o 2" in result.stdout, result.stdout)
+        assertTrue("s OPTIMUM FOUND" in result.stdout, result.stdout)
+        assertTrue("v 01" in result.stdout, result.stdout)
+    }
+
+    @Test
+    fun `wcnf maxsat with unused declared variables preserves optimal cost`() = withTempDir { dir ->
+        val wcnf = dir.resolve("sparse.wcnf").apply {
+            writeText(
+                """
+                p wcnf 4 3 10
+                10 1 2 0
+                5 -1 0
+                2 -2 0
+                """.trimIndent(),
+            )
+        }
+
+        val result = capture { runSatCli(arrayOf(wcnf.absolutePath)) }
+
+        assertEquals(0, result.code)
+        assertTrue("o 2" in result.stdout, result.stdout)
+        assertTrue("s OPTIMUM FOUND" in result.stdout, result.stdout)
+        assertTrue("v 01" in result.stdout, result.stdout)
     }
 
     @Test
@@ -72,12 +117,12 @@ class SatMainTest {
             )
         }
 
-        val (code, out) = capture { runSatCli(arrayOf(opb.absolutePath)) }
+        val result = capture { runSatCli(arrayOf(opb.absolutePath)) }
 
-        assertEquals(0, code)
-        assertTrue("o 1" in out, out)
-        assertTrue("s OPTIMUM FOUND" in out, out)
-        assertTrue("v -x1 x2" in out, out)
+        assertEquals(0, result.code)
+        assertTrue("o 1" in result.stdout, result.stdout)
+        assertTrue("s OPTIMUM FOUND" in result.stdout, result.stdout)
+        assertTrue("v -x1 x2" in result.stdout, result.stdout)
     }
 
     @Test
@@ -101,12 +146,12 @@ class SatMainTest {
             )
         }
 
-        val (code, out) = capture { runSatCli(arrayOf(xml.absolutePath)) }
+        val result = capture { runSatCli(arrayOf(xml.absolutePath)) }
 
-        assertEquals(0, code)
-        assertTrue("o 5" in out, out)
-        assertTrue("s OPTIMUM FOUND" in out, out)
-        assertTrue("<instantiation>" in out, out)
+        assertEquals(0, result.code)
+        assertTrue("o 5" in result.stdout, result.stdout)
+        assertTrue("s OPTIMUM FOUND" in result.stdout, result.stdout)
+        assertTrue("<instantiation>" in result.stdout, result.stdout)
     }
 
     @Test
@@ -121,20 +166,60 @@ class SatMainTest {
             )
         }
 
-        val (code, out) = capture { runSatCli(arrayOf("-e", "ls", "-r", "1", sat.absolutePath)) }
+        val result = capture { runSatCli(arrayOf("-e", "ls", "-r", "1", sat.absolutePath)) }
 
-        assertEquals(0, code)
-        assertTrue("s SATISFIABLE" in out, out)
+        assertEquals(0, result.code)
+        assertTrue("s SATISFIABLE" in result.stdout, result.stdout)
     }
 
     @Test
-    fun `unknown format returns error exit code`() = withTempDir { dir ->
-        val file = dir.resolve("bad.txt").apply { writeText("hello") }
+    fun `unrecognized extension fails unless format flag is given`() = withTempDir { dir ->
+        val file = dir.resolve("problem.txt").apply {
+            writeText(
+                """
+                p cnf 1 1
+                1 0
+                """.trimIndent(),
+            )
+        }
 
-        val (code, _) = capture { runSatCli(arrayOf(file.absolutePath)) }
+        val rejected = capture { runSatCli(arrayOf(file.absolutePath)) }
+        val accepted = capture { runSatCli(arrayOf("--format", "dimacs", file.absolutePath)) }
 
-        assertEquals(2, code)
+        assertEquals(2, rejected.code)
+        assertTrue(".txt" in rejected.stderr, rejected.stderr)
+        assertEquals(0, accepted.code)
+        assertTrue("s SATISFIABLE" in accepted.stdout, accepted.stdout)
     }
+
+    @Test
+    fun `unknown option reports flag and returns error exit code`() = withTempDir { dir ->
+        val sat = dir.resolve("sat.cnf").apply {
+            writeText(
+                """
+                p cnf 1 1
+                1 0
+                """.trimIndent(),
+            )
+        }
+
+        val rejected = capture { runSatCli(arrayOf("--bogus", sat.absolutePath)) }
+
+        assertEquals(2, rejected.code)
+        assertTrue("--bogus" in rejected.stderr, rejected.stderr)
+    }
+
+    @Test
+    fun `missing file reports path and returns error exit code`() = withTempDir { dir ->
+        val missing = dir.resolve("absent.cnf")
+
+        val rejected = capture { runSatCli(arrayOf(missing.absolutePath)) }
+
+        assertEquals(2, rejected.code)
+        assertTrue("absent.cnf" in rejected.stderr, rejected.stderr)
+    }
+
+    private data class RunOutput(val code: Int, val stdout: String, val stderr: String)
 
     private fun withTempDir(block: (File) -> Unit) {
         val dir = Files.createTempDirectory("klause-sat-test").toFile()
@@ -145,7 +230,7 @@ class SatMainTest {
         }
     }
 
-    private fun capture(block: () -> Int): Pair<Int, String> {
+    private fun capture(block: () -> Int): RunOutput {
         val savedOut = System.out
         val savedErr = System.err
         val out = ByteArrayOutputStream()
@@ -153,7 +238,7 @@ class SatMainTest {
         return try {
             System.setOut(PrintStream(out))
             System.setErr(PrintStream(err))
-            block() to out.toString()
+            RunOutput(block(), out.toString(), err.toString())
         } finally {
             System.setOut(savedOut)
             System.setErr(savedErr)

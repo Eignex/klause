@@ -42,8 +42,7 @@ import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.versionOption
 import com.github.ajalt.clikt.parameters.types.choice
 
-@InternalKlauseApi
-const val CLI_NAME = "klause"
+internal const val CLI_NAME = "klause"
 
 @InternalKlauseApi
 sealed interface CliAction {
@@ -54,8 +53,7 @@ sealed interface CliAction {
     data class Output(val text: String) : CliAction
 }
 
-@InternalKlauseApi
-class KlauseRootCommand(
+internal class KlauseRootCommand(
     private val profile: CliProfile,
     onAction: (CliAction) -> Unit,
 ) : CliktCommand(name = CLI_NAME) {
@@ -92,8 +90,7 @@ class KlauseRootCommand(
     override fun run() = Unit
 }
 
-@InternalKlauseApi
-class GeneralOptions : OptionGroup(name = "General options") {
+internal class GeneralOptions : OptionGroup(name = "General options") {
     val allSolutions by option(
         "-a",
         "--all-solutions",
@@ -154,8 +151,7 @@ class GeneralOptions : OptionGroup(name = "General options") {
     ).flag(default = false)
 }
 
-@InternalKlauseApi
-class EngineOptions : OptionGroup(name = "Engine and solver options") {
+internal class EngineOptions : OptionGroup(name = "Engine and solver options") {
     val engine by option(
         "-e",
         "--engine",
@@ -191,8 +187,7 @@ class EngineOptions : OptionGroup(name = "Engine and solver options") {
     )
 }
 
-@InternalKlauseApi
-class SourceSemanticOptions : OptionGroup(name = "Source semantics") {
+internal class SourceSemanticOptions : OptionGroup(name = "Source semantics") {
     val linearToleranceEnvelope by option(
         "--source-tolerance-envelope",
         help = "Enable exact LP cuts over an absolute MPS tolerance envelope (default: off)",
@@ -256,8 +251,7 @@ class SourceSemanticOptions : OptionGroup(name = "Source semantics") {
     )
 }
 
-@InternalKlauseApi
-class FlatZincOptions : OptionGroup(name = "MiniZinc / FlatZinc options") {
+internal class FlatZincOptions : OptionGroup(name = "MiniZinc / FlatZinc options") {
     val oznPath by option(
         "--ozn",
         metavar = "FILE",
@@ -275,8 +269,7 @@ class FlatZincOptions : OptionGroup(name = "MiniZinc / FlatZinc options") {
     ).flag(default = false)
 }
 
-@InternalKlauseApi
-class SolveCommand(
+internal class SolveCommand(
     modes: List<CliMode>,
     private val onAction: (CliAction) -> Unit,
 ) : CliktCommand(name = "solve") {
@@ -388,8 +381,7 @@ internal class ParamsCommand(private val onAction: (CliAction) -> Unit) : CliktC
     }
 }
 
-@InternalKlauseApi
-class FormatsCommand(
+internal class FormatsCommand(
     private val modes: List<CliMode>,
     private val onAction: (CliAction) -> Unit,
 ) : CliktCommand(name = "formats") {

@@ -14,8 +14,7 @@ import com.eignex.util.runtime.diagnostics.compilationTimeMillis
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.TimeSource
 
-@InternalKlauseApi
-fun platformDebugStats(): CliDebugStats = CliDebugStats(::compilationTimeMillis)
+internal fun platformDebugStats(): CliDebugStats = CliDebugStats(::compilationTimeMillis)
 
 @InternalKlauseApi
 fun loadCliConfig(): KlauseConfig =
