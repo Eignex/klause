@@ -7,6 +7,7 @@ import com.eignex.klause.factor.bool.isClausal
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.symmetry.SymmetryHandling
+import com.eignex.klause.factor.variableVisits
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -257,7 +258,7 @@ object SymmetryBreaking {
     private fun portHashRoundWork(factors: List<Factor>): Long {
         var total = 0L
         for (f in factors) {
-            val degree = f.symmetryDegree()
+            val degree = f.variableVisits
             val factorWork = saturatedMul(
                 saturatedMul(degree, f.symmetryKeyWeight(degree)),
                 f.symmetryPortHashWeight(),
@@ -289,7 +290,7 @@ object SymmetryBreaking {
             // Boolean lex-leader constraints as clauses instead of posting a propagator-only SymmetryHandling factor.
             extra.addAll(scalarLex)
             var reservedWork = 0L
-            for (f in scalarLex) reservedWork = saturatedAdd(reservedWork, 1L + f.symmetryDegree())
+            for (f in scalarLex) reservedWork = saturatedAdd(reservedWork, 1L + f.variableVisits)
             val addedBools = emitClausalLexLeaderClauses(
                 problem.numBoolVars,
                 discovered.generators,
