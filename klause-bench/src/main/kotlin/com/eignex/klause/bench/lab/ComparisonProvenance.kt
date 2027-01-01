@@ -90,6 +90,8 @@ internal object ComparisonProvenance {
         "klause-polynomial",
         "klause-simplex",
         "klause-simplex-exact",
+        "klause-smt",
+        "klause-transcendental",
         "klause-cli",
     )
 

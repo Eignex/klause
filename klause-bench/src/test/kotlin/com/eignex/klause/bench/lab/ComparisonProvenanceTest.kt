@@ -100,6 +100,8 @@ class ComparisonProvenanceTest {
             "solver-polynomial",
             "solver-simplex",
             "solver-simplex-exact",
+            "solver-smt",
+            "solver-transcendental",
             "solver-cli",
         ],
     )
@@ -119,10 +121,13 @@ class ComparisonProvenanceTest {
         val solverPolynomial = root.resolve("klause-polynomial-jvm-SNAPSHOT.jar")
         val solverSimplex = root.resolve("klause-simplex-jvm-SNAPSHOT.jar")
         val solverSimplexExact = root.resolve("klause-simplex-exact-jvm-SNAPSHOT.jar")
+        val solverSmt = root.resolve("klause-smt-jvm-SNAPSHOT.jar")
+        val solverTranscendental = root.resolve("klause-transcendental-jvm-SNAPSHOT.jar")
         val solverCli = root.resolve("klause-cli-jvm-SNAPSHOT.jar")
         val classpath = listOf(
             harness, library, solver, solverCore, solverCp, solverExactLinear, solverLocalSearch, solverLp,
-            solverNumerical, solverPolynomial, solverSimplex, solverSimplexExact, solverCli,
+            solverNumerical, solverPolynomial, solverSimplex, solverSimplexExact, solverSmt, solverTranscendental,
+            solverCli,
         )
         for (file in classpath) {
             JarOutputStream(file.outputStream()).use { jar ->
@@ -144,6 +149,8 @@ class ComparisonProvenanceTest {
             "solver-polynomial" -> solverPolynomial
             "solver-simplex" -> solverSimplex
             "solver-simplex-exact" -> solverSimplexExact
+            "solver-smt" -> solverSmt
+            "solver-transcendental" -> solverTranscendental
             "solver-cli" -> solverCli
             else -> solver
         }
@@ -177,6 +184,8 @@ class ComparisonProvenanceTest {
             "solver-polynomial",
             "solver-simplex",
             "solver-simplex-exact",
+            "solver-smt",
+            "solver-transcendental",
             "solver-cli",
             "aot-cache",
             "aot-release",
@@ -198,6 +207,8 @@ class ComparisonProvenanceTest {
                 "lib/klause-polynomial-jvm-SNAPSHOT.jar" to "solver-polynomial",
                 "lib/klause-simplex-jvm-SNAPSHOT.jar" to "solver-simplex",
                 "lib/klause-simplex-exact-jvm-SNAPSHOT.jar" to "solver-simplex-exact",
+                "lib/klause-smt-jvm-SNAPSHOT.jar" to "solver-smt",
+                "lib/klause-transcendental-jvm-SNAPSHOT.jar" to "solver-transcendental",
                 "lib/klause-cli-jvm-SNAPSHOT.jar" to "solver-cli",
                 "lib/klause-cli.aot" to "cache",
                 "lib/klause-cli.aot.release" to "release",
@@ -216,6 +227,8 @@ class ComparisonProvenanceTest {
             "solver-polynomial" -> "lib/klause-polynomial-jvm-SNAPSHOT.jar"
             "solver-simplex" -> "lib/klause-simplex-jvm-SNAPSHOT.jar"
             "solver-simplex-exact" -> "lib/klause-simplex-exact-jvm-SNAPSHOT.jar"
+            "solver-smt" -> "lib/klause-smt-jvm-SNAPSHOT.jar"
+            "solver-transcendental" -> "lib/klause-transcendental-jvm-SNAPSHOT.jar"
             "solver-cli" -> "lib/klause-cli-jvm-SNAPSHOT.jar"
             "aot-cache" -> "lib/klause-cli.aot"
             "aot-release" -> "lib/klause-cli.aot.release"

@@ -26,6 +26,8 @@ kotlin {
             api(project(":klause-numerical"))
             api(project(":klause-exact-linear"))
             api(project(":klause-polynomial"))
+            api(project(":klause-transcendental"))
+            api(project(":klause-smt"))
             compileOnly("org.jetbrains.kotlinx:kotlinx-serialization-core")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json")
             api("com.eignex:skema:$skemaPin") {
