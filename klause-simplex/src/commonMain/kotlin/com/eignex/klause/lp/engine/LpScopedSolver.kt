@@ -2,7 +2,6 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.simplex.basis.BasisArithmeticException
-import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cleanupOnFailure
 import com.eignex.klause.util.runFinally
@@ -73,7 +72,6 @@ class LpScopedSolver(
     private var editAttempts = 0L
     private var editSuccesses = 0L
     private var preparationAttempts = 0L
-    private var preparationSuccesses = 0L
     var preparationWork = 0L
         private set
     private var preparationWorkLimit = Long.MAX_VALUE
@@ -81,29 +79,21 @@ class LpScopedSolver(
     private var preparationRefactorizations = 0L
     private var createdOwners = 0L
     private var closedOwners = 0L
-    private var peakOwners = 0L
-    private var appendBasisWork = 0L
-    private var appendUnknownWork = 0L
     private var reservedConstructionWork = 0L
     private var constructionWork = 0L
     private var componentScalarStages = 0L
     private var componentScalarAdoptions = 0L
     private var componentRowStages = 0L
     private var componentJoinStages = 0L
-    private var pendingAppendSolveWork: Long? = null
-    private var pendingAppendSolveWorkComplete = false
-    private var pendingAppendSolve = false
-    private var pendingAppendSolveOwner: RetainedLpSolver? = null
 
     val state: LpExactState get() = trail.state
     val componentOwnerIdentity: Any? get() = (solver as? ComponentLpSolver)?.identity
     var lastMetrics: LpSolveMetrics = LpSolveMetrics()
     var lastFloatTermination: LpFloatTermination? = null
     val metrics: LpScopedMetrics get() = LpScopedMetrics(
-        editAttempts, editSuccesses, preparationAttempts, preparationSuccesses,
-        preparationWork, preparationRefactorizations, createdOwners, closedOwners, peakOwners,
-        state.rows.size, state.rows.activeCount,
-        appendBasisWork, appendUnknownWork, reservedConstructionWork, constructionWork,
+        editAttempts, editSuccesses, preparationAttempts,
+        preparationWork, preparationRefactorizations, createdOwners, closedOwners,
+        reservedConstructionWork, constructionWork,
         componentScalarStages, componentRowStages, componentJoinStages,
         preparationAllocation, componentScalarAdoptions,
     )
@@ -263,8 +253,6 @@ class LpScopedSolver(
     fun compact(remap: LpLayoutRemap, token: ExecutionControl = cancellation): Boolean =
         edit(token, compaction = remap) { it.compact(remap, token) }
 
-    val basisLifecycleWork: BasisOperationWork? get() = (solver as? PersistentLpSolver)?.basisLifecycleWork
-
     fun liveTableauRowSource(basis: Basis): TableauRowSource? {
         if (closed || workingActive || pendingFloat != null) return null
         return (solver as? TableauCutSolver)?.liveTableauRowSource(basis)
@@ -328,22 +316,20 @@ class LpScopedSolver(
         val current = requireNotNull(solver)
         var solveStarted = false
         val result = try {
-            runFinally({ recordPendingAppendSolve(current) }) {
-                runFinally({ if (solveStarted) lastMetrics = current.lastMetrics }) {
-                    if (!adoptPrepared(current, state, token)) return null
-                    solveStarted = true
-                    val queryAllowance = allowance ?: if (current is ComponentLpSolver) {
-                        LpFloatAllowance(workLimit, iterationLimit)
-                    } else null
-                    observeFloatQuery(current, queryAllowance, token)
-                    when {
-                        warm == null || current is ComponentLpSolver -> current.resolveBounds(queryAllowance)
-                        allowance != null && current is PersistentLpSolver ->
-                            current.withFloatAllowance(allowance) { current.solve(warm) }
-                        else -> current.solve(warm)
-                    }.also {
-                        lastFloatTermination = current.lastTermination
-                    }
+            runFinally({ if (solveStarted) lastMetrics = current.lastMetrics }) {
+                if (!adoptPrepared(current, state, token)) return null
+                solveStarted = true
+                val queryAllowance = allowance ?: if (current is ComponentLpSolver) {
+                    LpFloatAllowance(workLimit, iterationLimit)
+                } else null
+                observeFloatQuery(current, queryAllowance, token)
+                when {
+                    warm == null || current is ComponentLpSolver -> current.resolveBounds(queryAllowance)
+                    allowance != null && current is PersistentLpSolver ->
+                        current.withFloatAllowance(allowance) { current.solve(warm) }
+                    else -> current.solve(warm)
+                }.also {
+                    lastFloatTermination = current.lastTermination
                 }
             }
         } catch (primary: Throwable) {
@@ -414,7 +400,6 @@ class LpScopedSolver(
             pendingFloat = null
             pending.cursor.close()
             lastFloatTermination = current.lastTermination
-            recordPendingAppendSolve(current)
             if (token() || cancellation()) {
                 lastFloatTermination = LpFloatTermination.CANCELLED
                 return null
@@ -450,7 +435,6 @@ class LpScopedSolver(
         solver = null
         runFinally({ if (current != null) closeOwner(current) }) {
             pending.cursor.close()
-            if (current != null) recordPendingAppendSolve(current)
         }
     }
 
@@ -525,7 +509,6 @@ class LpScopedSolver(
 
     private fun retireNumerical() {
         val current = solver ?: return
-        recordPendingAppendSolve(current)
         solver = null
         closeOwner(current)
     }
@@ -571,11 +554,7 @@ class LpScopedSolver(
         discardFloatProgress()
         editAttempts++
         val replacement = prepared(next.state, token, allowComponents = false) ?: return false
-        return install(replacement.first, next) {
-            if (token()) return@install false
-            retirePendingAppendSolve()
-            true
-        }
+        return install(replacement.first, next) { !token() }
     }
 
     // Publishes `next` under its new numerical owner, which is closed unless `admit` accepts it.
@@ -625,7 +604,6 @@ class LpScopedSolver(
             preparationAttempts++
             val adopted = appendComponentRows(next.state, components, token, replacementWorkLimit)
             if (adopted) {
-                preparationSuccesses++
                 publish(next)
                 return true
             }
@@ -641,7 +619,6 @@ class LpScopedSolver(
             }
             if (replacementWorkLimit == 0L && ordinaryWorkLimit == 0L) return false
         }
-        if (append) solver?.let { recordPendingAppendSolve(it) }
         val warm = if (append) {
             (solver as? PersistentLpSolver)?.retainedBasis()?.extended(state.model, next.state.model)
         } else null
@@ -662,23 +639,10 @@ class LpScopedSolver(
             IntArray(next.state.model.m) { next.state.model.n + it }
         }
         val prepareComponents = componentSplit && solver == null && compaction == null
-        val replacement = prepared(next.state, token, append, warm, replacementWorkLimit, ordinaryWorkLimit,
+        val replacement = prepared(next.state, token, warm, replacementWorkLimit, ordinaryWorkLimit,
             allowComponents = prepareComponents) ?: return false
         return install(replacement.first, next) {
-            val replacementWork = if (append) appendBasisLifecycleWork(replacement.first) else null
-            if (append) recordAppendWork(replacementWork)
-            if ((warm == null && !replacement.second.basicVars.contentEquals(expected)) || token()) {
-                return@install false
-            }
-            if (append) {
-                pendingAppendSolveWork = basisWorkUnits(replacementWork)
-                pendingAppendSolveWorkComplete = basisWorkComplete(replacementWork)
-                pendingAppendSolve = true
-                pendingAppendSolveOwner = replacement.first
-            } else {
-                retirePendingAppendSolve()
-            }
-            true
+            (warm != null || replacement.second.basicVars.contentEquals(expected)) && !token()
         }
     }
 
@@ -713,67 +677,9 @@ class LpScopedSolver(
         componentJoinStages += components.lastMetrics.componentJoinStages
     }
 
-    private fun recordAppendWork(work: Long?, complete: Boolean = work != null) {
-        var aggregateComplete = true
-        if (work != null) {
-            appendBasisWork = saturatedAdd(appendBasisWork, work)
-            aggregateComplete = appendBasisWork != Long.MAX_VALUE
-        }
-        if (!complete || work == null || !aggregateComplete) {
-            appendUnknownWork = saturatedAdd(appendUnknownWork, 1)
-        }
-    }
-
-    private fun appendBasisLifecycleWork(owner: RetainedLpSolver) = try {
-        (owner as? PersistentLpSolver)?.basisLifecycleWork
-    } catch (telemetry: Throwable) {
-        appendUnknownWork = saturatedAdd(appendUnknownWork, 1)
-        throw telemetry
-    }
-
-    private fun recordAppendWork(work: com.eignex.klause.simplex.basis.BasisOperationWork?) {
-        recordAppendWork(basisWorkUnits(work), basisWorkComplete(work))
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    private fun recordPendingAppendSolve(current: RetainedLpSolver) {
-        if (!pendingAppendSolve) return
-        if (current !== pendingAppendSolveOwner) {
-            appendUnknownWork = saturatedAdd(appendUnknownWork, 1)
-            clearPendingAppendSolve()
-            return
-        }
-        val before = pendingAppendSolveWork
-        val beforeComplete = pendingAppendSolveWorkComplete
-        try {
-            val afterWork = (current as? PersistentLpSolver)?.basisLifecycleWork
-            val after = basisWorkUnits(afterWork)
-            val delta = if (before != null && after != null && after >= before) after - before else null
-            recordAppendWork(delta, beforeComplete && basisWorkComplete(afterWork))
-        } catch (failure: Throwable) {
-            appendUnknownWork = saturatedAdd(appendUnknownWork, 1)
-            throw failure
-        } finally {
-            clearPendingAppendSolve()
-        }
-    }
-
-    private fun retirePendingAppendSolve() {
-        solver?.let { recordPendingAppendSolve(it) }
-        clearPendingAppendSolve()
-    }
-
-    private fun clearPendingAppendSolve() {
-        pendingAppendSolve = false
-        pendingAppendSolveOwner = null
-        pendingAppendSolveWork = null
-        pendingAppendSolveWorkComplete = false
-    }
-
     private fun prepared(
         next: LpExactState,
         token: ExecutionControl,
-        recordRejectedAppendWork: Boolean = false,
         warm: Basis? = null,
         workBudget: Long = preparationCeiling(workLimit),
         ordinaryBudget: Long = preparationCeiling(monolithicPreparationWork ?: workLimit),
@@ -895,7 +801,6 @@ class LpScopedSolver(
                 ).also { it.deferUnscaledSourceDiagnostics() }
             }
             createdOwners++
-            peakOwners = maxOf(peakOwners, createdOwners - closedOwners)
             if (!candidate.adopt(next, token)) return null
             val basis = runFinally(last = {
                 val reported = candidate.lastMetrics
@@ -921,7 +826,6 @@ class LpScopedSolver(
             ) {
                 return null
             }
-            preparationSuccesses++
             accepted = true
             return candidate to basis
         } catch (_: LpProjectionStop) {
@@ -937,15 +841,7 @@ class LpScopedSolver(
             if (!constructionStarted || constructionReported) {
                 reservedConstructionWork = saturatedAdd(reservedConstructionWork, constructionBound)
             }
-            if (!accepted && candidate != null) {
-                closeRejectedCandidate(candidate, recordRejectedAppendWork, failure)
-            }
-        }
-    }
-
-    private fun closeRejectedCandidate(candidate: RetainedLpSolver, recordWork: Boolean, primary: Throwable?) {
-        runFinally({ closeOwner(candidate, primary) }) {
-            if (recordWork) primary.suppressing { recordAppendWork(appendBasisLifecycleWork(candidate)) }
+            if (!accepted && candidate != null) closeOwner(candidate, failure)
         }
     }
 

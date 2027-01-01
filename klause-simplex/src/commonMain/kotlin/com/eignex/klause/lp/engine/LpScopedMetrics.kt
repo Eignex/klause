@@ -8,16 +8,10 @@ data class LpScopedMetrics(
     val editAttempts: Long,
     val editSuccesses: Long,
     val preparationAttempts: Long,
-    val preparationSuccesses: Long,
     val preparationWork: Long,
     val preparationRefactorizations: Long,
     val createdOwners: Long,
     val closedOwners: Long,
-    val peakOwners: Long,
-    val retainedRows: Int,
-    val activeRows: Int,
-    val appendBasisWork: Long,
-    val appendUnknownWork: Long,
     // `preparationWork` charges each owner's construction at its reserved bound, the allowance preparation spends;
     // the ledger swaps that bound for the work the owners reported building their scaling views.
     val reservedConstructionWork: Long = 0L,
@@ -36,9 +30,3 @@ data class LpScopedMetrics(
         ) Long.MAX_VALUE else saturatedAdd((preparationWork - reservedConstructionWork).coerceAtLeast(0L),
             constructionWork)
 }
-
-internal fun basisWorkUnits(work: com.eignex.klause.simplex.basis.BasisOperationWork?): Long? =
-    work?.takeUnless { it.saturated }?.units
-
-internal fun basisWorkComplete(work: com.eignex.klause.simplex.basis.BasisOperationWork?): Boolean =
-    work != null && work.complete && !work.saturated

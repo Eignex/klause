@@ -58,15 +58,6 @@ data class BasisOperationWork(
     val update: BasisPhaseWork = BasisPhaseWork(),
     val complete: Boolean = true,
 ) {
-    fun mergedWith(other: BasisOperationWork) = BasisOperationWork(
-        refactorization.mergedWith(other.refactorization),
-        repair.mergedWith(other.repair),
-        ftran.mergedWith(other.ftran),
-        btran.mergedWith(other.btran),
-        update.mergedWith(other.update),
-        complete && other.complete,
-    )
-
     val units: Long
         get() {
             var total = 0L

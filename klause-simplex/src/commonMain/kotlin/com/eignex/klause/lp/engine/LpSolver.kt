@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.work.WorkCursor
 import com.eignex.util.numbers.BigFraction
@@ -340,8 +339,6 @@ interface PersistentLpSolver : RetainedLpSolver {
     fun prepareBasis(basis: Basis, token: ExecutionControl = ExecutionControl.Never): Basis? = prepareLogicals(token)
 
     fun retainedBasis(): Basis? = null
-
-    val basisLifecycleWork: BasisOperationWork? get() = null
 
     fun <T> withFloatAllowance(allowance: LpFloatAllowance?, solve: () -> T): T = solve()
 

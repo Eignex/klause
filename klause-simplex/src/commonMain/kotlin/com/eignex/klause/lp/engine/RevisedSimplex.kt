@@ -2,7 +2,6 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.simplex.basis.BasisArithmeticException
-import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.simplex.basis.BasisRepairStop
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.BasisUpdate
@@ -449,9 +448,6 @@ class RevisedSimplex(
         basisLifecycle.invalidate()
         invalidateBasisDependentState()
     }
-
-    override val basisLifecycleWork: BasisOperationWork?
-        get() = basisLifecycle.operationWork
 
     override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
         withFloatAllowance(allowance) {
