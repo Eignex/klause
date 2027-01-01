@@ -438,20 +438,20 @@ internal class ForrestTomlinFactors private constructor(
         else -> BasisSlice(indices, values, start, end - start)
     }
 
-    // Persistent AVL concatenation rebuilds only the spine bordering the edit. Even monotone insertions
-    // keep the recursion logarithmic, and neither a failed update nor a fork can change a published slice.
+    // Rebuild only the spine bordering the edit. At a height difference of two a single or double
+    // rotation suffices, so balance can reuse the existing children without a deeper join.
     private fun join(left: BasisColumn, right: BasisColumn): BasisColumn = when {
         left.count == 0 -> right
         right.count == 0 -> left
-        left.height > right.height + 1 -> {
+        left.height > right.height + 2 -> {
             left as JoinedBasisColumn
             balance(left.left, join(left.right, right))
         }
-        right.height > left.height + 1 -> {
+        right.height > left.height + 2 -> {
             right as JoinedBasisColumn
             balance(join(left, right.left), right.right)
         }
-        else -> JoinedBasisColumn(left, right)
+        else -> balance(left, right)
     }
 
     private fun balance(left: BasisColumn, right: BasisColumn): BasisColumn = when {
