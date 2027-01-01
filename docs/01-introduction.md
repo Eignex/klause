@@ -116,7 +116,7 @@ subproblems together. Starting over or delegating never buys more. [Chapter
 | Module family | Role |
 |---|---|
 | `klause-core` | The shared vocabulary: models, constraints, semantics, budgets, results and extension interfaces |
-| Engine and theory modules | Separate artifacts for finite search (`klause-cp`), local search (`klause-localsearch`), simplex and LP (`klause-simplex`, `klause-simplex-exact`, `klause-lp`), numerical continuous search (`klause-numerical`), exact linear theories (`klause-exact-linear`), nonlinear arithmetic (`klause-polynomial`, `klause-transcendental`) and SMT (`klause-smt`) |
+| Engine and theory modules | Separate artifacts for finite search (`klause-cp`), discrete presolve (`klause-presolve`), local search (`klause-localsearch`), simplex and LP (`klause-simplex`, `klause-simplex-exact`, `klause-lp`), numerical continuous search (`klause-numerical`), exact linear theories (`klause-exact-linear`), nonlinear arithmetic (`klause-polynomial`, `klause-transcendental`) and SMT (`klause-smt`) |
 | `klause-solver` | Multi-engine presolve, portfolio scheduling, adaptive neighborhood search and source routing |
 | Frontend modules | Separate artifacts for the Kotlin schema DSL (`klause-dsl`) and file formats (`klause-format-discrete`, `klause-format-math`, `klause-format-flatzinc`, `klause-format-smtlib`) |
 | `klause` | All-in-one umbrella artifact combining the library modules for callers that want everything |

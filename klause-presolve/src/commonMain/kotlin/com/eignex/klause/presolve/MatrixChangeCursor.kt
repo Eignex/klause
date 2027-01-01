@@ -211,7 +211,7 @@ internal class MatrixChangeLog(
         return reader.read(count, control, live)
     }
 
-    companion object {
+    private companion object {
         private val EMPTY_INT_ARRAY = IntArray(0)
     }
 }

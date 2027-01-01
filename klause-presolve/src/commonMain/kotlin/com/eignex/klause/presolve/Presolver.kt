@@ -391,9 +391,13 @@ private class MatrixRoundHost(
 
     private fun skipsClausalAmoMerge(): Boolean = preserveClauses && matrix?.isClausal == true
 
+    private fun hasDependentEqualitiesWork(): Boolean =
+        state.exactEqualityEchelon != null || problem.semantics.relaxesRows(problem.numRealVars)
+
     override fun isEligible(pass: PresolvePass): Boolean =
         pass.namespaceEligible(problem) && (isFinite || pass.sourceEligible(problem)) &&
-            (pass != PresolvePass.MERGE_AMO_CLIQUES || !skipsClausalAmoMerge())
+            (pass != PresolvePass.MERGE_AMO_CLIQUES || !skipsClausalAmoMerge()) &&
+            (pass != PresolvePass.DROP_DEPENDENT_EQUALITIES || hasDependentEqualitiesWork())
 
     override fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome {
         val token = (slice ?: ctx.cancellation).let { ctx.presolveBudget?.observeStops(it) ?: it }
@@ -406,7 +410,8 @@ private class MatrixRoundHost(
                 pass.namespaceEligible(problem) &&
                     (isFinite || pass.sourceEligible(problem)) &&
                     (pass != PresolvePass.ELIMINATE_AFFINE_SINGLETONS || state.hasAffineWork(matrix, token)) &&
-                    (pass != PresolvePass.MERGE_AMO_CLIQUES || !skipsClausalAmoMerge())
+                    (pass != PresolvePass.MERGE_AMO_CLIQUES || !skipsClausalAmoMerge()) &&
+                    (pass != PresolvePass.DROP_DEPENDENT_EQUALITIES || hasDependentEqualitiesWork())
             },
         ) { invocation ->
             if (matrix == null && isPureClausalNoOpPass(pass)) {
@@ -716,7 +721,8 @@ object Presolver {
 
     /**
      * Apply [config]'s passes to [problem] under [context]. A fired [cancellation] returns the partial
-     * result, which stays sound because every pass is.
+     * result, which stays sound because every pass is. Standalone calls run without an exact
+     * equality-echelon backend, so [PresolvePass.DROP_DEPENDENT_EQUALITIES] skips exact models.
      */
     fun run(
         problem: BakedProblem,

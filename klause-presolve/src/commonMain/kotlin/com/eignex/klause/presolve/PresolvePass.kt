@@ -26,8 +26,7 @@ class MatrixPassResult(
     val infeasible: Boolean = false,
     val interrupted: Boolean = false,
 ) {
-    @InternalKlauseApi
-    companion object {
+    internal companion object {
         val UNCHANGED = MatrixPassResult(changed = false)
         val INTERRUPTED = MatrixPassResult(changed = false, interrupted = true)
         val REFUTED = MatrixPassResult(changed = true, infeasible = true)
@@ -177,7 +176,9 @@ enum class PresolvePass(
 
     /**
      * Drops equalities the other equalities imply and refutes a block with no rational solution, catching
-     * dependence through three or more rows that pairwise fusion and subsumption miss.
+     * dependence through three or more rows that pairwise fusion and subsumption miss. Exact rational
+     * elimination runs when an exact echelon backend is supplied (as in `PresolvePipeline`); standalone
+     * [Presolver.run] handles relaxed numerical equalities only.
      */
     DROP_DEPENDENT_EQUALITIES(
         "dependent-rows", PresolveTiming.MEDIUM, preservesSolutionSet = true, skipAfterEmpty = true,
@@ -188,9 +189,9 @@ enum class PresolvePass(
 
     /**
      * Folds a clause over sole-use single-variable reified-comparison indicators into one
-     * [com.eignex.klause.factor.arithmetic.ComparisonClause]. Finite preparation keeps clauses over columns
-     * binary-column substitution converts unless enabled explicitly; see [PresolveConfig.keepsBinaryComparisons].
-     * The dropped indicators are left unconstrained, so not solution-set preserving.
+     * `ComparisonClause`. Finite preparation keeps clauses over columns binary-column substitution converts
+     * unless enabled explicitly; see `PresolveConfig.keepsBinaryComparisons`. The dropped indicators are
+     * left unconstrained, so not solution-set preserving.
      */
     FOLD_COMPARISON_CLAUSES("comparison-clause", PresolveTiming.FAST, preservesSolutionSet = false),
 
@@ -214,7 +215,7 @@ enum class PresolvePass(
 
     /**
      * Interchangeable-variable, block and value symmetry breaking. On a source model only the breaks a
-     * theory can own are posted; see [SymmetryBreaking].
+     * theory can own are posted; see `SymmetryBreaking`.
      */
     BREAK_SYMMETRIES("symmetry", PresolveTiming.MEDIUM, preservesSolutionSet = false, skipAfterEmpty = true),
 
@@ -273,7 +274,7 @@ enum class PresolvePass(
     MERGE_AMO_CLIQUES("amo-clique", PresolveTiming.MEDIUM, preservesSolutionSet = true),
 
     /**
-     * Substitutes each `{0, 1}` integer column with a Boolean literal; see [BinaryColumnSubstitution].
+     * Substitutes each `{0, 1}` integer column with a Boolean literal; see `BinaryColumnSubstitution`.
      * Runs ahead of round one on the session matrix. Solution-set exact.
      */
     SUBSTITUTE_BINARY_COLUMNS(
@@ -282,7 +283,7 @@ enum class PresolvePass(
     ),
 
     /**
-     * LP-relaxation harvest, run by [PresolvePipeline] between round-engine fixpoints. Exhaustive tier since
+     * LP-relaxation harvest, run by `PresolvePipeline` between round-engine fixpoints. Exhaustive tier since
      * it solves an LP per probe; it skips a relaxation too large to probe within the search's budget.
      */
     LP_HARVEST(
@@ -622,7 +623,7 @@ enum class PresolvePass(
         /** A problem-to-problem transform run before solving, via [Presolver.run]. */
         PROBLEM,
 
-        /** Run by [PresolvePipeline] around the round engine; the enum only carries the config toggle. */
+        /** Run by `PresolvePipeline` around the round engine; the enum only carries the config toggle. */
         EXTERNAL,
     }
 
