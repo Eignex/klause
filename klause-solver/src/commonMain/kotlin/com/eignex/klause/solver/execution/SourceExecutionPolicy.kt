@@ -80,7 +80,7 @@ class SourceExecutionPolicy(
 
     internal fun options(engine: FiniteEngine, options: ExecutionOptions): ExecutionOptions =
         if (engine != FiniteEngine.FIXED && portfolioArms != null && !options.explicitArms) {
-            options.overriddenBy(ExecutionOptions(ExecutionOption.arms(portfolioArms)))
+            options.withSetting(ExecutionOption.arms(portfolioArms))
         } else {
             options
         }

@@ -21,22 +21,6 @@ import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.PortfolioTuning
 import com.eignex.klause.solver.resources.NodeBudget
 
-// Decodes the text of one `--param key=value`. Malformed text is a usage error, so typos never fall back to defaults.
-internal class EngineParams(private val key: String, val value: String) {
-    fun long(): Long = value.toLongOrNull() ?: expected("an integer")
-
-    fun int(): Int = value.toIntOrNull() ?: expected("an integer")
-
-    fun bool(): Boolean = when (value.lowercase()) {
-        "true", "1", "on", "yes" -> true
-        "false", "0", "off", "no" -> false
-        else -> expected("a boolean")
-    }
-
-    private fun expected(type: String): Nothing =
-        pipelineConfigError("engine param `$key` expects $type, got `$value`")
-}
-
 // Reads the overrides once into an edit applied to each arm of a pool; arms keep their own seed and diversity. Null
 // when no override is present.
 internal fun backtrackOverride(p: ExecutionOptionReader): ((BacktrackParams) -> BacktrackParams)? {

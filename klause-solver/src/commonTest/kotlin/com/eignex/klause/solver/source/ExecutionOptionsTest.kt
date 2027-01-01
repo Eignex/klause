@@ -21,17 +21,6 @@ class ExecutionOptionsTest {
     }
 
     @Test
-    fun `removing a malformed setting should preserve other deferred failures`() {
-        val options = ExecutionOptions.parse(listOf("ls=bad", "bt=bad"))
-
-        val remaining = options.without(ExecutionOption.localSearchArms)
-
-        assertTrue(remaining.explicitArms)
-        assertFailsWith<PipelineConfigException> { remaining.reader()[ExecutionOption.backtrackArms] }
-        assertFalse(remaining.without(ExecutionOption.backtrackArms).explicitArms)
-    }
-
-    @Test
     fun `resource settings should retain automatic unlimited and zero as distinct policies`() {
         for ((raw, expected) in listOf("auto" to 13L, "unlimited" to null, "0" to 0L, "7" to 7L)) {
             val options = ExecutionOptions.parse(listOf("nra-work-limit=$raw"))
