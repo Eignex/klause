@@ -5,17 +5,13 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lp.bounding.LpPropagator
-import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.SearchAtomPremise
-import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchExactRealValue
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchResult
-import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.realTerm
 import com.eignex.klause.util.ExecutionControl
@@ -35,42 +31,30 @@ import kotlin.test.assertTrue
 class IncrementalLiraCoreTest {
     @Test
     fun `strict and weak boundary contradiction should produce minimal Farkas explanation`() {
-        val lp = LpPropagator(object : LpSearchPolicy {
-            override val eagerAssertionScopes: Boolean get() = false
-        })
+        val lp = LpPropagator(DeferredAssertions)
         IncrementalLiraCore(lp = lp).use { core ->
             val x = core.addRealVariable(lower = BigFraction.ZERO)
             val y = core.addRealVariable(lower = BigFraction.ZERO)
-            val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(3))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertTrue(core.install())
+            val session = core.startSession(3)
 
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
-            assertTrue(core.atLevel(session.decisionLevel))
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(listOf(realTerm(y, 1)), LinearOp.LE, BigFraction.ofLong(5), false),
-                ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(2, true))),
-                session.decisionLevel,
+            core.decide(session, Lit.make(2, true))
+            core.assertRelation(session, Lit.make(2, true), listOf(realTerm(y, 1)), LinearOp.LE, BigFraction.ofLong(5))
+            core.decide(session, Lit.make(0, true))
+            core.assertRelation(
+                session,
+                Lit.make(0, true),
+                listOf(realTerm(x, 1), realTerm(y, 1)),
+                LinearOp.LE,
+                BigFraction.ONE,
             )
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertTrue(core.atLevel(session.decisionLevel))
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(listOf(realTerm(x, 1), realTerm(y, 1)), LinearOp.LE, BigFraction.ONE, false),
-                ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
-                session.decisionLevel,
-            )
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
-            assertTrue(core.atLevel(session.decisionLevel))
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(listOf(realTerm(x, 1), realTerm(y, 1)), LinearOp.GE, BigFraction.ONE, true),
-                ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(1, true))),
-                session.decisionLevel,
+            core.decide(session, Lit.make(1, true))
+            core.assertRelation(
+                session,
+                Lit.make(1, true),
+                listOf(realTerm(x, 1), realTerm(y, 1)),
+                LinearOp.GE,
+                BigFraction.ONE,
+                strict = true,
             )
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
@@ -86,31 +70,28 @@ class IncrementalLiraCoreTest {
 
     @Test
     fun `strict interior bounds should produce a strictly interior rational witness`() {
-        val lp = LpPropagator(object : LpSearchPolicy {
-            override val eagerAssertionScopes: Boolean get() = false
-        })
+        val lp = LpPropagator(DeferredAssertions)
         IncrementalLiraCore(lp = lp).use { core ->
             val x = core.addRealVariable(lower = BigFraction.ZERO)
             val y = core.addRealVariable(lower = BigFraction.ZERO)
-            val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(1))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertTrue(core.install())
+            val session = core.startSession(1)
 
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertTrue(core.atLevel(1))
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(listOf(realTerm(x, 1), realTerm(y, 1)), LinearOp.GE, BigFraction.ZERO, true),
-                ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
-                1,
+            core.decide(session, Lit.make(0, true))
+            core.assertRelation(
+                session,
+                Lit.make(0, true),
+                listOf(realTerm(x, 1), realTerm(y, 1)),
+                LinearOp.GE,
+                BigFraction.ZERO,
+                strict = true,
             )
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(listOf(realTerm(x, 1), realTerm(y, 1)), LinearOp.LE, BigFraction.ONE, true),
-                ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
-                1,
+            core.assertRelation(
+                session,
+                Lit.make(0, true),
+                listOf(realTerm(x, 1), realTerm(y, 1)),
+                LinearOp.LE,
+                BigFraction.ONE,
+                strict = true,
             )
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
@@ -233,16 +214,12 @@ class IncrementalLiraCoreTest {
 
     @Test
     fun `acceptsPoint matches full verification across multi-step assertions retractions and row appends`() {
-        val lp = LpPropagator(object : LpSearchPolicy {
-            override val eagerAssertionScopes: Boolean get() = false
-        })
+        val lp = LpPropagator(DeferredAssertions)
         IncrementalLiraCore(lp = lp).use { core ->
             val x = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
             val y = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
             val z = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
-            val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(6))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertTrue(core.install())
+            val session = core.startSession(6)
 
             // Leading margin = 1/2, x = 2, y = 3, z = 4.
             val point = listOf(
@@ -256,28 +233,17 @@ class IncrementalLiraCoreTest {
             assertTrue(core.points.acceptsFloatPoint(floatPoint, ExecutionControl.Never))
 
             // Push two levels and assert multiple bounds before rechecking.
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertTrue(core.atLevel(1))
-            core.enqueueAssertion(
-                assertNotNull(core.normalizeRelation(listOf(realTerm(x, 1)), LinearOp.GE, BigFraction.ONE, false)),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
-                1,
-            )
+            core.decide(session, Lit.make(0, true))
+            core.assertRelation(session, Lit.make(0, true), listOf(realTerm(x, 1)), LinearOp.GE, BigFraction.ONE)
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
-            assertTrue(core.atLevel(2))
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(
-                        listOf(realTerm(x, 1), realTerm(y, 1)),
-                        LinearOp.LE,
-                        BigFraction.ofLong(6),
-                        false,
-                    ),
-                ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(1, true))),
-                2,
+            core.decide(session, Lit.make(1, true))
+            core.assertRelation(
+                session,
+                Lit.make(1, true),
+                listOf(realTerm(x, 1), realTerm(y, 1)),
+                LinearOp.LE,
+                BigFraction.ofLong(6),
             )
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
@@ -286,19 +252,13 @@ class IncrementalLiraCoreTest {
             assertTrue(core.points.acceptsFloatPoint(floatPoint, ExecutionControl.Never))
 
             // Violate the point at level 3 via a newly appended slack row (y + z <= 6, whereas 3 + 4 = 7).
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
-            assertTrue(core.atLevel(3))
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(
-                        listOf(realTerm(y, 1), realTerm(z, 1)),
-                        LinearOp.LE,
-                        BigFraction.ofLong(6),
-                        false,
-                    ),
-                ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(2, true))),
-                3,
+            core.decide(session, Lit.make(2, true))
+            core.assertRelation(
+                session,
+                Lit.make(2, true),
+                listOf(realTerm(y, 1), realTerm(z, 1)),
+                LinearOp.LE,
+                BigFraction.ofLong(6),
             )
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
@@ -309,19 +269,13 @@ class IncrementalLiraCoreTest {
             // Backtrack to level 2 and assert a sibling bound that the point satisfies.
             session.popTo(2)
             assertTrue(core.retract(2))
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(3, true))))
-            assertTrue(core.atLevel(3))
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(
-                        listOf(realTerm(y, 1), realTerm(z, 1)),
-                        LinearOp.GE,
-                        BigFraction.ofLong(7),
-                        false,
-                    ),
-                ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(3, true))),
-                3,
+            core.decide(session, Lit.make(3, true))
+            core.assertRelation(
+                session,
+                Lit.make(3, true),
+                listOf(realTerm(y, 1), realTerm(z, 1)),
+                LinearOp.GE,
+                BigFraction.ofLong(7),
             )
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
@@ -330,19 +284,14 @@ class IncrementalLiraCoreTest {
             assertTrue(core.points.acceptsFloatPoint(floatPoint, ExecutionControl.Never))
 
             // Push level 4 and violate with a strict inequality on the same slack row (y + z > 7).
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(4, true))))
-            assertTrue(core.atLevel(4))
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(
-                        listOf(realTerm(y, 1), realTerm(z, 1)),
-                        LinearOp.GE,
-                        BigFraction.ofLong(7),
-                        true,
-                    ),
-                ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(4, true))),
-                4,
+            core.decide(session, Lit.make(4, true))
+            core.assertRelation(
+                session,
+                Lit.make(4, true),
+                listOf(realTerm(y, 1), realTerm(z, 1)),
+                LinearOp.GE,
+                BigFraction.ofLong(7),
+                strict = true,
             )
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
@@ -353,19 +302,13 @@ class IncrementalLiraCoreTest {
             // Backtrack to level 1 and assert a different slack row; point must be accepted again.
             session.popTo(1)
             assertTrue(core.retract(1))
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(5, true))))
-            assertTrue(core.atLevel(2))
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(
-                        listOf(realTerm(x, 1), realTerm(z, 1)),
-                        LinearOp.LE,
-                        BigFraction.ofLong(6),
-                        false,
-                    ),
-                ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(5, true))),
-                2,
+            core.decide(session, Lit.make(5, true))
+            core.assertRelation(
+                session,
+                Lit.make(5, true),
+                listOf(realTerm(x, 1), realTerm(z, 1)),
+                LinearOp.LE,
+                BigFraction.ofLong(6),
             )
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 

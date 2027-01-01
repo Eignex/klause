@@ -19,23 +19,13 @@ class DualSimplexPhaseSmallPivotTest {
         val model = infeasibleFreeParallelRowsModel()
         var injectedOnFreshBasis = false
 
-        RevisedSimplex(
+        perturbedSimplex(
             model,
-            scalingOptions = LpScalingOptions(enabled = false),
-            basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun btran(x: IndexedVector, expectedDensity: Double) {
-                        val unitRhs = x.count == 1
-                        delegate.btran(x, expectedDensity)
-                        if (unitRhs) {
-                            val dense = x.toDoubleArray()
-                            if (abs(abs(dense[0]) - 1.0) < 1e-6 && abs(dense[0] + dense[1]) < 1e-6) {
-                                dense[1] += 1e-15
-                                x.scatter(dense)
-                                if (delegate.updateCount == 0) injectedOnFreshBasis = true
-                            }
-                        }
+            onBtran = { dense, updates ->
+                cancels(dense).also { hit ->
+                    if (hit) {
+                        dense[1] += 1e-15
+                        if (updates == 0) injectedOnFreshBasis = true
                     }
                 }
             },
@@ -95,34 +85,21 @@ class DualSimplexPhaseSmallPivotTest {
         var injectedBtran = false
         var injectedFtran = false
 
-        RevisedSimplex(
+        perturbedSimplex(
             model,
-            scalingOptions = LpScalingOptions(enabled = false),
-            basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun btran(x: IndexedVector, expectedDensity: Double) {
-                        val unitRhs = x.count == 1
-                        delegate.btran(x, expectedDensity)
-                        if (unitRhs) {
-                            val dense = x.toDoubleArray()
-                            if (abs(dense[0] + 1e5) < 1e2 && abs(dense[1] - 1.0) < 1e-6) {
-                                dense[2] = -5e-11
-                                x.scatter(dense)
-                                if (delegate.updateCount == 0) injectedBtran = true
-                            }
-                        }
+            onBtran = { dense, updates ->
+                isolatesSlack(dense).also { hit ->
+                    if (hit) {
+                        dense[2] = -5e-11
+                        if (updates == 0) injectedBtran = true
                     }
-
-                    override fun ftran(x: IndexedVector, expectedDensity: Double) {
-                        val isSlackTwo = x.count == 1 && x[2] == 1.0
-                        delegate.ftran(x, expectedDensity)
-                        if (isSlackTwo && injectedBtran && delegate.updateCount == 0) {
-                            val dense = x.toDoubleArray()
-                            dense[1] = -5e-11
-                            x.scatter(dense)
-                            injectedFtran = true
-                        }
+                }
+            },
+            onFtran = { dense, unit, updates ->
+                (unit == 2 && injectedBtran && updates == 0).also { hit ->
+                    if (hit) {
+                        dense[1] = -5e-11
+                        injectedFtran = true
                     }
                 }
             },
@@ -141,35 +118,23 @@ class DualSimplexPhaseSmallPivotTest {
         var injectedFreshBtran = false
         var injectedFtran = false
 
-        RevisedSimplex(
+        perturbedSimplex(
             model,
-            scalingOptions = LpScalingOptions(enabled = false),
-            basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun btran(x: IndexedVector, expectedDensity: Double) {
-                        val unitRhs = x.count == 1
-                        delegate.btran(x, expectedDensity)
-                        if (unitRhs) {
-                            val dense = x.toDoubleArray()
-                            if (abs(abs(dense[0]) - 1.0) < 1e-6 && abs(dense[0] + dense[1]) < 1e-6) {
-                                dense[1] += 1e-15
-                                x.scatter(dense)
-                                if (delegate.updateCount == 0) injectedFreshBtran = true
-                            }
-                        }
+            onBtran = { dense, updates ->
+                cancels(dense).also { hit ->
+                    if (hit) {
+                        dense[1] += 1e-15
+                        if (updates == 0) injectedFreshBtran = true
                     }
-
-                    override fun ftran(x: IndexedVector, expectedDensity: Double) {
-                        delegate.ftran(x, expectedDensity)
-                        if (injectedFreshBtran && delegate.updateCount == 0) {
-                            val dense = x.toDoubleArray()
-                            dense[0] = -1e-5
-                            dense[1] = -1e-5
-                            x.scatter(dense)
-                            injectedFtran = true
-                            injectedFreshBtran = false
-                        }
+                }
+            },
+            onFtran = { dense, _, updates ->
+                (injectedFreshBtran && updates == 0).also { hit ->
+                    if (hit) {
+                        dense[0] = -1e-5
+                        dense[1] = -1e-5
+                        injectedFtran = true
+                        injectedFreshBtran = false
                     }
                 }
             },
@@ -186,23 +151,13 @@ class DualSimplexPhaseSmallPivotTest {
         val model = infeasibleFreeParallelRowsModel()
         var drifted = false
 
-        RevisedSimplex(
+        perturbedSimplex(
             model,
-            scalingOptions = LpScalingOptions(enabled = false),
-            basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun btran(x: IndexedVector, expectedDensity: Double) {
-                        val unitRhs = x.count == 1
-                        delegate.btran(x, expectedDensity)
-                        if (unitRhs && delegate.updateCount > 0) {
-                            val dense = x.toDoubleArray()
-                            if (abs(abs(dense[0]) - 1.0) < 1e-6 && abs(dense[0] + dense[1]) < 1e-6) {
-                                dense[1] += 1e-9
-                                x.scatter(dense)
-                                drifted = true
-                            }
-                        }
+            onBtran = { dense, updates ->
+                (updates > 0 && cancels(dense)).also { hit ->
+                    if (hit) {
+                        dense[1] += 1e-9
+                        drifted = true
                     }
                 }
             },
@@ -219,23 +174,13 @@ class DualSimplexPhaseSmallPivotTest {
         val model = infeasibleFreeParallelRowsWithInequalitySlackModel()
         var injectedOnFreshBasis = false
 
-        RevisedSimplex(
+        perturbedSimplex(
             model,
-            scalingOptions = LpScalingOptions(enabled = false),
-            basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun btran(x: IndexedVector, expectedDensity: Double) {
-                        val unitRhs = x.count == 1
-                        delegate.btran(x, expectedDensity)
-                        if (unitRhs) {
-                            val dense = x.toDoubleArray()
-                            if (abs(dense[0] + 1e5) < 1e2 && abs(dense[1] - 1.0) < 1e-6) {
-                                dense[2] = -5e-11
-                                x.scatter(dense)
-                                if (delegate.updateCount == 0) injectedOnFreshBasis = true
-                            }
-                        }
+            onBtran = { dense, updates ->
+                isolatesSlack(dense).also { hit ->
+                    if (hit) {
+                        dense[2] = -5e-11
+                        if (updates == 0) injectedOnFreshBasis = true
                     }
                 }
             },
@@ -253,35 +198,23 @@ class DualSimplexPhaseSmallPivotTest {
         var injectedFreshBtran = false
         var injectedFtran = false
 
-        RevisedSimplex(
+        perturbedSimplex(
             model,
-            scalingOptions = LpScalingOptions(enabled = false),
-            basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun btran(x: IndexedVector, expectedDensity: Double) {
-                        val unitRhs = x.count == 1
-                        delegate.btran(x, expectedDensity)
-                        if (unitRhs) {
-                            val dense = x.toDoubleArray()
-                            if (abs(dense[0] + 1e5) < 1e2 && abs(dense[1] - 1.0) < 1e-6) {
-                                dense[2] = -5e-11
-                                x.scatter(dense)
-                                if (delegate.updateCount == 0) injectedFreshBtran = true
-                            }
-                        }
+            onBtran = { dense, updates ->
+                isolatesSlack(dense).also { hit ->
+                    if (hit) {
+                        dense[2] = -5e-11
+                        if (updates == 0) injectedFreshBtran = true
                     }
-
-                    override fun ftran(x: IndexedVector, expectedDensity: Double) {
-                        delegate.ftran(x, expectedDensity)
-                        if (injectedFreshBtran && delegate.updateCount == 0) {
-                            val dense = x.toDoubleArray()
-                            dense[0] = -1e-5
-                            dense[1] = -1e-5
-                            x.scatter(dense)
-                            injectedFtran = true
-                            injectedFreshBtran = false
-                        }
+                }
+            },
+            onFtran = { dense, _, updates ->
+                (injectedFreshBtran && updates == 0).also { hit ->
+                    if (hit) {
+                        dense[0] = -1e-5
+                        dense[1] = -1e-5
+                        injectedFtran = true
+                        injectedFreshBtran = false
                     }
                 }
             },
@@ -304,23 +237,13 @@ class DualSimplexPhaseSmallPivotTest {
         }.build(Sense.MINIMIZE)
         var injectedOnFreshBasis = false
 
-        RevisedSimplex(
+        perturbedSimplex(
             model,
-            scalingOptions = LpScalingOptions(enabled = false),
-            basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun btran(x: IndexedVector, expectedDensity: Double) {
-                        val unitRhs = x.count == 1
-                        delegate.btran(x, expectedDensity)
-                        if (unitRhs) {
-                            val dense = x.toDoubleArray()
-                            if (abs(dense[0] - 0.5) < 1e-6 && abs(dense[1] - 1.0) < 1e-6) {
-                                dense[1] += 1e-15
-                                x.scatter(dense)
-                                if (delegate.updateCount == 0) injectedOnFreshBasis = true
-                            }
-                        }
+            onBtran = { dense, updates ->
+                (abs(dense[0] - 0.5) < 1e-6 && abs(dense[1] - 1.0) < 1e-6).also { hit ->
+                    if (hit) {
+                        dense[1] += 1e-15
+                        if (updates == 0) injectedOnFreshBasis = true
                     }
                 }
             },
@@ -388,6 +311,41 @@ class DualSimplexPhaseSmallPivotTest {
             assertTrue(solver.hasRetainedFactors)
         }
     }
+
+    private fun cancels(dense: DoubleArray): Boolean =
+        abs(abs(dense[0]) - 1.0) < 1e-6 && abs(dense[0] + dense[1]) < 1e-6
+
+    private fun isolatesSlack(dense: DoubleArray): Boolean = abs(dense[0] + 1e5) < 1e2 && abs(dense[1] - 1.0) < 1e-6
+
+    // Each hook edits a solved vector in place and returns whether it did; `onBtran` sees only unit right-hand sides,
+    // and `onFtran` also receives the unit row of its right-hand side, or -1.
+    private fun perturbedSimplex(
+        model: LpModel,
+        onBtran: (dense: DoubleArray, updates: Int) -> Boolean,
+        onFtran: (dense: DoubleArray, unit: Int, updates: Int) -> Boolean = { _, _, _ -> false },
+    ): RevisedSimplex = RevisedSimplex(
+        model,
+        scalingOptions = LpScalingOptions(enabled = false),
+        basisSolverFactory = { matrix ->
+            val delegate = KotlinBasisSolver(matrix)
+            object : BasisSolver by delegate {
+                override fun btran(x: IndexedVector, expectedDensity: Double) {
+                    val unitRhs = x.count == 1
+                    delegate.btran(x, expectedDensity)
+                    if (!unitRhs) return
+                    val dense = x.toDoubleArray()
+                    if (onBtran(dense, delegate.updateCount)) x.scatter(dense)
+                }
+
+                override fun ftran(x: IndexedVector, expectedDensity: Double) {
+                    val unit = if (x.count == 1) x.toDoubleArray().indexOfFirst { it == 1.0 } else -1
+                    delegate.ftran(x, expectedDensity)
+                    val dense = x.toDoubleArray()
+                    if (onFtran(dense, unit, delegate.updateCount)) x.scatter(dense)
+                }
+            }
+        },
+    )
 
     private fun infeasibleFreeParallelRowsModel(): LpModel = LpBuilder().apply {
         val x = addRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, cost = 0.0)
