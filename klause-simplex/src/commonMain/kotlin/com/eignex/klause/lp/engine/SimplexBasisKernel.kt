@@ -14,7 +14,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.linalg.SparseMatrix
 import kotlin.math.abs
-import kotlin.time.TimeSource
 
 // The primal and dual phases share a matrix, factorization, pricing weights and work meter.
 // A basis repair can change the headings, invalidating results held by the solve driver.
@@ -43,48 +42,15 @@ abstract class SimplexBasisKernel(
         if (pricing.basisEntryLimit != Long.MAX_VALUE) SimplexProgressTrace() else null
         protected set
 
-    inline fun <T> profiled(phase: SimplexProfilePhase, block: () -> T): T {
-        val trace = progressTrace?.takeIf { it.profile } ?: return block()
-        val started = TimeSource.Monotonic.markNow()
-        val checkpoints = trace.checkpointNanos
-        try {
-            return block()
-        } finally {
-            val elapsed = started.elapsedNow().inWholeNanoseconds - (trace.checkpointNanos - checkpoints)
-            trace.recordPhase(phase, maxOf(0L, elapsed))
-        }
-    }
-
     fun sample(phase: SimplexPhase, beta: DoubleArray) {
         val trace = progressTrace ?: return
         if (!trace.iteration(phase)) return
-        var scaledObjective = 0.0
-        var violation = 0.0
-        var maximum = 0.0
-        var count = 0
-        for (j in 0 until numVars) {
-            val value = when (status[j]) {
-                VarStatus.AT_LOWER, VarStatus.FIXED -> lowerAt(j)
-                VarStatus.AT_UPPER -> upperAt(j)
-                else -> 0.0
-            }
-            if (cost(j) != 0.0) scaledObjective += cost(j) * value
+        val violated = (0 until m).count { row ->
+            val column = basicVar[row]
+            (finiteLowerAt(column) && lowerAt(column) - beta[row] > feasibilityTolerance) ||
+                (finiteUpperAt(column) && beta[row] - upperAt(column) > feasibilityTolerance)
         }
-        for (i in 0 until m) {
-            val j = basicVar[i]
-            scaledObjective += cost(j) * beta[i]
-            val below = if (finiteLowerAt(j)) lowerAt(j) - beta[i] else 0.0
-            val above = if (finiteUpperAt(j)) beta[i] - upperAt(j) else 0.0
-            val amount = maxOf(0.0, below, above)
-            if (amount > feasibilityTolerance) {
-                violation += amount
-                maximum = maxOf(maximum, amount)
-                count++
-            }
-        }
-        val objective = model.objConstantD + numerical.sourceObjective(scaledObjective)
-        trace.samples.add(SimplexProgressSample(phase, observations.pivots, work.ops,
-            objective, violation, maximum, count))
+        trace.samples.add(SimplexProgressSample(phase, violated))
     }
 
     protected var numericalFailure = false
@@ -267,11 +233,11 @@ abstract class SimplexBasisKernel(
 
     // A singular factorization goes to basis repair; `SimplexBasisRefactor.FAILED` leaves this engine unable to solve
     // until a later call succeeds.
-    internal fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
+    internal fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor {
         invalidateDualCache()
         if (repairStop != null) {
             observations.termination = repairTermination()
-            return@profiled SimplexBasisRefactor.FAILED
+            return SimplexBasisRefactor.FAILED
         }
         observations.refactorizations++
         when (reason) {
@@ -316,7 +282,7 @@ abstract class SimplexBasisKernel(
                     repairCallbackFailure = control.callbackFailure
                     if (repairStop != null) observations.termination = repairTermination()
                 }
-                return@profiled when (recovery) {
+                return when (recovery) {
                     is BasisRecoveryResult.Failed -> {
                         numericalFailure = true
                         if (recovery.decline == BasisRepairDecline.CANCELLED) {
@@ -337,7 +303,7 @@ abstract class SimplexBasisKernel(
             basisLifecycle.columns = basicVar.copyOf()
             basisLifecycle.unitRows = IntArray(m) { -1 }
             recordFactorization(solver, basisChanged = false)
-            return@profiled SimplexBasisRefactor.UNCHANGED
+            return SimplexBasisRefactor.UNCHANGED
         } finally {
             val buildAfter = operationWork(solver)
             val measured = if (buildBefore == null || buildAfter == null ||
@@ -407,16 +373,15 @@ abstract class SimplexBasisKernel(
     }
 
     // Dense FTRAN/BTRAN traverses the full basis and folded updates; an empty right-hand side traverses nothing.
-    private fun chargeSolve(rhs: IndexedVector, operation: SimplexBasisOperation) {
+    private fun chargeSolve(rhs: IndexedVector) {
         if (rhs.count == 0) return
         val charge = nnzB.toLong() + (basisLifecycle.current?.updateCount ?: 0).toLong() * m
         work.add(charge)
-        progressTrace?.basisSolve(operation, charge)
     }
 
     // Hypersparse FTRAN/BTRAN cost from input/output support, average column density, and folded updates,
     // capped by the dense sweep. Depends only on the mathematical basis and pivot path, never on backend LU fill.
-    private fun chargeSparseSolve(rhsCount: Int, resultCount: Int, operation: SimplexBasisOperation) {
+    private fun chargeSparseSolve(rhsCount: Int, resultCount: Int) {
         if (rhsCount == 0) return
         val updates = (basisLifecycle.current?.updateCount ?: 0).toLong()
         val support = rhsCount.toLong() + resultCount.toLong()
@@ -425,7 +390,6 @@ abstract class SimplexBasisKernel(
         val dense = nnzB.toLong() + updates * m.toLong()
         val charge = minOf(sparse, dense).coerceAtLeast(1L)
         work.add(charge)
-        progressTrace?.basisSolve(operation, charge)
     }
 
     private fun operationDelta(
@@ -500,10 +464,10 @@ abstract class SimplexBasisKernel(
     ): DoubleArray {
         requireFiniteRhs(b)
         carrier.scatter(b)
-        chargeSolve(carrier, SimplexBasisOperation.DENSE_FTRAN)
+        chargeSolve(carrier)
         val solver = solver()
         val before = operationWork(solver)
-        profiled(SimplexProfilePhase.FTRAN) { solver.ftran(carrier, expectedDensity = 1.0) }
+        solver.ftran(carrier, expectedDensity = 1.0)
         refactorPolicy.recordBasisSolve(
             operationDelta(before, operationWork(solver)) { it.ftran },
             boundUpdateFtran,
@@ -530,11 +494,11 @@ abstract class SimplexBasisKernel(
     private fun btranPrepared(
         b: DoubleArray, out: DoubleArray, carrier: IndexedVector, objective: Boolean,
     ): DoubleArray {
-        chargeSolve(carrier, SimplexBasisOperation.DENSE_BTRAN)
+        chargeSolve(carrier)
         val solver = solver()
         val before = operationWork(solver)
         if (objective) observations.objectiveTransposeSolves++
-        profiled(SimplexProfilePhase.BTRAN) { solver.btran(carrier, expectedDensity = 1.0) }
+        solver.btran(carrier, expectedDensity = 1.0)
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
         if (qualitySampleDue || shouldSampleQuality(transpose = true)) {
             qualitySampleDue = false
@@ -550,9 +514,9 @@ abstract class SimplexBasisKernel(
         val solver = solver()
         val before = operationWork(solver)
         try {
-            profiled(SimplexProfilePhase.FTRAN) { solver.ftran(spikeVec, ftranDensity) }
+            solver.ftran(spikeVec, ftranDensity)
         } finally {
-            chargeSparseSolve(rhsCount, spikeVec.count, SimplexBasisOperation.ENTERING_FTRAN)
+            chargeSparseSolve(rhsCount, spikeVec.count)
         }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
         if (qualitySampleDue || shouldSampleQuality(transpose = false)) {
@@ -594,9 +558,9 @@ abstract class SimplexBasisKernel(
         val solver = solver()
         val before = operationWork(solver)
         try {
-            profiled(SimplexProfilePhase.FTRAN) { solver.ftran(rhsVec, maxOf(ftranDensity, rhsVec.density)) }
+            solver.ftran(rhsVec, maxOf(ftranDensity, rhsVec.density))
         } finally {
-            chargeSparseSolve(rhsCount, rhsVec.count, SimplexBasisOperation.FLIP_FTRAN)
+            chargeSparseSolve(rhsCount, rhsVec.count)
         }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
         return rhsVec
@@ -609,9 +573,9 @@ abstract class SimplexBasisKernel(
         val solver = solver()
         val before = operationWork(solver)
         try {
-            profiled(SimplexProfilePhase.BTRAN) { solver.btran(pivotEtaVec, btranDensity) }
+            solver.btran(pivotEtaVec, btranDensity)
         } finally {
-            chargeSparseSolve(1, pivotEtaVec.count, SimplexBasisOperation.PIVOTAL_BTRAN)
+            chargeSparseSolve(1, pivotEtaVec.count)
         }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
         if (solver.updateCount > 0 && shouldSampleQuality(transpose = true)) qualitySampleDue = true
@@ -625,10 +589,9 @@ abstract class SimplexBasisKernel(
         val rhsCount = pivotRow.count
         pricingSpikeVec.copyFrom(pivotRow)
         val solver = solver()
-        profiled(SimplexProfilePhase.FTRAN) { solver.ftran(pricingSpikeVec, dseFtranDensity) }
+        solver.ftran(pricingSpikeVec, dseFtranDensity)
         val charge = 2L * (rhsCount + pricingSpikeVec.count) + solver.updateCount.toLong() + 1L
         work.add(charge)
-        progressTrace?.basisSolve(SimplexBasisOperation.WEIGHT_FTRAN, charge)
         dseFtranDensity = pricingSpikeVec.density
         return pricingSpikeVec
     }
@@ -641,9 +604,7 @@ abstract class SimplexBasisKernel(
         nnzB += columnNnz(q) - columnNnz(leaving)
         val solver = solver()
         val before = operationWork(solver)
-        val outcome = profiled(SimplexProfilePhase.UPDATE) {
-            solver.update(r, q, spikeVec, if (withPivotEta) pivotEtaVec else null)
-        }
+        val outcome = solver.update(r, q, spikeVec, if (withPivotEta) pivotEtaVec else null)
         if (outcome != BasisUpdate.SINGULAR) {
             refactorPolicy.recordAcceptedUpdate(operationDelta(before, operationWork(solver)) { it.update })
         }
@@ -728,7 +689,7 @@ abstract class SimplexBasisKernel(
                     break
                 }
                 pricingSpikeVec.unit(row)
-                profiled(SimplexProfilePhase.BTRAN) { solver.btran(pricingSpikeVec, btranDensity) }
+                solver.btran(pricingSpikeVec, btranDensity)
                 val charge = 2L * (1 + pricingSpikeVec.count) + solver.updateCount.toLong() + 1L
                 work.add(charge)
                 val norm = pricingSpikeVec.nrm2()
@@ -933,7 +894,7 @@ abstract class SimplexBasisKernel(
         val before = operationWork(solver)
         var failed = false
         try {
-            profiled(SimplexProfilePhase.FTRAN) { solver.ftran(pricingSpikeVec, ftranDensity) }
+            solver.ftran(pricingSpikeVec, ftranDensity)
         } catch (_: ArithmeticException) {
             failed = true
         } finally {
