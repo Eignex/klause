@@ -57,8 +57,7 @@ class PresolveContext(
         objectiveRealCoeffs = objective.realCoefficientValues.takeIf { it.isNotEmpty() }
     }
 
-    @InternalKlauseApi
-    fun withRealColumnReductions(
+    internal fun withRealColumnReductions(
         allow: Boolean,
         realCoeffs: DoubleArray? = objectiveRealCoeffs,
     ): PresolveContext = copy().apply {

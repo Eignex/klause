@@ -626,8 +626,7 @@ class MatrixColumns private constructor(
         numBoolVars = count
     }
 
-    @InternalKlauseApi
-    companion object {
+    internal companion object {
         internal const val BOOL_UNPINNED: Byte = 0
         internal const val BOOL_FALSE: Byte = 1
         internal const val BOOL_TRUE: Byte = 2

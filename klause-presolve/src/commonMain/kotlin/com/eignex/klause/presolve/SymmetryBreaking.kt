@@ -36,8 +36,7 @@ class SymmetryBreakingResult(
     val infeasible get() = pass.infeasible
     val interrupted get() = pass.interrupted
 
-    @InternalKlauseApi
-    companion object {
+    internal companion object {
         val UNCHANGED = SymmetryBreakingResult(MatrixPassResult.UNCHANGED)
         val INTERRUPTED = SymmetryBreakingResult(MatrixPassResult.INTERRUPTED)
     }
