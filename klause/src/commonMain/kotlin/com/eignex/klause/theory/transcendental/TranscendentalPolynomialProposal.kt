@@ -11,8 +11,8 @@ import com.eignex.klause.ir.TranscendentalDistinct
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
+import com.eignex.klause.lowering.algebraicFixing
 import com.eignex.klause.theory.qfnra.PolynomialAtom
-import com.eignex.klause.theory.qfnra.algebraicFixing
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.util.graph.foldGraph

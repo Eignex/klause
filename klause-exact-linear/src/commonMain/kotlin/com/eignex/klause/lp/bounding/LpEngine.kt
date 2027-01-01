@@ -1,0 +1,1835 @@
+package com.eignex.klause.lp.bounding
+
+import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.bound.StripEnergyFloor
+import com.eignex.klause.bound.StripEnergyMakespanBound
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.factor.global.GlobalCardinality
+import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.builtInRelaxation
+import com.eignex.klause.lp.certificationObserver
+import com.eignex.klause.lp.cut.AggregationMirSeparator
+import com.eignex.klause.lp.cut.AllDifferentSeparator
+import com.eignex.klause.lp.cut.AssignmentObjectiveCut
+import com.eignex.klause.lp.cut.BqpCutSeparator
+import com.eignex.klause.lp.cut.CircuitSeparator
+import com.eignex.klause.lp.cut.CliqueCutSeparator
+import com.eignex.klause.lp.cut.CutExchange
+import com.eignex.klause.lp.cut.CutPool
+import com.eignex.klause.lp.cut.CutSeparator
+import com.eignex.klause.lp.cut.CutSharing
+import com.eignex.klause.lp.cut.CutTuning
+import com.eignex.klause.lp.cut.FlowCoverSeparator
+import com.eignex.klause.lp.cut.GccSeparator
+import com.eignex.klause.lp.cut.ImpliedBoundSeparator
+import com.eignex.klause.lp.cut.KnapsackCoverSeparator
+import com.eignex.klause.lp.cut.RltCutSeparator
+import com.eignex.klause.lp.cut.SchedulingCompletionSeparator
+import com.eignex.klause.lp.cut.SharedCut
+import com.eignex.klause.lp.engine.Basis
+import com.eignex.klause.lp.engine.Cut
+import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.lp.engine.ExactLpModel
+import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.LpBoundAssertion
+import com.eignex.klause.lp.engine.LpCertificationObserver
+import com.eignex.klause.lp.engine.LpCertifier
+import com.eignex.klause.lp.engine.LpCertifierCost
+import com.eignex.klause.lp.engine.LpClaim
+import com.eignex.klause.lp.engine.LpCounterResults
+import com.eignex.klause.lp.engine.LpFloatAllowance
+import com.eignex.klause.lp.engine.LpFloatTermination
+import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpNumericalDirectionalBounds
+import com.eignex.klause.lp.engine.LpPhaseMetrics
+import com.eignex.klause.lp.engine.LpPhaseTimer
+import com.eignex.klause.lp.engine.LpPricingOptions
+import com.eignex.klause.lp.engine.LpProbeDirections
+import com.eignex.klause.lp.engine.LpProbeMetrics
+import com.eignex.klause.lp.engine.LpScopedRows
+import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.LpSolveMetrics
+import com.eignex.klause.lp.engine.LpSolvePhase
+import com.eignex.klause.lp.engine.LpSolveSession
+import com.eignex.klause.lp.engine.LpSolver
+import com.eignex.klause.lp.engine.LpVerdict
+import com.eignex.klause.lp.engine.PersistentLpSolver
+import com.eignex.klause.lp.engine.ResumableLpSolver
+import com.eignex.klause.lp.engine.RevisedSimplex
+import com.eignex.klause.lp.engine.newPersistentLpSolver
+import com.eignex.klause.lp.lp
+import com.eignex.klause.lp.relaxation.CpToLpRelaxation
+import com.eignex.klause.lp.relaxation.LeafRealResult
+import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
+import com.eignex.klause.lp.relaxation.LpAuxiliarySources
+import com.eignex.klause.lp.relaxation.LpExplanation
+import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.lp.relaxation.LpRelaxationTuning
+import com.eignex.klause.lp.relaxation.LpSourcePreparation
+import com.eignex.klause.lp.relaxation.RootDomains
+import com.eignex.klause.lp.relaxation.exactLeafResult
+import com.eignex.klause.lp.relaxation.floatReals
+import com.eignex.klause.lp.relaxation.gatedEnforcement
+import com.eignex.klause.lp.relaxation.observeConsumption
+import com.eignex.klause.lp.relaxation.openLeafInteriorPoint
+import com.eignex.klause.lp.relaxation.openRetryRefusedFloatLeaf
+import com.eignex.klause.lp.relaxation.retryTargetForFloatLeaf
+import com.eignex.klause.lp.relaxation.toleranceUnboundedLeaf
+import com.eignex.klause.lp.relaxation.withModel
+import com.eignex.klause.lp.usesBuiltInRelaxation
+import com.eignex.klause.projection.PreparedFactorProjections
+import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.Learned
+import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedConstraint
+import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.attachedFactorProjections
+import com.eignex.klause.propagation.propagatedImplicationGraph
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.search.RootLpPoint
+import com.eignex.klause.solver.search.SharedRootLpPoint
+import com.eignex.klause.solver.validation.FiniteSourceAcceptance
+import com.eignex.klause.solver.validation.floatingOptimumAcceptance
+import com.eignex.klause.solver.validation.permitsToleranceOptimum
+import com.eignex.klause.solver.validation.unscaledOptimumAcceptance
+import com.eignex.klause.stats.LpRoute
+import com.eignex.klause.stats.SolveStatsSink
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MutableExecutionControl
+import com.eignex.klause.util.cleanupOnFailure
+import com.eignex.klause.util.runAll
+import com.eignex.klause.util.work.CONSTRUCTION_BATCH_SIZE
+import com.eignex.klause.util.work.WorkCursor
+import com.eignex.klause.util.work.WorkStep
+import com.eignex.klause.util.work.constructionLongArray
+import com.eignex.util.arrays.emptyDoubleArray
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
+import com.eignex.util.numbers.CheckedLongOverflowException
+import com.eignex.util.numbers.gcdMagnitude
+import com.eignex.util.numbers.saturatedAdd
+import kotlin.math.ceil
+import kotlin.time.TimeSource
+
+private val ROOT_PROGRESS_PHASES = setOf("ProgressPhaseDUAL", "ProgressPhaseBOXED_DUAL",
+    "ProgressPhasePRIMAL_FEASIBILITY", "ProgressPhasePRIMAL_OBJECTIVE")
+
+private class RootProgress(
+    val continuation: Long,
+    val attempt: Long,
+    val work: Long,
+    val samples: Long,
+    val violated: Long,
+    val phase: String,
+    val defer: Boolean,
+)
+
+// One simplex re-solves the node-invariant relaxation with its kept factorization. The model is a pure
+// function of the enforcement, so lastEnforced/lastFeasible memoize the previous feasible verdict.
+internal class GatedResidual(
+    val relaxation: LpRelaxation,
+    val simplex: PersistentLpSolver,
+    val enforced: BooleanArray,
+) {
+    val lastEnforced: BooleanArray = BooleanArray(enforced.size)
+    var lastFeasible: Boolean = false
+}
+
+internal class RootRoundingWarmStart(
+    val objective: LinearObjective,
+    val relaxation: LpRelaxation,
+    val basis: Basis? = null,
+    val primal: DoubleArray? = null,
+    val sourceProblem: Problem? = null,
+) {
+    var pinning: PropagationSession? = null
+    var stage: RootRoundingStage = RootRoundingStage.NEAREST
+    var seedSample: Sample? = null
+    var roundingComplete: Boolean = false
+}
+
+internal class PendingRootSolve(
+    val relaxation: LpRelaxation,
+    val sourceProblem: Problem?,
+    val solver: ResumableLpSolver,
+    val cursor: WorkCursor<FloatLpResult?>,
+    var reported: LpSolveMetrics,
+    private val invocation: MutableExecutionControl,
+    val continuation: Long,
+) : AutoCloseable {
+    var attempts: Long = 0L
+        private set
+
+    val pausedTrialAttempt: Long?
+        get() = attempts.takeIf { it > 0L && it < Long.MAX_VALUE }
+
+    val pausedTrialContinuation: Long?
+        get() = pausedTrialAttempt?.let { continuation }
+
+    fun advance(quantum: Long, cancellation: ExecutionControl): WorkStep<FloatLpResult?> {
+        if (attempts < Long.MAX_VALUE) attempts++
+        invocation.delegate = cancellation
+        return try {
+            cursor.advance(quantum) { cancellation() }
+        } finally {
+            invocation.delegate = ExecutionControl.Never
+        }
+    }
+
+    override fun close() = runAll(cursor::close, solver::close)
+}
+
+internal enum class RootRoundingStage { NEAREST, SEED, UP, DOWN }
+
+// Per-node relaxation-bounding runtime for branch-and-bound: owns the relaxer, cut separators and pool,
+// the combinatorial bounds, the effort ladder, warm-start bases, branching hints and the LP nogood pool.
+// Fields stay null or empty when their feature is off, so the prune cascade skips those arms.
+@InternalKlauseApi
+class LpEngine(
+    val problem: Problem,
+    internal val objective: LinearObjective,
+    params0: LpParams,
+    internal var sink: SolveStatsSink,
+    internal val solveContext: LpSolveContext = LpSolveContext.Production,
+    private val deferred: Boolean = false,
+    internal val projections: PreparedFactorProjections? = problem.attachedFactorProjections(),
+    private val nodeWorkAllowance: () -> Long? = { null },
+    private val rootWorkAllowance: () -> Long? = nodeWorkAllowance,
+    private val containingWork: (Long) -> Unit = {},
+    internal val sourcePreparation: LpSourcePreparation =
+        params0.lpConfig?.sourcePreparation ?: params0.lpPlan.sourcePreparation,
+    private val eagerSourcePreparation: Boolean = false,
+    private val scopedSearch: Boolean = false,
+    private val sharedRootLpPoint: SharedRootLpPoint? = null,
+    private val feasibilityOnly: Boolean = false,
+) : AutoCloseable {
+    init {
+        projections?.requireSource(problem)
+    }
+
+    private var closed = false
+    private val requestedPlan = params0.lpPlan
+    internal val tuning: LpTuning = params0.tuning
+    internal val boundingTuning: LpBoundingTuning = tuning.bounding
+    internal val isLpTree: Boolean get() = boundingTuning.ladderFloor != LpEffort.OFF
+    internal var nodeRoundingAttempts: Long = 0L
+    internal var onNodePrimalProposal: ((Sample) -> MinimizeResult.WithSample?)? = null
+    internal val cutTuning: CutTuning = tuning.cut
+    internal val relaxationTuning: LpRelaxationTuning = tuning.relaxation
+    private var rootBoundHandedOff = false
+    private var rootProgress: RootProgress? = null
+    internal var primalPropagationWork: Long = 0L
+    internal var rootRoundingWarmStart: RootRoundingWarmStart? = null
+        set(value) {
+            if (field !== value) {
+                if (value == null || value.primal != null || pendingRootSolve?.relaxation !== value.relaxation) {
+                    closePendingRootSolve()
+                }
+                rootProgress = null
+                field?.pinning?.releaseRetainedState()
+            }
+            field = value
+        }
+    internal var rootRoundingInterrupted: Boolean = false
+    internal var rootRoundingAbandoned: Boolean = false
+    internal var rootRoundingBaseline: Double = Double.NaN
+    internal var continuedRootLowerBound: Double? = null
+    internal var pendingRootSolve: PendingRootSolve? = null
+        private set
+    private var nextRootContinuation = 0L
+
+    internal fun nextPendingRootContinuation(): Long {
+        if (nextRootContinuation < Long.MAX_VALUE) nextRootContinuation++
+        return nextRootContinuation
+    }
+
+    internal val ordinaryRootHandoffActive: Boolean
+        get() = params.lpPlan.probe && pendingRootSolve != null
+
+    internal val rootBoundHandoffTracked: Boolean
+        get() = params.lpPlan.probe
+
+    internal fun retainPendingRootSolve(pending: PendingRootSolve) {
+        if (pendingRootSolve !== pending) closePendingRootSolve()
+        pendingRootSolve = pending
+    }
+
+    internal fun takePendingRootSolve(): PendingRootSolve? = pendingRootSolve.also { pendingRootSolve = null }
+
+    // Opens a resumable root solve under the remaining primal work, closing the solver when that fails.
+    @Suppress("TooGenericExceptionCaught") // Closing the solver must preserve any failure of opening it.
+    internal fun openPendingRootSolve(
+        relaxation: LpRelaxation,
+        sourceProblem: Problem?,
+        solver: ResumableLpSolver,
+        invocation: MutableExecutionControl,
+    ): PendingRootSolve {
+        val allowance = LpFloatAllowance(rootPrimalWorkBudget(), 0)
+        (solver as? RevisedSimplex)?.enableProgressTrace()
+        val cursor = cleanupOnFailure({ solver.close() }) {
+            solver.openSolve(allowance)
+        }
+        return PendingRootSolve(
+            relaxation, sourceProblem, solver, cursor, LpSolveMetrics(), invocation, nextPendingRootContinuation(),
+        )
+    }
+
+    internal fun closePendingRootSolve() {
+        val pending = pendingRootSolve ?: return
+        pendingRootSolve = null
+        pending.close()
+    }
+
+    internal fun handoffRootBoundSearch() {
+        rootBoundHandedOff = true
+        rootRoundingInterrupted = false
+        closePendingRootSolve()
+        rootRoundingWarmStart = null
+        propagator.releaseSolver()
+    }
+
+    internal fun resetRootBoundSearch() {
+        rootProgress = null
+        rootBoundHandedOff = false
+        rootRoundingAbandoned = false
+        rootRoundingBaseline = Double.NaN
+        continuedRootLowerBound = null
+        measuredRootLowerBound = null
+        closePendingRootSolve()
+    }
+
+    internal val rootRoundingQueryPaused: Boolean
+        get() {
+            val guidance = rootRoundingWarmStart ?: return false
+            if (guidance.primal != null) return false
+            return pendingRootSolve?.relaxation === guidance.relaxation
+        }
+
+    internal fun deferRootHandoff(afterQuery: Boolean): Boolean {
+        val guidance = rootRoundingWarmStart
+        val pending = pendingRootSolve
+        val progressCheckWork = boundingTuning.rootProgressCheckWork
+        if (!ordinaryRootHandoffActive || pending == null || guidance == null ||
+            pending.relaxation !== guidance.relaxation || guidance.objective !== objective ||
+            guidance.sourceProblem !== problem || !rootRoundingQueryPaused ||
+            lpWorkAllowanceSpent(progressCheckWork)
+        ) {
+            rootProgress = null
+            return false
+        }
+        val remainingBefore = rootPrimalRemainingWork() ?: Long.MAX_VALUE
+        if (remainingBefore <= progressCheckWork) {
+            rootProgress = null
+            return false
+        }
+        noteNodeOverhead(progressCheckWork)
+        val continuation = pending.pausedTrialContinuation
+        val attempt = pending.pausedTrialAttempt
+        val progress = pending.solver.trialProgress
+        val work = progress["NumericalWork"]
+        val samples = progress["ProgressSamples"]
+        val violated = progress["LastViolatedBasics"]
+        val phase = progress.entries.singleOrNull { it.key.startsWith("ProgressPhase") }
+            ?.takeIf { it.value == 1L && it.key in ROOT_PROGRESS_PHASES }?.key
+        if (continuation == null || attempt == null || work == null || work < 0L ||
+            samples == null || samples !in 1L..255L || violated == null ||
+            violated !in 0L..guidance.relaxation.model.m.toLong() || phase == null
+        ) {
+            rootProgress = null
+            return false
+        }
+        val previous = rootProgress
+        // A permission bridges a pre-query check; another attempt must earn its own fresh sample.
+        val defer = if (previous == null || previous.continuation != continuation || previous.phase != phase) {
+            false
+        } else if (previous.attempt == attempt && previous.work == work &&
+            previous.samples == samples && previous.violated == violated
+        ) {
+            !afterQuery && previous.defer
+        } else {
+            previous.attempt < attempt && work > previous.work && samples > previous.samples &&
+                violated < previous.violated
+        }
+        rootProgress = RootProgress(continuation, attempt, work, samples, violated, phase, defer)
+        val remainingAfter = rootPrimalRemainingWork() ?: Long.MAX_VALUE
+        return defer && remainingAfter > 0L
+    }
+    private val selectedSourceRelaxation: CpToLpRelaxation? by lazy {
+        if (projections?.builtInRelaxation == false) {
+            CpToLpRelaxation(problem, objective, realResidual = true, projections = null, lpTuning = tuning)
+        } else null
+    }
+
+    // Retain the model and discrete warm-start caches; only native factor-owning solvers are released.
+    internal fun releasePersistentSolvers() {
+        rootProgress = null
+        val node = nodeSimplex
+        nodeSimplex = null
+        val gated = gatedFilter?.simplex
+        gatedFilter = null
+        gatedResolved = false
+        val rootSolve = pendingRootSolve
+        pendingRootSolve = null
+        runAll(
+            { listOfNotNull(node, gated, rootSolve).runAll { it.close() } },
+            { leafSolver?.releaseSolvers() },
+            propagator::releaseSolver,
+        )
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        releaseOnClose()
+    }
+
+    private fun releaseOnClose() {
+        discardRootLayoutPreparation()
+        persistentRelaxation = null
+        persistentRelaxer = null
+        rootRoundingWarmStart = null
+        rootRoundingInterrupted = false
+        val observed = sink.lp.cutLifecycle
+        val previousFamilies = observed.families
+        val previousRecipe = observed.recipe
+        val previousKind = observed.kind
+        beginCutAttribution(LpRoute.NODE)
+        observed.families = cutPool.cuts().mapTo(HashSet()) { it.family }
+        try {
+            observed.measureShared("RETIREMENT") {
+                try {
+                    releasePersistentSolvers()
+                } finally {
+                    propagator.close()
+                }
+            }
+        } finally {
+            observed.families = previousFamilies
+            observed.recipe = previousRecipe
+            observed.kind = previousKind
+        }
+    }
+
+    internal fun forObjective(
+        next: LinearObjective,
+        token: ExecutionControl,
+        rootProbe: Boolean = false,
+    ): LpEngine {
+        requireOpen()
+        return LpEngine(
+            problem,
+            next,
+            LpParams(
+                requestedPlan,
+                params.lpConfig,
+                token,
+                params.solveBudgetMillis,
+                params.randomSeed,
+            ).withComponentReuseWorkHorizon(params.componentReuseWorkHorizon).withTuning(params.tuning),
+            sink,
+            solveContext,
+            projections = projections,
+            nodeWorkAllowance = if (rootProbe) {
+                {
+                    rootPrimalWorkBudget(sink.lp.standaloneWork).takeIf { it > 0L }?.let { root ->
+                        nodeQueryWorkBudget()?.let { minOf(root, it) } ?: root
+                    } ?: nodeQueryWorkBudget()
+                }
+            } else nodeWorkAllowance,
+            rootWorkAllowance = if (rootProbe) {
+                {
+                    rootPrimalWorkBudget(sink.lp.standaloneWork).takeIf { it > 0L }?.let { root ->
+                        rootWorkAllowance()?.let { minOf(root, it.coerceAtLeast(0L)) } ?: root
+                    } ?: rootWorkAllowance()
+                }
+            } else rootWorkAllowance,
+            containingWork = { work -> if (rootProbe) chargeWork(work) },
+            sourcePreparation = sourcePreparation,
+            eagerSourcePreparation = eagerSourcePreparation,
+        ).also { it.structuralCutSupport = structuralCutSupport }
+    }
+
+    internal fun requireOpen() {
+        check(!closed) { "LP engine is closed" }
+    }
+
+    // Returns the work charged.
+    internal fun observeRootSolve(
+        solver: LpSolver,
+        metrics: com.eignex.klause.lp.engine.LpSolveMetrics = solver.lastMetrics,
+    ): Long = observeRootWork(metrics)
+
+    internal fun observeRootWork(
+        metrics: com.eignex.klause.lp.engine.LpSolveMetrics,
+        finished: Boolean = true,
+    ): Long {
+        sink.lp.observeEngineCost(LpRoute.ROOT, metrics, finished)
+        chargeWork(metrics.workOps)
+        return metrics.workOps
+    }
+
+    internal fun retainRootPrimalGuidance(
+        relaxation: LpRelaxation,
+        result: FloatLpResult?,
+        cancellation: ExecutionControl,
+    ) {
+        if (!params.lpPlan.probe || result?.optimal != true || cancellation()) return
+        val completed = checkNotNull(result)
+        val work = completed.primal.size.toLong()
+        if (!rootGuidanceFits(work * Double.SIZE_BYTES) || lpWorkAllowanceSpent(work)) return
+        val remaining = rootPrimalWorkBudget()
+        if (remaining > 0L && remaining <= work) return
+        val started = TimeSource.Monotonic.markNow()
+        noteNodeOverhead(work)
+        val primal = completed.primal.copyOf()
+        if (cancellation()) return
+        rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation, completed.basis, primal,
+            sourceProblem = problem)
+        publishSharedRootLpPoint(relaxation, primal)
+        sink.lp.observePrimalPhase("PRIMAL_LP_GUIDANCE", "RETAINED", started.elapsedNow().inWholeNanoseconds)
+    }
+
+    internal fun rootGuidanceFits(additionalBytes: Long): Boolean {
+        val roundingBytes = rootRoundingWarmStart?.primal?.size?.toLong()?.times(Double.SIZE_BYTES) ?: 0L
+        return roundingBytes + additionalBytes <= boundingTuning.rootPrimalGuidanceBytes
+    }
+
+    internal fun retainRoundingPrimalGuidance(
+        relaxation: LpRelaxation,
+        result: FloatLpResult,
+        guidanceObjective: LinearObjective,
+        sourceProblem: Problem? = null,
+    ) {
+        if (!params.lpPlan.probe || !result.optimal ||
+            !rootGuidanceFits(result.primal.size.toLong() * Double.SIZE_BYTES) || lpWorkAllowanceSpent(1L)
+        ) return
+        val remaining = rootPrimalWorkBudget()
+        if (remaining > 0L && remaining <= 1L) return
+        val started = TimeSource.Monotonic.markNow()
+        // The auxiliary solver has closed; its completed output buffer belongs to this private worker.
+        // Pause bookkeeping preserves it while future pinning polls the next invocation's token.
+        noteNodeOverhead(1L)
+        rootRoundingWarmStart = RootRoundingWarmStart(guidanceObjective, relaxation, result.basis, result.primal,
+            sourceProblem = sourceProblem)
+        publishSharedRootLpPoint(relaxation, result.primal)
+        sink.lp.observePrimalPhase("PRIMAL_LP_GUIDANCE", "RETAINED", started.elapsedNow().inWholeNanoseconds)
+    }
+
+    private fun publishSharedRootLpPoint(relaxation: LpRelaxation, primal: DoubleArray) {
+        val target = sharedRootLpPoint ?: return
+        fun valuesOf(columnOf: IntArray, known: BooleanArray) = DoubleArray(known.size) { id ->
+            val col = columnOf.getOrElse(id) { -1 }
+            known[id] = col in primal.indices && primal[col].isFinite()
+            if (known[id]) primal[col] else 0.0
+        }
+        val boolKnown = BooleanArray(problem.numBoolVars)
+        val boolValues = valuesOf(relaxation.boolColOf, boolKnown)
+        val intKnown = BooleanArray(problem.numIntVars)
+        val intValues = valuesOf(relaxation.intColOf, intKnown)
+        val realValues = DoubleArray(problem.numRealVars)
+        val realKnown = BooleanArray(problem.numRealVars)
+        for (col in relaxation.colRealId.indices) {
+            val r = relaxation.colRealId[col]
+            if (r in realValues.indices && col < primal.size && primal[col].isFinite()) {
+                realValues[r] += relaxation.colRealSign[col] * primal[col]
+                realKnown[r] = true
+            }
+        }
+        target.publish(RootLpPoint(boolValues, intValues, realValues, boolKnown, intKnown, realKnown))
+    }
+
+    internal fun rootCertificationObserver(): LpCertificationObserver = sink.lp.certificationObserver(LpRoute.ROOT)
+
+    internal fun observeRootCutAccounting(candidates: Int, selected: Int, active: Int) {
+        sink.lp.observeCutAccounting(candidates, selected, active)
+    }
+
+    internal fun <T> observeRootCutBuild(selected: Int, build: () -> T): T = sink.lp.observeCutBuild(selected, build)
+
+    // Preparation resolves lpConfig into lpPlan here; callers carry only the intent, never a resolved copy.
+    var params: LpParams = params0
+        private set
+
+    internal val pricingOptions: LpPricingOptions
+        get() = LpPricingOptions(params.randomSeed ?: 0L)
+
+    private val auxiliarySources = LpAuxiliarySources()
+    private var structuralCutSupport = params0.lpPlan.cuts || params0.lpPlan.circuit
+
+    internal val ordinaryCutSeparation: Boolean get() = !structuralCutSupport
+
+    internal fun cutSeparationSupported(
+        relaxation: LpRelaxation,
+        cancellation: ExecutionControl,
+        root: Boolean,
+    ): Boolean {
+        if (cancellation()) return false
+        if (structuralCutSupport) return recordCutSupport(true)
+        if (relaxation.sourceMap == null) return recordCutSupport(false)
+        val model = relaxation.model
+        val exact = model.exactState?.model
+        for (column in 0 until model.n) {
+            cancellation.charge(1L)
+            if (root) noteRootOverhead(1L) else noteNodeOverhead(1L)
+            if (model.colContinuous[column] || exact?.column(column)?.integral == false) return recordCutSupport(false)
+            if ((column + 1) % CONSTRUCTION_BATCH_SIZE == 0 && cancellation()) return false
+        }
+        return if (cancellation()) false else recordCutSupport(true)
+    }
+
+    private fun recordCutSupport(supported: Boolean): Boolean {
+        val families = lpSeparators.mapTo(HashSet()) { it.family }
+        if (params.lpPlan.gomoryEnabled) families.add(CutFamily.GOMORY)
+        if (params.lpPlan.mirEnabled) families.add(CutFamily.MIR)
+        for (family in families) {
+            sink.lp.cutLifecycle.event(family, "APPLICABILITY",
+                if (supported) "SUPPORTED" else "UNSUPPORTED")
+        }
+        lpLadder.setCutsSupported(supported)
+        return supported
+    }
+
+    private var elementIndexes: Set<Int>? = null
+
+    private fun buildRelaxer(
+        plan: LpPlan,
+        deferred: Boolean = false,
+    ): CpToLpRelaxation? =
+        if (plan.bounding) {
+            CpToLpRelaxation(
+                problem,
+                objective,
+                elementHull = plan.element,
+                tableHull = plan.table,
+                cumulative = plan.cumulative,
+                diffn = plan.diffn,
+                cumulativeTimeIndexed = plan.cumulativeTimeIndexed,
+                nValueHull = plan.nValue,
+                mddHull = plan.mdd,
+                gccCountHull = plan.gccCount,
+                circuitArcs = plan.circuit,
+                realResidual = plan.realResidual,
+                linMaxTightFace = plan.linMaxTightFace,
+                productMcCormick = plan.productMcCormick,
+                booleanRlt = plan.booleanRlt,
+                auxiliarySources = auxiliarySources,
+                deferred = deferred,
+                projections = projections,
+                elementIndexes = elementIndexes,
+                templateStats = sink.lp,
+                preparationCancellation = params.cancellation,
+                reuseSourceTemplates = !feasibilityOnly && sourcePreparation != LpSourcePreparation.DISABLED,
+                reuseTemplateIndexes = sourcePreparation != LpSourcePreparation.OBJECT,
+                reuseTemplateMetadata = sourcePreparation == LpSourcePreparation.ADMITTED,
+                earnTemplatePreparation = !eagerSourcePreparation &&
+                    sourcePreparation == LpSourcePreparation.ADMITTED,
+                omitBoundRows = sourcePreparation == LpSourcePreparation.ADMITTED,
+                onTemplateWork = ::noteNodeOverhead,
+                assertedRowsOnly = feasibilityOnly,
+                lpTuning = tuning,
+            )
+        } else {
+            null
+        }
+
+    internal fun primalRelaxer(
+        objective: LinearObjective,
+        source: Problem = problem,
+        selected: PreparedFactorProjections? = projections,
+    ): CpToLpRelaxation = CpToLpRelaxation(source, objective, projections = selected, templateStats = sink.lp,
+        reuseSourceTemplates = sourcePreparation != LpSourcePreparation.DISABLED,
+        reuseTemplateIndexes = sourcePreparation != LpSourcePreparation.OBJECT,
+        reuseTemplateMetadata = sourcePreparation == LpSourcePreparation.ADMITTED,
+        earnTemplatePreparation = !eagerSourcePreparation && sourcePreparation == LpSourcePreparation.ADMITTED,
+        omitBoundRows = sourcePreparation == LpSourcePreparation.ADMITTED,
+        onTemplateWork = ::noteNodeOverhead,
+        lpTuning = tuning)
+
+    var lpRelaxer: CpToLpRelaxation? = null
+        private set
+
+    var lpSeparators: List<CutSeparator> = emptyList()
+        private set
+
+    // Source premises keep local cuts dormant until their complete guards hold again.
+    val cutPool = CutPool(
+        maxCuts = cutTuning.cutPoolMaxCuts,
+        prepareSources = sourcePreparation == LpSourcePreparation.ADMITTED,
+        cancellation = params.cancellation,
+        onPreparationWork = ::noteNodeOverhead,
+        observe = { family, stage, outcome -> sink.lp.cutLifecycle.event(family, stage, outcome) },
+        feasibilityTolerance = solveContext.feasibilityTolerance,
+        tuning = cutTuning,
+    )
+
+    val lpGlobalCuts: List<Cut> get() = cutPool.cuts().filter { it.global }
+
+    // Cut sharing maps through the persistent relaxation's fixed column layout, so it is a no-op until one
+    // exists. Imported cuts are globally valid and the next node selects the violated subset, so no base
+    // invalidation is needed.
+    internal fun exchangeCuts(exchange: CutExchange) {
+        val relaxation = persistentRelaxation ?: return
+        exchange.exchange(
+            object : CutSharing {
+                override fun exportGlobalCuts(): List<SharedCut> = cutPool.exportGlobalCuts()
+
+                override fun exportNewGlobalCuts(): List<SharedCut> = cutPool.drainNewGlobalCuts()
+
+                override fun importCuts(cuts: List<SharedCut>, origins: IntArray) {
+                    for (i in cuts.indices) cuts[i].toCut(relaxation)?.let { cutPool.add(it, relaxation, origins[i]) }
+                }
+
+                override fun drainImportUses(action: (origin: Int, uses: Long) -> Unit) =
+                    cutPool.drainImportUses(action)
+            },
+        )
+    }
+
+    fun recordSearchCuts(cuts: List<Cut>, primal: DoubleArray, relaxation: LpRelaxation, session: PropagationSession) {
+        val sources = relaxation.sourceMap?.withCpBounds(relaxation.model, session, ::noteSourceWork)
+        val active = relaxation.withModel(relaxation.model, sources)
+        sources?.let(cutPool::remap)
+        var added = 0
+        for (c in cuts) if (cutPool.add(c, active)) added++
+        if (added == 0) return
+        if (cutPool.size > cutPool.maxCuts) {
+            cutPool.observe(primal)
+            cutPool.retainMostActive()
+        }
+    }
+    private var stripEnergyBound: StripEnergyMakespanBound? = null
+
+    internal fun stripEnergyFloor(
+        session: PropagationSession,
+        cancellation: ExecutionControl,
+        charge: (Long) -> Unit,
+    ): StripEnergyFloor? = stripEnergyBound?.floor(session, cancellation, charge)
+
+    // `(v, g, r)` when the objective variable is defined by `a·v + Σ cⱼ·xⱼ = b` with `|a| = 1` and
+    // `g = gcd(cⱼ) > 1`, so `v ≡ r (mod g)` in every solution and an LP bound on `v` rounds up to residue `r`.
+    internal val objectiveModulus: Triple<Int, Long, Long>? by lazy { computeObjectiveModulus() }
+
+    private fun computeObjectiveModulus(): Triple<Int, Long, Long>? {
+        val v = objective.singleIntObjective()?.varId ?: return null
+        var best: Triple<Int, Long, Long>? = null
+        for (f in problem.factors) {
+            if (f !is Linear || !f.isPlainIntegerRow || f.op != LinearOp.EQ) continue
+            val row = f.integerConstants ?: continue
+            val vi = f.vars.indexOf(v)
+            if (vi < 0) continue
+            val a = row.coeff(vi)
+            if (a != 1L && a != -1L) continue
+            var magnitude = 0uL
+            for (j in f.vars.indices) {
+                // The magnitude 2^63 round-trips through Long.MIN_VALUE when the fold continues.
+                if (j != vi) magnitude = gcdMagnitude(magnitude.toLong(), row.coeff(j))
+            }
+            if (magnitude <= 1uL || magnitude > Long.MAX_VALUE.toULong()) continue
+            val g = magnitude.toLong()
+            // a = ±1 ⇒ v ≡ a·b (mod g). Keep the largest modulus (tightest rounding).
+            if (best != null && g <= best.second) continue
+            val residue = (a * row.bound.mod(g)).mod(g)
+            best = Triple(v, g, residue)
+        }
+        return best
+    }
+
+    private var lpCheckCounter = 0
+
+    // The count-based lpLadder needs a warmup window of solves to demote, so it cannot shed an LP whose
+    // single solve spends the whole budget. The cumulative work allowance can; each solve is capped at what
+    // is left of it.
+    private val lpEffortGovernor = LpEffortGovernor(
+        opsPerNodeCap = params.lpPlan.boundMaxOpsPerNode,
+        workAllowance = lpWorkAllowance(params.solveBudgetMillis, params.lpPlan.lpWorkBudgetFraction),
+        warmupSolves = boundingTuning.ladderWarmup,
+    )
+
+    // The solve budget raises both root limits, so a long solve gives its root more work.
+    private val rootWorkShare: Long =
+        lpWorkAllowance(params.solveBudgetMillis, params.lpPlan.lpWorkBudgetFraction * params.lpPlan.rootWorkFraction)
+
+    // Zero means unlimited.
+    private val rootWorkLimit: Long =
+        if (params.lpPlan.rootMaxWork > 0L) maxOf(params.lpPlan.rootMaxWork, rootWorkShare) else 0L
+
+    internal fun effectiveRootWorkLimit(): Long = rootWorkLimit
+
+    // Per-call work allowance for root structural cut separators, derived from the effective root work budget
+    // (`rootMaxWork` / solve-budget root share) when bounded, or `cutTuning.separatorWorkLimit` when unlimited.
+    internal fun rootSeparatorWorkLimit(): Long {
+        val fallback = cutTuning.separatorWorkLimit
+        if (fallback <= 0L) return 0L
+        return if (rootWorkLimit > 0L) (rootWorkLimit / ROOT_SEPARATOR_WORK_DIVISOR).coerceAtLeast(1L) else fallback
+    }
+
+    // Per-call work allowance for search-node structural cut separators, funded from the active node LP work budget.
+    internal fun nodeSeparatorWorkLimit(): Long {
+        if (cutTuning.separatorWorkLimit <= 0L) return 0L
+        return (nodeQueryWorkBudget() ?: nodeWorkBudget()).coerceAtLeast(1L)
+    }
+
+    private val componentReuseFunded = componentReuseFundingAvailable(lpEffortGovernor.remainingWork(),
+        params.componentReuseWorkHorizon, params.cancellation.deadline() != null, boundingTuning)
+    private val nodeQueryFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
+        boundingTuning.ladderWarmup, boundingTuning)
+    private val startupQueryFunding = LpNodeQueryFunding(params.lpPlan.boundMaxOpsPerNode,
+        boundingTuning.ladderWarmup, boundingTuning)
+    private var nodeWorkFunding = nodeQueryFunding
+    private var chargeUnfinishedRootDebt = false
+    private var lateStartupRemaining: Long? = null
+    private var chargeLateStartup = false
+    private var nodeQueryStartWork = 0L
+    private var initialNodeConsulted = false
+    private var initialComponentOwner: Any? = null
+    private var initialRootOverdrawn = false
+    private var initialRootHasBasis = false
+    private val componentNodeCadence = LpComponentNodeCadence(boundingTuning)
+    private val componentOffers = LpComponentOfferBudget(boundingTuning) { sink.lp.observeComponentDeferredWork(it) }
+    internal var nodeQueryDeferred = false
+        private set
+    private val admitNodeQuery: (Boolean) -> Boolean = { retained ->
+        val usesStartupCredit = retained && componentCreditApplies() && componentStartupCreditAvailable()
+        if (usesStartupCredit && initialRootOverdrawn) {
+            nodeWorkFunding = startupQueryFunding
+            chargeUnfinishedRootDebt = !initialRootHasBasis
+        }
+        chargeLateStartup = usesStartupCredit && !initialRootOverdrawn
+        if (chargeLateStartup && lateStartupRemaining == null) {
+            lateStartupRemaining = componentReusePreparationWork(lpEffortGovernor.remainingWork(), boundingTuning)
+        }
+        var admitted = nodeWorkFunding.available || chargeLateStartup
+        if (admitted && retained && !componentOffers.claim()) {
+            observeComponentDeferral(afterPreparation = true)
+            admitted = false
+        }
+        if (admitted && usesStartupCredit && initialRootHasBasis) initialComponentOwner = null
+        nodeQueryDeferred = !admitted
+        admitted
+    }
+
+    internal val automaticRootPumpComponents: Boolean
+        get() = componentReuseFunded && !params.lpPlan.realResidual &&
+            problem.numRealVars == 0 && problem.numBoolVars == 0
+
+    private fun automaticNodeComponentOwner(session: PropagationSession): Any? =
+        if (componentReuseFunded && !params.lpPlan.realResidual &&
+            cutPool.size == 0 && cpAdapter.hasFixedNodeLayout(session)
+        ) propagator.componentOwnerIdentity else null
+
+    private class SettledRetainedRoot(
+        val owner: Any,
+        val cutoff: Double,
+        val fixingCutoffBits: Long,
+        val objectiveVar: Int,
+        val objectiveAscending: Boolean,
+        val confirmed: Boolean,
+        val hasIncumbent: Boolean,
+        val baseModel: ExactLpModel,
+        val rows: LpScopedRows,
+        val assertions: List<LpBoundAssertion>,
+    )
+
+    private var settledRetainedRoot: SettledRetainedRoot? = null
+    private var confirmingRetainedRoot: SettledRetainedRoot? = null
+    private var expensiveRetainedRootOwner: Any? = null
+
+    private fun forgetRetainedRoot() {
+        settledRetainedRoot = null
+        confirmingRetainedRoot = null
+        expensiveRetainedRootOwner = null
+    }
+
+    internal fun deferSettledRetainedRoot(
+        session: PropagationSession, model: LpModel, cutoff: Double, objectiveVar: Int, objectiveAscending: Boolean,
+    ): Boolean {
+        if (session.decisionLevel != 0) return false
+        confirmingRetainedRoot = null
+        val root = settledRetainedRoot ?: return false
+        val state = model.exactState
+        if (root.owner !== automaticNodeComponentOwner(session) || state == null || state.depth != 0 ||
+            state !== propagator.state ||
+            root.cutoff != cutoff || root.fixingCutoffBits != fixingCutoff.toBits() ||
+            root.objectiveVar != objectiveVar || root.objectiveAscending != objectiveAscending ||
+            root.hasIncumbent != hasComponentHintIncumbent() ||
+            root.baseModel !== state.baseModel || root.rows !== state.rows ||
+            root.assertions.size != state.assertionView.size
+        ) {
+            settledRetainedRoot = null
+            return false
+        }
+        val assertions = state.assertionView
+        noteNodeOverhead(if (root.assertions === assertions) 1L else 1L + assertions.size)
+        if (root.assertions != assertions) {
+            settledRetainedRoot = null
+            return false
+        }
+        if (!root.hasIncumbent && expensiveRetainedRootOwner !== root.owner && !root.confirmed) {
+            confirmingRetainedRoot = root
+            return false
+        }
+        sink.lp.observeComponentQueryDeferral(afterPreparation = true)
+        return true
+    }
+
+    internal fun recordSettledRetainedRoot(
+        session: PropagationSession, model: LpModel, cutoff: Double, objectiveVar: Int, objectiveAscending: Boolean,
+    ) {
+        if (session.decisionLevel != 0 || cutoff.isNaN() || !numericalDeductions) {
+            return
+        }
+        val owner = automaticNodeComponentOwner(session) ?: return
+        val state = model.exactState?.takeIf { it.depth == 0 } ?: return
+        if (state !== propagator.state || params.cancellation()) return
+        val hasIncumbent = hasComponentHintIncumbent()
+        if (!hasIncumbent && nodeQueryFunding.spendsWarmupBudget(pendingSolveOps)) expensiveRetainedRootOwner = owner
+        val fixingBits = fixingCutoff.toBits()
+        val previous = confirmingRetainedRoot
+        confirmingRetainedRoot = null
+        noteNodeOverhead(1L + state.assertionView.size)
+        val confirmed = previous != null && previous.owner === owner && previous.cutoff == cutoff &&
+            previous.fixingCutoffBits == fixingBits && previous.objectiveVar == objectiveVar &&
+            previous.objectiveAscending == objectiveAscending && previous.hasIncumbent == hasIncumbent &&
+            previous.baseModel === state.baseModel && previous.rows === state.rows &&
+            previous.assertions == state.assertionView
+        settledRetainedRoot = SettledRetainedRoot(
+            owner, cutoff, fixingBits, objectiveVar, objectiveAscending, confirmed, hasIncumbent,
+            state.baseModel, state.rows, state.assertionView,
+        )
+    }
+
+    private fun fundsComponentOffers(session: PropagationSession): Boolean =
+        session.decisionLevel > 0 && componentReuseFunded && !params.lpPlan.realResidual
+
+    internal fun queryAdmissionFor(session: PropagationSession, strictSourceCheck: Boolean): ((Boolean) -> Boolean)? {
+        nodeQueryDeferred = false
+        return admitNodeQuery.takeIf { !strictSourceCheck && fundsComponentOffers(session) }
+    }
+
+    private fun componentCreditApplies(): Boolean {
+        val root = initialComponentOwner ?: return false
+        return root === propagator.componentOwnerIdentity && !hasComponentHintIncumbent()
+    }
+
+    private fun componentStartupCreditAvailable(): Boolean = if (initialRootOverdrawn) {
+        startupQueryFunding.available
+    } else {
+        !nodeQueryFunding.available && lateStartupRemaining != 0L
+    }
+
+    private fun workSinceNodeQueryStart(): Long =
+        if (totalSolveOps == Long.MAX_VALUE) Long.MAX_VALUE else totalSolveOps - nodeQueryStartWork
+
+    private fun lateStartupQueryWorkAllowance(): Long? {
+        if (!chargeLateStartup) return null
+        val remaining = lateStartupRemaining ?: return null
+        return (remaining - workSinceNodeQueryStart()).coerceAtLeast(0L)
+    }
+
+    private fun chargeLateStartupWork(work: Long) {
+        val remaining = lateStartupRemaining ?: return
+        lateStartupRemaining = if (nodeQueryFunding.spendsWarmupBudget(work)) {
+            0L
+        } else {
+            (remaining - work).coerceAtLeast(0L)
+        }
+    }
+
+    private fun emptyScopeCharge(componentOwner: Any?, width: Long): Long =
+        if (initialRootOverdrawn && !initialRootHasBasis && componentOwner != null &&
+            componentOwner === initialComponentOwner && hasComponentHintIncumbent()
+        ) 1L else width
+
+    private fun recordInitialNodeConsultation(depth: Int, outcome: LpNodeOutcome) {
+        if (initialNodeConsulted || pendingSolveOps <= 0L) return
+        initialNodeConsulted = true
+        val overdrawn = !nodeQueryFunding.available
+        val hasBasis = outcome.basis != null
+        initialComponentOwner = propagator.componentOwnerIdentity.takeIf {
+            depth == 0 && componentReuseFunded && numericalDeductions &&
+                !params.lpPlan.realResidual && !outcome.prune && (!hasBasis || overdrawn)
+        }
+        initialRootOverdrawn = initialComponentOwner != null && overdrawn
+        initialRootHasBasis = initialComponentOwner != null && hasBasis
+    }
+
+    private fun shouldRunComponentNode(session: PropagationSession, cutoff: Double): Boolean {
+        val owner = automaticNodeComponentOwner(session)
+        if (owner != null && numericalDeductions && session.decisionLevel > 0 && !componentOffers.available) {
+            observeComponentDeferral(afterPreparation = false)
+            return false
+        }
+        return componentNodeCadence.shouldRun(owner, cutoff)
+    }
+
+    private fun observeComponentDeferral(afterPreparation: Boolean) {
+        componentOffers.observeDeferral()
+        sink.lp.observeComponentQueryDeferral(afterPreparation)
+    }
+
+    private var componentFundingDeclineObserved = false
+
+    private val lpWorkBudget = LpWorkBudget(
+        minOps = boundingTuning.minNodeWorkOps,
+        maxOps = boundingTuning.maxNodeWorkOps,
+        initialOps = boundingTuning.initialNodeWorkOps,
+        tuning = boundingTuning,
+    )
+
+    internal fun rootWorkSpent(): Boolean = workSpentExceeds(rootWorkLimit, sink.lp.standaloneWork)
+
+    internal fun rootWorkSpentSince(work: Long): Boolean = rootWorkLimit > 0L && totalSolveOps - work >= rootWorkLimit
+
+    internal fun nodeWorkBudget(): Long {
+        val budget = if (lpEffortGovernor.isDemoted) boundingTuning.minNodeWorkOps else lpWorkBudget.ops()
+        // A solve limit of 0 means unbounded, so a spent allowance still leaves one operation.
+        val remaining = lpEffortGovernor.remainingWork()?.coerceAtLeast(1L) ?: return budget
+        return minOf(budget, remaining)
+    }
+
+    internal fun nodeQueryWorkBudget(): Long? {
+        val offered = nodeWorkAllowance()?.coerceAtLeast(1L) ?: return null
+        return minOf(nodeWorkBudget(), offered)
+    }
+
+    internal fun scopedNodeAllowance(): Long? = if (scopedSearch) nodeWorkAllowance() else null
+
+    internal fun retainedNodeQueryAllowance(): Long? {
+        val startup = lateStartupQueryWorkAllowance()
+        val scoped = scopedNodeAllowance() ?: return startup
+        return startup?.let { minOf(it, scoped) } ?: scoped
+    }
+
+    internal fun nodePreparationWorkBudget(): Long = if (componentReuseFunded) {
+        val grant = componentReusePreparationWork(lpEffortGovernor.remainingWork(), boundingTuning)
+        scopedNodeAllowance()?.let { minOf(it.coerceAtLeast(1L), grant) } ?: grant
+    } else ordinaryNodePreparationWorkBudget()
+
+    // The node owner is built once, and a budget its construction exceeds would refuse every later node too. Only the
+    // remaining allowance bounds it, never the budget of one query.
+    private fun ordinaryNodePreparationWorkBudget(): Long {
+        val remaining = lpEffortGovernor.remainingWork()?.coerceAtLeast(1L) ?: Long.MAX_VALUE
+        return scopedNodeAllowance()?.let { minOf(remaining, it.coerceAtLeast(1L)) } ?: remaining
+    }
+
+    internal fun rootPrimalWorkBudget(additionalWork: Long = 0L): Long =
+        rootPrimalRemainingWork(additionalWork)?.coerceAtLeast(1L) ?: 0L
+
+    internal fun rootSliceWorkAllowance(): Long? = rootWorkAllowance()?.coerceAtLeast(0L)
+
+    internal fun rootPrimalRemainingWork(additionalWork: Long = 0L): Long? {
+        val root = rootWorkLimit.takeIf { it > 0L }?.let {
+            (it - minOf(it, totalSolveOps) - minOf(it, additionalWork)).coerceAtLeast(0L)
+        }
+        val remaining = lpEffortGovernor.remainingWork()?.let { (it - additionalWork).coerceAtLeast(0L) }
+        return when {
+            root == null -> remaining
+            remaining == null -> root
+            else -> minOf(root, remaining)
+        }
+    }
+
+    internal fun rootPrimalQueryWorkBudget(additionalWork: Long = 0L): Long? {
+        val remaining = rootPrimalRemainingWork(additionalWork)
+        val offered = rootSliceWorkAllowance()
+        return when {
+            remaining == null -> offered
+            offered == null -> remaining
+            else -> minOf(remaining, offered)
+        }
+    }
+
+    internal fun rootPumpRemainingWork(additionalWork: Long = 0L): Long? =
+        rootPrimalRemainingWork(saturatedAdd(additionalWork, sink.lp.standaloneWork))
+
+    internal fun rootRoundingUnproductiveWorkLimit(): Long =
+        if (rootWorkLimit > 0L) {
+            (rootWorkLimit / boundingTuning.rootRoundingUnproductiveWorkDivisor).coerceAtLeast(1L)
+        } else 0L
+
+    internal fun rootRoundingBoundImproved(baseline: Double, integralObjective: Boolean): Boolean {
+        val lower = measuredRootLowerBound?.takeIf { it.isFinite() } ?: return false
+        if (!baseline.isFinite()) return true
+        return if (integralObjective) ceil(lower) > ceil(baseline) else lower > baseline
+    }
+
+    internal fun isEngineRootScope(targetObjective: LinearObjective, sourceProblem: Problem?): Boolean =
+        targetObjective === objective && sourceProblem === problem
+
+    // Work the current node's LP has charged, across its base, cut-augmented and recovery solves.
+    private var pendingSolveOps = 0L
+    private var nodeWorkStoppedAfterProgress = false
+
+    internal fun noteSolveOps(ops: Long) {
+        pendingSolveOps = saturatedAdd(pendingSolveOps, ops)
+        chargeWork(ops)
+    }
+
+    private fun chargeWork(ops: Long) {
+        containingWork(ops)
+        totalSolveOps = saturatedAdd(totalSolveOps, ops)
+        lpEffortGovernor.chargeWork(ops)
+        if (lpEffortGovernor.allowanceSpent) sink.lp.observeWorkAllowanceSpent()
+    }
+
+    // Work charged since this engine was built, across every solve including the one-shot root work.
+    private var totalSolveOps = 0L
+
+    internal fun totalSolveWork(): Long = totalSolveOps
+
+    fun ownsCheckedBranchPoint(model: LpModel): Boolean =
+        numericalDeductions && propagator.ownsCheckedBranchPoint(model)
+
+    internal fun pendingNodeSolveWork(): Long = pendingSolveOps
+
+    fun numericalBranchProbeAllowance(): Long =
+        minOf(nodeQueryWorkBudget() ?: Long.MAX_VALUE, nodeWorkAllowance() ?: Long.MAX_VALUE,
+            lpEffortGovernor.remainingWork() ?: Long.MAX_VALUE)
+
+    fun checkNumericalBranch(
+        model: LpModel, column: Int, split: Long, allowance: Long, directions: LpProbeDirections,
+        retainDeductions: Boolean, observe: (LpProbeMetrics) -> Unit,
+    ): LpNumericalDirectionalBounds? {
+        if (!ownsCheckedBranchPoint(model)) return null
+        val work = minOf(allowance, numericalBranchProbeAllowance())
+        if (work <= 0L) return null
+        val stop = params.cancellation or ExecutionControl { lpWorkAllowanceSpent() }
+        val report = sink.lp.certificationObserver(LpRoute.NODE)
+        return propagator.numericalDirectionalBounds(
+            model, column, split, work, directions, stop, retainDeductions,
+        ) { metrics ->
+            noteNodeOverhead(metrics.work)
+            report.observePhase(LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, "NUMERICAL_BRANCH_BOUND", 0L,
+                work = metrics.work, steps = metrics.completed))
+            observe(metrics)
+        }
+    }
+
+    internal fun noteRootOverhead(ops: Long) {
+        chargeWork(ops)
+        sink.lp.observeOverhead(ops)
+    }
+
+    // Node-LP work the simplex does not meter (assembly, solver setup, exact certification, fixing, bound
+    // edits) counts like solve work, so the effort governor sees what an LP node costs.
+    internal fun noteNodeOverhead(ops: Long) {
+        if (ops <= 0L) return
+        noteSolveOps(ops)
+        sink.lp.observeOverhead(ops)
+    }
+
+    // Bounds the root harvest by work so the cuts a search inherits do not depend on machine speed.
+    internal fun workSpentExceeds(budgetOps: Long, additionalWork: Long = 0L): Boolean =
+        budgetOps > 0L && totalSolveOps >= budgetOps - minOf(budgetOps, additionalWork)
+
+    internal fun observeNodeWork(
+        reachedOptimum: Boolean,
+        degenerateColumns: Int,
+        columns: Int,
+        rows: Int,
+        nonzeros: Long = 0L,
+    ) {
+        lpWorkBudget.observe(reachedOptimum, degenerateColumns, columns, sizeBudget(columns, rows, nonzeros))
+    }
+
+    internal fun observeNodeWorkStop(solver: LpSolver) {
+        if (solver.lastTermination == LpFloatTermination.WORK && solver.lastPivots > 0) {
+            lpWorkBudget.observeWorkStop()
+            nodeWorkStoppedAfterProgress = true
+        }
+    }
+
+    private val separateNodePreparation: Boolean get() = componentReuseFunded || scopedSearch
+
+    internal var measuredRootLowerBound: Double? = null
+        private set
+    internal var rootBoundBeforeSchedulingCuts: Pair<CpToLpRelaxation, Double>? = null
+
+    internal fun recordOrdinaryRootLowerBound(lower: Double) {
+        if (lower.isFinite()) {
+            measuredRootLowerBound = maxOf(measuredRootLowerBound ?: Double.NEGATIVE_INFINITY, lower)
+        }
+    }
+
+    // Expected node solve cost scales linearly in matrix extent (nonzeros + rows + columns), overflow-safe.
+    internal fun sizeBudget(columns: Int, rows: Int, nonzeros: Long = 0L): Long {
+        val minOps = boundingTuning.minNodeWorkOps
+        val maxOps = boundingTuning.maxNodeWorkOps
+        val extentFactor = boundingTuning.sizeBudgetExtentFactor
+        if (columns <= 0 || rows <= 0) return minOps
+        val extent = saturatedAdd(saturatedAdd(nonzeros.coerceAtLeast(0L), rows.toLong()), columns.toLong())
+        val cappedExtent = extent.coerceAtMost(maxOps / extentFactor)
+        return (cappedExtent * extentFactor).coerceIn(minOps, maxOps)
+    }
+
+    // Root and node work share one allowance.
+    internal fun lpWorkAllowanceSpent(additionalWork: Long = 0L): Boolean =
+        lpEffortGovernor.allowanceSpent || lpEffortGovernor.remainingWork()?.let { it <= additionalWork } == true
+
+    private lateinit var lpLadder: LpEffortLadder
+    lateinit var lpSeparatorGate: LpSeparatorGate
+        private set
+    internal var lpNogoods: LpNogoodPool? = null
+        private set
+    private val lpBasisByDepth = ArrayList<Basis?>()
+
+    // Set by the search when LP branching is on; the engine only records into it.
+    var lpHints: LpHintSink? = null
+    var hasComponentHintIncumbent: () -> Boolean = { false }
+    internal val componentGuidanceEvidence = LpComponentGuidanceEvidence(boundingTuning)
+
+    internal fun resetComponentFragmentEvidence() {
+        componentGuidanceEvidence.reset()
+        componentOffers.resetNativeObservation()
+        initialComponentOwner = null
+        forgetRetainedRoot()
+    }
+
+    private var lpBackjump: LearnedConstraint? = null
+
+    // A node conflict the CP session raised rather than the certificate: the session's analysis of a fixing or
+    // objective bound that failed its fixpoint, or the clause of a fixing that emptied its domain. Cleared per node.
+    internal var nodeLearned: LearnedConstraint? = null
+    internal var nodeConflictClause: IntArray? = null
+
+    // Cutoff that reduced-cost fixing reads in place of a lower pruning cutoff, so fixings never depend on an
+    // optimality gap; NaN fixes against the pruning cutoff.
+    internal var fixingCutoff = Double.NaN
+
+    // The least objective value a propagating cutoff row held by the search refutes; NaN when no row is held. A node
+    // reaching it already failed propagation, so the domain-sum prune skips any cutoff at or above it.
+    internal var heldObjectiveCutoff = Double.NaN
+
+    // A lower bound on every point of the last pruned node: positive infinity for a prune that read no
+    // objective bound, the pruning cutoff where the arm records nothing tighter.
+    internal var lastPruneBound = Double.NaN
+        private set
+
+    internal fun recordPruneBound(bound: Double) {
+        lastPruneBound = bound
+    }
+
+    // A fixed source layout allows bound-only adoption without rebuilding its factorization.
+    private var persistentRelaxer: CpToLpRelaxation? = null
+    private var persistentRelaxation: LpRelaxation? = null
+    private var layoutPreparation: Iterator<Unit>? = null
+    private var layoutPreparationRelaxer: CpToLpRelaxation? = null
+
+    internal fun cachedRootRelaxationModel(): LpModel? = persistentRelaxation?.model
+
+    // The fallback node solver stays live for metrics until it is replaced or the engine closes.
+    internal var nodeSimplex: PersistentLpSolver? = null
+    internal var nodeUsesTrail: Boolean = false
+
+    internal val cpAdapter = CpLpAdapter(this)
+    internal val propagator = LpPropagator(
+        cpAdapter,
+        onEdit = { noteNodeOverhead(it * LpNodeOverhead.EDIT) },
+        emptyScopeCharge = ::emptyScopeCharge,
+        onOwnerReleased = ::forgetRetainedRoot,
+        effort = {
+            LpEffortProfile(
+                iterations = 0,
+                work = if (separateNodePreparation) nodePreparationWorkBudget() else nodeWorkBudget(),
+                trackDegeneracy = true,
+                pricing = pricingOptions,
+                componentSplit = componentReuseFunded,
+                componentAdmission = if (componentReuseFunded) numericalComponentAdmission else null,
+                monolithicPreparationWork = ordinaryNodePreparationWorkBudget(),
+                solveWork = if (scopedSearch) null else nodeWorkBudget(),
+            )
+        },
+        solveContext = solveContext,
+        cancellation = params.cancellation,
+        queryWorkAllowance = {
+            nodeQueryWorkBudget() ?: nodeWorkBudget().takeIf { separateNodePreparation }
+        },
+        onPreparation = if (separateNodePreparation) {
+            { metrics -> observeNodeCost(sink, metrics) }
+        } else null,
+        structuralPreparationAllowance = if (scopedSearch) ::scopedNodeAllowance else null,
+    )
+
+    internal fun nodeRelaxation(
+        relaxer: CpToLpRelaxation,
+        session: PropagationSession,
+        selectedCuts: List<Cut>? = null,
+    ): LpRelaxation? {
+        val base = buildNodeRelaxation(relaxer, session) ?: return null
+        val relaxation = cpAdapter.cutRelaxation(base, session, selectedCuts) ?: return null
+        relaxation.sourceMap?.let(cutPool::remap)
+        return relaxation
+    }
+
+    private fun buildNodeRelaxation(relaxer: CpToLpRelaxation, session: PropagationSession): LpRelaxation? {
+        if (params.cancellation()) return null
+        if (!preparePersistentLayout(relaxer, params.cancellation)) return null
+        persistentRelaxation?.let {
+            return cpAdapter.relaxation(it, session)?.also { rebound ->
+                noteNodeOverhead(rebound.model.numVars.toLong() * LpNodeOverhead.EDIT)
+            }
+        }
+        return cpAdapter.relaxation(relaxer, session)
+    }
+
+    internal fun discardRootLayoutPreparation() {
+        layoutPreparation = null
+        layoutPreparationRelaxer = null
+    }
+
+    internal fun installRootRelaxation(basis: Basis?, invalidateLayout: Boolean) {
+        if (invalidateLayout) {
+            discardRootLayoutPreparation()
+            cpAdapter.reset()
+            persistentRelaxation = null
+            persistentRelaxer = null
+        }
+        if (basis != null) if (lpBasisByDepth.isEmpty()) lpBasisByDepth.add(basis) else lpBasisByDepth[0] = basis
+    }
+
+    internal fun prepareRootLayout(lifetime: ExecutionControl, pause: ExecutionControl): Boolean {
+        check(!closed) { "LP engine is closed" }
+        val relaxer = lpRelaxer ?: return true
+        if (!scopedSearch || !relaxer.persistentLayoutCandidate) return true
+        if (persistentRelaxer === relaxer) return !pause()
+        val timer = LpPhaseTimer(sink.lp.certificationObserver(LpRoute.ROOT), LpSolvePhase.ROOT_LAYOUT_PREPARATION)
+        val before = totalSolveWork()
+        var outcome = "PAUSED"
+        return try {
+            if (layoutPreparationRelaxer !== relaxer) startRootLayoutPreparation(relaxer, lifetime)
+            val pending = checkNotNull(layoutPreparation)
+            while (!pause() && pending.hasNext()) pending.next()
+            if (persistentRelaxer === relaxer) {
+                discardRootLayoutPreparation()
+                outcome = if (persistentRelaxation != null) "STATE_DECLINED" else "DECLINED"
+                !pause()
+            } else false
+        } catch (_: LpAssemblyCancelled) {
+            discardRootLayoutPreparation()
+            if (scopedSearch && lifetime()) return false
+            persistentRelaxer = relaxer
+            persistentRelaxation = null
+            outcome = "CANCELLED"
+            true
+        } catch (_: CheckedLongOverflowException) {
+            discardRootLayoutPreparation()
+            persistentRelaxer = relaxer
+            persistentRelaxation = null
+            outcome = "SCALAR_WIDTH"
+            true
+        } finally {
+            timer.finish(outcome, totalSolveWork() - before)
+        }
+    }
+
+    private fun startRootLayoutPreparation(relaxer: CpToLpRelaxation, lifetime: ExecutionControl) {
+        discardRootLayoutPreparation()
+        cpAdapter.reset()
+        persistentRelaxation = null
+        var charged = 0L
+        val token = lifetime or ExecutionControl {
+            rootWorkSpent() || lpWorkAllowanceSpent(sink.lp.standaloneWork)
+        }
+        layoutPreparationRelaxer = relaxer
+        val complete: (LpRelaxation) -> Unit = { base ->
+            noteNodeOverhead((base.model.extent() - charged).coerceAtLeast(0L) * LpNodeOverhead.BUILD)
+            if (!token() && base.persistentEligible) {
+                persistentRelaxation = base
+            }
+            persistentRelaxer = relaxer
+        }
+        layoutPreparation = relaxer.prepareBuild(RootDomains(problem), token,
+            onWork = {
+                charged += it
+                noteNodeOverhead(it * LpNodeOverhead.BUILD)
+            },
+            onComplete = complete)
+    }
+
+    private fun preparePersistentLayout(relaxer: CpToLpRelaxation, cancellation: ExecutionControl): Boolean {
+        if (layoutPreparationRelaxer === relaxer && !prepareRootLayout(params.cancellation, cancellation)) return false
+        if (persistentRelaxer !== relaxer) {
+            discardRootLayoutPreparation()
+            cpAdapter.reset()
+            persistentRelaxation = null
+            val base = if (cancellation.accounting != null) {
+                var built: LpRelaxation? = null
+                var charged = 0L
+                relaxer.prepareBuild(RootDomains(problem), cancellation, onWork = {
+                    charged += it
+                    val work = it * LpNodeOverhead.BUILD
+                    cancellation.charge(work)
+                    noteNodeOverhead(work)
+                }, stopAfterCharge = true) { built = it }.forEach { }
+                val relaxation = checkNotNull(built)
+                val remainder = (relaxation.model.extent() - charged).coerceAtLeast(0L) * LpNodeOverhead.BUILD
+                if (remainder > 0L) {
+                    cancellation.charge(remainder)
+                    noteNodeOverhead(remainder)
+                }
+                relaxation
+            } else {
+                relaxer.build(RootDomains(problem), emptyList(), cancellation) {
+                    noteNodeOverhead(it * LpNodeOverhead.BUILD)
+                }.also {
+                    noteNodeOverhead(it.model.extent() * LpNodeOverhead.BUILD)
+                }
+            }
+            if (base.persistentEligible) {
+                persistentRelaxation = base
+            }
+            persistentRelaxer = relaxer
+        }
+        return true
+    }
+
+    internal var lpCounterResults = LpCounterResults()
+        private set
+
+    private var leafSolver: LpSolveSession? = null
+
+    // Exact certificates for the gated filter read the retained source rows and live bounds.
+    private var gatedResolved = false
+    private var gatedFilter: GatedResidual? = null
+
+    @Suppress("TooGenericExceptionCaught") // failed acquisition must restore ownership state for every throwable
+    internal fun gatedResidual(session: PropagationSession): GatedResidual? {
+        requireOpen()
+        if (!params.lpPlan.realResidual) return null
+        if (!gatedResolved) {
+            gatedResolved = true
+            val built = lpRelaxer?.buildGatedResidual(params.cancellation)
+            if (built != null && built.gatedRows.isNotEmpty() && built.model.n > 0) {
+                val enforced = BooleanArray(built.model.m)
+                val simplex = try {
+                    newPersistentLpSolver(
+                        built.model,
+                        params.cancellation,
+                        refactorUpdateLimit = boundingTuning.gatedUpdateLimit,
+                        workLimit = lpEffortGovernor.remainingWork()?.coerceAtLeast(1L) ?: 0L,
+                        factory = solveContext.tunedEngineFactory,
+                        pricing = pricingOptions,
+                        feasibilityTolerance = solveContext.feasibilityTolerance,
+                        numericalDeductions = numericalDeductions,
+                    )
+                } catch (failure: Throwable) {
+                    gatedResolved = false
+                    throw failure
+                }
+                gatedFilter = GatedResidual(
+                    built,
+                    simplex,
+                    enforced,
+                )
+            }
+        }
+        val filter = gatedFilter ?: return null
+        filter.relaxation.gatedEnforcement(session, filter.enforced)
+        return filter
+    }
+
+    fun lastBackjump(): LearnedConstraint? = lpBackjump
+
+    // Exact residual verdict at a full-assignment leaf. An infeasible leaf pools a theory lemma over the
+    // activating literals. FEASIBLE and ATTAINED_OPTIMUM reals complete the assignment exactly;
+    // TOLERANCE_OPTIMUM reals are the float optimum toleranceCheck accepted.
+    internal fun leafCertify(
+        session: PropagationSession,
+        toleranceCheck: ((Sample) -> Boolean)? = null,
+    ): LeafRealResult = openLeafCertify(session, toleranceCheck).complete()
+
+    internal fun openLeafCertify(
+        session: PropagationSession,
+        toleranceCheck: ((Sample) -> Boolean)? = null,
+    ): WorkCursor<LeafRealResult> = WorkCursor {
+        requireOpen()
+        lpBackjump = null
+        val relaxer = selectedSourceRelaxation ?: lpRelaxer
+            ?: return@WorkCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+        val relaxation = leafRelaxation(relaxer, session)
+            ?: return@WorkCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+        val model = relaxation.model
+        val solver = leafSolver ?: LpSolveSession(solveContext, pricingOptions).also { leafSolver = it }
+        val interior = (toleranceCheck as? FiniteSourceAcceptance)?.leafInteriorModel
+        val accept = toleranceCheck.floatingOptimumAcceptance()
+        val unscaled = toleranceCheck.unscaledOptimumAcceptance()
+        var refused = false
+        val certified = await(solver.openSolve(
+            model,
+            cancellation = params.cancellation,
+            observer = sink.lp.certificationObserver(LpRoute.STANDALONE),
+            counterResults = lpCounterResults,
+            floatAccept = accept?.let { check ->
+                { result ->
+                    check(leafSample(session, relaxation.floatReals(result.primal, problem))).also { refused = !it }
+                }
+            },
+            floatOffset = relaxation.objectiveConstant.toDouble(),
+            claim = LpClaim.ATTAINED_OPTIMUM,
+            acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
+        ))
+        certified.float?.let { sink.lp.observeComponentSplit(it.blocks) }
+        val baseSample = leafSample(session, DoubleArray(problem.numRealVars))
+        val polishTarget = retryTargetForFloatLeaf(
+            certified, relaxation, problem, baseSample, accept, unscaled, refused, solveContext.numericalDeductions,
+        )
+        if (polishTarget != null && !params.cancellation()) {
+            await(openRetryRefusedFloatLeaf(
+                relaxation, problem, baseSample, polishTarget,
+                params.cancellation, solveContext, pricingOptions, sink.lp,
+            ))?.let { return@WorkCursor it.also { res -> res.observeConsumption(sink.lp) } }
+        }
+        when (certified.verdict) {
+            LpVerdict.TOLERANCE_OPTIMUM -> LeafRealResult(
+                LpVerdict.TOLERANCE_OPTIMUM,
+                relaxation.floatReals(checkNotNull(certified.floatOptimum).primal, problem),
+            )
+
+            LpVerdict.FEASIBLE, LpVerdict.ATTAINED_OPTIMUM, LpVerdict.UNBOUNDED -> {
+                val sample = leafSample(session, emptyDoubleArray())
+                certified.floatUnboundedness?.let { relaxation.toleranceUnboundedLeaf(it, problem, objective, sample) }
+                    ?: relaxation.exactLeafResult(certified, problem, objective, sample)
+            }
+
+            LpVerdict.INFEASIBLE -> {
+                // The leaf only rejects; the next restart registers the pooled lemma as a permanent clause.
+                val floatInfeasibility = certified.floatInfeasibility
+                val clause = if (floatInfeasibility != null) {
+                    floatInfeasibility.takeIf { it.isNotEmpty() }
+                        ?.let { LpExplanation.infeasibilityClause(relaxation, it, session, numericalMode = true) }
+                } else {
+                    certified.farkasRay
+                        ?.let { LpExplanation.infeasibilityClause(relaxation, it, session) }
+                        ?: certified.infeasibleRows?.let { LpExplanation.premiseClauseForRows(relaxation, it, session) }
+                        ?: activePremiseClause(relaxation, session)
+                }
+                if (clause != null) lpNogoods?.add(clause)
+                LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray())
+            }
+
+            LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND -> {
+                val point = if (refused && interior != null && solveContext.numericalDeductions &&
+                    !params.cancellation()
+                ) {
+                    await(openLeafInteriorPoint(
+                        interior, baseSample, toleranceCheck,
+                        params.cancellation, solveContext, pricingOptions, sink.lp,
+                        onSetupWork = ::noteNodeOverhead,
+                    ))
+                } else null
+                if (point == null) LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+                else LeafRealResult(LpVerdict.FEASIBLE, point, toleranceCompletion = true)
+            }
+        }.also { it.observeConsumption(sink.lp) }
+    }
+
+    // A refusal starts no exact work.
+    internal fun openLeafFloatCompletion(
+        session: PropagationSession,
+        toleranceCheck: (Sample) -> Boolean,
+    ): WorkCursor<Sample?> = WorkCursor {
+        requireOpen()
+        val check = toleranceCheck.floatingOptimumAcceptance() ?: return@WorkCursor null
+        val relaxer = selectedSourceRelaxation ?: lpRelaxer ?: return@WorkCursor null
+        val relaxation = leafRelaxation(relaxer, session) ?: return@WorkCursor null
+        val model = relaxation.model
+        val solver = leafSolver ?: LpSolveSession(solveContext, pricingOptions).also { leafSolver = it }
+        val float = await(solver.openSolveFloat(
+            model,
+            params.cancellation,
+            sink.lp.certificationObserver(LpRoute.STANDALONE),
+            { result -> check(leafSample(session, relaxation.floatReals(result.primal, problem))) },
+            relaxation.objectiveConstant.toDouble(),
+        )) ?: return@WorkCursor null
+        sink.lp.observeComponentSplit(float.blocks)
+        leafSample(session, relaxation.floatReals(float.primal, problem))
+    }
+
+    // An engine that runs no node bounding assembles its layout here, at its first leaf.
+    private fun leafRelaxation(relaxer: CpToLpRelaxation, session: PropagationSession): LpRelaxation? = try {
+        nodeRelaxation(relaxer, session)
+    } catch (_: LpAssemblyCancelled) {
+        null
+    }
+
+    private fun leafSample(session: PropagationSession, reals: DoubleArray): Sample = Sample(
+        BooleanArray(problem.numBoolVars) { session.boolValue(it) ?: false },
+        LongArray(problem.numIntVars) { session.intDomain(it).min },
+        reals,
+    )
+
+    // Weaker than a ray-filtered clause but still a valid lemma; null when some non-global row has no
+    // recorded premise.
+    private fun activePremiseClause(relaxation: LpRelaxation, session: PropagationSession): IntArray? {
+        val lits = IntArrayList()
+        val seen = IntHashSet()
+        val rows = IntArray(relaxation.model.m) { it }
+        val ok = LpExplanation.addRowPremiseLits(lits, seen, relaxation, rows, session)
+        return if (ok && lits.size > 0) lits.toIntArray() else null
+    }
+
+    fun pruneNode(
+        session: PropagationSession,
+        effectiveBound: Double,
+        objectiveVar: Int,
+        objectiveAscending: Boolean,
+    ): Boolean {
+        requireOpen()
+        lpBackjump = null
+        nodeLearned = null
+        nodeConflictClause = null
+        lastPruneBound = effectiveBound
+        val bounds = combinatorialBounds ?: return false
+        return bounds.prune(session, effectiveBound) || pruneWithSimplex(
+            session, effectiveBound, objectiveVar, objectiveAscending,
+        )
+    }
+
+    private fun pruneWithSimplex(
+        session: PropagationSession,
+        effectiveBound: Double,
+        objectiveVar: Int,
+        objectiveAscending: Boolean,
+    ): Boolean {
+        val lpRelaxerL = lpRelaxer ?: return false
+        if (scopedNodeAllowance() == 0L) return false
+        if (lpEffortGovernor.allowanceSpent) return false
+        if (rootBoundHandedOff && session.decisionLevel == 0) return false
+        lpEffortGovernor.observeNode()
+        val usesNodeCredit = !params.lpPlan.realResidual
+        if (usesNodeCredit) {
+            nodeQueryFunding.observeWork(totalSolveWork())
+            nodeQueryFunding.observeNode()
+            if (initialRootHasBasis && nodeQueryFunding.available) initialComponentOwner = null
+        }
+        val rootCredit = fundsComponentOffers(session) && componentCreditApplies()
+        if (rootCredit && initialRootOverdrawn) startupQueryFunding.observeNode()
+        if (fundsComponentOffers(session) && componentOffers.observeCheck(session, session.work)) {
+            sink.lp.observeComponentQueryFundingRestored()
+        }
+        // Preserve root offers, resumable preparation and retained solves. Only cold optional
+        // assemblies compete for a retry.
+        val cold = usesNodeCredit && !scopedSearch && !rootCredit && session.decisionLevel > 0 &&
+            propagator.componentOwnerIdentity == null && lpBasisByDepth.isEmpty()
+        if (!params.lpPlan.realResidual && (
+                session.decisionLevel > params.lpPlan.boundMaxDepth ||
+                    ++lpCheckCounter % params.lpPlan.boundEvery != 0 ||
+                    (usesNodeCredit && !nodeQueryFunding.available &&
+                        !(rootCredit && componentStartupCreditAvailable())) ||
+                    !shouldRunComponentNode(session, effectiveBound) ||
+                    (cold && !nodeQueryFunding.admitPreparation()) ||
+                    !lpLadder.shouldRun()
+                )
+        ) {
+            return false
+        }
+        val cutsAllowed = lpLadder.cutsEnabled
+        val depth = session.decisionLevel
+        // Tightening a child's bounds keeps the parent's optimal basis dual-feasible; a sibling or root
+        // query with no shallower basis reuses the retained basis at its own depth.
+        val warm = if (params.lpPlan.warmStart) {
+            lpBasisByDepth.getOrNull(depth - 1) ?: lpBasisByDepth.getOrNull(depth)
+        } else {
+            null
+        }
+        nodeWorkStoppedAfterProgress = false
+        nodeWorkFunding = nodeQueryFunding
+        chargeUnfinishedRootDebt = false
+        chargeLateStartup = false
+        nodeQueryStartWork = totalSolveOps
+        val outcome = try {
+            lpBoundAndFix(
+                lpRelaxerL,
+                session,
+                effectiveBound,
+                sink,
+                objectiveVar = objectiveVar,
+                objectiveAscending = objectiveAscending,
+                cancellation = params.cancellation,
+                hints = lpHints,
+                learn = params.lpPlan.learn,
+                warm = warm,
+                cutsAllowed = cutsAllowed,
+            )
+        } finally {
+            if (usesNodeCredit) {
+                nodeQueryFunding.observeWork(totalSolveWork(), nodeWorkFunding, chargeUnfinishedRootDebt)
+                if (chargeLateStartup) chargeLateStartupWork(workSinceNodeQueryStart())
+            }
+            chargeLateStartup = false
+        }
+        if (cold || !outcome.preparationMiss) {
+            nodeQueryFunding.recordPreparation(outcome.preparationMiss, workSinceNodeQueryStart())
+        }
+        if (outcome.queryDeferred) {
+            pendingSolveOps = 0L
+            return false
+        }
+        recordInitialNodeConsultation(depth, outcome)
+        lpEffortGovernor.observeSolve(pendingSolveOps, outcome.prune,
+            nodeWorkStoppedAfterProgress && outcome.basis == null)
+        componentNodeCadence.record(automaticNodeComponentOwner(session), effectiveBound, outcome.prune)
+        pendingSolveOps = 0L
+        if (lpEffortGovernor.isDemoted) sink.lp.observeDemoted()
+        if (outcome.basis != null) {
+            while (lpBasisByDepth.size <= depth) lpBasisByDepth.add(null)
+            lpBasisByDepth[depth] = outcome.basis
+        }
+        if (outcome.prune) observeConsequence(session, outcome)
+        lpLadder.record(outcome.prune)
+        return outcome.prune
+    }
+
+    // Only an asserting consequence backjumps; a non-asserting one leaves the prune to step back one level, and a
+    // clause false at the root is the empty consequence. A clause that assumes no incumbent is pooled for restarts.
+    private fun observeConsequence(session: PropagationSession, outcome: LpNodeOutcome) {
+        val clause = outcome.explanation ?: nodeConflictClause
+        val consequence = if (clause != null) {
+            session.analyzeConflictClause(clause) as? LearnedConstraint
+                ?: if (!session.fixpointCancelled && session.refutesRoot(clause)) {
+                    Learned(IntArray(0), 0, 0, IntArray(0))
+                } else null
+        } else nodeLearned
+        val status = when {
+            consequence == null -> "BARE"
+            consequence.asserting -> "ASSERTING"
+            else -> "NONASSERTING"
+        }
+        sink.lp.certificationObserver(LpRoute.NODE).observePhase(
+            LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, "PRUNE_${outcome.kind ?: "OTHER"}_$status", 0L),
+        )
+        if (consequence != null && consequence.asserting) {
+            lpBackjump = consequence
+        } else if (outcome.explanation != null && !outcome.restsOnCutoff) {
+            lpNogoods?.add(outcome.explanation)
+        }
+    }
+
+    private var combinatorialBounds: LpCombinatorialBounds? = null
+
+    init {
+        if (!deferred) preparation().forEach { }
+    }
+
+    @InternalKlauseApi
+    fun preparation(): Iterator<Unit> = sequence {
+        params.lpConfig?.let { config ->
+            val plan = with(LpAutoConfig) {
+                prepare(problem, config, requestedPlan, objective,
+                    sourcePreparation = sourcePreparation,
+                    tuning = tuning) { admission ->
+                    elementIndexes = admission.elementIndexes
+                }
+            }
+            params = params.copy(lpPlan = plan)
+        }
+        if (params.lpPlan.bounding && !componentReuseFunded && !componentFundingDeclineObserved) {
+            sink.lp.observeComponentAdmission("FUNDING", 0, 0L)
+            componentFundingDeclineObserved = true
+        }
+        structuralCutSupport = structuralCutSupport || params.lpPlan.circuit
+        val schedulingResources = IntArrayList()
+        val schedulingCuts = params.lpPlan.schedulingCompletionCuts && params.lpPlan.cuts &&
+            !params.lpPlan.realResidual && !problem.intBounds.hasOpenSides
+        if (params.lpPlan.cuts && (!structuralCutSupport || schedulingCuts)) {
+            for ((index, factor) in problem.factors.withIndex()) {
+                if ((factor is AllDifferent && !factor.isAffine) || factor is GlobalCardinality ||
+                    factor is PseudoBoolean) {
+                    structuralCutSupport = true
+                    if (!schedulingCuts) break
+                }
+                if (schedulingCuts && factor is Cumulative && factor.starts.size >= 2 &&
+                    projections?.usesBuiltInRelaxation(index) != false
+                ) {
+                    schedulingResources.add(index)
+                    structuralCutSupport = true
+                }
+                if ((index + 1) % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
+            }
+        }
+        lpRelaxer = buildRelaxer(params.lpPlan, deferred = true)
+        yield(Unit)
+        lpRelaxer?.preparation()?.forEach { yield(Unit) }
+        lpSeparators = if (params.lpPlan.cuts || params.lpPlan.circuit) {
+            buildList {
+                if (params.lpPlan.cuts) {
+                    if (schedulingResources.size > 0) {
+                        add(SchedulingCompletionSeparator(schedulingResources.toIntArray()))
+                    }
+                    add(AllDifferentSeparator())
+                    add(GccSeparator())
+                    add(KnapsackCoverSeparator())
+                    add(CliqueCutSeparator())
+                    add(BqpCutSeparator())
+                    add(RltCutSeparator())
+                    add(AggregationMirSeparator())
+                    if (params.lpPlan.impliedBoundCuts) {
+                        add(
+                            ImpliedBoundSeparator(
+                                maxCandidates = cutTuning.maxImpliedBoundCandidates,
+                                buildGraph = Problem::propagatedImplicationGraph,
+                            ),
+                        )
+                    }
+                    if (params.lpPlan.flowCoverCuts) add(FlowCoverSeparator())
+                    val coef = constructionLongArray(problem.numIntVars) {
+                        objective.intCoefficientValues.getOrElse(it) { 0L }
+                    }
+                    add(AssignmentObjectiveCut(coef))
+                }
+                if (params.lpPlan.circuit) add(CircuitSeparator())
+            }
+        } else {
+            emptyList()
+        }
+        lpLadder = LpEffortLadder(
+            top = LpEffort.ceiling(cutsPermitted = params.lpPlan.cuts && !feasibilityOnly),
+            warmup = boundingTuning.ladderWarmup,
+            window = boundingTuning.ladderWindow,
+            cutCostWeight = boundingTuning.ladderCutCostWeight,
+            reprobeBase = boundingTuning.ladderReprobeBase,
+            reprobeMax = boundingTuning.ladderReprobeMax,
+            floor = boundingTuning.ladderFloor,
+        )
+        lpSeparatorGate = LpSeparatorGate(
+            count = lpSeparators.size,
+            warmup = boundingTuning.ladderWarmup,
+            window = boundingTuning.ladderWindow,
+            reprobeBase = boundingTuning.ladderReprobeBase,
+            reprobeMax = boundingTuning.ladderReprobeMax,
+        )
+        lpNogoods = if (params.lpPlan.learn) LpNogoodPool(boundingTuning.lpNogoodPoolDefaultCap) else null
+        yield(Unit)
+        objective.singleIntObjective()?.takeIf { it.ascending }?.let { single ->
+            val owner = StripEnergyMakespanBound(
+                problem, single.varId, deferred = true, makespanLinkRounds = relaxationTuning.makespanLinkRounds,
+            )
+            owner.preparation().forEach { yield(Unit) }
+            stripEnergyBound = owner.takeIf { it.applicable }
+        }
+        val bounds = LpCombinatorialBounds(this@LpEngine)
+        bounds.preparation().forEach { yield(Unit) }
+        combinatorialBounds = bounds
+    }.iterator()
+}
+
+private fun lpWorkAllowance(budgetMillis: Long?, fraction: Double): Long {
+    if (budgetMillis == null || budgetMillis <= 0L || fraction <= 0.0) return 0L
+    // Double-to-Long conversion saturates, so a huge budget caps at Long.MAX_VALUE instead of wrapping.
+    return (budgetMillis * fraction * LP_WORK_PER_MILLI).toLong().coerceAtLeast(1L)
+}
+
+internal inline fun LpCertificationObserver.charging(crossinline charge: (Long) -> Unit): LpCertificationObserver {
+    val observer = this
+    return object : LpCertificationObserver by observer {
+        override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
+            observer.observe(certifier, success, cost)
+            if (cost is LpCertifierCost.Metered) charge(cost.work)
+        }
+    }
+}

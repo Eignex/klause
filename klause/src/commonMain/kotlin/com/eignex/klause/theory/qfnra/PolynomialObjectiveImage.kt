@@ -11,6 +11,7 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.remap
 import com.eignex.klause.ir.requireVariableCounts
+import com.eignex.klause.lowering.algebraicFixing
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.work.ArithmeticBudget
 import com.eignex.klause.util.work.RetainedArithmeticCursor
@@ -159,31 +160,6 @@ internal fun preparePolynomialObjectiveImage(
         }
         yield(decided)
     }.iterator()
-}
-
-internal fun algebraicFixing(
-    variable: PolynomialExpression,
-    value: AlgebraicReal,
-    checkpoint: () -> Unit = {},
-): PolynomialRealFormula {
-    checkpoint()
-    fun constant(number: BigFraction): PolynomialExpression = PolynomialExpression.Constant.of(number)
-    fun atom(relation: PolynomialRelation, number: BigFraction): PolynomialRealFormula =
-        PolynomialRealFormula.Atom(variable, relation, constant(number))
-    value.rational?.let { return atom(PolynomialRelation.EQ, it) }
-    val polynomial = PolynomialExpression.Sum(buildList {
-        value.definingPolynomial.forEachCoefficient { index, coefficient ->
-            checkpoint()
-            if (!coefficient.isZero) {
-                add(PolynomialExpression.Product(listOf(constant(coefficient),
-                    PolynomialExpression.Power(variable, index))))
-            }
-        }
-    })
-    return PolynomialRealFormula.And(listOf(
-        PolynomialRealFormula.Atom(polynomial, PolynomialRelation.EQ, constant(BigFraction.ZERO)),
-        atom(PolynomialRelation.GT, value.lowerBound), atom(PolynomialRelation.LT, value.upperBound),
-    ))
 }
 
 private class ObjectiveImageWork(params: QfNraParams) : ArithmeticBudget(params.cancellation, params.maximumWork) {

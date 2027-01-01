@@ -14,6 +14,7 @@ import com.eignex.klause.meta.alns.BacktrackRepair
 import com.eignex.klause.portfolio.LocalSearchArm
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
+import com.eignex.klause.presolve.PresolveClauseEliminator
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -45,6 +46,7 @@ internal class FiniteCompletionSearch(
     // The theory routes decide exact semantics, so their LP deductions are certified exactly.
     fun backtrack() = BacktrackSolver.withLp(
         finite, LpSolveContext.Production.copy(tuning = tuning.lpEngine), tuning = tuning.backtrack,
+        clauseEliminator = PresolveClauseEliminator,
     )
 
     fun localSearch(optimizing: Boolean = false, arm: LocalSearchArm? = null): LocalSearchSolver =

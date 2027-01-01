@@ -22,6 +22,7 @@ import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
+import com.eignex.klause.presolve.PresolveClauseEliminator
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.ModelIdentity
@@ -203,6 +204,7 @@ internal data class BacktrackWorkerConfig(
         val context = LpSolveContext.forProblem(site.problem, numericalLp, tuning = lpTuning.engine)
         val solver = BacktrackSolver.withLp(
             site.problem, context, pools?.nativeProjection, backtrackTuning, searchTuning,
+            clauseEliminator = PresolveClauseEliminator,
         )
         solver.sharedPropagationIndexes = pools?.propagationIndexes
         val scored = objective is ObjectiveScorer

@@ -28,6 +28,7 @@ kotlin {
         commonMain.dependencies {
             api(project(":klause-core"))
             api(project(":klause-simplex"))
+            api(project(":klause-simplex-exact"))
             implementation(kotlin("test"))
         }
     }

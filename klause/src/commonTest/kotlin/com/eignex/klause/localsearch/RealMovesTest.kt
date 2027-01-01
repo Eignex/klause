@@ -1,6 +1,5 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.backtrack.tolerantReals
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
@@ -11,6 +10,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.relaxation.LpContinuousLocalSupport
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.search.ContinuousLocalSupport
+import com.eignex.klause.tolerantReals
 import kotlin.math.abs
 import kotlin.random.Random
 import kotlin.test.Test

@@ -2,7 +2,6 @@ package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.tolerantAcceptance
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.bounding.withLp
@@ -12,6 +11,7 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.solveSample
 import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.tolerantAcceptance
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs

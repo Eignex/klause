@@ -2,6 +2,7 @@ package com.eignex.klause.solver.search
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 
 // A session over [components] whose root has been initialized, whatever that answered.
 @InternalKlauseApi
@@ -64,3 +65,7 @@ fun threeBatchPreparation(onBatch: () -> Unit): PreparingSearchComponent = objec
         yield(ComponentResult.Consistent)
     }.iterator()
 }
+
+@InternalKlauseApi
+fun realTerm(variable: Int, coeff: Long): SourceBoundTerm =
+    SourceBoundTerm(SearchRealValue(variable), BigFraction.of(coeff, 1L))

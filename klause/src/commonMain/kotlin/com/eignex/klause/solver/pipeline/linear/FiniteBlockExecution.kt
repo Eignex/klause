@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.forProblem
+import com.eignex.klause.presolve.PresolveClauseEliminator
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.TerminationReason
@@ -48,7 +49,7 @@ internal fun solveFiniteBlock(
             )
             return BacktrackSolver.withLp(
                 projections.problem.bake(projections, stop), solveContext, tuning = tuning.backtrack,
-                lpTuning = tuning.lp,
+                lpTuning = tuning.lp, clauseEliminator = PresolveClauseEliminator,
             ).solve(params).openResult()
         }
     } catch (_: CancellationException) {

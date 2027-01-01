@@ -8,62 +8,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-internal enum class EngineConstruction { GENERAL, COMPONENT, TABLEAU, PERSISTENT }
-
-internal data class EngineConstructionCall(
-    val kind: EngineConstruction,
-    val iterationLimit: Int = 0,
-    val workLimit: Long = 0L,
-    val refactorUpdateLimit: Int = 0,
-    val trackDegeneracy: Boolean = false,
-    val tieSeed: Long = 0L,
-)
-
-internal class RecordingLpEngineFactory(delegate: LpEngineFactory = ProductionLpEngineFactory) :
-    DecoratedLpEngineFactory(delegate) {
-    val calls = ArrayList<EngineConstructionCall>()
-    val floatAllowances = ArrayList<LpFloatAllowance?>()
-
-    private fun record(kind: EngineConstruction, request: SolverRequest) {
-        calls += EngineConstructionCall(
-            kind,
-            iterationLimit = request.iterationLimit,
-            workLimit = request.workLimit,
-            refactorUpdateLimit = request.refactorUpdateLimit,
-            trackDegeneracy = request.trackDegeneracy,
-            tieSeed = request.pricing.tieSeed,
-        )
-    }
-
-    override fun generalSolver(request: SolverRequest, create: () -> LpSolver): LpSolver {
-        record(EngineConstruction.GENERAL, request)
-        return create()
-    }
-
-    override fun componentSolver(
-        create: () -> RetainedComponentLpSolverCapability,
-    ): RetainedComponentLpSolverCapability {
-        calls += EngineConstructionCall(EngineConstruction.COMPONENT)
-        return create()
-    }
-
-    override fun tableauSolver(request: SolverRequest, create: () -> TableauCutSolver): TableauCutSolver {
-        record(EngineConstruction.TABLEAU, request)
-        return create()
-    }
-
-    override fun persistentSolver(request: SolverRequest, create: () -> PersistentLpSolver): PersistentLpSolver {
-        record(EngineConstruction.PERSISTENT, request)
-        val solver = create()
-        return object : PersistentLpSolver by solver {
-            override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                floatAllowances += allowance
-                return solver.resolveBounds(allowance)
-            }
-        }
-    }
-}
-
 class LpSolverTest {
 
     @Test
