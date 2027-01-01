@@ -14,7 +14,6 @@ import com.eignex.klause.solver.source.SourceSolveArm
 
 // Optimize an affine source objective with exact rational or algebraic results.
 // The quadratic source executor preserves attainment, strict limits and objective direction.
-// minimize rejects continuous objective costs; this entry point accepts them.
 // `onAccepted` observes accepted incumbents through the quadratic publication contract.
 internal fun OpenTheoryPipeline.optimize(
     request: PolynomialTheoryRequest,

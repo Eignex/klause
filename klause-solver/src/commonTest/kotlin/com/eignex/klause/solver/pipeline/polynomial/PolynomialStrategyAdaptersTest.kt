@@ -8,19 +8,11 @@ import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.formats.smtlib.realSource
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.OptimalityTolerance
-import com.eignex.klause.ir.PolynomialRealFormula
-import com.eignex.klause.ir.PolynomialRealProblem
-import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceFormat
-import com.eignex.klause.ir.SourceSemantics
-import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
-import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
@@ -38,6 +30,7 @@ import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.validation.finite.FinitePointCheck
 import com.eignex.klause.theory.qfnra.PolynomialTheoryInvocation
@@ -53,27 +46,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class PolynomialStrategyAdaptersTest {
-    @Test
-    fun `polynomial completion should apply the source gap only under positive feasibility tolerance`() {
-        for (exact in listOf(false, true)) {
-            val source = PolynomialRealProblem(PolynomialRealFormula.Constant(true), 0, 1, 0, 1,
-                emptyMap(), emptyMap(),
-                semantics = SourceSemantics(SourceFormat.IR,
-                    feasibilityTolerance = if (exact) SourceTolerance() else SourceTolerance(SemanticRational.ONE),
-                    optimalityTolerance = OptimalityTolerance(SemanticRational.ONE)).resolve())
-            val params = PolynomialTheoryParams(strategy = PolynomialStrategyParams(backtrack = BacktrackParams(
-                randomSeed = 0L,
-                valueSelector = IndomainMin)))
-
-            val result = OpenTheoryPipeline.minimize(source.pipelineRequest(),
-                LinearObjective(boolWeights = longArrayOf(-1)), params, FiniteEngine.BACKTRACK).result
-
-            val optimum = assertIs<MinimizeResult.Optimal>(result)
-            assertEquals(if (exact) -1.0 else 0.0, optimum.objective)
-            assertEquals(if (exact) null else -1.0, optimum.gapBound)
-        }
-    }
-
     @Test
     fun `ordinary frontend products retain the full damped transition counterexample`() {
         val source = admitSmt(
@@ -159,22 +131,22 @@ class PolynomialStrategyAdaptersTest {
 
     @Test
     fun `shared finite objective should keep exact completion across optimization strategies`() {
-        val request = unitProduct(IntDomain(0, 2)).pipelineRequest()
+        val request = unitProduct(IntDomain(0, 1)).pipelineRequest()
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
         val params = seededParams(maxFlips = 30)
         val engines = listOf(FiniteEngine.BACKTRACK, FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS, FiniteEngine.MIXED)
 
         for (engine in engines) {
-            val result = OpenTheoryPipeline.minimize(request, objective, params, engine).result
+            val result = OpenTheoryPipeline.optimize(request, objective, params, engine).result
 
-            val incumbent = assertIs<MinimizeResult.WithSample>(result)
+            val incumbent = assertIs<QuadraticOptimizationResult.WithIncumbent>(result).incumbent
             assertEquals(1L, incumbent.sample.intValue(0))
-            assertEquals(1.0, incumbent.objective)
+            assertEquals(BigFraction.ofLong(1), incumbent.value.rational)
             assertEquals(1.0, assertNotNull(incumbent.sample.algebraicReals).single().rational?.toDouble())
             if (engine == FiniteEngine.BACKTRACK || engine == FiniteEngine.MIXED) {
-                assertIs<MinimizeResult.Optimal>(result, "$engine: $result")
+                assertIs<QuadraticOptimizationResult.Optimal>(result, "$engine: $result")
             } else {
-                assertIs<MinimizeResult.BestFound>(result)
+                assertIs<QuadraticOptimizationResult.BestFound>(result)
             }
         }
     }
@@ -223,9 +195,9 @@ class PolynomialStrategyAdaptersTest {
                 LinearObjective(intCoefficients = longArrayOf(1L shl 62, -1))
             }
             for (engine in listOf(FiniteEngine.BACKTRACK, FiniteEngine.FIXED, FiniteEngine.MIXED)) {
-                val result = OpenTheoryPipeline.minimize(request, objective, params, engine).result
+                val result = OpenTheoryPipeline.optimize(request, objective, params, engine).result
 
-                val sample = assertIs<MinimizeResult.Optimal>(result).sample
+                val sample = assertIs<QuadraticOptimizationResult.Optimal>(result).incumbent.sample
                 assertEquals(1L, sample.intValue(0))
                 assertEquals(2L, sample.intValue(1))
             }

@@ -3,7 +3,6 @@ package com.eignex.klause.solver.open
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.requireMatchingSemantics
-import com.eignex.klause.result.withSourceSemantics as withFiniteSourceSemantics
 
 @InternalKlauseApi
 fun OpenTheoryExecution.withSourceSemantics(semantics: EffectiveSourceSemantics?): OpenTheoryExecution {
@@ -50,11 +49,6 @@ fun QuadraticOptimizationExecution.withSourceSemantics(
 internal fun PolynomialTheoryExecution.withSourceSemantics(
     semantics: EffectiveSourceSemantics?,
 ): PolynomialTheoryExecution = if (semantics == null) this else copy(result = result.withSourceSemantics(semantics))
-
-internal fun PolynomialOptimizationExecution.withSourceSemantics(
-    semantics: EffectiveSourceSemantics?,
-): PolynomialOptimizationExecution =
-    if (semantics == null) this else copy(result = result.withFiniteSourceSemantics(semantics))
 
 internal fun TranscendentalTheoryExecution.withSourceSemantics(
     semantics: EffectiveSourceSemantics,
