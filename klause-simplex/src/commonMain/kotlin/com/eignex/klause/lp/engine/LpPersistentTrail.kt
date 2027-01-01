@@ -60,15 +60,14 @@ internal fun LpBoundNode?.tighten(assertion: LpBoundAssertion, index: Int): LpBo
         this
     }
 
-// Fixed-size persistent 32-ary array for per-column exact state and columns. Null subtrees encode
-// all-null chunks so unbounded logical columns allocate nothing until tightened.
-internal class LpColumnArray<T> private constructor(
-    override val size: Int,
-    private val rootShift: Int,
-    private val root: Array<Any?>?,
+// Persistent 32-ary tree. A missing subtree represents a whole chunk of null entries.
+internal sealed class LpChunkList<T>(
+    final override val size: Int,
+    protected val rootShift: Int,
+    protected val root: Array<Any?>?,
 ) : AbstractList<T>(), RandomAccess {
     @Suppress("UNCHECKED_CAST")
-    override fun get(index: Int): T {
+    final override fun get(index: Int): T {
         if (index !in 0 until size) throw IndexOutOfBoundsException("index=$index size=$size")
         var node = root ?: return null as T
         var shift = rootShift
@@ -79,10 +78,56 @@ internal class LpColumnArray<T> private constructor(
         return node[index and CHUNK_MASK] as T
     }
 
+    final override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is LpChunkList<*>) return super.equals(other)
+        return size == other.size && nodesEqual(root, other.root, rootShift)
+    }
+
+    final override fun hashCode(): Int = super.hashCode()
+
+    @Suppress("UNCHECKED_CAST")
+    private fun nodesEqual(a: Array<Any?>?, b: Array<Any?>?, shift: Int): Boolean {
+        if (a === b) return true
+        if (a == null || b == null) return false
+        if (shift == 0) return a.contentEquals(b)
+        for (i in a.indices) {
+            if (!nodesEqual(a[i] as Array<Any?>?, b[i] as Array<Any?>?, shift - CHUNK_SHIFT)) return false
+        }
+        return true
+    }
+
+    // Only an append can extend a chunk. A column edit can empty one and release the entire path.
+    @Suppress("UNCHECKED_CAST")
+    protected fun replaceEntry(
+        node: Array<Any?>?,
+        shift: Int,
+        base: Int,
+        newSize: Int,
+        index: Int,
+        value: T,
+    ): Array<Any?>? {
+        val slot = (index ushr shift) and CHUNK_MASK
+        val old = node?.getOrNull(slot)
+        val entry = if (shift == 0) value else replaceEntry(
+            old as Array<Any?>?, shift - CHUNK_SHIFT, base + (slot shl shift), newSize, index, value,
+        )
+        if (entry === old) return node
+        val len = nodeLength(newSize, base, shift)
+        val copied = node?.copyOf(len) ?: arrayOfNulls<Any?>(len)
+        copied[slot] = entry
+        return if (entry == null && copied.allNull()) null else copied
+    }
+}
+
+internal class LpColumnArray<T> private constructor(
+    size: Int,
+    rootShift: Int,
+    root: Array<Any?>?,
+) : LpChunkList<T>(size, rootShift, root) {
     fun with(index: Int, value: T): LpColumnArray<T> {
         require(index in 0 until size)
-        if (get(index) === value) return this
-        val updated = setSingle(root, rootShift, 0, index, value)
+        val updated = replaceEntry(root, rootShift, 0, size, index, value)
         return if (updated === root) this else LpColumnArray(size, rootShift, updated)
     }
 
@@ -96,34 +141,6 @@ internal class LpColumnArray<T> private constructor(
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun setSingle(node: Array<Any?>?, shift: Int, base: Int, index: Int, value: Any?): Array<Any?>? {
-        val slot = (index ushr shift) and CHUNK_MASK
-        if (shift == 0) {
-            if (node == null) {
-                if (value == null) return null
-                val created = arrayOfNulls<Any?>(nodeLength(size, base, 0))
-                created[slot] = value
-                return created
-            }
-            if (node[slot] === value) return node
-            val copied = node.copyOf()
-            copied[slot] = value
-            return if (value == null && copied.allNull()) null else copied
-        }
-        val oldChild = node?.get(slot) as Array<Any?>?
-        val newChild = setSingle(oldChild, shift - CHUNK_SHIFT, base + (slot shl shift), index, value)
-        if (newChild === oldChild) return node
-        if (node == null) {
-            val created = arrayOfNulls<Any?>(nodeLength(size, base, shift))
-            created[slot] = newChild
-            return created
-        }
-        val copied = node.copyOf()
-        copied[slot] = newChild
-        return if (newChild == null && copied.allNull()) null else copied
-    }
-
-    @Suppress("UNCHECKED_CAST")
     private fun setRange(
         node: Array<Any?>?,
         shift: Int,
@@ -133,35 +150,21 @@ internal class LpColumnArray<T> private constructor(
         from: Int,
         to: Int,
     ): Array<Any?>? {
-        if (shift == 0) {
-            var changed = false
-            for (pos in from until to) {
-                if (node?.get(indices[pos] and CHUNK_MASK) !== values[pos]) {
-                    changed = true
-                    break
-                }
-            }
-            if (!changed) return node
-            val copied = node?.copyOf() ?: arrayOfNulls(nodeLength(size, base, 0))
-            var wroteNull = false
-            for (pos in from until to) {
-                val entry = values[pos]
-                copied[indices[pos] and CHUNK_MASK] = entry
-                if (entry == null) wroteNull = true
-            }
-            return if (wroteNull && copied.allNull()) null else copied
-        }
         var copied: Array<Any?>? = null
         var wroteNull = false
         var pos = from
         while (pos < to) {
             val slot = (indices[pos] ushr shift) and CHUNK_MASK
+            val oldChild = (copied ?: node)?.get(slot)
             var end = pos + 1
-            while (end < to && ((indices[end] ushr shift) and CHUNK_MASK) == slot) end++
-            val oldChild = (copied ?: node)?.get(slot) as Array<Any?>?
-            val newChild = setRange(
-                oldChild, shift - CHUNK_SHIFT, base + (slot shl shift), indices, values, pos, end,
-            )
+            val newChild = if (shift == 0) {
+                values[pos]
+            } else {
+                while (end < to && ((indices[end] ushr shift) and CHUNK_MASK) == slot) end++
+                setRange(
+                    oldChild as Array<Any?>?, shift - CHUNK_SHIFT, base + (slot shl shift), indices, values, pos, end,
+                )
+            }
             if (newChild !== oldChild) {
                 val target = copied ?: (node?.copyOf() ?: arrayOfNulls(nodeLength(size, base, shift)))
                     .also { copied = it }
@@ -174,16 +177,6 @@ internal class LpColumnArray<T> private constructor(
         return if (wroteNull && result.allNull()) null else result
     }
 
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other is LpColumnArray<*>) {
-            return size == other.size && nodesEqual(root, other.root, rootShift, 0, size)
-        }
-        return super.equals(other)
-    }
-
-    override fun hashCode(): Int = super.hashCode()
-
     companion object {
         fun <T> build(size: Int, valueAt: (Int) -> T): LpColumnArray<T> {
             require(size >= 0)
@@ -194,20 +187,11 @@ internal class LpColumnArray<T> private constructor(
 
         private fun <T> buildNode(size: Int, shift: Int, base: Int, valueAt: (Int) -> T): Array<Any?>? {
             val len = nodeLength(size, base, shift)
-            if (shift == 0) {
-                var leaf: Array<Any?>? = null
-                for (i in 0 until len) {
-                    val value = valueAt(base + i)
-                    if (value != null) {
-                        val target = leaf ?: arrayOfNulls<Any?>(len).also { leaf = it }
-                        target[i] = value
-                    }
-                }
-                return leaf
-            }
             var node: Array<Any?>? = null
             for (i in 0 until len) {
-                val child = buildNode(size, shift - CHUNK_SHIFT, base + (i shl shift), valueAt)
+                val child = if (shift == 0) valueAt(base + i) else {
+                    buildNode(size, shift - CHUNK_SHIFT, base + (i shl shift), valueAt)
+                }
                 if (child != null) {
                     val target = node ?: arrayOfNulls<Any?>(len).also { node = it }
                     target[i] = child
@@ -272,50 +256,21 @@ internal class LpColumnArray<T> private constructor(
             }
             return true
         }
-
-        @Suppress("UNCHECKED_CAST")
-        private fun nodesEqual(a: Array<Any?>?, b: Array<Any?>?, shift: Int, base: Int, size: Int): Boolean {
-            if (a === b) return true
-            if (a == null || b == null) return false
-            val len = nodeLength(size, base, shift)
-            if (shift == 0) {
-                for (i in 0 until len) if (a[i] != b[i]) return false
-                return true
-            }
-            for (i in 0 until len) {
-                val childA = a[i] as Array<Any?>?
-                val childB = b[i] as Array<Any?>?
-                if (!nodesEqual(childA, childB, shift - CHUNK_SHIFT, base + (i shl shift), size)) return false
-            }
-            return true
-        }
     }
 }
 
 // Persistent append/truncate 32-ary vector for active bound assertions. Truncation trims right-edge
 // chunks so popped assertions are immediately unreferenced.
 internal class LpAssertionTrail private constructor(
-    override val size: Int,
-    private val rootShift: Int,
-    private val root: Array<Any?>?,
-) : AbstractList<LpBoundAssertion>(), RandomAccess {
-    @Suppress("UNCHECKED_CAST")
-    override fun get(index: Int): LpBoundAssertion {
-        if (index !in 0 until size) throw IndexOutOfBoundsException("index=$index size=$size")
-        var node = checkNotNull(root)
-        var shift = rootShift
-        while (shift > 0) {
-            node = node[(index ushr shift) and CHUNK_MASK] as Array<Any?>
-            shift -= CHUNK_SHIFT
-        }
-        return node[index and CHUNK_MASK] as LpBoundAssertion
-    }
-
+    size: Int,
+    rootShift: Int,
+    root: Array<Any?>?,
+) : LpChunkList<LpBoundAssertion>(size, rootShift, root) {
     fun append(item: LpBoundAssertion): LpAssertionTrail {
         val newSize = size + 1
         val newShift = rootShiftFor(newSize)
         val raised = raiseRoot(newShift)
-        val updated = appendSingle(raised, newShift, size, item)
+        val updated = replaceEntry(raised, newShift, 0, newSize, size, item)
         return LpAssertionTrail(newSize, newShift, updated)
     }
 
@@ -326,56 +281,36 @@ internal class LpAssertionTrail private constructor(
         val newSize = size + count
         val newShift = rootShiftFor(newSize)
         val raised = raiseRoot(newShift)
-        val updated = appendRange(raised, newShift, 0, newSize, items, size, 0, count)
+        val updated = appendRange(raised, newShift, 0, newSize, items)
         return LpAssertionTrail(newSize, newShift, updated)
     }
 
-    @Suppress("UNCHECKED_CAST")
     fun truncate(newSize: Int): LpAssertionTrail {
         require(newSize in 0..size)
         if (newSize == size) return this
         if (newSize == 0) return EMPTY
         val newShift = rootShiftFor(newSize)
-        var node = checkNotNull(root)
-        var shift = rootShift
-        while (shift > newShift) {
-            node = node[0] as Array<Any?>
-            shift -= CHUNK_SHIFT
-        }
-        return LpAssertionTrail(newSize, newShift, trimRight(node, newShift, newSize))
+        return LpAssertionTrail(newSize, newShift, trimRight(rootAt(newShift), newShift, newSize))
     }
 
-    @Suppress("UNCHECKED_CAST")
     fun sharedPrefix(other: LpAssertionTrail): Int {
         if (this === other) return size
         val limit = minOf(size, other.size)
         if (limit == 0) return 0
         val commonShift = rootShiftFor(limit)
-        var left = checkNotNull(root)
-        var leftShift = rootShift
-        while (leftShift > commonShift) {
-            left = left[0] as Array<Any?>
-            leftShift -= CHUNK_SHIFT
-        }
-        var right = checkNotNull(other.root)
-        var rightShift = other.rootShift
-        while (rightShift > commonShift) {
-            right = right[0] as Array<Any?>
-            rightShift -= CHUNK_SHIFT
-        }
-        return sharedPrefixNode(left, right, commonShift, limit)
+        return sharedPrefixNode(rootAt(commonShift), other.rootAt(commonShift), commonShift, limit)
     }
 
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other is LpAssertionTrail) {
-            if (size != other.size) return false
-            return size == 0 || trailNodesEqual(checkNotNull(root), checkNotNull(other.root), rootShift)
+    @Suppress("UNCHECKED_CAST")
+    private fun rootAt(targetShift: Int): Array<Any?> {
+        var node = checkNotNull(root)
+        var shift = rootShift
+        while (shift > targetShift) {
+            node = node[0] as Array<Any?>
+            shift -= CHUNK_SHIFT
         }
-        return super.equals(other)
+        return node
     }
-
-    override fun hashCode(): Int = super.hashCode()
 
     private fun raiseRoot(targetShift: Int): Array<Any?>? {
         var raised = root ?: return null
@@ -388,64 +323,24 @@ internal class LpAssertionTrail private constructor(
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun appendSingle(
-        node: Array<Any?>?,
-        shift: Int,
-        index: Int,
-        item: LpBoundAssertion,
-    ): Array<Any?> {
-        val slot = (index ushr shift) and CHUNK_MASK
-        if (shift == 0) {
-            if (node == null) return arrayOf<Any?>(item)
-            val copied = node.copyOf(slot + 1)
-            copied[slot] = item
-            return copied
-        }
-        val copied = if (node == null) {
-            arrayOfNulls<Any?>(slot + 1)
-        } else if (slot < node.size) {
-            node.copyOf()
-        } else {
-            node.copyOf(slot + 1)
-        }
-        val oldChild = if (node != null && slot < node.size) node[slot] as Array<Any?> else null
-        copied[slot] = appendSingle(oldChild, shift - CHUNK_SHIFT, index, item)
-        return copied
-    }
-
-    @Suppress("UNCHECKED_CAST")
     private fun appendRange(
         node: Array<Any?>?,
         shift: Int,
         base: Int,
         newSize: Int,
         items: List<LpBoundAssertion>,
-        writeStart: Int,
-        itemOffset: Int,
-        writeCount: Int,
     ): Array<Any?> {
         val len = nodeLength(newSize, base, shift)
         val copied = if (node == null) arrayOfNulls(len) else node.copyOf(len)
+        val start = maxOf(0, size - base) ushr shift
         if (shift == 0) {
-            val localStart = writeStart - base
-            for (i in 0 until writeCount) copied[localStart + i] = items[itemOffset + i]
-            return copied
-        }
-        val childSpan = 1 shl shift
-        var pos = writeStart
-        var offset = itemOffset
-        var remaining = writeCount
-        while (remaining > 0) {
-            val slot = (pos ushr shift) and CHUNK_MASK
-            val childBase = base + (slot shl shift)
-            val take = minOf(remaining, childSpan - (pos - childBase))
-            val oldChild = if (node != null && slot < node.size) node[slot] as Array<Any?> else null
-            copied[slot] = appendRange(
-                oldChild, shift - CHUNK_SHIFT, childBase, newSize, items, pos, offset, take,
-            )
-            pos += take
-            offset += take
-            remaining -= take
+            for (i in start until len) copied[i] = items[base + i - size]
+        } else {
+            for (slot in start until len) {
+                copied[slot] = appendRange(
+                    copied[slot] as Array<Any?>?, shift - CHUNK_SHIFT, base + (slot shl shift), newSize, items,
+                )
+            }
         }
         return copied
     }
@@ -497,20 +392,6 @@ internal class LpAssertionTrail private constructor(
                 slot++
             }
             return matched
-        }
-
-        @Suppress("UNCHECKED_CAST")
-        private fun trailNodesEqual(a: Array<Any?>, b: Array<Any?>, shift: Int): Boolean {
-            if (a === b) return true
-            if (a.size != b.size) return false
-            if (shift == 0) {
-                for (i in a.indices) if (a[i] != b[i]) return false
-                return true
-            }
-            for (i in a.indices) {
-                if (!trailNodesEqual(a[i] as Array<Any?>, b[i] as Array<Any?>, shift - CHUNK_SHIFT)) return false
-            }
-            return true
         }
     }
 }
