@@ -56,7 +56,7 @@ class CompiledSchemaSourceTest : RuntimeInitializedTest() {
 
             val result = assertIs<OpenTheoryResult.Sat>(LocalSearchSolver.source(compiled).solve(
                 LocalSearchParams(maxFlips = 1000, randomSeed = 17)))
-            val point = assertNotNull(compiled.bindOriginalSample(
+            val point = assertNotNull(compiled.problem.bindOriginalSample(
                 result.assignment.toSample(compiled.problem), ExecutionControl.Never))
 
             assertSame(compiled.problem, point.coordinateFrame)
@@ -94,7 +94,7 @@ class CompiledSchemaSourceTest : RuntimeInitializedTest() {
         ))
         val compiled = definition.compile()
         val other = definition.compile()
-        val original = assertNotNull(compiled.bindOriginalSample(
+        val original = assertNotNull(compiled.problem.bindOriginalSample(
             Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.25),
                 listOf(BigFraction.ofLong(4).reciprocal())), ExecutionControl.Never))
         val unbound = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
