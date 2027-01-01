@@ -55,6 +55,55 @@ fun rationalizedDualLowerBoundCeil(
     return if (model.hasIntegralObjective()) ceilDivLong(scaled, r.scale) else null
 }
 
+private class IntegerAuthority(model: LpModel) {
+    init {
+        require(model.doubleView == null && model.exactState == null)
+    }
+
+    private val colPtr = model.csc.colPtr.copyOf()
+    private val rowIdx = model.csc.rowIdx.copyOf()
+    private val colVal = model.csc.colVal.copyOf()
+    private val rhs = model.rhs.copyOf()
+    private val cost = model.cost.copyOf()
+    private val lower = model.lower.copyOf()
+    private val hasLower = model.hasLower.copyOf()
+    private val upper = model.upper.copyOf()
+    private val hasUpper = model.hasUpper.copyOf()
+    private val loShift = model.loShift.copyOf()
+    private val tag = model.tag.copyOf()
+    private val rowGlobal = model.rowGlobal.copyOf()
+    private val rowStrict = model.rowStrict.copyOf()
+    private val rowPremises = Array(model.m) { model.rowPremises[it]?.snapshot() }
+    private val flippedRhs = model.flippedRhs.copyOf()
+
+    val storageUnits: Long = colPtr.size.toLong() + rowIdx.size + colVal.size + rhs.size + cost.size +
+        lower.size + hasLower.size + upper.size + hasUpper.size + loShift.size + tag.size + rowGlobal.size +
+        rowStrict.size + rowPremises.size + flippedRhs.size + model.colContinuous.size + 2L +
+        rowPremises.sumOf { (it?.vars?.size ?: 0).toLong() * 3L + (it?.boolLits?.size ?: 0) }
+
+    // Integer Lagrangian data remains valid after an integrality flag changes; deductions check their own lattice.
+    fun matches(model: LpModel): Boolean =
+        matchesIntegerMatrix(model) && matchesIntegerVectors(model) && matchesIntegerSources(model)
+
+    private fun matchesIntegerMatrix(model: LpModel): Boolean = colPtr.contentEquals(model.csc.colPtr) &&
+        rowIdx.contentEquals(model.csc.rowIdx) && colVal.contentEquals(model.csc.colVal)
+
+    private fun matchesIntegerVectors(model: LpModel): Boolean =
+        rhs.contentEquals(model.rhs) && cost.contentEquals(model.cost) &&
+            lower.contentEquals(model.lower) && hasLower.contentEquals(model.hasLower) &&
+            upper.contentEquals(model.upper) && hasUpper.contentEquals(model.hasUpper) &&
+            loShift.contentEquals(model.loShift) && flippedRhs.contentEquals(model.flippedRhs)
+
+    private fun matchesIntegerSources(model: LpModel): Boolean =
+        tag.contentEquals(model.tag) && rowGlobal.contentEquals(model.rowGlobal) &&
+            rowStrict.contentEquals(model.rowStrict) &&
+            rowPremises.size == model.rowPremises.size && rowPremises.indices.all { row ->
+                val before = rowPremises[row]
+                val after = model.rowPremises[row]
+                if (before == null) after == null else after != null && before.matches(after)
+            }
+}
+
 // Every quantity is a valid deduction for any integer multipliers, so rounding the duals only weakens it.
 @InternalKlauseApi
 class IntegerCertificate(
@@ -71,14 +120,14 @@ class IntegerCertificate(
     // Row weights and endpoint support cannot be reinterpreted after a pop or an objective edit.
     private val authority = model.exactState
     private val integerModel = model.takeIf { authority == null }
-    private val integerSnapshot = integerModel?.let(LpCapturedModel::snapshotIntegerAuthority)
-    val authorityStorageUnits: Long = integerSnapshot?.integerAuthorityUnits ?: 0L
+    private val integerSnapshot = integerModel?.let(::IntegerAuthority)
+    val authorityStorageUnits: Long = integerSnapshot?.storageUnits ?: 0L
 
     override fun belongsTo(model: LpModel, observer: LpSolveObserver?): Boolean {
         if (model.m != mult.size || model.numVars != reduced.size) return false
         if (authority != null) return model.exactState === authority
         if (model !== integerModel) return false
-        val matches = requireNotNull(integerSnapshot).matchesIntegerAuthority(model)
+        val matches = requireNotNull(integerSnapshot).matches(model)
         observer?.observe(LpCertifier.INTEGER, matches, LpCertifierCost.Metered(authorityStorageUnits))
         return matches
     }

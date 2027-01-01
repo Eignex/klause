@@ -420,12 +420,7 @@ private fun selectContinuation(
             throw ContinuationStop(ContinuationDecline.INVALID_BASIS)
         }
         val key = if (model.exactState == null) {
-            var size = model.n.toLong() * 16L + model.m * 16L + model.csc.colVal.size.toLong() * 3L
-            model.doubleView?.let { size += it.colVal.size.toLong() * 3L }
-            for (premises in model.rowPremises) {
-                budget.step()
-                if (premises != null) size += premises.vars.size.toLong() * 3L + premises.boolLits.size
-            }
+            val size = model.stateKeySize { budget.step() }
             val capped = minOf(size, MAX_EXACT_STATE_KEY_VALUES)
             budget.step(capped * 4L, capped * 64L)
             exactLpStateKey(model)
