@@ -30,6 +30,7 @@ internal class ContinuousPresolve(
     private val visits = mutableMapOf<PresolvePass, Int>()
     private val cooldown = PresolveRoundEngine.Cooldown(tuning)
     private val retries = mutableSetOf<PresolvePass>()
+    private var deferredElimination = false
     private var reserved = 0L
     private var deductionEpoch = 0L
     private var refuted = false
@@ -79,9 +80,15 @@ internal class ContinuousPresolve(
     }
 
     private fun next(): Trial? {
-        val pass = pending.firstOrNull(::mayStart) ?: return null
+        // Elimination cannot replay its resolvents. Spend its one retry after the competing
+        // writers drain so another publication cannot invalidate the same work twice.
+        val elimination = PresolvePass.ELIMINATE_BOOL_VARS
+        val pass = pending.firstOrNull { !(deferredElimination && it == elimination) && mayStart(it) }
+            ?: elimination.takeIf { deferredElimination && active.isEmpty() && mayStart(it) }
+            ?: return null
         val share = minOf(grant, free())
         if (share <= current.snapshotWork()) return null
+        if (pass == elimination) deferredElimination = false
         pending.remove(pass)
         active.add(key(pass))
         reserved += share
@@ -227,6 +234,7 @@ internal class ContinuousPresolve(
                 retry = stale && (changed || task.obsolete) && !covered && retries.add(pass)
                 if (retry) {
                     pending.add(pass)
+                    if (pass == PresolvePass.ELIMINATE_BOOL_VARS) deferredElimination = true
                 } else {
                     visits[pass] = (visits[pass] ?: 0) + 1
                     if (covered || visits.getValue(pass) >= maxVisits) pending.remove(pass)
