@@ -106,21 +106,24 @@ class GeneralLearnedClausesTest {
 
     @Test
     fun `flat atom clauses recheck after backtracking past a shallower false premise`() {
-        val problem = Problem(1, 2, arrayOf(IntDomain(0, 10), IntDomain(0, 10)), emptyArray())
-        val session = PropagationSession(problem, nativeSat = false)
-        val xGe5 = session.boundGeLit(0, 5, positive = true)
-        val yLe3 = session.boundLeLit(1, 3, positive = true)
-        // Establish x >= 5 at root, then add !(x >= 5) \/ y <= 3 at level 1.
-        assertIs<PropagationResult.Implied>(session.addLearnedClause(Clause(intArrayOf(xGe5)), lbd = 1))
-        assertIs<PropagationResult.Implied>(session.pinBool(0, true))
-        assertIs<PropagationResult.Implied>(
-            session.addLearnedClause(Clause(intArrayOf(Lit.negate(xGe5), yLe3)), lbd = 2),
-        )
-        assertEquals(3L, session.intDomain(1).max)
+        for (mixed in listOf(false, true)) {
+            val problem = Problem(2, 2, Array(2) { IntDomain(0, 10) }, emptyArray())
+            val session = PropagationSession(problem, nativeSat = false)
+            val xGe5 = session.boundGeLit(0, 5, positive = true)
+            val yLe3 = session.boundLeLit(1, 3, positive = true)
+            val premise = Lit.make(1, true)
+            session.addLearnedClause(Clause(intArrayOf(xGe5)), lbd = 1)
+            if (mixed) session.addLearnedClause(Clause(intArrayOf(premise)), lbd = 1)
+            assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+            val clause = if (mixed) intArrayOf(Lit.negate(premise), yLe3, Lit.negate(xGe5))
+            else intArrayOf(Lit.negate(xGe5), yLe3)
+            assertIs<PropagationResult.Implied>(session.addLearnedClause(Clause(clause), lbd = 2))
+            assertEquals(3L, session.intDomain(1).max)
 
-        session.popToLevel(0)
-        assertIs<PropagationResult.Implied>(session.pinBool(0, false))
-        assertEquals(3L, session.intDomain(1).max)
+            session.popToLevel(0)
+            assertIs<PropagationResult.Implied>(session.pinBool(0, false))
+            assertEquals(3L, session.intDomain(1).max)
+        }
     }
 
     @Test

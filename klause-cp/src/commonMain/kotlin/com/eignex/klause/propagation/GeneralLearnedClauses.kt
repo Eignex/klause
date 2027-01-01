@@ -11,10 +11,7 @@ import com.eignex.klause.solver.search.LearnedRowStage
 import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.klause.solver.search.compactRetiredIds
-import com.eignex.klause.solver.search.evaluateClauseSlice
-import com.eignex.klause.solver.search.findCircularWatchReplacement
 import com.eignex.klause.solver.search.packWatchPosting
-import com.eignex.klause.solver.search.selectTwoWatches
 import com.eignex.klause.solver.search.watchPostingBlocker
 import com.eignex.klause.solver.search.watchPostingClause
 import com.eignex.klause.solver.search.watchPostingIsBinary
@@ -214,26 +211,14 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     }
 
     private fun installInitialWatches(learnedIndex: Int, literals: IntArray) {
-        val len = literals.size
-        var w0 = 0
-        var w1 = 1
-        if (len > 2) {
-            selectTwoWatches(
-                literals = literals,
-                start = 0,
-                len = len,
-                isFalse = { evalLit(it) == LIT_FALSE },
-                levelOf = ::litLevel,
-            ) { first, second, _ ->
-                w0 = first
-                w1 = second
-            }
+        // The first assertion is deferred, so a binary needs no literal reads to select its pair.
+        val binary = literals.size == 2
+        selectTwoWatches(literals, isFalse = { !binary && evalLit(it) == LIT_FALSE }, levelOf = ::litLevel) { i, j, _ ->
+            watch0[learnedIndex] = i
+            watch1[learnedIndex] = j
+            addWatch(literals[i], learnedIndex, literals[j], binary)
+            addWatch(literals[j], learnedIndex, literals[i], binary)
         }
-        watch0[learnedIndex] = w0
-        watch1[learnedIndex] = w1
-        val binary = len == 2
-        addWatch(literals[w0], learnedIndex, literals[w1], binary)
-        addWatch(literals[w1], learnedIndex, literals[w0], binary)
     }
 
     fun deferAttachment(learnedIndex: Int) {
@@ -513,58 +498,28 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     private fun drainRechecks(cancellation: ExecutionControl, pollable: Boolean): Boolean {
         val polling = cancellation.stopPolling
         val curLevel = state.levelToDecisionVar.size
-        while (rechecks.isNotEmpty) {
-            if (shouldPause(cancellation, pollable, polling)) return false
-            if (stepBudget != Int.MAX_VALUE) stepBudget--
-            val learnedIndex = rechecks.ids[rechecks.head]
-            if (state.learned.retiredOf(learnedIndex)) {
-                rechecks.head++
-                continue
-            }
-            val page = payloads.pageOrNull(learnedIndex)
-            if (page == null) {
-                rechecks.clearQueued(state.learned.rows, learnedIndex)
-                rechecks.head++
-                continue
-            }
-            state.noteLearnedAssertion(state.baseFactorCount + learnedIndex)
-            val pSlot = learnedIndex and ClausePages.PAGE_MASK
-            val slab = page.slab
-            val start = page.offsets[pSlot]
-            val len = page.lengths[pSlot]
-            evaluateClauseSlice(
-                literals = slab,
-                start = start,
-                len = len,
-                truth = { lit ->
-                    when (evalLit(lit)) {
-                        LIT_TRUE -> 1
-                        LIT_FALSE -> 0
-                        else -> -1
-                    }
-                },
-                levelOf = ::litLevel,
-            ) { open, unitLit, unitIdx, maxFalseLevel, secondFalseLevel ->
-                rechecks.clearQueued(state.learned.rows, learnedIndex)
-                rechecks.head++
-                if (open == 0) {
-                    if (len >= 2 && secondFalseLevel < curLevel) enqueueRecheck(learnedIndex)
-                    recordConflict(learnedIndex)
-                    return false
-                }
-                if (open == 1) {
-                    val ok = if (len == 2) {
-                        val otherLit = slab[start + (if (unitIdx == 0) 1 else 0)]
-                        pinUnitBinary(learnedIndex, unitLit, otherLit, maxFalseLevel, curLevel)
-                    } else {
-                        pinUnitClause(learnedIndex, unitLit, slab, start, len, minOf(maxFalseLevel, curLevel), curLevel)
-                    }
-                    if (!ok) return false
-                }
+        return rechecks.drainClauses(
+            state.learned.rows, 0, payloads, retainConflict = false,
+            admit = { index ->
+                if (shouldPause(cancellation, pollable, polling)) return false
+                if (stepBudget != Int.MAX_VALUE) stepBudget--
+                !state.learned.retiredOf(index)
+            },
+            truth = ::evalLit,
+            levelOf = ::litLevel,
+            asserted = { state.noteLearnedAssertion(state.baseFactorCount + it) },
+            conflict = { index, secondFalseLevel ->
+                if (secondFalseLevel < curLevel) enqueueRecheck(index)
+                recordConflict(index)
+            },
+        ) { index, slab, start, len, unit, maxFalseLevel ->
+            val lit = slab[start + unit]
+            if (len == 2) {
+                pinUnitBinary(index, lit, slab[start + 1 - unit], maxFalseLevel, curLevel)
+            } else {
+                pinUnitClause(index, lit, slab, start, len, minOf(maxFalseLevel, curLevel), curLevel)
             }
         }
-        rechecks.clear()
-        return true
     }
 
     @Suppress("ReturnCount") // Hot 2WL sweep returns directly on cancellation, binary conflict, and n-ary conflict.
@@ -823,7 +778,6 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
 
     private fun evalLit(lit: Int): Int = evalLit(lit) { state.work += it }
 
-    // Unboxed literal truth: LIT_UNDEF (0), LIT_TRUE (1), or LIT_FALSE (2).
     private inline fun evalLit(lit: Int, charge: (Long) -> Unit): Int {
         val v = lit ushr 1
         val neg = lit and 1
@@ -992,8 +946,8 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     internal fun watchBackingCapacity(lit: Int): Int = watches.backingCapacity(lit)
 
     internal companion object {
-        private const val LIT_UNDEF = 0
+        private const val LIT_UNDEF = -1
         private const val LIT_TRUE = 1
-        private const val LIT_FALSE = 2
+        private const val LIT_FALSE = 0
     }
 }
