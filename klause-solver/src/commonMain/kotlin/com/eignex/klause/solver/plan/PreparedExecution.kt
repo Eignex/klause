@@ -6,7 +6,6 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticSourceProblem
-import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.projection.PreparedFactorProjections
@@ -238,15 +237,7 @@ internal class PreparedOperationBinding(
         if (quadraticObjective != null) {
             return (execution.polynomial != null || execution is PreparedExecution.NonlinearInteger ||
                 execution is PreparedExecution.Transcendental) &&
-                quadraticObjective.terms.all { term ->
-                    listOfNotNull(term.first, term.second).all { variable ->
-                        when (variable) {
-                            is QuadraticVariable.Bool -> variable.id.index in 0 until source.sourceBoolCount
-                            is QuadraticVariable.Int -> variable.id.index in 0 until source.sourceIntCount
-                            is QuadraticVariable.Real -> variable.id.index in 0 until source.sourceRealCount
-                        }
-                    }
-                }
+                quadraticObjective.fits(source.sourceBoolCount, source.sourceIntCount, source.sourceRealCount)
         }
         val linear = objective ?: return false
         if (linear.realCoefficientValues.any { !it.isFinite() } ||

@@ -17,13 +17,13 @@ import com.eignex.klause.ir.semantic
 import com.eignex.klause.lowering.LinearSourceView
 import com.eignex.klause.lowering.QuadraticSourceBuilder
 import com.eignex.klause.lowering.QuadraticSourceTerm
+import com.eignex.klause.lowering.QuadraticTermSums
 import com.eignex.klause.lowering.lowerLinearSource
 import com.eignex.klause.lowering.lowerQuadraticSource
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
 
 // An LP or MPS source captured at zero feasibility tolerance, lowered to exact factors when it is prepared.
 internal class MipExactSource(
@@ -113,7 +113,7 @@ internal class MipExactSource(
     private fun cancelled() = DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
 }
 
-@Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
+@Suppress("ReturnCount")
 private fun directQuadraticObjective(
     objective: LinearSourceObjective,
     products: List<QuadraticSourceTerm>,
@@ -132,64 +132,29 @@ private fun directQuadraticObjective(
             else -> QuadraticVariable.Real(SourceRealId(Term.realVar(ref)))
         }
     }
-    val linear = LinkedHashMap<QuadraticVariable, BigFraction>(objective.termValues.size)
+    val sums = QuadraticTermSums(LinkedHashMap(objective.termValues.size), LinkedHashMap(products.size))
     for (term in objective.termValues) {
         if (stop.stoppedAfter()) return null
         val coeff = term.coefficient.fraction()
         if (coeff.isZero) continue
-        val variable = variableOf(term.column)
-        val combined = (linear[variable] ?: BigFraction.ZERO) + coeff
-        if (combined.isZero) linear.remove(variable) else linear[variable] = combined
+        sums.add(coeff, variableOf(term.column))
     }
-    val quadratic = LinkedHashMap<Pair<QuadraticVariable, QuadraticVariable>, BigFraction>(products.size)
     for (product in products) {
         if (stop.stoppedAfter()) return null
         val coeff = product.coefficient.fraction()
         if (coeff.isZero) continue
         val first = variableOf(product.first)
         val second = if (product.second == product.first) first else variableOf(product.second)
-        if (first is QuadraticVariable.Bool && first == second) {
-            val combined = (linear[first] ?: BigFraction.ZERO) + coeff
-            if (combined.isZero) linear.remove(first) else linear[first] = combined
-        } else {
-            val pair = if (compareQuadraticVariables(first, second) <= 0) first to second else second to first
-            val combined = (quadratic[pair] ?: BigFraction.ZERO) + coeff
-            if (combined.isZero) quadratic.remove(pair) else quadratic[pair] = combined
-        }
+        sums.add(coeff, first, second)
     }
-    val terms = ArrayList<QuadraticObjectiveTerm>(linear.size + quadratic.size)
-    for ((variable, coeff) in linear) {
+    val terms = ArrayList<QuadraticObjectiveTerm>(sums.linear.size + sums.quadratic.size)
+    for ((variable, coeff) in sums.linear) {
         if (stop.stoppedAfter()) return null
         terms += QuadraticObjectiveTerm(coeff.semantic(), variable)
     }
-    for ((pair, coeff) in quadratic) {
+    for ((pair, coeff) in sums.quadratic) {
         if (stop.stoppedAfter()) return null
         terms += QuadraticObjectiveTerm(coeff.semantic(), pair.first, pair.second)
     }
     return QuadraticObjectiveSpec(terms, objective.constant)
-}
-
-private fun compareQuadraticVariables(left: QuadraticVariable, right: QuadraticVariable): Int {
-    val leftKind = when (left) {
-        is QuadraticVariable.Bool -> 0
-        is QuadraticVariable.Int -> 1
-        is QuadraticVariable.Real -> 2
-    }
-    val rightKind = when (right) {
-        is QuadraticVariable.Bool -> 0
-        is QuadraticVariable.Int -> 1
-        is QuadraticVariable.Real -> 2
-    }
-    if (leftKind != rightKind) return leftKind.compareTo(rightKind)
-    val leftIndex = when (left) {
-        is QuadraticVariable.Bool -> left.id.index
-        is QuadraticVariable.Int -> left.id.index
-        is QuadraticVariable.Real -> left.id.index
-    }
-    val rightIndex = when (right) {
-        is QuadraticVariable.Bool -> right.id.index
-        is QuadraticVariable.Int -> right.id.index
-        is QuadraticVariable.Real -> right.id.index
-    }
-    return leftIndex.compareTo(rightIndex)
 }

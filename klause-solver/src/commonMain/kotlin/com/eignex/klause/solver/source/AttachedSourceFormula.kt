@@ -4,6 +4,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
 import com.eignex.klause.solver.open.PolynomialTheoryRequest
 import com.eignex.klause.solver.open.TranscendentalTheoryRequest
@@ -67,10 +68,14 @@ internal fun prepareNativeSource(
     return if (stop()) request.declined(stopReason(stop)) else route
 }
 
-internal fun PreparedSourcePlan.bindObjective(request: SourceSetupRequest): PreparedSourcePlan = when {
+internal fun PreparedSourcePlan.bindObjective(
+    request: SourceSetupRequest,
+    workingLinearObjective: LinearObjective? = null,
+): PreparedSourcePlan = when {
     request.quadraticObjective != null -> withObjective(
         request.quadraticObjective,
         if (request.maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE,
+        workingLinearObjective,
     )
 
     request.objective != null -> withObjective(request.objective, request.maximize)

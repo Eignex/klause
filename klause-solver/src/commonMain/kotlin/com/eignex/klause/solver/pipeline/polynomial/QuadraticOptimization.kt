@@ -2,7 +2,6 @@ package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticObjectiveSpec
-import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.PolynomialTheoryRequest
 import com.eignex.klause.solver.open.QuadraticIncumbentPublication
@@ -48,14 +47,9 @@ internal fun OpenTheoryPipeline.minimize(
         )
         if (!native.stopped) {
             val model = request.resolvedModel()
-            for (term in objective.terms) {
-                for (variable in listOfNotNull(term.first, term.second)) {
-                    require(when (variable) {
-                        is QuadraticVariable.Bool -> variable.id.index < request.problem.sourceBoolCount
-                        is QuadraticVariable.Int -> variable.id.index < model.source.numIntVars
-                        is QuadraticVariable.Real -> variable.id.index < request.problem.sourceRealCount
-                    }) { "quadratic objective coordinate out of source range" }
-                }
+            val problem = request.problem
+            require(objective.fits(problem.sourceBoolCount, model.source.numIntVars, problem.sourceRealCount)) {
+                "quadratic objective coordinate out of source range"
             }
             result = try {
                 QuadraticStrategyAdapters(request, model, objective, sense, params, native, engine, cores,
