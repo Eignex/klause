@@ -281,17 +281,17 @@ internal class ElementPropagator(
             }
         }
         private var invalidation: Invalidation? = null
-        private val mark = PropagationMark()
+        private var mark: PropagationMark? = null
 
         fun park(state: PropagationState) {
             if (state.undoLogging && invalidation == null) {
                 invalidation = Invalidation().also { state.logReversible(it) }
             }
-            mark.set(state)
+            (mark ?: PropagationMark().also { mark = it }).set(state)
         }
 
         fun valid(state: PropagationState, factorId: Int): Boolean =
-            invalidation?.retracted != true && mark.holds(state) && !state.hasIntEventDirtyVars(factorId)
+            invalidation?.retracted != true && mark?.holds(state) == true && !state.hasIntEventDirtyVars(factorId)
     }
 
     // Only an unpaid visit needs a suspension frame.
