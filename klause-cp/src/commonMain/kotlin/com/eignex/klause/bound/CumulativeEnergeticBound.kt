@@ -79,8 +79,7 @@ class CumulativeEnergeticBound(
 
         // A subset of the energetic windows: left edges from earliest starts, right edges from latest completions.
         var firstEnd = 0
-        for (a in starts.indices) {
-            val t1 = starts[a]
+        for (t1 in starts) {
             while (firstEnd < ends.size && ends[firstEnd] <= t1) firstEnd++
             for (b in firstEnd until ends.size) {
                 val t2 = ends[b]
@@ -91,8 +90,9 @@ class CumulativeEnergeticBound(
                     if ((i and 0xFFF) == 0 && i > 0 && meter.pollCancelled()) return null
                     // Windows with the same start share this limit. Compute it inside the first charged scan.
                     if (b == firstEnd) leftLimit[i] = minOf(dur[i], subExact(addExact(est[i], dur[i]), t1))
-                    val overlap = minOf(leftLimit[i], width, subExact(t2, lst[i]))
-                    if (overlap > 0L) required = addExact(required, mulExact(dem[i], overlap))
+                    val right = subExact(t2, lst[i])
+                    if (right <= 0L || leftLimit[i] <= 0L) continue
+                    required = addExact(required, mulExact(dem[i], minOf(leftLimit[i], width, right)))
                 }
                 if (required > mulExact(capacity, width)) {
                     val contributes = BooleanArray(activeCount) {
