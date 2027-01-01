@@ -146,7 +146,7 @@ fun coalesceWeightedClauses(
     }
 }
 
-private fun binaryKey(first: Int, second: Int): Long =
+internal fun binaryKey(first: Int, second: Int): Long =
     (first.toLong() shl Int.SIZE_BITS) or (second.toLong() and 0xFFFF_FFFFL)
 
 private fun clauseHash(literals: IntArray): Int {

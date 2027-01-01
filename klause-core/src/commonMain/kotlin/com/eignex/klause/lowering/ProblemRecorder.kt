@@ -18,6 +18,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -63,13 +64,12 @@ class ProblemRecorder(
     // The literal of each atom by its body.
     private val atoms = HashMap<List<Int>, Int>()
 
-    // The operands and the result of each product, then whether they are real.
+    // Tagged columns keep the numeric namespace of each operand and result.
     private val products = IntArrayList()
     private val productColumns = MutableLongIntMap()
 
-    // The operand, result, and real flag of each recorded absolute value.
     private val absEntries = IntArrayList()
-    private val absColumns = MutableLongIntMap()
+    private val absColumns = MutableIntIntMap()
 
     // Two literals after each other that two clauses in a row made equal.
     private val equalLiterals = IntArrayList()
@@ -153,42 +153,34 @@ class ProblemRecorder(
         return realCount++
     }
 
-    // The column of the product of two columns, either both integer or both real.
-    fun product(left: Int, right: Int, real: Boolean): Int {
-        val first = minOf(left, right)
-        val second = maxOf(left, right)
-        val kind = if (real) PRODUCT_REAL else PRODUCT_INT
-        val key = (first.toLong() shl Int.SIZE_BITS) or (second.toLong() shl 2) or kind.toLong()
-        val known = productColumns.getOrDefault(key, -1)
-        if (known >= 0) return known
-        val result = if (real) real() else integer()
+    // Products use tagged columns. The integer operand of a mixed product comes first, so the second
+    // operand always has the result's numeric type.
+    fun product(left: Int, right: Int): Int {
+        val swap = if (Term.isReal(left) == Term.isReal(right)) {
+            Term.payload(left) > Term.payload(right)
+        } else Term.isReal(left)
+        if (swap) return product(right, left)
+        val key = binaryKey(left, right)
+        val known = productColumns.getOrDefault(key, Lit.NONE)
+        if (known != Lit.NONE) return known
+        val result = newColumnLike(right)
         productColumns.put(key, result)
-        products.addAll(intArrayOf(first, second, result, kind))
+        products.addAll(intArrayOf(left, right, result))
         return result
     }
 
-    // The real column of the product of an integer column and a real column.
-    fun mixedProduct(intColumn: Int, realColumn: Int): Int {
-        val key = (intColumn.toLong() shl Int.SIZE_BITS) or (realColumn.toLong() shl 2) or PRODUCT_MIXED.toLong()
-        val known = productColumns.getOrDefault(key, -1)
-        if (known >= 0) return known
-        val result = real()
-        productColumns.put(key, result)
-        products.addAll(intArrayOf(intColumn, realColumn, result, PRODUCT_MIXED))
+    // The tagged column of `|operand|`.
+    fun abs(operand: Int): Int {
+        val known = absColumns.getOrDefault(operand, Lit.NONE)
+        if (known != Lit.NONE) return known
+        val result = newColumnLike(operand)
+        absColumns.put(operand, result)
+        absEntries.addAll(intArrayOf(operand, result))
         return result
     }
 
-    // The column of `|operand|`, either integer or real.
-    fun abs(operand: Int, real: Boolean): Int {
-        val kind = if (real) 1 else 0
-        val key = (operand.toLong() shl 1) or kind.toLong()
-        val known = absColumns.getOrDefault(key, -1)
-        if (known >= 0) return known
-        val result = if (real) real() else integer()
-        absColumns.put(key, result)
-        absEntries.addAll(intArrayOf(operand, result, kind))
-        return result
-    }
+    private fun newColumnLike(ref: Int): Int =
+        if (Term.isReal(ref)) Term.ofRealVar(real()) else Term.ofIntVar(integer())
 
     // The literal that holds exactly when `Σ coefficients·columns relation bound` does, for distinct columns with
     // coefficients other than zero. Comparisons that differ by a factor, or that negate each other, share a variable.
@@ -253,18 +245,17 @@ class ProblemRecorder(
         xors.add(Xor(literals, targetParity))
     }
 
-    // Reifies pairwise distinctness of [columns] over `[domainMin, domainMin + domainSize - 1]`, returning the
-    // positive literal equivalent to `all_different(columns)` while witnessing equal indices on the false branch.
-    fun reifiedDistinct(columns: IntArray, domainMin: Long, domainSize: Int): Int {
+    // On the false branch two different positions must select the same value. The witness spans
+    // the bounds of all the bounded integer columns that represent these words.
+    fun reifiedDistinct(columns: IntArray): Int {
         require(columns.size >= 2) { "reified distinct needs at least two columns" }
-        require(domainSize > 0) { "reified distinct domain must be non-empty" }
         control.polynomialSourceCheckpoint(columns.size.toLong())
         val vars = IntArray(columns.size) { Term.intVar(columns[it]) }
         val dLit = allocate()
-        val lastPos = (vars.size - 1).toLong()
-        val p = integer(BIG_ZERO, bigIntOf(lastPos))
-        val q = integer(BIG_ZERO, bigIntOf(lastPos))
-        val witness = integer(bigIntOf(domainMin), bigIntOf(domainMin + (domainSize - 1).toLong()))
+        val lastPos = bigIntOf(vars.lastIndex.toLong())
+        val p = integer(BIG_ZERO, lastPos)
+        val q = integer(BIG_ZERO, lastPos)
+        val witness = integer(bigIntOf(vars.minOf { lowerBounds[it] }), bigIntOf(vars.maxOf { upperBounds[it] }))
         reifiedDistincts.add(ReifiedDistinct(vars, dLit, p, q, witness))
         return dLit
     }
@@ -279,12 +270,8 @@ class ProblemRecorder(
     // Answers false when the clauses before this one refute it.
     fun add(literals: IntArray): Boolean {
         control.polynomialSourceCheckpoint(1)
-        var open = 0
-        for (literal in literals) {
-            val truth = truth(literal)
-            if (truth == TRUE) return true
-            if (truth == OPEN) open++
-        }
+        val open = countOpen(literals.size) { literals[it] }
+        if (open < 0) return true
         if (open == 0) return false
         val clauseLiterals = (clauses.size - clauseCount).toLong()
         if (clauses.size.toLong() + open + 1L > Int.MAX_VALUE) {
@@ -293,14 +280,38 @@ class ProblemRecorder(
         if (clauseCount >= maxClauses || clauseLiterals + open > maxClauseLiterals.toLong()) {
             throw RecordedClauseLimitExceeded("recorded clauses exceed eager lowering limit")
         }
-        val kept = if (open == literals.size) literals else openLiterals(literals, open)
-        if (open == 1) truths[Lit.variable(kept[0])] = if (Lit.isPositive(kept[0])) TRUE else FALSE
-        if (open == 2 && followsConverse(kept)) equalLiterals.addAll(intArrayOf(kept[0], Lit.negate(kept[1])))
-        lastClause = clauses.size
-        clauses.add(kept.size)
-        clauses.addAll(kept)
+        val start = clauses.size
+        clauses.add(open)
+        if (open == literals.size) {
+            clauses.addAll(literals)
+        } else {
+            for (literal in literals) if (truth(literal) == OPEN) clauses.add(literal)
+        }
+        if (open == 1) fix(clauses.last())
+        if (open == 2) {
+            val a = clauses[start + 1]
+            val b = clauses[start + 2]
+            if (followsConverse(a, b)) equalLiterals.addAll(intArrayOf(a, Lit.negate(b)))
+        }
+        lastClause = start
         clauseCount++
         return true
+    }
+
+    // A satisfied clause needs no recording, while a clause with zero open literals is a conflict.
+    private inline fun countOpen(size: Int, literalAt: (Int) -> Int): Int {
+        var open = 0
+        for (i in 0 until size) {
+            when (truth(literalAt(i))) {
+                TRUE -> return -1
+                OPEN -> open++
+            }
+        }
+        return open
+    }
+
+    private fun fix(literal: Int) {
+        truths[Lit.variable(literal)] = if (Lit.isPositive(literal)) TRUE else FALSE
     }
 
     fun integerBounds(boundCancellation: ExecutionControl = ExecutionControl.Never): IntBounds {
@@ -325,32 +336,15 @@ class ProblemRecorder(
     ) {
         hasEmptyIntBound = false
         val productResults = BooleanArray(integerCount)
-        for (start in 0 until products.size step PRODUCT_SIZE) {
-            if (products[start + 3] == PRODUCT_INT) productResults[products[start + 2]] = true
+        for (i in 2 until products.size step 3) {
+            if (Term.isInt(products[i])) productResults[Term.intVar(products[i])] = true
         }
+        val bounds = IntBounds.Tightening(lo, hi, openLo, openHi)
         fun tightenLower(col: Int, value: Long) {
-            if (openHi?.get(col) != true && value > hi[col]) {
-                hasEmptyIntBound = true
-                return
-            }
-            if (openLo?.get(col) == true) {
-                lo[col] = value
-                openLo.clear(col)
-            } else if (value > lo[col]) {
-                lo[col] = value
-            }
+            if (openHi?.get(col) != true && value > hi[col]) hasEmptyIntBound = true else bounds.atLeast(col, value)
         }
         fun tightenUpper(col: Int, value: Long) {
-            if (openLo?.get(col) != true && value < lo[col]) {
-                hasEmptyIntBound = true
-                return
-            }
-            if (openHi?.get(col) == true) {
-                hi[col] = value
-                openHi.clear(col)
-            } else if (value < hi[col]) {
-                hi[col] = value
-            }
+            if (openLo?.get(col) != true && value < lo[col]) hasEmptyIntBound = true else bounds.atMost(col, value)
         }
         fun singleIntBounds(
             coeff: BigFraction,
@@ -424,16 +418,16 @@ class ProblemRecorder(
             }
             if (cancelled) return
         }
-        for (start in 0 until absEntries.size step ABS_SIZE) {
+        fun finite(col: Int): Boolean = openLo?.get(col) != true && openHi?.get(col) != true && lo[col] <= hi[col]
+        for (start in 0 until absEntries.size step 2) {
             if (boundCancellation()) return
-            if (absEntries[start + 2] != 0) continue
-            val operand = absEntries[start]
-            val result = absEntries[start + 1]
+            if (Term.isReal(absEntries[start])) continue
+            val operand = Term.intVar(absEntries[start])
+            val result = Term.intVar(absEntries[start + 1])
             tightenLower(result, 0L)
-            if (openLo?.get(operand) == true || openHi?.get(operand) == true) continue
+            if (!finite(operand) || lo[operand] == Long.MIN_VALUE) continue
             val opLo = lo[operand]
             val opHi = hi[operand]
-            if (opLo > opHi || opLo == Long.MIN_VALUE) continue
             val absLo = when {
                 opLo > 0L -> opLo
                 opHi < 0L -> -opHi
@@ -443,16 +437,13 @@ class ProblemRecorder(
             tightenLower(result, absLo)
             tightenUpper(result, absHi)
         }
-        for (start in 0 until products.size step PRODUCT_SIZE) {
+        for (start in 0 until products.size step 3) {
             if (boundCancellation()) return
-            if (products[start + 3] != PRODUCT_INT) continue
-            val left = products[start]
-            val right = products[start + 1]
-            val result = products[start + 2]
-            if (openLo?.get(left) == true || openHi?.get(left) == true ||
-                openLo?.get(right) == true || openHi?.get(right) == true
-            ) continue
-            if (lo[left] > hi[left] || lo[right] > hi[right]) continue
+            if (Term.isReal(products[start + 2])) continue
+            val left = Term.intVar(products[start])
+            val right = Term.intVar(products[start + 1])
+            val result = Term.intVar(products[start + 2])
+            if (!finite(left) || !finite(right)) continue
             val range = productBounds(lo[left], hi[left], lo[right], hi[right]) ?: continue
             if (range.first != Long.MIN_VALUE) {
                 tightenLower(result, range.first)
@@ -469,70 +460,28 @@ class ProblemRecorder(
             var fixedNew = false
             val nextClauses = IntArrayList(clauses.size)
             var nextCount = 0
-            var pos = 0
-            while (pos < clauses.size) {
+            eachClause { start, size ->
                 control.polynomialSourceCheckpoint(1)
-                val len = clauses[pos]
-                if (len == 1) {
-                    val lit = clauses[pos + 1]
-                    val state = truth(lit)
-                    if (state == FALSE) {
-                        hasEmptyClause = true
-                        return
-                    }
-                    if (state == OPEN) {
-                        truths[Lit.variable(lit)] = if (Lit.isPositive(lit)) TRUE else FALSE
-                        fixedNew = true
-                    }
-                    nextClauses.add(1)
-                    nextClauses.add(lit)
-                    nextCount++
-                    pos += 2
-                    continue
+                val open = countOpen(size) { clauses[start + it] }
+                if (open == 0) {
+                    hasEmptyClause = true
+                    return
                 }
-                var satisfied = false
-                var openCount = 0
-                var lastOpen = Lit.NONE
-                for (i in 0 until len) {
-                    val lit = clauses[pos + 1 + i]
-                    when (truth(lit)) {
-                        TRUE -> {
-                            satisfied = true
-                            break
-                        }
-                        OPEN -> {
-                            openCount++
-                            lastOpen = lit
-                        }
-                    }
+                // Unit clauses must survive even when their own assignment satisfies them.
+                if (open < 0 && size != 1) return@eachClause
+                nextClauses.add(if (size == 1) 1 else open)
+                for (i in start until start + size) {
+                    val lit = clauses[i]
+                    if (size == 1 || open == size || truth(lit) == OPEN) nextClauses.add(lit)
                 }
-                if (!satisfied) {
-                    when (openCount) {
-                        0 -> {
-                            hasEmptyClause = true
-                            return
-                        }
-                        1 -> {
-                            truths[Lit.variable(lastOpen)] = if (Lit.isPositive(lastOpen)) TRUE else FALSE
-                            fixedNew = true
-                            nextClauses.add(1)
-                            nextClauses.add(lastOpen)
-                            nextCount++
-                        }
-                        else -> {
-                            nextClauses.add(openCount)
-                            for (i in 0 until len) {
-                                val lit = clauses[pos + 1 + i]
-                                if (truth(lit) == OPEN) nextClauses.add(lit)
-                            }
-                            nextCount++
-                        }
-                    }
+                if (open == 1) {
+                    fix(nextClauses.last())
+                    fixedNew = true
                 }
-                pos += 1 + len
+                nextCount++
             }
             clauses.clear()
-            for (i in 0 until nextClauses.size) clauses.add(nextClauses[i])
+            clauses.addAll(nextClauses)
             clauseCount = nextCount
             if (!fixedNew) break
         }
@@ -543,17 +492,12 @@ class ProblemRecorder(
     fun stripLeadingTrue(): Boolean {
         if (variableCount <= 0 || clauseCount <= 0 || truths[0] != TRUE) return false
         if (clauses.size < 2 || clauses[0] != 1 || clauses[1] != Lit.make(0, true)) return false
-        var pos = 2
-        while (pos < clauses.size) {
-            val len = clauses[pos]
-            for (i in 0 until len) if (Lit.variable(clauses[pos + 1 + i]) == 0) return false
-            pos += 1 + len
+        eachClause(from = 2) { start, size ->
+            for (i in start until start + size) if (Lit.variable(clauses[i]) == 0) return false
         }
-        var rpos = 0
-        while (rpos < rows.size) {
-            val guard = rows[rpos + 1]
+        eachRow { start ->
+            val guard = rows[start + 1]
             if (guard != Lit.NONE && Lit.variable(guard) == 0) return false
-            rpos += ROW_HEADER + 2 * rows[rpos]
         }
         for (xor in xors) {
             for (lit in xor.literals) if (Lit.variable(lit) == 0) return false
@@ -565,33 +509,22 @@ class ProblemRecorder(
             if (Lit.variable(entry.activatorLit) == 0) return false
         }
         var dst = 0
-        pos = 2
-        while (pos < clauses.size) {
-            val len = clauses[pos]
-            clauses[dst++] = len
-            for (i in 0 until len) clauses[dst++] = clauses[pos + 1 + i] - 2
-            pos += 1 + len
+        eachClause(from = 2) { start, size ->
+            clauses[dst++] = size
+            for (i in start until start + size) clauses[dst++] = clauses[i] - 2
         }
         clauses.truncateTo(dst)
         clauseCount--
-        rpos = 0
-        while (rpos < rows.size) {
-            val guard = rows[rpos + 1]
-            if (guard != Lit.NONE) rows[rpos + 1] = guard - 2
-            rpos += ROW_HEADER + 2 * rows[rpos]
+        eachRow { start ->
+            val guard = rows[start + 1]
+            if (guard != Lit.NONE) rows[start + 1] = guard - 2
         }
         for (i in xors.indices) {
             val xor = xors[i]
             xors[i] = Xor(IntArray(xor.literals.size) { xor.literals[it] - 2 }, xor.targetParity)
         }
-        for (i in reifiedDistincts.indices) {
-            val entry = reifiedDistincts[i]
-            reifiedDistincts[i] = ReifiedDistinct(entry.vars, entry.activatorLit - 2, entry.p, entry.q, entry.witness)
-        }
-        for (i in reifiedAffineDistincts.indices) {
-            val entry = reifiedAffineDistincts[i]
-            reifiedAffineDistincts[i] = ReifiedAffineDistinct(entry.operands, entry.activatorLit - 2)
-        }
+        for (entry in reifiedDistincts) entry.activatorLit -= 2
+        for (entry in reifiedAffineDistincts) entry.activatorLit -= 2
         for (v in 0 until variableCount - 1) truths[v] = truths[v + 1]
         truths[variableCount - 1] = OPEN
         variableCount--
@@ -605,27 +538,26 @@ class ProblemRecorder(
     }
 
     fun forEachClause(action: (literals: IntArray) -> Unit) {
-        var next = 0
-        while (next < clauses.size) {
+        eachClause { start, size ->
             control.polynomialSourceCheckpoint(1)
-            val start = next + 1
-            next = start + clauses[next]
-            action(IntArray(next - start) { clauses[start + it] })
+            action(IntArray(size) { clauses[start + it] })
+        }
+    }
+
+    private inline fun eachClause(from: Int = 0, action: (start: Int, size: Int) -> Unit) {
+        var next = from
+        while (next < clauses.size) {
+            val size = clauses[next]
+            action(next + 1, size)
+            next += size + 1
         }
     }
 
     // The products as the tagged columns of both operands and of the result.
     fun forEachProduct(action: (left: Int, right: Int, result: Int) -> Unit) {
-        for (start in 0 until products.size step PRODUCT_SIZE) {
+        for (start in 0 until products.size step 3) {
             control.polynomialSourceCheckpoint(1)
-            val left = products[start]
-            val right = products[start + 1]
-            val result = products[start + 2]
-            when (products[start + 3]) {
-                PRODUCT_REAL -> action(Term.ofRealVar(left), Term.ofRealVar(right), Term.ofRealVar(result))
-                PRODUCT_MIXED -> action(Term.ofIntVar(left), Term.ofRealVar(right), Term.ofRealVar(result))
-                else -> action(Term.ofIntVar(left), Term.ofIntVar(right), Term.ofIntVar(result))
-            }
+            action(products[start], products[start + 1], products[start + 2])
         }
     }
 
@@ -636,8 +568,21 @@ class ProblemRecorder(
         forEachRow { row, guard, relation, strict -> addRow(row, guard, relation, strict, arithmetic) }
         addDistinctTo(arithmetic)
         addReifiedDistinctsTo(arithmetic)
-        addProductsTo(arithmetic)
-        addAbsTo(arithmetic)
+        forEachProduct { left, right, result ->
+            arithmetic += when {
+                Term.isInt(result) -> Product(Term.intVar(left), Term.intVar(right), Term.intVar(result))
+                Term.isInt(left) -> Product.mixed(Term.intVar(left), Term.realVar(right), Term.realVar(result))
+                else -> Product.real(Term.realVar(left), Term.realVar(right), Term.realVar(result))
+            }
+        }
+        for (i in 0 until absEntries.size step 2) {
+            control.polynomialSourceCheckpoint(1)
+            val a = absEntries[i]
+            val b = absEntries[i + 1]
+            arithmetic += if (Term.isReal(a)) {
+                Abs.real(Term.realVar(a), Term.realVar(b))
+            } else Abs(Term.intVar(a), Term.intVar(b))
+        }
         arithmetic.addAll(xors)
         val factors = arrayOfNulls<Factor>(clauseCount + arithmetic.size)
         var size = 0
@@ -665,11 +610,18 @@ class ProblemRecorder(
         xors.clear()
     }
 
+    private inline fun eachRow(action: (start: Int) -> Unit) {
+        var next = 0
+        while (next < rows.size) {
+            action(next)
+            next += ROW_HEADER + 2 * rows[next]
+        }
+    }
+
     // The rows with the guard that decides them, or [Lit.NONE] for one that holds in every model. A guard that is fixed
     // leaves the row, or its negation, without a guard. The routes that prove bounds read those.
     fun forEachRow(action: (row: Row, guard: Int, relation: LinearOp, strict: Boolean) -> Unit) {
-        var next = 0
-        while (next < rows.size) {
+        eachRow { next ->
             val size = rows[next]
             control.polynomialSourceCheckpoint(size.toLong())
             val terms = next + ROW_HEADER
@@ -681,11 +633,10 @@ class ProblemRecorder(
             val guard = rows[next + 1]
             val relation = LinearOp.entries[rows[next + 2] shr 1]
             val strict = (rows[next + 2] and 1) == 1
-            next = terms + 2 * size
             val truth = if (guard == Lit.NONE) TRUE else truth(guard)
             if (truth == OPEN) {
                 action(row, guard, relation, strict)
-                continue
+                return@eachRow
             }
             val stated = if (truth == TRUE) relation else relation.complemented()
             val ordered = stated == LinearOp.LE || stated == LinearOp.GE
@@ -721,28 +672,20 @@ class ProblemRecorder(
     private fun addReifiedDistinctsTo(factors: MutableList<Factor>) {
         for (entry in reifiedDistincts) {
             control.polynomialSourceCheckpoint(entry.vars.size.toLong())
-            val cells = LongArray(entry.vars.size) { entry.vars[it].toLong() }
-            when (truth(entry.activatorLit)) {
-                TRUE -> factors += AllDifferent(entry.vars)
-                FALSE -> {
-                    factors += Element(entry.p, entry.witness, cells, arrIsVars = true, indexOffset = 0)
-                    factors += Element(entry.q, entry.witness, cells, arrIsVars = true, indexOffset = 0)
-                    factors += Linear(intArrayOf(1, -1), intArrayOf(entry.p, entry.q), LinearOp.LE, -1)
-                }
-                else -> {
-                    factors += AllDifferent(entry.vars, presents = IntArray(entry.vars.size) { entry.activatorLit })
-                    factors += Element(entry.p, entry.witness, cells, arrIsVars = true, indexOffset = 0)
-                    factors += Element(entry.q, entry.witness, cells, arrIsVars = true, indexOffset = 0)
-                    factors += Linear(intArrayOf(1, -1), intArrayOf(entry.p, entry.q), LinearOp.LE, 0)
-                    factors += Linear.reified(
-                        entry.activatorLit,
-                        intArrayOf(1, -1),
-                        intArrayOf(entry.q, entry.p),
-                        LinearOp.LE,
-                        0,
-                    )
-                }
+            val guard = entry.activatorLit
+            val state = truth(guard)
+            if (state == TRUE) {
+                factors += AllDifferent(entry.vars)
+                continue
             }
+            if (state == OPEN) factors += AllDifferent(entry.vars, presents = IntArray(entry.vars.size) { guard })
+            val cells = LongArray(entry.vars.size) { entry.vars[it].toLong() }
+            val p = entry.p
+            val q = entry.q
+            factors += Element(p, entry.witness, cells, arrIsVars = true, indexOffset = 0)
+            factors += Element(q, entry.witness, cells, arrIsVars = true, indexOffset = 0)
+            factors += Linear(intArrayOf(1, -1), intArrayOf(p, q), LinearOp.LE, if (state == FALSE) -1 else 0)
+            if (state == OPEN) factors += Linear.reified(guard, intArrayOf(1, -1), intArrayOf(q, p), LinearOp.LE, 0)
         }
         for (entry in reifiedAffineDistincts) {
             control.polynomialSourceCheckpoint(entry.operands.size.toLong())
@@ -760,29 +703,6 @@ class ProblemRecorder(
         factors += row.factor(LinearOp.LE, strict = false, guard = atMost)
         factors += row.factor(LinearOp.GE, strict = false, guard = atLeast)
         return atMost to atLeast
-    }
-
-    private fun addProductsTo(factors: MutableList<Factor>) {
-        for (start in 0 until products.size step PRODUCT_SIZE) {
-            control.polynomialSourceCheckpoint(1)
-            val left = products[start]
-            val right = products[start + 1]
-            val result = products[start + 2]
-            factors += when (products[start + 3]) {
-                PRODUCT_REAL -> Product.real(left, right, result)
-                PRODUCT_MIXED -> Product.mixed(left, right, result)
-                else -> Product(left, right, result)
-            }
-        }
-    }
-
-    private fun addAbsTo(factors: MutableList<Factor>) {
-        for (start in 0 until absEntries.size step ABS_SIZE) {
-            control.polynomialSourceCheckpoint(1)
-            val operand = absEntries[start]
-            val result = absEntries[start + 1]
-            factors += if (absEntries[start + 2] != 0) Abs.real(operand, result) else Abs(operand, result)
-        }
     }
 
     private fun bodyOf(
@@ -821,19 +741,11 @@ class ProblemRecorder(
         return open
     }
 
-    // Whether the last clause holds the negations of both [literals], so that together they state an equality.
-    private fun followsConverse(literals: IntArray): Boolean {
+    private fun followsConverse(a: Int, b: Int): Boolean {
         if (clauseCount == 0 || clauses[lastClause] != 2) return false
         val first = Lit.negate(clauses[lastClause + 1])
         val second = Lit.negate(clauses[lastClause + 2])
-        return (literals[0] == first && literals[1] == second) || (literals[0] == second && literals[1] == first)
-    }
-
-    private fun openLiterals(literals: IntArray, count: Int): IntArray {
-        val open = IntArray(count)
-        var size = 0
-        for (literal in literals) if (truth(literal) == OPEN) open[size++] = literal
-        return open
+        return (a == first && b == second) || (a == second && b == first)
     }
 
     private fun truth(literal: Int): Byte {
@@ -859,7 +771,7 @@ class ProblemRecorder(
 
     private class ReifiedDistinct(
         val vars: IntArray,
-        val activatorLit: Int,
+        var activatorLit: Int,
         val p: Int,
         val q: Int,
         val witness: Int,
@@ -867,7 +779,7 @@ class ProblemRecorder(
 
     private class ReifiedAffineDistinct(
         val operands: List<AllDifferent.Operand>,
-        val activatorLit: Int,
+        var activatorLit: Int,
     )
 
     private companion object {
@@ -875,10 +787,5 @@ class ProblemRecorder(
         const val TRUE: Byte = 1
         const val FALSE: Byte = -1
         const val ROW_HEADER = 4
-        const val PRODUCT_SIZE = 4
-        const val ABS_SIZE = 3
-        const val PRODUCT_INT = 0
-        const val PRODUCT_REAL = 1
-        const val PRODUCT_MIXED = 2
     }
 }

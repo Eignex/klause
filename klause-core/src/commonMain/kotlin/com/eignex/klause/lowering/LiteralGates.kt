@@ -211,15 +211,11 @@ abstract class LiteralGates(
     private inline fun cached(cache: GenerationalLiteralCache, left: Int, right: Int, build: (Int, Int) -> Int): Int {
         val lo = minOf(left, right)
         val hi = maxOf(left, right)
-        val key = (lo.toLong() shl Int.SIZE_BITS) or (hi.toLong() and LOW_INT_MASK)
+        val key = binaryKey(lo, hi)
         val existing = cache[key]
         if (existing != GenerationalLiteralCache.MISSING) return existing
         val gate = build(lo, hi)
         cache[key] = gate
         return gate
-    }
-
-    private companion object {
-        const val LOW_INT_MASK = 0xFFFF_FFFFL
     }
 }

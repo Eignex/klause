@@ -20,7 +20,7 @@ internal class SmtDistinct(
 ) {
     private val trueLit get() = session.trueLiteral
     private val recordedDatatypes get() = session.recordedDatatypes
-    private val bvIntChannels = HashMap<IntArrayKey, BvIntChannel>()
+    private val bvIntChannels = HashMap<IntArrayKey, Int>()
 
     fun clear() = bvIntChannels.clear()
 
@@ -195,8 +195,7 @@ internal class SmtDistinct(
         }
         val rec = recorder
         if (rec != null && fitsAllDifferent(args.size, width)) {
-            val columns = IntArray(args.size) { Term.ofIntVar(bvIntChannel(resolved[it], width).column) }
-            rec.distinct(columns)
+            rec.distinct(wordColumns(resolved))
             return
         }
         if (args.size >= SmtTuning.BV_DISTINCT_SORT_MIN_ARITY) {
@@ -226,16 +225,7 @@ internal class SmtDistinct(
         val resolved = resolveDistinctWordsOrNull(args) ?: return session.boolConst(false)
         val rec = recorder
         if (rec != null && fitsAllDifferent(args.size, width)) {
-            var domainMin = Long.MAX_VALUE
-            var domainMax = Long.MIN_VALUE
-            val columns = IntArray(args.size) { idx ->
-                val channel = bvIntChannel(resolved[idx], width)
-                if (channel.min < domainMin) domainMin = channel.min
-                if (channel.max > domainMax) domainMax = channel.max
-                Term.ofIntVar(channel.column)
-            }
-            val domainSize = (domainMax - domainMin + 1L).toInt()
-            return session.boolTerm(rec.reifiedDistinct(columns, domainMin, domainSize))
+            return session.boolTerm(rec.reifiedDistinct(wordColumns(resolved)))
         }
         if (args.size >= SmtTuning.BV_DISTINCT_SORT_MIN_ARITY) {
             val lit = BitVectorCircuit(bvSortGates()).distinct(resolved.map { it.asList() })
@@ -244,16 +234,18 @@ internal class SmtDistinct(
         return pairwiseDistinct(args)
     }
 
-    // Channels a small-width bit-vector word into a bounded integer column `[minVal, maxVal]` for AllDifferent.
-    private fun bvIntChannel(resolvedBits: IntArray, width: Int): BvIntChannel {
+    private fun wordColumns(words: Array<IntArray>): IntArray = IntArray(words.size) { bvIntChannel(words[it]) }
+
+    // Channels a small-width bit-vector word into a bounded integer column for AllDifferent.
+    private fun bvIntChannel(resolvedBits: IntArray): Int {
         val key = IntArrayKey(resolvedBits)
         bvIntChannels[key]?.let { return it }
         val falseLit = trueLit xor 1
         var minVal = 0L
         var maxVal = 0L
         var constRhs = 0L
-        val coeffs = LinkedHashMap<Int, Long>(width)
-        for (i in 0 until width) {
+        val coeffs = LinkedHashMap<Int, Long>(resolvedBits.size)
+        for (i in resolvedBits.indices) {
             val bit = resolvedBits[i]
             val weight = 1L shl i
             when (bit) {
@@ -290,7 +282,7 @@ internal class SmtDistinct(
             }
             rec.row(Lit.NONE, rowCols, rowCoeffs, LinearOp.EQ, BigFraction.ofLong(constRhs))
         }
-        return BvIntChannel(column, minVal, maxVal).also { bvIntChannels[key] = it }
+        return Term.ofIntVar(column).also { bvIntChannels[key] = it }
     }
 
     // Emits a single disjunction clause `∨_k (left[k] xor right[k])` asserting root-level word inequality.
@@ -329,8 +321,6 @@ internal class SmtDistinct(
 
         override fun resolve(literal: Int): Int = session.resolveRootLiteral(literal)
     }
-
-    private class BvIntChannel(val column: Int, val min: Long, val max: Long)
 
     private class IntArrayKey(val values: IntArray) {
         private val hash = values.contentHashCode()

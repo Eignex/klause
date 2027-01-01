@@ -13,6 +13,9 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.times
 
 internal data class VarKey(val varId: Int, val isReal: Boolean) {
+    constructor(ref: Int) : this(Term.payload(ref), Term.isReal(ref))
+
+    val ref: Int get() = if (isReal) Term.ofRealVar(varId) else Term.ofIntVar(varId)
     val source: SearchValueKey get() = if (isReal) SearchRealValue(varId) else SearchIntValue(varId)
 }
 
@@ -51,7 +54,7 @@ internal class AffineForm(
         val columns = IntArray(terms.size)
         var next = 0
         for (key in terms.keys) {
-            columns[next++] = if (key.isReal) Term.ofRealVar(key.varId) else Term.ofIntVar(key.varId)
+            columns[next++] = key.ref
         }
         return columns
     }
@@ -88,11 +91,9 @@ internal class AffineForm(
 
     companion object {
         fun constant(value: BigFraction, isReal: Boolean): AffineForm = AffineForm(emptyMap(), value, isReal)
-        fun singleInt(varId: Int): AffineForm =
-            AffineForm(mapOf(VarKey(varId, isReal = false) to BigFraction.ONE), BigFraction.ZERO, isReal = false)
-
-        fun singleReal(varId: Int): AffineForm =
-            AffineForm(mapOf(VarKey(varId, isReal = true) to BigFraction.ONE), BigFraction.ZERO, isReal = true)
+        fun single(key: VarKey): AffineForm = AffineForm(mapOf(key to BigFraction.ONE), BigFraction.ZERO, key.isReal)
+        fun singleInt(varId: Int): AffineForm = single(VarKey(varId, isReal = false))
+        fun singleReal(varId: Int): AffineForm = single(VarKey(varId, isReal = true))
     }
 }
 

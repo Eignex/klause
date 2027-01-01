@@ -757,16 +757,8 @@ class SmtTermSession @InternalKlauseApi constructor(
             val mag = affine.constant.abs()
             return if (isReal) realConst(mag) else intConst(mag.num)
         }
-        val negatedSingle = if (affine.constant == BigFraction.ZERO && affine.terms.size == 1) {
-            val (key, coeff) = affine.terms.entries.first()
-            if (coeff == BigFraction.MINUS_ONE && key.isReal == isReal) key.varId else -1
-        } else -1
-        val operand = if (negatedSingle >= 0) negatedSingle else materializeAffineVar(affine, isReal)
-        val result = rec.abs(operand, isReal)
-        return linearTerm(
-            term.sort,
-            if (isReal) AffineForm.singleReal(result) else AffineForm.singleInt(result),
-        )
+        val operand = materializeAffineVar(affine, isReal, absolute = true)
+        return linearTerm(term.sort, AffineForm.single(VarKey(rec.abs(operand.ref))))
     }
 
     @InternalKlauseApi
@@ -800,11 +792,7 @@ class SmtTermSession @InternalKlauseApi constructor(
         }
         val varA = materializeAffineVar(affA, isReal)
         val varB = materializeAffineVar(affB, isReal)
-        val prodVar = productColumn(varA, varB, isReal)
-        return linearTerm(
-            lhs.sort,
-            if (isReal) AffineForm.singleReal(prodVar) else AffineForm.singleInt(prodVar),
-        )
+        return linearTerm(lhs.sort, AffineForm.single(productKey(varA, varB, isReal)))
     }
 
     // Emits root-level bitwise equality directly without an auxiliary conjunction gate so
@@ -1840,18 +1828,9 @@ class SmtTermSession @InternalKlauseApi constructor(
 
     private fun addRealColumn(): Int = if (recorder != null) recorder.real() else lira.addRealVariable()
 
-    private fun productKey(ka: VarKey, kb: VarKey, isReal: Boolean): VarKey {
-        val rec = recorder ?: return VarKey(nonlinear.registerProduct(ka.varId, kb.varId, isReal), isReal)
-        return when {
-            !ka.isReal && !kb.isReal -> VarKey(rec.product(ka.varId, kb.varId, real = false), isReal = false)
-            ka.isReal && kb.isReal -> VarKey(rec.product(ka.varId, kb.varId, real = true), isReal = true)
-            !ka.isReal -> VarKey(rec.mixedProduct(ka.varId, kb.varId), isReal = true)
-            else -> VarKey(rec.mixedProduct(kb.varId, ka.varId), isReal = true)
-        }
-    }
-
-    private fun productColumn(left: Int, right: Int, isReal: Boolean): Int =
-        if (recorder != null) recorder.product(left, right, isReal) else nonlinear.registerProduct(left, right, isReal)
+    private fun productKey(ka: VarKey, kb: VarKey, isReal: Boolean): VarKey =
+        if (recorder != null) VarKey(recorder.product(ka.ref, kb.ref))
+        else VarKey(nonlinear.registerProduct(ka.varId, kb.varId, isReal), isReal)
 
     // States `form op 0` in every model.
     private fun stateRow(form: AffineForm, op: LinearOp, strict: Boolean = false) {
@@ -1994,7 +1973,7 @@ class SmtTermSession @InternalKlauseApi constructor(
                 val constant = affine.constant
                 val isReal = term.sort == SmtTermSort.Real
                 if (affine.terms.isNotEmpty() || (!isReal && !constant.isInteger)) {
-                    shareVariable(materializeAffineVar(affine, isReal), isReal)
+                    shareVariable(materializeAffineVar(affine, isReal).varId, isReal)
                 } else if (isReal) {
                     realConstCcCache.getOrPut(constant) {
                         shareVariable(lira.addRealVariable(lower = constant, upper = constant), isReal)
@@ -2132,14 +2111,14 @@ class SmtTermSession @InternalKlauseApi constructor(
         boolDomain.register(ccNode, lit)
     }
 
-    private fun materializeAffineVar(affine: AffineForm, isReal: Boolean): Int {
+    private fun materializeAffineVar(affine: AffineForm, isReal: Boolean, absolute: Boolean = false): VarKey {
         if (affine.constant == BigFraction.ZERO && affine.terms.size == 1) {
             val (key, coeff) = affine.terms.entries.first()
-            if (coeff == BigFraction.ONE && key.isReal == isReal) return key.varId
+            val unit = coeff == BigFraction.ONE || (absolute && coeff == BigFraction.MINUS_ONE)
+            if (key.isReal == isReal && unit) return key
         }
-        val fresh = if (isReal) addRealColumn() else addIntColumn()
-        val column = if (isReal) AffineForm.singleReal(fresh) else AffineForm.singleInt(fresh)
-        stateRow(column - affine, LinearOp.EQ)
+        val fresh = VarKey(if (isReal) addRealColumn() else addIntColumn(), isReal)
+        stateRow(AffineForm.single(fresh) - affine, LinearOp.EQ)
         return fresh
     }
 

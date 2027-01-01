@@ -184,13 +184,13 @@ class ProblemRecorderTest {
         val n = recorder.integer()
         val x = recorder.real()
 
-        val result = recorder.mixedProduct(n, x)
+        val result = recorder.product(Term.ofRealVar(x), Term.ofIntVar(n))
 
         val product = assertIs<Product>(recorder.factors().single())
         assertTrue(product.isMixed)
         assertEquals(n, product.a)
         assertEquals(x, product.b)
-        assertEquals(result, product.result)
+        assertEquals(result, product.resultRef)
     }
 
     @Test
@@ -202,7 +202,7 @@ class ProblemRecorderTest {
         recorder.row(Lit.NONE, intArrayOf(Term.ofIntVar(a)), numbers(1), LinearOp.LE, BigFraction.of(3, 1))
         recorder.row(Lit.NONE, intArrayOf(Term.ofIntVar(b)), numbers(1), LinearOp.GE, BigFraction.of(-4, 1))
         recorder.row(Lit.NONE, intArrayOf(Term.ofIntVar(b)), numbers(1), LinearOp.LE, BigFraction.of(5, 1))
-        val p = recorder.product(a, b, real = false)
+        val p = Term.intVar(recorder.product(Term.ofIntVar(a), Term.ofIntVar(b)))
 
         val bounds = recorder.integerBounds()
 
@@ -268,8 +268,8 @@ class ProblemRecorderTest {
         recorder.row(Lit.NONE, intArrayOf(Term.ofIntVar(x)), numbers(1), LinearOp.GE, BigFraction.of(-5, 1))
         recorder.row(Lit.NONE, intArrayOf(Term.ofIntVar(x)), numbers(1), LinearOp.LE, BigFraction.of(3, 1))
 
-        val first = recorder.abs(x, real = false)
-        val second = recorder.abs(x, real = false)
+        val first = Term.intVar(recorder.abs(Term.ofIntVar(x)))
+        val second = Term.intVar(recorder.abs(Term.ofIntVar(x)))
         val bounds = recorder.integerBounds()
         val absFactor = assertIs<Abs>(recorder.factors().last())
 
