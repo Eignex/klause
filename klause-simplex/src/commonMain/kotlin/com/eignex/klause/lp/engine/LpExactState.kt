@@ -696,26 +696,21 @@ class LpExactState private constructor(
         for (i in 0 until model.m) {
             if (model.rhs(i) != previous.model.rhs(i) || model.row(i) != previous.model.row(i)) return
         }
-        for (j in 0 until model.numVars) {
+        val changed = projectionIndices(model.numVars) { j ->
             val column = model.column(j)
             val old = previous.model.column(j)
             if (column.tag != old.tag || column.integral != old.integral) return
+            column.bounds != old.bounds
         }
-        deriveVectors(previous, (0 until model.numVars).filter {
-            model.column(it).bounds != previous.model.column(it).bounds
-        }.toIntArray())
+        deriveVectors(previous, changed)
     }
 
     private fun deriveVectors(previous: LpExactState, columns: IntArray) {
         scalarPredecessor = previous.scalarIdentity
         projectionColumns = columns
         projectionObjective = previous.model.objective !== model.objective
-        projectionCosts = if (projectionObjective) {
-            (0 until model.numVars).filter {
-                previous.model.objective.cost(it) != model.objective.cost(it)
-            }.toIntArray()
-        } else {
-            EMPTY_INT_ARRAY
+        projectionCosts = if (!projectionObjective) EMPTY_INT_ARRAY else {
+            projectionIndices(model.numVars) { previous.model.objective.cost(it) != model.objective.cost(it) }
         }
         if (columns.isEmpty() && !projectionObjective) {
             vectors = previous.vectors
@@ -1115,6 +1110,10 @@ private class LpProjectionLayout(model: ExactLpModel) {
     val continuous = BooleanArray(model.n) { !model.column(it).integral }
 }
 
+private inline fun projectionIndices(size: Int, include: (Int) -> Boolean) = IntArrayList().apply {
+    for (index in 0 until size) if (include(index)) add(index)
+}.toIntArray()
+
 private class LpProjectionNonzero(
     val rhs: IntArray,
     val costs: IntArray,
@@ -1122,8 +1121,8 @@ private class LpProjectionNonzero(
     val upperBounds: LpBitVector,
 ) {
     constructor(model: ExactLpModel) : this(
-        (0 until model.m).filter { !model.rhs(it).value.isZero }.toIntArray(),
-        (0 until model.numVars).filter { !model.objective.cost(it).value.isZero }.toIntArray(),
+        projectionIndices(model.m) { !model.rhs(it).value.isZero },
+        projectionIndices(model.numVars) { !model.objective.cost(it).value.isZero },
         LpBitVector.build(model.numVars) { model.column(it).bounds.lower?.number?.value?.isZero == false },
         LpBitVector.build(model.numVars) { model.column(it).bounds.upper?.number?.value?.isZero == false },
     )
