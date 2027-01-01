@@ -7,6 +7,7 @@ import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.lowering.FloatCoordinate
 import com.eignex.klause.lowering.FloatRepresentation
 import com.eignex.klause.lowering.SetLayout
+import com.eignex.klause.lowering.forEachSetRun
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.util.arrays.partitionPoint
 import com.eignex.util.collections.LongArrayList
@@ -270,22 +271,10 @@ class FlatZincIntSet internal constructor(
             val sorted = values.copyOf().also { it.sort() }
             val starts = LongArrayList()
             val ends = LongArrayList()
-            var lo = sorted[0]
-            var hi = lo
-            for (i in 1 until sorted.size) {
-                val v = sorted[i]
-                if (v == hi) continue
-                if (hi != Long.MAX_VALUE && v == hi + 1L) {
-                    hi = v
-                } else {
-                    starts.add(lo)
-                    ends.add(hi)
-                    lo = v
-                    hi = v
-                }
+            forEachSetRun(sorted.size, sorted::get) { lo, hi ->
+                starts.add(lo)
+                ends.add(hi)
             }
-            starts.add(lo)
-            ends.add(hi)
             return FlatZincIntSet(starts.toLongArray(), ends.toLongArray())
         }
     }

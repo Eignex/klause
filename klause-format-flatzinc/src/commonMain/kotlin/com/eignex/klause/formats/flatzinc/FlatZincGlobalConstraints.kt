@@ -20,6 +20,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.Automaton
 import com.eignex.klause.lowering.LayeredMddBuilder
+import com.eignex.klause.lowering.postIntervalMembership
 import com.eignex.klause.lowering.postValuePrecedence
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.util.arrays.emptyIntArray
@@ -602,7 +603,7 @@ internal fun FlatZincCompiler.emitAmong(c: FznConstraint) {
             reachable.covers(domain) -> fixed += occurrences
             else -> {
                 val member = Lit.make(newBool(), true)
-                emitSetInIntervals(x, domain, reachable, member)
+                postIntervalMembership(x, reachable.starts, reachable.ends, member)
                 vars.add(booleanElementView(member))
                 coeffs.add(-occurrences)
             }
