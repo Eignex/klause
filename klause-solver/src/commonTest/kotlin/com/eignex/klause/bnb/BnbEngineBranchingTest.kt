@@ -5,14 +5,13 @@ import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class BnbEngineBranchingTest {
     @Test
     fun `pseudocost store retains history past 128 visits and falls back to global average`() {
-        val store = PseudocostStore(reliabilityThreshold = 4)
+        val store = PseudocostStore()
         assertEquals(DEFAULT_PSEUDOCOST, store.globalAvgDown())
         assertEquals(DEFAULT_PSEUDOCOST, store.globalAvgUp())
 
@@ -20,21 +19,19 @@ class BnbEngineBranchingTest {
             store.observe(column = 0, upper = true, deltaObjective = 2.0, fraction = 0.5)
             store.observe(column = 0, upper = false, deltaObjective = 4.0, fraction = 0.5)
         }
-        assertTrue(store.isReliable(0))
         assertEquals(200, store.downObservations(0))
         assertEquals(200, store.upObservations(0))
         assertEquals(4.0, store.pseudocostDown(0), 1e-9)
         assertEquals(8.0, store.pseudocostUp(0), 1e-9)
 
         // Unseen column falls back to global average (4.0 down, 8.0 up), not declaration order.
-        assertFalse(store.hasHistory(5))
         assertEquals(4.0, store.pseudocostDown(5), 1e-9)
         assertEquals(8.0, store.pseudocostUp(5), 1e-9)
     }
 
     @Test
     fun `reliability brancher prefers history candidate over fallback when probe budget is exhausted`() {
-        val store = PseudocostStore(reliabilityThreshold = 8)
+        val store = PseudocostStore()
         // Column 0 has positive observed gains below global average (pulled up by column 2).
         store.observe(column = 0, upper = true, deltaObjective = 2.5, fraction = 0.5)
         store.observe(column = 0, upper = false, deltaObjective = 2.5, fraction = 0.5)
@@ -73,7 +70,7 @@ class BnbEngineBranchingTest {
 
     @Test
     fun `reliability brancher does not overwrite reliable candidate ranked below an unobserved candidate`() {
-        val store = PseudocostStore(reliabilityThreshold = 2)
+        val store = PseudocostStore()
         // Column 0 is reliable with strong gain; column 2 inflates global average so unseen column 1 sorts first.
         repeat(2) {
             store.observe(column = 0, upper = true, deltaObjective = 10.0, fraction = 0.5)
@@ -113,7 +110,7 @@ class BnbEngineBranchingTest {
 
     @Test
     fun `reliability brancher keeps partially observed candidate as pseudocost once budget tightens`() {
-        val store = PseudocostStore(reliabilityThreshold = 8)
+        val store = PseudocostStore()
         repeat(4) {
             store.observe(column = 0, upper = true, deltaObjective = 5.0, fraction = 0.5)
             store.observe(column = 0, upper = false, deltaObjective = 5.0, fraction = 0.5)
@@ -161,7 +158,7 @@ class BnbEngineBranchingTest {
 
     @Test
     fun `reliability brancher falls back to unseen candidate when all known candidates have zero gain`() {
-        val store = PseudocostStore(reliabilityThreshold = 8)
+        val store = PseudocostStore()
         store.observe(column = 0, upper = true, deltaObjective = 0.0, fraction = 0.5)
         store.observe(column = 0, upper = false, deltaObjective = 0.0, fraction = 0.5)
         store.observe(column = 2, upper = true, deltaObjective = 10.0, fraction = 0.5)
@@ -239,7 +236,7 @@ class BnbEngineBranchingTest {
 
     @Test
     fun `reliability brancher scales probe budget from non root iterations rather than root lp iterations`() {
-        val store = PseudocostStore(reliabilityThreshold = 4)
+        val store = PseudocostStore()
         var probeCalls = 0
         val adapter = object : IntegerNodeAdapter(numColumns = 2, upper = 1.0) {
             override fun relaxation(node: BnbNode): BnbNodeLpResult = error("unused")

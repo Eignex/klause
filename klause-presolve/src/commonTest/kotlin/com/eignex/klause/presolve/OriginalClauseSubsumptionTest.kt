@@ -38,7 +38,7 @@ class OriginalClauseSubsumptionTest {
         control: ExecutionControl = ExecutionControl.Never,
         state: ClauseSubsumptionState = ClauseSubsumptionState(),
     ): SimplifyRun {
-        val matrix = PresolveMatrixCodec.load(problem, control = control, foldSingleVar = false)
+        val matrix = PresolveMatrixCodec.load(problem, control = control)
             ?: return SimplifyRun(problem, changed = false, infeasible = false, interrupted = true)
         val result = OriginalClauseSubsumption.simplifyOnMatrix(matrix, matrix.newCursor(), control, state)
         if (result.infeasible || matrix.infeasible) {
@@ -165,7 +165,7 @@ class OriginalClauseSubsumptionTest {
         val filler = List(64) { clause(0, 2 * (it + 1), 2 * (it + 2)) }
         val trailing = listOf(clause(2 * 66, 2 * 67), clause(2 * 66, 2 * 67, 2 * 68))
         val problem = Problem(69, 0, emptyArray(), filler + trailing)
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val cursor = matrix.newCursor()
         val state = ClauseSubsumptionState()
 
@@ -189,7 +189,7 @@ class OriginalClauseSubsumptionTest {
     @Test
     fun `interrupted incremental drain should retain newly added clauses for the next slice`() {
         val initial = Problem(6, 0, emptyArray(), listOf(clause(0, 2, 4)))
-        val matrix = assertNotNull(PresolveMatrixCodec.load(initial, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(initial))
         val cursor = matrix.newCursor()
         val state = ClauseSubsumptionState()
 
@@ -262,7 +262,7 @@ class OriginalClauseSubsumptionTest {
     @Test
     fun `incremental newly added clause should be subsumed by an existing shorter clause`() {
         val initial = Problem(3, 0, emptyArray(), listOf(clause(0, 2)))
-        val matrix = assertNotNull(PresolveMatrixCodec.load(initial, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(initial))
         val cursor = matrix.newCursor()
         val state = ClauseSubsumptionState()
 
@@ -280,7 +280,7 @@ class OriginalClauseSubsumptionTest {
     @Test
     fun `resumed subsumption should invalidate cached signatures after external clause edits`() {
         val problem = Problem(4, 0, emptyArray(), listOf(clause(0, 2, 4), clause(2, 4, 6)))
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val cursor = matrix.newCursor()
         val state = ClauseSubsumptionState()
 
@@ -304,7 +304,7 @@ class OriginalClauseSubsumptionTest {
         val superset = Clause(IntArray(width) { 2 * it })
         val problem = Problem(width, 0, emptyArray(), listOf(base, superset))
 
-        val singleMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val singleMatrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val singleGrant = PresolveBudget(81_920L)
         val singleRes = OriginalClauseSubsumption.simplifyOnMatrix(
             singleMatrix,
@@ -316,7 +316,7 @@ class OriginalClauseSubsumptionTest {
         assertFalse(singleRes.interrupted)
         assertFalse(singleMatrix.isLive(1))
 
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val cursor = matrix.newCursor()
         val state = ClauseSubsumptionState()
         var finished = false
@@ -340,7 +340,7 @@ class OriginalClauseSubsumptionTest {
     fun `external clause replacement during a paused comparison should invalidate intra-clause progress`() {
         val width = 257
         val problem = Problem(width, 0, emptyArray(), listOf(clause(0, 2), Clause(IntArray(width) { 2 * it })))
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val cursor = matrix.newCursor()
         val state = ClauseSubsumptionState()
 

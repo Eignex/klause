@@ -15,7 +15,7 @@ private fun PropagationState.factorBoolVars(fid: Int): IntArray = when {
     nativeEngine != null -> nativeEngine.literalsOf(fid - baseFactorCount).litVars()
     else -> {
         val index = fid - baseFactorCount
-        val prop = learned.store[index]
+        val prop = learned[index]
         when {
             prop === FlatLearnedClausePropagator ->
                 generalLearnedClauses?.literalsCopy(index)?.litVars() ?: emptyIntArray()
@@ -31,7 +31,7 @@ internal fun PropagationState.factorIntVars(fid: Int): IntArray = when {
     fid < baseFactorCount -> problem.factors[fid].intVars
     nativeEngine != null -> emptyIntArray()
     else -> {
-        val prop = learned.store[fid - baseFactorCount]
+        val prop = learned[fid - baseFactorCount]
         if (prop is ObjectiveCutoffPropagator) prop.activeIntVars else prop.intVars
     }
 }
@@ -153,7 +153,7 @@ internal fun PropagationState.extractConflictFactors(): IntArray {
         val fid = frontier.get(head++)
         val native = nativeEngine
         if (fid >= baseFactorCount && native == null &&
-            learned.store[fid - baseFactorCount] is ObjectiveCutoffPropagator
+            learned[fid - baseFactorCount] is ObjectiveCutoffPropagator
         ) continue
         if (fid < baseFactorCount && native == null) {
             (baseFactors[fid] as? CrossFactorPropagator)?.premiseFactors?.let { rows ->

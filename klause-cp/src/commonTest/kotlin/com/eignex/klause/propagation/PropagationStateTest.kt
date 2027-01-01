@@ -13,9 +13,11 @@ import com.eignex.klause.solver.search.ClauseTier
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PropagationStateTest {
@@ -284,6 +286,16 @@ class PropagationStateTest {
     }
 
     @Test
+    fun `learned payload access should reject an unadmitted factor`() {
+        val s = emptyState(2)
+        val fid = s.addLearnedClause(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))), lbd = 2)
+
+        assertFailsWith<IndexOutOfBoundsException> { s.refPayload[fid + 1] }
+        assertFailsWith<IndexOutOfBoundsException> { s.refPayload[fid + 1] = intArrayOf(1) }
+        assertNull(s.refPayload[fid])
+    }
+
+    @Test
     fun `forget should compact tier and used flags in lockstep with surviving clauses`() {
         val s = emptyState(4)
         val f0 = s.addLearnedClause(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))), lbd = 2)
@@ -294,10 +306,13 @@ class PropagationStateTest {
         s.setLearnedClauseTier(f1 - base, ClauseTier.MID)
         s.setLearnedClauseTier(f2 - base, ClauseTier.LOCAL)
         s.noteLearnedUse(f2)
+        val payload = intArrayOf(0, 1)
+        s.refPayload[f2] = payload
 
         s.forgetLearnedClauses { idx, _ -> idx != 1 }
 
-        assertEquals(2, s.learnedClauses.size)
+        assertEquals(2, s.learned.size)
+        assertSame(payload, s.refPayload[f1])
         assertEquals(ClauseTier.CORE, s.learnedClauseTier(0))
         assertFalse(s.learnedClauseUsedSinceReduction(0))
         assertEquals(ClauseTier.LOCAL, s.learnedClauseTier(1))

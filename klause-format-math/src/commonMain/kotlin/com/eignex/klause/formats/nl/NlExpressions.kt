@@ -5,7 +5,6 @@ import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceElementaryFunction
 import com.eignex.klause.ir.SourceRealId
@@ -30,7 +29,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.real.CircularFunction
 import com.eignex.util.graph.foldGraph
 import com.eignex.util.graph.foldTree
-import com.eignex.util.graph.postOrder
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
@@ -54,11 +52,11 @@ internal class NlExpressions(
         hasNativeFunctions = true
         functions.pi()
     }
-    private val numericalDefinitions = HashMap<PolynomialRealFormula, NlNumericalDefinition>()
-    private val numericalDomainBranches = HashMap<PolynomialRealFormula, NlDomainBranches>()
-    private val commonRefDomains = HashMap<Int, PolynomialRealFormula>()
-    private val commonRefIds = HashMap<PolynomialRealFormula, Int>()
-    private val totalDomains = HashMap<PolynomialRealFormula, Boolean>()
+
+    // Identical branches impose their domains unconditionally. Intern only the compound nodes so
+    // equality of deep short-circuit chains never walks their descendants recursively.
+    private val groups = HashMap<List<NlDomain>, NlDomain.All>()
+    private val choices = HashMap<Triple<PolynomialRealFormula, NlDomain, NlDomain>, NlDomain.Branch>()
     private val variablePowerBases = ArrayList<Pair<NlLine, PolynomialExpression>>()
     private var objectiveOrderArguments: MutableMap<PolynomialExpression, PolynomialExpression>? = null
 
@@ -83,20 +81,16 @@ internal class NlExpressions(
         is PolynomialExpression.Product -> expression.operands.all { isProvablyNonnegative(it, variables) }
     }
 
-    fun numericalDefinition(domain: PolynomialRealFormula): NlNumericalDefinition? = numericalDefinitions[domain]
-
-    fun numericalBranches(domain: PolynomialRealFormula): NlDomainBranches? = numericalDomainBranches[domain]
-
-    fun commonReferenceDomain(id: Int): PolynomialRealFormula = commonRefDomains.getOrPut(id) {
-        val coordinate = functions.auxiliaryReal()
-        val marker = relation(coordinate, PolynomialRelation.EQ, ZERO)
-        commonRefIds[marker] = id
-        marker
+    fun domains(parts: List<NlDomain>): NlDomain {
+        if (parts.size == 1) return parts.single()
+        if (exact) return NlDomain.Exact(and(parts.map { it.formula }))
+        val required = parts.filterNot { it === FREE }
+        return when (required.size) {
+            0 -> FREE
+            1 -> required.single()
+            else -> groups.getOrPut(required) { NlDomain.All(required) }
+        }
     }
-
-    fun commonReference(domain: PolynomialRealFormula): Int? = commonRefIds[domain]
-
-    fun isTotalDomain(domain: PolynomialRealFormula): Boolean = hasTotalDefinitions(domain)
 
     fun objectiveOrder(expression: PolynomialExpression): PolynomialExpression? =
         objectiveOrderArguments?.get(expression)
@@ -116,7 +110,7 @@ internal class NlExpressions(
     }
 
     fun affineConstant(value: NlExpressionValue.Number): BigFraction? =
-        if (value.domain == TRUE) constantRational(value.expression) else null
+        if (value.domain == FREE) constantRational(value.expression) else null
 
     private fun lower(root: NlSyntaxExpr): LocatedValue =
         foldTree(root, ::step, { (it as? NlSyntaxExpr.Op)?.operands.orEmpty() }) { node, operands ->
@@ -133,7 +127,7 @@ internal class NlExpressions(
                             ?: node.line.error("undefined NL common expression ${node.id}")
                         if (exact) common else NlExpressionValue.Number(
                             coordinate,
-                            domain = if (hasTotalDefinitions(common.domain)) TRUE else commonReferenceDomain(node.id),
+                            domain = if (common.domain.total) FREE else NlDomain.Reference(node.id),
                             negativeZero = common.negativeZero,
                         )
                     }
@@ -301,25 +295,25 @@ internal class NlExpressions(
         if (fixedExponent.isZero || fixedBase == BigFraction.ONE) return NlExpressionValue.Number(ONE, domain)
         if (fixedBase?.isZero == true) {
             val guarded = if (negative) {
-                if (exact) FALSE else numericalDomain(FALSE, domain)
+                if (exact) NlDomain.Exact(FALSE) else numericalDomain(FALSE, domain)
             } else domain
             return NlExpressionValue.Number(ZERO, guarded)
         }
         if (fixedExponent.isInteger) {
             val raised = sourcePower(base, numerator)
-            val defined = and(listOf(domain, raised.domain))
+            val defined = domains(listOf(domain, raised.domain))
             return if (negative) divide(ONE, raised.expression, defined)
             else NlExpressionValue.Number(raised.expression, defined)
         }
         val evaluatedBase = fixedBase ?: constantRational(base)
         if (evaluatedBase != null && evaluatedBase.signum() < 0) {
-            return NlExpressionValue.Number(ZERO, if (exact) FALSE else numericalDomain(FALSE, domain))
+            return NlExpressionValue.Number(ZERO, if (exact) NlDomain.Exact(FALSE) else numericalDomain(FALSE, domain))
         }
         if (!exact) {
             if (fixedExponent.denominatorLongOrNull() == 2L) {
                 val root = squareRoot(NlExpressionValue.Number(base, domain))
                 val raised = sourcePower(root.expression, numerator)
-                val defined = and(listOf(root.domain, raised.domain))
+                val defined = domains(listOf(root.domain, raised.domain))
                 return if (negative) divide(ONE, raised.expression, defined)
                 else NlExpressionValue.Number(raised.expression, defined)
             }
@@ -335,7 +329,8 @@ internal class NlExpressions(
         else relation(rootPower.expression, PolynomialRelation.EQ, raised.expression)
         return NlExpressionValue.Number(
             root,
-            and(listOf(domain, baseDomain, nonnegative, rootPower.domain, raised.domain, equality)),
+            NlDomain.Exact(and(listOf(domain.formula, baseDomain, nonnegative,
+                rootPower.domain.formula, raised.domain.formula, equality))),
         )
     }
 
@@ -343,7 +338,7 @@ internal class NlExpressions(
         frame: Frame,
         base: BigFraction,
         exponent: PolynomialExpression,
-        domain: PolynomialRealFormula,
+        domain: NlDomain,
     ): NlExpressionValue.Number = when {
         base == BigFraction.ONE -> NlExpressionValue.Number(ONE, domain)
         base.signum() < 0 -> frame.line.error("NL powers with a negative base require a fixed integer exponent")
@@ -351,21 +346,21 @@ internal class NlExpressions(
             val nonnegative = relation(exponent, PolynomialRelation.GE, ZERO)
             val zero = relation(exponent, PolynomialRelation.EQ, ZERO)
             val chosen = selectNumber(zero, ONE, ZERO, domain)
-            val guarded = if (exact) and(listOf(chosen.domain, nonnegative))
+            val guarded = if (exact) chosen.domain.requiring(nonnegative)
             else numericalDomain(nonnegative, chosen.domain)
             NlExpressionValue.Number(chosen.expression, guarded)
         }
         else -> {
             val scale = naturalLogarithm(NlExpressionValue.Number(constant(base)))
             exponential(NlExpressionValue.Number(product(listOf(exponent, scale.expression)),
-                and(listOf(domain, scale.domain))))
+                domains(listOf(domain, scale.domain))))
         }
     }
 
     private fun variablePower(
         base: PolynomialExpression,
         exponent: PolynomialExpression,
-        domain: PolynomialRealFormula,
+        domain: NlDomain,
     ): NlExpressionValue.Number {
         val posBase = relation(base, PolynomialRelation.GT, ZERO)
         val zeroBase = relation(base, PolynomialRelation.EQ, ZERO)
@@ -376,7 +371,7 @@ internal class NlExpressions(
         val raised = exponential(NlExpressionValue.Number(product(listOf(exponent, logged.expression)), logged.domain))
         val zeroVal = selectNumber(relation(exponent, PolynomialRelation.EQ, ZERO), ONE, ZERO, raised.domain)
         val chosen = selectNumber(posBase, raised.expression, zeroVal.expression, zeroVal.domain)
-        val guarded = if (exact) and(listOf(chosen.domain, valid)) else numericalDomain(valid, chosen.domain)
+        val guarded = if (exact) chosen.domain.requiring(valid) else numericalDomain(valid, chosen.domain)
         return NlExpressionValue.Number(chosen.expression, guarded)
     }
 
@@ -411,13 +406,13 @@ internal class NlExpressions(
         val operand = if (base is PolynomialExpression.Variable || base is PolynomialExpression.Constant) base
         else linked(base)
         val accumulated = raised(operand, ::linked)
-        return NlExpressionValue.Number(accumulated, and(links))
+        return NlExpressionValue.Number(accumulated, NlDomain.Exact(and(links)))
     }
 
     private fun divide(
         numerator: PolynomialExpression,
         denominator: PolynomialExpression,
-        operandsDomain: PolynomialRealFormula,
+        operandsDomain: NlDomain,
     ): NlExpressionValue.Number {
         val divisor = constantRational(denominator)
         if (divisor != null) {
@@ -426,35 +421,32 @@ internal class NlExpressions(
                     product(listOf(numerator, constant(divisor.reciprocal()))), operandsDomain,
                 )
             }
-            if (exact) return NlExpressionValue.Number(ZERO, FALSE)
+            if (exact) return NlExpressionValue.Number(ZERO, NlDomain.Exact(FALSE))
         }
-        val nonzero = relation(denominator, PolynomialRelation.NE, ZERO)
         val result = functions.auxiliaryReal()
-        val link = relation(product(listOf(denominator, result)), PolynomialRelation.EQ, numerator)
-        // A selected expression needs both a nonzero denominator and a value for its private quotient.
-        if (!exact) {
-            val quotientDomain = and(listOf(nonzero, link))
-            numericalDefinitions[quotientDomain] =
-                NlNumericalDefinition.Quotient(result.id.index, numerator, denominator)
-            return NlExpressionValue.Number(result, and(listOf(operandsDomain, quotientDomain)))
+        val domain = if (exact) {
+            val nonzero = relation(denominator, PolynomialRelation.NE, ZERO)
+            val link = relation(product(listOf(denominator, result)), PolynomialRelation.EQ, numerator)
+            operandsDomain.requiring(nonzero, link)
+        } else {
+            domains(listOf(operandsDomain, NlNumericalDefinition.Quotient(result.id.index, numerator, denominator)))
         }
-        return NlExpressionValue.Number(result, and(listOf(operandsDomain, nonzero, link)))
+        return NlExpressionValue.Number(result, domain)
     }
 
     private fun selectNumber(
         condition: PolynomialRealFormula,
         whenTrue: PolynomialExpression,
         whenFalse: PolynomialExpression,
-        domain: PolynomialRealFormula,
+        domain: NlDomain,
     ): NlExpressionValue.Number {
         if (exact) return NlExpressionValue.Number(lowering.conditional(condition, whenTrue, whenFalse), domain)
         if (condition is PolynomialRealFormula.Constant) {
             return NlExpressionValue.Number(if (condition.value) whenTrue else whenFalse, domain)
         }
         val result = functions.auxiliaryReal()
-        val link = PolynomialSelection(result.id, condition, whenTrue, whenFalse)
-        numericalDefinitions[link] = NlNumericalDefinition.Selection(result.id.index, condition, whenTrue, whenFalse)
-        return NlExpressionValue.Number(result, and(listOf(domain, link)))
+        val selection = NlNumericalDefinition.Selection(result.id.index, condition, whenTrue, whenFalse)
+        return NlExpressionValue.Number(result, domains(listOf(domain, selection)))
     }
 
     private fun count(frame: Frame): NlExpressionValue.Number {
@@ -462,21 +454,23 @@ internal class NlExpressions(
             val target = frame.values.first().number()
             frame.values.drop(1).map { relation(it.number(), PolynomialRelation.EQ, target) }
         }
-        val selected = conditions.map { selectNumber(it, ONE, ZERO, TRUE) }
+        val selected = conditions.map { selectNumber(it, ONE, ZERO, FREE) }
         return NlExpressionValue.Number(sum(selected.map { it.expression }),
-            and(listOf(frame.eagerDomain()) + selected.map { it.domain }))
+            domains(listOf(frame.eagerDomain()) + selected.map { it.domain }))
     }
 
     private fun squareRoot(operand: NlExpressionValue.Number): NlExpressionValue.Number {
         val argument = operand.expression
         val constantSign = constantRational(argument)?.signum()
         if (constantSign == 0) return NlExpressionValue.Number(ZERO, operand.domain)
-        if (exact && constantSign != null && constantSign < 0) return NlExpressionValue.Number(ZERO, FALSE)
+        if (exact && constantSign != null && constantSign < 0) {
+            return NlExpressionValue.Number(ZERO, NlDomain.Exact(FALSE))
+        }
         if (!exact) return numericalUnary(NlUnaryOperation.PrincipalRoot, operand)
         val root = functions.auxiliaryReal()
         val sign = relation(root, PolynomialRelation.GE, ZERO)
         val link = relation(PolynomialExpression.Power(root, 2), PolynomialRelation.EQ, argument)
-        return NlExpressionValue.Number(root, and(listOf(operand.domain, sign, link)))
+        return NlExpressionValue.Number(root, operand.domain.requiring(sign, link))
     }
 
     private fun exponential(operand: NlExpressionValue.Number): NlExpressionValue.Number {
@@ -500,10 +494,9 @@ internal class NlExpressions(
         if (!exact) {
             if (yZero == TRUE && xNegative == FALSE) return NlExpressionValue.Number(ZERO, domain, negativeZero)
             val result = functions.auxiliaryReal()
-            val marker = relation(result, PolynomialRelation.NE, y.expression)
-            numericalDefinitions[marker] = NlNumericalDefinition.Atan2(result.id.index, y.expression, x.expression,
+            val angle = NlNumericalDefinition.Atan2(result.id.index, y.expression, x.expression,
                 y.negativeZero, x.negativeZero)
-            return NlExpressionValue.Number(result, and(listOf(domain, marker)), negativeZero)
+            return NlExpressionValue.Number(result, domains(listOf(domain, angle)), negativeZero)
         }
         fun withOrdinateSign(magnitude: PolynomialExpression) =
             lowering.conditional(yNegative, negate(magnitude), magnitude)
@@ -566,7 +559,7 @@ internal class NlExpressions(
         val reflected = exponential(NlExpressionValue.Number(negate(operand.expression), operand.domain))
         val second = if (frame.opcode == 40) negate(reflected.expression) else reflected.expression
         return NlExpressionValue.Number(product(listOf(HALF, sum(listOf(direct.expression, second)))),
-            and(listOf(direct.domain, reflected.domain)))
+            domains(listOf(direct.domain, reflected.domain)))
     }
 
     private fun hyperbolicTangent(located: LocatedValue): NlExpressionValue.Number {
@@ -585,7 +578,7 @@ internal class NlExpressions(
             relation(argument, PolynomialRelation.LE, ONE)))
         val safe = lowering.conditional(valid, argument, ZERO)
         val operation = if (frame.opcode == 51) ExactRealFunction.ASIN else ExactRealFunction.ACOS
-        return NlExpressionValue.Number(function(operation, safe), and(listOf(operand.domain, valid)))
+        return NlExpressionValue.Number(function(operation, safe), operand.domain.requiring(valid))
     }
 
     private fun inverseHyperbolic(frame: Frame): NlExpressionValue.Number {
@@ -602,11 +595,11 @@ internal class NlExpressions(
                 val left = logarithm(NlExpressionValue.Number(numerator, operand.domain))
                 val right = logarithm(NlExpressionValue.Number(divisor, operand.domain))
                 val difference = sum(listOf(left.expression, negate(right.expression)))
-                val domain = and(listOf(left.domain, right.domain))
+                val domain = domains(listOf(left.domain, right.domain))
                 return NlExpressionValue.Number(product(listOf(HALF, difference)), domain)
             }
-            val domain = and(listOf(operand.domain, relation(numerator, PolynomialRelation.GT, ZERO),
-                relation(divisor, PolynomialRelation.GT, ZERO)))
+            val domain = operand.domain.requiring(relation(numerator, PolynomialRelation.GT, ZERO),
+                relation(divisor, PolynomialRelation.GT, ZERO))
             val value = logarithm(divide(numerator, divisor, domain))
             val result = product(listOf(HALF, value.expression))
             recordObjectiveOrder(result, argument)
@@ -616,7 +609,7 @@ internal class NlExpressions(
         if (!exact) return if (acosh) numericalInverseHyperbolicCosine(operand)
         else numericalInverseHyperbolicSine(operand)
         val radicand = sum(listOf(PolynomialExpression.Power(argument, 2), if (acosh) negate(ONE) else ONE))
-        val domain = if (acosh) and(listOf(operand.domain, relation(argument, PolynomialRelation.GE, ONE)))
+        val domain = if (acosh) operand.domain.requiring(relation(argument, PolynomialRelation.GE, ONE))
         else operand.domain
         val root = squareRoot(NlExpressionValue.Number(radicand, domain))
         val value = logarithm(NlExpressionValue.Number(sum(listOf(argument, root.expression)), root.domain))
@@ -647,21 +640,13 @@ internal class NlExpressions(
         operand: NlExpressionValue.Number,
     ): NlExpressionValue.Number {
         val result = functions.auxiliaryReal()
-        val link = relation(result, PolynomialRelation.EQ, operand.expression)
-        numericalDefinitions[link] = NlNumericalDefinition.Unary(result.id.index, operation, operand.expression)
-        return NlExpressionValue.Number(result, and(listOf(operand.domain, link)))
+        val unary = NlNumericalDefinition.Unary(result.id.index, operation, operand.expression)
+        return NlExpressionValue.Number(result, domains(listOf(operand.domain, unary)))
     }
 
-    private fun numericalDomain(
-        condition: PolynomialRealFormula,
-        domain: PolynomialRealFormula,
-    ): PolynomialRealFormula {
-        if (condition == TRUE) return domain
-        val coordinate = functions.auxiliaryReal()
-        val marker = relation(coordinate, PolynomialRelation.GE, ZERO)
-        numericalDefinitions[marker] = NlNumericalDefinition.Domain(coordinate.id.index, condition)
-        return and(listOf(domain, marker))
-    }
+    private fun numericalDomain(condition: PolynomialRealFormula, domain: NlDomain): NlDomain =
+        if (condition == TRUE) domain
+        else domains(listOf(domain, NlNumericalDefinition.Domain(lowering.opaqueReal().id.index, condition)))
 
     private fun logistic(frame: Frame): NlExpressionValue.Number {
         val operand = frame.values.single().numberValue()
@@ -673,7 +658,7 @@ internal class NlExpressions(
         val natural = naturalLogarithm(operand)
         if (!baseTen) return natural
         val base = naturalLogarithm(NlExpressionValue.Number(constant(BigFraction.ofLong(10L))))
-        return divide(natural.expression, base.expression, and(listOf(natural.domain, base.domain)))
+        return divide(natural.expression, base.expression, domains(listOf(natural.domain, base.domain)))
     }
 
     private fun naturalLogarithm(operand: NlExpressionValue.Number): NlExpressionValue.Number {
@@ -684,7 +669,7 @@ internal class NlExpressions(
         // A dormant graph node must leave all constraints on its operands to their active consumers.
         val safeArgument = lowering.conditional(positive, argument, ONE)
         val log = function(ExactRealFunction.LOG, safeArgument)
-        return NlExpressionValue.Number(log, and(listOf(operand.domain, positive)))
+        return NlExpressionValue.Number(log, operand.domain.requiring(positive))
     }
 
     private fun piecewise(frame: Frame): NlExpressionValue.Number {
@@ -695,7 +680,7 @@ internal class NlExpressions(
         var previousSlope = coefficient(0)
         var previousBreak: BigFraction? = null
         val terms = ArrayList<PolynomialExpression>()
-        val domains = arrayListOf(frame.eagerDomain())
+        val requirements = arrayListOf(frame.eagerDomain())
         terms += product(listOf(constant(previousSlope), input))
         for (index in 1 until frame.values.lastIndex step 2) {
             val breakpoint = coefficient(index)
@@ -704,15 +689,15 @@ internal class NlExpressions(
             }
             val slope = coefficient(index + 1)
             val difference = sum(listOf(input, constant(breakpoint.negated())))
-            val hinge = extremum(listOf(difference, ZERO), TRUE, maximum = true)
-            domains += hinge.domain
+            val hinge = extremum(listOf(difference, ZERO), FREE, maximum = true)
+            requirements += hinge.domain
             val atZero = if (breakpoint.signum() < 0) breakpoint.negated() else BigFraction.ZERO
             val offset = sum(listOf(hinge.expression, constant(atZero.negated())))
             terms += product(listOf(constant(slope - previousSlope), offset))
             previousSlope = slope
             previousBreak = breakpoint
         }
-        return NlExpressionValue.Number(sum(terms), and(domains))
+        return NlExpressionValue.Number(sum(terms), domains(requirements))
     }
 
     private fun extremum(frame: Frame): NlExpressionValue.Number {
@@ -727,7 +712,7 @@ internal class NlExpressions(
 
     private fun extremum(
         operands: List<PolynomialExpression>,
-        domain: PolynomialRealFormula,
+        domain: NlDomain,
         maximum: Boolean,
     ): NlExpressionValue.Number {
         if (exact || operands.size == 1) {
@@ -735,9 +720,8 @@ internal class NlExpressions(
             return NlExpressionValue.Number(value, domain)
         }
         val result = functions.auxiliaryReal()
-        val link = relation(result, if (maximum) PolynomialRelation.GE else PolynomialRelation.LE, operands.first())
-        numericalDefinitions[link] = NlNumericalDefinition.Extremum(result.id.index, operands, maximum)
-        return NlExpressionValue.Number(result, and(listOf(domain, link)))
+        val extremum = NlNumericalDefinition.Extremum(result.id.index, operands, maximum)
+        return NlExpressionValue.Number(result, domains(listOf(domain, extremum)))
     }
 
     private fun conditionalExtremum(
@@ -795,7 +779,7 @@ internal class NlExpressions(
         }
     }
 
-    private fun logicalDomain(frame: Frame): PolynomialRealFormula = when (frame.opcode) {
+    private fun logicalDomain(frame: Frame): NlDomain = when (frame.opcode) {
         20, 21, 70, 71 -> frame.shortCircuitDomain(conjunction = frame.opcode == 21 || frame.opcode == 70)
         72 -> frame.conditionalDomain()
         else -> frame.eagerDomain()
@@ -810,48 +794,34 @@ internal class NlExpressions(
         }
     }
 
-    private fun Frame.shortCircuitDomain(conjunction: Boolean): PolynomialRealFormula =
-        values.foldRight<LocatedValue, PolynomialRealFormula>(TRUE) { first, rest ->
+    private fun Frame.shortCircuitDomain(conjunction: Boolean): NlDomain =
+        values.foldRight<LocatedValue, NlDomain>(FREE) { first, rest ->
             val stop = if (conjunction) not(first.condition()) else first.condition()
-            val right = domainSelection(stop, TRUE, rest)
-            and(listOf(first.domain, right))
+            val right = domainSelection(stop, FREE, rest)
+            domains(listOf(first.domain, right))
         }
 
-    private fun Frame.conditionalDomain(): PolynomialRealFormula {
+    private fun Frame.conditionalDomain(): NlDomain {
         val (test, whenTrue, whenFalse) = values
         val selected = domainSelection(test.condition(), whenTrue.domain, whenFalse.domain)
-        return and(listOf(test.domain, selected))
+        return domains(listOf(test.domain, selected))
     }
 
     private fun domainSelection(
         condition: PolynomialRealFormula,
-        whenTrue: PolynomialRealFormula,
-        whenFalse: PolynomialRealFormula,
-    ): PolynomialRealFormula {
-        if (exact) return choose(condition, whenTrue, whenFalse)
+        whenTrue: NlDomain,
+        whenFalse: NlDomain,
+    ): NlDomain {
+        if (exact) return NlDomain.Exact(choose(condition, whenTrue.formula, whenFalse.formula))
         if (condition is PolynomialRealFormula.Constant) return if (condition.value) whenTrue else whenFalse
         if (whenTrue == whenFalse) return whenTrue
-        if (hasTotalDefinitions(whenTrue) && hasTotalDefinitions(whenFalse)) return and(listOf(whenTrue, whenFalse))
-        val domain = PolynomialRealFormula.Or(listOf(
-            PolynomialRealFormula.And(listOf(condition, whenTrue)),
-            PolynomialRealFormula.And(listOf(not(condition), whenFalse)),
-        ))
-        numericalDomainBranches[domain] = NlDomainBranches(condition, whenTrue, whenFalse)
-        return domain
-    }
-
-    private fun hasTotalDefinitions(domain: PolynomialRealFormula): Boolean {
-        fun conjuncts(node: PolynomialRealFormula): List<PolynomialRealFormula>? =
-            (node as? PolynomialRealFormula.And)?.operands?.takeIf { numericalDefinitions[node] == null }
-        return totalDomains.postOrder(domain, {}, { conjuncts(it).orEmpty() }) { node, operands ->
-            val definition = numericalDefinitions[node]
-            node == TRUE || definition is NlNumericalDefinition.Selection ||
-                definition is NlNumericalDefinition.Extremum ||
-                (conjuncts(node) != null && operands.all { it })
+        if (whenTrue.total && whenFalse.total) return domains(listOf(whenTrue, whenFalse))
+        return choices.getOrPut(Triple(condition, whenTrue, whenFalse)) {
+            NlDomain.Branch(condition, whenTrue, whenFalse)
         }
     }
 
-    private fun Frame.eagerDomain(): PolynomialRealFormula = and(values.map(LocatedValue::domain))
+    private fun Frame.eagerDomain(): NlDomain = domains(values.map(LocatedValue::domain))
 
     private fun countComparison(frame: Frame): PolynomialRealFormula {
         val comparison = when (frame.opcode) {
@@ -866,28 +836,33 @@ internal class NlExpressions(
     }
 }
 
-internal data class NlDomainBranches(
-    val condition: PolynomialRealFormula,
-    val whenTrue: PolynomialRealFormula,
-    val whenFalse: PolynomialRealFormula,
-)
+internal sealed class NlDomain(val total: Boolean = false) {
+    data class Exact(val predicate: PolynomialRealFormula) : NlDomain(predicate == TRUE)
+    data class Reference(val id: Int) : NlDomain()
+    class All(val parts: List<NlDomain>) : NlDomain(parts.all { it.total })
+    class Branch(val condition: PolynomialRealFormula, val whenTrue: NlDomain, val whenFalse: NlDomain) : NlDomain()
+
+    val formula: PolynomialRealFormula get() = (this as Exact).predicate
+
+    fun requiring(vararg conditions: PolynomialRealFormula) = Exact(and(listOf(formula) + conditions))
+}
 
 internal sealed interface NlExpressionValue {
-    val domain: PolynomialRealFormula
+    val domain: NlDomain
 
     data class Number(
         val expression: PolynomialExpression,
-        override val domain: PolynomialRealFormula = TRUE,
+        override val domain: NlDomain = FREE,
         // Null means the sign at zero cannot be encoded for a consumer that distinguishes it.
         val negativeZero: PolynomialRealFormula? = FALSE,
     ) : NlExpressionValue
 
-    data class Condition(val formula: PolynomialRealFormula, override val domain: PolynomialRealFormula) :
+    data class Condition(val formula: PolynomialRealFormula, override val domain: NlDomain) :
         NlExpressionValue
 }
 
 private class LocatedValue(private val line: NlLine, private val value: NlExpressionValue) {
-    val domain: PolynomialRealFormula get() = value.domain
+    val domain: NlDomain get() = value.domain
 
     fun number(): PolynomialExpression = numberValue().expression
 
@@ -909,6 +884,7 @@ private class LocatedValue(private val line: NlLine, private val value: NlExpres
 
 private val TRUE = PolynomialRealFormula.Constant(true)
 private val FALSE = PolynomialRealFormula.Constant(false)
+private val FREE: NlDomain = NlDomain.Exact(TRUE)
 private val ZERO = constant(BigFraction.ZERO)
 private val ONE = constant(BigFraction.ONE)
 private val HALF = constant(BigFraction.ofLong(2L).reciprocal())

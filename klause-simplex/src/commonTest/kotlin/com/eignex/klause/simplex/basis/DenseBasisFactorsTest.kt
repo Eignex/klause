@@ -106,7 +106,7 @@ class DenseBasisFactorsTest {
 
             assertTrue(repair.repaired)
             assertNotNull(solver.ordering())
-            assertEquals(0L, assertNotNull(solver.basisWork.build).denseAttempts)
+            assertEquals(0L, assertNotNull(solver.lastBasisBuild).denseAttempts)
         }
     }
 }

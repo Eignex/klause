@@ -6,6 +6,7 @@ import com.eignex.klause.count.SamplingConfig
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchStream
+import com.eignex.klause.engine.Solver
 import com.eignex.klause.engine.StatelessSession
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SampleResult
@@ -25,6 +26,9 @@ import com.eignex.klause.solver.objective.Objective
  */
 class LocalSearchSession(override val solver: LocalSearchSolver) : StatelessSession<LocalSearchParams>(solver) {
     private val warm = WarmState()
+
+    @InternalKlauseApi
+    override val scopedSolver: Solver<LocalSearchParams> = solver.withWarmState(warm)
 
     /** Discard learned state; requires an open, idle session. */
     fun reset() {
@@ -61,57 +65,9 @@ class LocalSearchSession(override val solver: LocalSearchSolver) : StatelessSess
         checkNotNull(super.resumable(objective, params))
 
     @InternalKlauseApi
-    override fun solveScoped(params: LocalSearchParams): SolveResult = solver.solve(params, warm)
-
-    @InternalKlauseApi
     override val counting: CountingRunner get() = solver.counting
 
     @InternalKlauseApi
-    override fun resumableSolveScoped(params: LocalSearchParams): ResumableSolve =
-        solver.resumableSolve(params, warm)
-
-    @InternalKlauseApi
-    override fun resumableScoped(objective: Objective, params: LocalSearchParams): ResumableSearch =
-        solver.resumable(objective, params, warm)
-
-    @InternalKlauseApi
-    override fun samplesScoped(params: LocalSearchParams): Sequence<Sample> =
-        solver.samples(params, warm)
-
-    @InternalKlauseApi
-    override fun enumerateScoped(params: LocalSearchParams): Sequence<Sample> =
-        solver.samples(params, warm)
-
-    @InternalKlauseApi
-    override fun minimizeScoped(objective: Objective, params: LocalSearchParams): MinimizeResult =
-        solver.improvements(objective, params, warm).last()
-
-    @InternalKlauseApi
-    override fun improvementsScoped(
-        objective: Objective,
-        params: LocalSearchParams,
-    ): Sequence<MinimizeResult> =
-        solver.improvements(objective, params, warm)
-
-    @InternalKlauseApi
-    override fun openSamplesScoped(params: LocalSearchParams): SearchStream<Sample> =
-        solver.openSamples(params, warm)
-
-    @InternalKlauseApi
-    override fun openQualitySamplesScoped(
-        config: SamplingConfig,
-        params: LocalSearchParams,
-    ): SearchStream<Sample> =
-        solver.openSamples(config, params, warm)
-
-    @InternalKlauseApi
-    override fun openEnumerateScoped(params: LocalSearchParams): SearchStream<Sample> =
-        solver.openSamples(params, warm)
-
-    @InternalKlauseApi
-    override fun openImprovementsScoped(
-        objective: Objective,
-        params: LocalSearchParams,
-    ): SearchStream<MinimizeResult> =
-        solver.openImprovements(objective, params, warm)
+    override fun openQualitySamplesScoped(config: SamplingConfig, params: LocalSearchParams): SearchStream<Sample> =
+        scopedSolver.openSamples(config, params)
 }

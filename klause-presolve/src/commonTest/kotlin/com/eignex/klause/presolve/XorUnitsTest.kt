@@ -39,7 +39,7 @@ class XorUnitsTest {
                     Clause(intArrayOf(Lit.make(2, c))),
                     Clause(intArrayOf(Lit.make(3, d))),
                 ))
-                val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+                val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
                 val result = XorUnits.deriveOnMatrix(matrix, matrix.newCursor())
 
@@ -57,7 +57,7 @@ class XorUnitsTest {
                     val problem = Problem(1, 0, emptyArray(), listOf(
                         Xor(intArrayOf(Lit.make(0, true), Lit.make(0, positive)), target),
                     ) + if (fixed == null) emptyList() else listOf(Clause(intArrayOf(Lit.make(0, fixed)))))
-                    val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+                    val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
                     val result = XorUnits.deriveOnMatrix(matrix, matrix.newCursor())
                     val expectInfeasible = target != (if (positive) 0 else 1)
@@ -103,7 +103,7 @@ class XorUnitsTest {
                 val problem = Problem(0, 1, arrayOf(IntDomain(fixed, fixed)), listOf(
                     Linear(longArrayOf(1L), intArrayOf(0), LinearOp.EQ, bound),
                 ))
-                val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+                val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
                 val result = XorUnits.deriveOnMatrix(matrix, matrix.newCursor())
                 val expectInfeasible = (fixed and 1L) != bound
@@ -122,7 +122,7 @@ class XorUnitsTest {
             Clause(intArrayOf(Lit.make(2, true))),
         ))
         for (limit in listOf(0L, 1L, 5L, 11L, 17L)) {
-            val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+            val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
             val budget = PresolveBudget(limit)
 
             val result = XorUnits.deriveOnMatrix(
@@ -254,11 +254,11 @@ class XorUnitsTest {
         )
         val problem = Problem(n, 0, emptyArray(), xors)
 
-        val fundedMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val fundedMatrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val funded = XorUnits.deriveOnMatrix(fundedMatrix, fundedMatrix.newCursor())
         assertTrue(funded.infeasible)
 
-        val tightMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val tightMatrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val tight = PresolveBudget(5_000L)
         val interrupted = XorUnits.deriveOnMatrix(
             tightMatrix, tightMatrix.newCursor(), tight.orSpent(ExecutionControl.Never),

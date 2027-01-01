@@ -36,7 +36,7 @@ class RevisedSimplexScalingTest {
 
         val live = solver.tableauCuts(request)
 
-        assertTrue(solver.scalingMetrics.applied)
+        assertTrue(solver.scalingApplied)
         assertEquals(0, live.metrics.factorizations)
         assertTrue(live.gomory.isNotEmpty() && live.mir.isNotEmpty())
         assertEquals(fresh.gomory.map { it.key() }, live.gomory.map { it.key() })
@@ -52,7 +52,7 @@ class RevisedSimplexScalingTest {
         val scaled = assertNotNull(scaledSolver.solve())
         val unscaled = assertNotNull(unscaledSolver.solve())
 
-        assertTrue(scaledSolver.scalingMetrics.applied)
+        assertTrue(scaledSolver.scalingApplied)
         assertEquals(unscaled.objective, scaled.objective, 1e-8)
         assertEquals(unscaled.primal[0], scaled.primal[0], 1e-8)
         assertEquals(unscaled.primal[1], scaled.primal[1], 1e-8)
@@ -60,9 +60,9 @@ class RevisedSimplexScalingTest {
         assertTrue(scaled.primal[0] >= 5.0)
         assertTrue(scaled.primal[1] >= 0.0)
         assertTrue(1e-6 * scaled.primal[0] + 1e6 * scaled.primal[1] >= 2_000_000.0 - 1e-7)
-        assertTrue(scaledSolver.scalingMetrics.sourcePrimalResidual <= 1e-7)
-        assertTrue(scaledSolver.scalingMetrics.sourceBoundViolation <= 1e-7)
-        assertTrue(scaledSolver.scalingMetrics.sourceBasicDualResidual <= 1e-12)
+        assertTrue(scaledSolver.sourcePrimalResidual <= 1e-7)
+        assertTrue(scaledSolver.sourceBoundViolation <= 1e-7)
+        assertTrue(scaledSolver.sourceBasicDualResidual <= 1e-12)
     }
 
     @Test
@@ -73,7 +73,7 @@ class RevisedSimplexScalingTest {
         val result = solver.solve()
 
         assertNull(result)
-        assertTrue(solver.scalingMetrics.applied)
+        assertTrue(solver.scalingApplied)
         assertNotNull(solver.infeasibleRay)
         assertNotNull(
             integerFarkasRay(
@@ -88,7 +88,7 @@ class RevisedSimplexScalingTest {
         val initial = mixedIntegerModel().authorityState()
         val solver = RevisedSimplex(assertNotNull(initial.toWorkingModel()))
         assertNotNull(solver.solve())
-        assertTrue(solver.scalingMetrics.applied)
+        assertTrue(solver.scalingApplied)
         val version = solver.scaleVersion
         val next = mixedIntegerModel(lower = 2L)
 
@@ -104,7 +104,7 @@ class RevisedSimplexScalingTest {
         assertTrue(reused.warmStarted)
         assertEquals(0, reused.refactorizations)
         assertEquals(fresh.objective, reused.objective, 1e-8)
-        assertTrue(solver.scalingMetrics.applied)
+        assertTrue(solver.scalingApplied)
         assertEquals(version, solver.scaleVersion)
     }
 
@@ -122,7 +122,7 @@ class RevisedSimplexScalingTest {
         val trail = LpBoundTrail(source)
         val solver = RevisedSimplex(assertNotNull(trail.state.toWorkingModel()))
         assertNotNull(solver.solve())
-        assertTrue(solver.scalingMetrics.applied)
+        assertTrue(solver.scalingApplied)
         val scaledVersion = solver.scaleVersion
         val changed = ExactLpObjective(listOf(ExactLpNumber.ofIeee(1e300), zero, zero))
         assertTrue(trail.replaceObjective(changed))
@@ -130,8 +130,8 @@ class RevisedSimplexScalingTest {
         assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
         val result = assertNotNull(solver.resolveBounds())
 
-        assertFalse(solver.scalingMetrics.applied)
-        assertEquals(LpScalingDecline.UPDATE_UNSAFE, solver.scalingMetrics.decline)
+        assertFalse(solver.scalingApplied)
+        assertEquals(LpScalingDecline.UPDATE_UNSAFE, solver.scalingDecline)
         assertTrue(scaledVersion != solver.scaleVersion)
         assertEquals(0.0, result.objective, 0.0)
     }
@@ -141,16 +141,16 @@ class RevisedSimplexScalingTest {
         val trail = LpBoundTrail(exactScaledModel())
         val solver = RevisedSimplex(assertNotNull(trail.state.toWorkingModel()))
         assertNotNull(solver.solve())
-        assertTrue(solver.scalingMetrics.applied)
+        assertTrue(solver.scalingApplied)
         val tiny = ExactLpNumber.of(BigFraction.of(BIG_ONE, BIG_ONE shl 2000))
 
         assertTrue(trail.assertBound(0, false, ExactLpSide(tiny), 7L))
         assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
 
-        assertFalse(solver.scalingMetrics.applied)
-        assertEquals(LpScalingDecline.UPDATE_UNSAFE, solver.scalingMetrics.decline)
+        assertFalse(solver.scalingApplied)
+        assertEquals(LpScalingDecline.UPDATE_UNSAFE, solver.scalingDecline)
         assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
-        assertFalse(solver.scalingMetrics.applied)
+        assertFalse(solver.scalingApplied)
     }
 
     @Test
@@ -172,7 +172,7 @@ class RevisedSimplexScalingTest {
         assertSame(tracker.failure, failure)
         assertTrue(failure.suppressedExceptions.isEmpty())
         assertEquals(1, tracker.ownerCloses)
-        assertFalse(solver.scalingMetrics.applied)
+        assertFalse(solver.scalingApplied)
         solver.close()
         assertEquals(1, tracker.ownerCloses)
     }
@@ -198,7 +198,7 @@ class RevisedSimplexScalingTest {
         assertNotNull(unscaled.solve())
 
         assertEquals(2, owners)
-        assertFalse(solver.scalingMetrics.applied)
+        assertFalse(solver.scalingApplied)
         assertTrue(result.refactorizations >= 2)
         assertTrue(solver.lastWorkOps > unscaled.lastWorkOps)
     }
@@ -214,8 +214,8 @@ class RevisedSimplexScalingTest {
             val result = assertNotNull(solver.solve())
 
             assertTrue(result.optimal)
-            assertTrue(solver.scalingMetrics.applied)
-            assertTrue(solver.scalingMetrics.sourcePrimalResidual > 1e-7)
+            assertTrue(solver.scalingApplied)
+            assertTrue(solver.sourcePrimalResidual > 1e-7)
             assertEquals(0, solver.lastMetrics.numericalRecoveryRefactorizations)
             assertEquals(34.0 / 57.0, result.primal[0], 1e-7)
             assertEquals(23.0 / 57.0, result.primal[1], 1e-7)
@@ -259,7 +259,7 @@ class RevisedSimplexScalingTest {
 
             assertTrue(injected)
             assertTrue(result.optimal)
-            assertTrue(solver.scalingMetrics.applied)
+            assertTrue(solver.scalingApplied)
             assertTrue(solver.lastMetrics.numericalRecoveryRefactorizations > 0)
             assertEquals(34.0 / 57.0, result.primal[0], 1e-7)
             assertEquals(23.0 / 57.0, result.primal[1], 1e-7)
@@ -305,7 +305,7 @@ class RevisedSimplexScalingTest {
 
             assertTrue(injected)
             assertTrue(result.optimal)
-            assertTrue(solver.scalingMetrics.applied)
+            assertTrue(solver.scalingApplied)
             assertTrue(solver.lastMetrics.numericalRecoveryRefactorizations > 0)
             assertEquals(2.0, result.primal[0], 1e-12)
             assertEquals(1.0, result.primal[1], 1e-12)
@@ -349,8 +349,8 @@ class RevisedSimplexScalingTest {
 
             assertTrue(injected)
             assertTrue(result.optimal)
-            assertTrue(solver.scalingMetrics.applied)
-            assertTrue(solver.scalingMetrics.sourcePrimalResidual <= 1e-7)
+            assertTrue(solver.scalingApplied)
+            assertTrue(solver.sourcePrimalResidual <= 1e-7)
             assertEquals(0, solver.lastMetrics.numericalRecoveryRefactorizations)
         }
     }

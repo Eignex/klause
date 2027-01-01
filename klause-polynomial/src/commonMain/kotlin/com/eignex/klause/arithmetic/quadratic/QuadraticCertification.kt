@@ -85,47 +85,17 @@ class QuadraticCertification(private val control: QuadraticControl = QuadraticCo
         return@operation CheckedQuadraticOptimum(bound)
     }
 
-    fun infimum(
-        bound: CheckedQuadraticBound,
-        direction: List<BigFraction>,
-        step: BigFraction,
-    ): CheckedQuadraticInfimum? = control.operation {
-        control.step()
-        val model = bound.model
-        val anchor = bound.certificate.anchor
-        if (direction.size != model.dimension || step.signum() <= 0) return@operation null
-        if (evaluate(model, anchor) != bound.value) return@operation null
-        if (feasible(model, anchor)) return@operation null
-        val point = anchor.indices.map {
-            control.step()
-            anchor[it] + step * direction[it]
-        }
-        if (!feasible(model, point)) return@operation null
-        for (row in model.rows) {
-            val residual = control.dot(row.coefficients, anchor) - row.rhs
-            if (row.relation == QuadraticRowRelation.EQ && !residual.isZero) return@operation null
-            if (row.relation != QuadraticRowRelation.EQ && residual.signum() > 0) return@operation null
-        }
-        // Strict complementarity or a unique Lagrangian minimizer excludes every feasible point at the bound.
-        if (!positiveSemidefinite(model, requirePositive = true) && model.rows.indices.none {
-                control.step()
-                model.rows[it].relation == QuadraticRowRelation.LT && bound.certificate.multipliers[it].signum() > 0
-            }) return@operation null
-        control.poll()
-        return@operation CheckedQuadraticInfimum(bound, direction, step)
-    }
-
-    fun unbounded(
+    fun isImprovingRay(
         model: QuadraticModel,
         base: List<BigFraction>,
         direction: List<BigFraction>,
-    ): CheckedQuadraticUnbounded? = control.operation {
+    ): Boolean = control.operation {
         control.step()
-        if (direction.size != model.dimension || !feasible(model, base)) return@operation null
+        if (direction.size != model.dimension || !feasible(model, base)) return@operation false
         for (row in model.rows) {
             val slope = control.dot(row.coefficients, direction)
-            if (row.relation == QuadraticRowRelation.EQ && !slope.isZero) return@operation null
-            if (row.relation != QuadraticRowRelation.EQ && slope.signum() > 0) return@operation null
+            if (row.relation == QuadraticRowRelation.EQ && !slope.isZero) return@operation false
+            if (row.relation != QuadraticRowRelation.EQ && slope.signum() > 0) return@operation false
         }
         val hessian = model.hessian
         var curvature = BigFraction.ZERO
@@ -135,12 +105,12 @@ class QuadraticCertification(private val control: QuadraticControl = QuadraticCo
             curvature += direction[i] * control.dot(hessian[i], direction)
             slope += direction[i] * control.dot(hessian[i], base)
         }
-        if (curvature.signum() > 0 || (curvature.isZero && slope.signum() >= 0)) return@operation null
+        if (curvature.signum() > 0 || (curvature.isZero && slope.signum() >= 0)) return@operation false
         control.poll()
-        return@operation CheckedQuadraticUnbounded(model, base, direction)
+        true
     }
 
-    fun positiveSemidefinite(model: QuadraticModel, requirePositive: Boolean = false): Boolean = control.operation {
+    fun positiveSemidefinite(model: QuadraticModel): Boolean = control.operation {
         control.matrix(model.dimension)
         val matrix = model.hessian.map { it.toMutableList() }
         for (i in matrix.indices) {
@@ -148,7 +118,6 @@ class QuadraticCertification(private val control: QuadraticControl = QuadraticCo
             val pivot = matrix[i][i]
             if (pivot.signum() < 0) return@operation false
             if (pivot.isZero) {
-                if (requirePositive) return@operation false
                 for (j in i + 1 until matrix.size) {
                     control.step()
                     if (!matrix[i][j].isZero) return@operation false

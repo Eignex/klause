@@ -227,7 +227,7 @@ class IndependentOpenComponentsTest {
             }).prepare(source)
 
         val component = assertNotNull(selected.independentOpenComponents(ExecutionControl.Never)).single()
-        val result = OpenTheoryPipeline.engineFor(component.request).solve(TheoryParams())
+        val result = OpenTheoryEngine(component.request).solve(TheoryParams())
 
         assertIs<OpenTheoryResult.Sat>(result)
         val encoder = component.projection.selection.encoder(0, target)

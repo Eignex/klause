@@ -28,7 +28,7 @@ internal fun generalMixedMemoryProductionScenario(cap: Int) {
         session.addLearnedIntegerRow(row, 9)
     }
     val state = session.explanationState
-    val rows = state.learned.store
+    val rows = state.learned.rows
     val events = assertNotNull(state.intEvents.overflow)
     val eventBytes = events.primitiveCapacityBytes
     val eventReferences = events.referenceCapacity

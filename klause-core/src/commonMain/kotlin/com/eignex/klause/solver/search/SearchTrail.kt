@@ -402,9 +402,9 @@ class SearchAssertionQueue {
 
     // Consecutive publications by one source borrow a range of the Boolean trail.
     fun addBoolean(position: Int, source: SearchComponent?) {
-        if (sources.isNotEmpty() && ranges[ranges.size - 1] == position && sources.last() === source) {
-            ranges.removeLast()
-            ranges.addLast(position + 1)
+        val last = ranges.size - 1
+        if (sources.isNotEmpty() && ranges[last] == position && sources.last() === source) {
+            ranges[last] = position + 1
         } else {
             append(position, position + 1, source)
         }
@@ -424,8 +424,7 @@ class SearchAssertionQueue {
 
     fun advanceHeadPosition(position: Int) {
         if (position == headPosition) return
-        ranges.removeFirst()
-        ranges.addFirst(position)
+        ranges[0] = position
         headNextComponent = 0
     }
 

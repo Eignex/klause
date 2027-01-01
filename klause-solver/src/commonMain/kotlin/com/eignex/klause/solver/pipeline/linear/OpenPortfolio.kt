@@ -26,12 +26,14 @@ import com.eignex.klause.lp.relaxation.LpContinuousLocalSupport
 import com.eignex.klause.lp.relaxation.lpSeed
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.portfolio.ArmFamily
+import com.eignex.klause.portfolio.DEFAULT_RESEED_STALE_THRESHOLD
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
+import com.eignex.klause.portfolio.PortfolioInvocationPolicy
 import com.eignex.klause.portfolio.PortfolioTerminalCheck
 import com.eignex.klause.portfolio.PortfolioTerminalPublication
 import com.eignex.klause.portfolio.PortfolioWorker
@@ -56,6 +58,7 @@ import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.execution.sourceArmWorker
 import com.eignex.klause.solver.execution.sourcePool
 import com.eignex.klause.solver.execution.withSourceWitness
+import com.eignex.klause.solver.execution.within
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -73,11 +76,11 @@ import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.linearAuthorityContext
 import com.eignex.klause.solver.open.startRefusal
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
-import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.selectedFactorProjections
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.search.CandidateCompletion
@@ -106,21 +109,18 @@ import kotlin.math.abs
 // across segments; optimizing, it is the descent, each round refuting the better of its own incumbent and the
 // pool's.
 //
-// Local search proposes witnesses only, each checked against the source model before it counts. A model no
-// theory decides (`request` null) runs local search alone, so it can be shown satisfiable but never
-// unsatisfiable or optimal. Each arm runs on at most one of the `lanes` threads at a time.
+// Heuristic arms can offer witnesses but cannot refute the source or close an objective bound.
+// Each arm runs on at most one lane at a time.
 internal class OpenPortfolio(
     private val model: Problem,
     private val request: OpenTheoryRequest?,
     private val theoryParams: TheoryParams,
     private val localSearchArms: Int = OPEN_LS_ARMS,
-    private val seed: Long = 0L,
-    private val lanes: Int = 1,
-    private val searchesContinuousOnly: Boolean = false,
+    cores: Int = 1,
+    private val engine: FiniteEngine = FiniteEngine.MIXED,
     private val sourceObjective: OpenSourceObjective? = null,
     private val publication: SourcePublicationObserver? = null,
-    preparedSource: PreparedSourcePlan? = null,
-    private val completeOnly: Boolean = false,
+    private val preparedPlan: PreparedSourcePlan = requireNotNull(request).preparedPlan,
     private val tuning: EngineTuning = EngineTuning.DEFAULT,
     private val sourceArms: List<SourceSolveArm> = emptyList(),
 ) {
@@ -130,161 +130,114 @@ internal class OpenPortfolio(
     // The proved bound of a descent that closed the declared gap.
     private val gapBound = AtomicReference<BigFraction?>(null)
 
-    val provedLimit: BigFraction? get() = rationalLimit.load()
-    private val lifetime = theoryParams.cancellation.includingStop( theoryParams.timeout)
+    private val neighborhoodOnly = engine == FiniteEngine.ALNS
+    private val lanes = if (neighborhoodOnly) cores.coerceAtLeast(1) else cores
     private val presolve = request?.presolveCancellation?.phaseCeiling
-    private val preparedPlan = preparedSource ?: request?.preparedPlan
-        ?: model.prepareExecutionPlan(cancellation = lifetime)
     private val sourceModel = preparedPlan.originalSource as? Problem ?: model
-    private val witnessProjection by lazy {
-        PropagationProblem(
-            sourceModel,
-            preparedPlan.factorProjections?.forEngineView(sourceModel) ?: sourceModel.selectedFactorProjections(),
+    private val minimizer = if (request?.objective != null) OpenTheoryMinimizer(request, tuning.lp) else null
+    private val objective = minimizer?.objective ?: sourceObjective?.execution
+    private val identity = ModelIdentity.of(sourceModel, objective)
+
+    fun execute(cancellation: ExecutionControl): OpenTheoryExecution {
+        val stop = if (neighborhoodOnly) cancellation else
+            theoryParams.cancellation.includingStop(theoryParams.timeout).includingStop(cancellation)
+        theoryParams.startRefusal(preparedPlan, stop)?.let { return incompleteOpenExecution(objective, it) }
+        val context = sourceObjective?.context
+        val binding = if (objective == null && !neighborhoodOnly) EngineInvocation(preparedPlan, identity)
+        else EngineInvocation(preparedPlan, identity, objective,
+            scope = context?.scope, condition = context?.scope?.condition)
+        val factories = factories(binding, stop)
+        if (factories.isEmpty()) return incompleteOpenExecution(objective, TerminationReason.Unsupported)
+        val verifier = openWitnessVerifier(sourceModel, objective, context, stop, preparedPlan,
+            theoryParams.nodeBudget, tuning.lp, usePreparedProjections = !neighborhoodOnly)
+        val evidence = PortfolioEvidence(identity, verifier).bindInvocation(binding, stop)
+        val portfolio = PortfolioInvocation(preparedPlan, factories, controls(stop), evidence, policy = ::policy)
+        if (objective == null) {
+            val result = portfolio.use { it.solve(cancellation) }
+            check(!neighborhoodOnly || result !is SolveResult.Unsat) {
+                "a heuristic neighborhood cannot refute the source"
+            }
+            return OpenTheoryExecution.Satisfy(result.openResult())
+        }
+        return portfolio.use { minimize(it, objective, cancellation) }
+    }
+
+    private fun controls(stop: ExecutionControl): PortfolioInvocationControls {
+        val seed = if (request != null) theoryParams.randomSeed else 0L
+        return PortfolioInvocationControls(
+            parallelism = lanes,
+            seed = seed,
+            workerSeed = if (neighborhoodOnly) theoryParams.randomSeed else seed,
+            cancellation = stop,
+            nodeBudget = theoryParams.nodeBudget,
+            reseedStaleThreshold = if (objective != null && !neighborhoodOnly) 0 else DEFAULT_RESEED_STALE_THRESHOLD,
         )
     }
 
-    private fun workerParams(slot: PortfolioWorkerSlot): TheoryParams = theoryParams.forWorker(slot)
+    private fun policy(workers: List<PortfolioWorker>): PortfolioInvocationPolicy {
+        if (neighborhoodOnly) return PortfolioInvocationPolicy()
+        val share = when {
+            request == null -> 0.0
+            objective == null -> OPEN_THEORY_SHARE
+            else -> OPEN_DESCENT_SHARE
+        }
+        return routePortfolioPolicy(workers, problemProfileOf(model, optimizing = objective != null),
+            completeShare = share, leadWithComplete = request != null && objective == null)
+    }
 
-    fun solve(cancellation: ExecutionControl): OpenTheoryResult {
-        val stop = lifetime.includingStop( cancellation)
-        theoryParams.startRefusal(preparedPlan, stop)?.let { return OpenTheoryResult.Unknown(it, SolveStats.EMPTY) }
+    private fun factories(binding: EngineInvocation, stop: ExecutionControl): List<PortfolioArmFactory> {
+        if (neighborhoodOnly) return List(lanes) { alnsFactory(it, binding, stop) }
         val firstSourceArm = if (request != null) 1 else 0
         val firstLocalArm = firstSourceArm + sourceArms.size
-        val localSearch = localSearchFactories(firstLocalArm, lifetime.includingStop( cancellation), objective = null)
-        val clausePool = if (request != null && model.numBoolVars > 0) {
+        val localSearch = localSearchFactories(firstLocalArm, stop, binding)
+        val clausePool = if (request != null && objective == null && model.numBoolVars > 0) {
             SharedClausePool(lock = Mutex(concurrent = lanes > 1), booleanOnly = true)
-        } else {
-            null
-        }
-        val factories = buildList {
-            request?.let { source ->
-                add(
-                    PortfolioArmFactory(preparedPlan, 0, ArmFamily.Backtrack) { slot ->
-                        theoryWorker(source, slot, clausePool).bindEvidence(ModelIdentity.of(sourceModel))
-                    },
-                )
+        } else null
+        return buildList {
+            if (request != null) {
+                add(binding.arm(0, ArmFamily.Backtrack) { slot ->
+                    val worker = if (minimizer == null) theoryWorker(request, slot, clausePool)
+                    else descentWorker(minimizer, slot, minimizer.objective)
+                    worker.bindEvidence(identity)
+                })
             }
             sourceArms.forEachIndexed { i, arm ->
-                add(
-                    PortfolioArmFactory(preparedPlan, firstSourceArm + i, ArmFamily.Backtrack) { slot ->
-                        val params = workerParams(slot)
-                        sourceArmWorker(arm, firstSourceArm + i, params, presolve) { invocation ->
+                val id = firstSourceArm + i
+                add(binding.arm(id, ArmFamily.Backtrack) { slot ->
+                    val params = theoryParams.forWorker(slot)
+                    val worker = if (objective == null) {
+                        sourceArmWorker(arm, id, params, presolve) { invocation ->
                             OpenPointCompletion(sourceModel, params, preparedPlan, tuning.lp, invocation = invocation)
-                        }.bindEvidence(ModelIdentity.of(sourceModel))
-                    },
-                )
-            }
-            addAll(localSearch)
-        }
-        if (factories.isEmpty()) return OpenTheoryResult.Unknown(TerminationReason.Unsupported, SolveStats.EMPTY)
-        val identity = ModelIdentity.of(sourceModel)
-        val binding = EngineInvocation(preparedPlan, identity)
-        val portfolio = PortfolioInvocation(
-            preparedPlan,
-            factories.boundTo(binding),
-            PortfolioInvocationControls(
-                parallelism = lanes,
-                seed = seed,
-                cancellation = lifetime.includingStop( cancellation),
-                nodeBudget = theoryParams.nodeBudget,
-            ),
-            PortfolioEvidence(identity, openWitnessVerifier(sourceModel, null, null, stop,
-                preparedPlan, theoryParams.nodeBudget, tuning.lp) { witnessProjection })
-                .bindInvocation(binding, lifetime.includingStop( cancellation),
-                ),
-        ) { workers ->
-            routePortfolioPolicy(
-                workers,
-                problemProfileOf(model, optimizing = false),
-                completeShare = if (request != null) OPEN_THEORY_SHARE else 0.0,
-                leadWithComplete = request != null,
-            )
-        }
-        return portfolio.use { it.solve(cancellation) }.openResult()
-    }
-
-    // `objective` is the model's objective in minimized form; `minimizer` is the theory's descent over it, or null
-    // when no theory decides the model and local search runs alone.
-    fun minimize(
-        objective: LinearObjective,
-        minimizer: OpenTheoryMinimizer?,
-        cancellation: ExecutionControl,
-    ): OpenTheoryOptimum {
-        val stop = lifetime.includingStop( cancellation)
-        theoryParams.startRefusal(preparedPlan, stop)?.let {
-            return OpenTheoryOptimum.Bounded(null, null, it, SolveStats.EMPTY)
-        }
-        descentVerdict.store(null)
-        gapBound.store(null)
-        val sourceValues = sourceObjective ?: OpenSourceObjective(
-            objective,
-            request?.objective ?: objective,
-            request?.maximize ?: false,
-            request?.linearAuthorityContext(stop),
-            stop,
-        )
-        val context = sourceValues.context
-        val firstSourceArm = if (minimizer != null) 1 else 0
-        val firstLocalArm = firstSourceArm + sourceArms.size
-        val localSearch = localSearchFactories(firstLocalArm, stop, objective)
-        val incumbents = sourceValues.incumbents()
-        val identity = ModelIdentity.of(sourceModel, objective)
-        val binding = EngineInvocation(
-            preparedPlan,
-            identity,
-            objective,
-            scope = context?.scope,
-            condition = context?.scope?.condition,
-        )
-        val factories = buildList {
-            minimizer?.let { source ->
-                add(
-                    PortfolioArmFactory(preparedPlan, 0, ArmFamily.Backtrack) { slot ->
-                        descentWorker(source, slot, objective).bindEvidence(identity)
-                    },
-                )
-            }
-            sourceArms.forEachIndexed { i, arm ->
-                add(
-                    PortfolioArmFactory(preparedPlan, firstSourceArm + i, ArmFamily.Backtrack) { slot ->
-                        val params = workerParams(slot)
-                        minimizingSourceArmWorker(arm, firstSourceArm + i, params, pool = { pooled ->
+                        }
+                    } else {
+                        val values = requireNotNull(sourceObjective)
+                        minimizingSourceArmWorker(arm, id, params, pool = { pooled ->
                             sourcePool(pooled, objective) { sample ->
-                                sourceValues.value(sample)?.let { sourceValues.minimizedSource(it.source) }
+                                values.value(sample)?.let { values.minimizedSource(it.source) }
                             }
                         }, presolve = presolve) { invocation ->
                             OpenPointCompletion(sourceModel, params, preparedPlan, tuning.lp, objective, invocation)
-                        }.bindEvidence(identity)
-                    },
-                )
+                        }
+                    }
+                    worker.bindEvidence(identity)
+                })
             }
             addAll(localSearch)
-            alnsFactory(firstLocalArm + localSearch.size, objective, identity, stop)?.let(::add)
+            if (minimizer != null && engine != FiniteEngine.BACKTRACK &&
+                (model.numBoolVars > 0 || model.numIntVars > 0)
+            ) {
+                add(alnsFactory(firstLocalArm + localSearch.size, binding, stop))
+            }
         }
-        if (factories.isEmpty()) {
-            return OpenTheoryOptimum.Bounded(
-                null,
-                null,
-                TerminationReason.Unsupported,
-                SolveStats.EMPTY,
-            )
-        }
-        val boundFactories = factories.boundTo(binding)
-        val verifier = openWitnessVerifier(sourceModel, objective, context, stop,
-            preparedPlan, theoryParams.nodeBudget, tuning.lp) { witnessProjection }
-        val evidence = PortfolioEvidence(identity, verifier).bindInvocation(binding, stop)
-        val profile = problemProfileOf(model, optimizing = true)
-        val share = if (minimizer != null) OPEN_DESCENT_SHARE else 0.0
-        val controls = PortfolioInvocationControls(
-            parallelism = lanes,
-            seed = seed,
-            cancellation = stop,
-            nodeBudget = theoryParams.nodeBudget,
-            reseedStaleThreshold = 0,
-        )
-        val portfolio = PortfolioInvocation(preparedPlan, boundFactories, controls, evidence) { arms ->
-            routePortfolioPolicy(arms, profile, completeShare = share)
-        }
+    }
+
+    private fun minimize(
+        portfolio: PortfolioInvocation,
+        objective: LinearObjective,
+        cancellation: ExecutionControl,
+    ): OpenTheoryExecution {
+        val values = requireNotNull(sourceObjective)
+        val incumbents = values.incumbents()
         val accepted: (VerifiedIncumbent<Sample, OpenIncumbentValue>) -> Unit = { point ->
             val value = SourceValue.Rational(point.objective.source)
             publication?.accepted(point.assignment, value, point.version)
@@ -302,8 +255,13 @@ internal class OpenPortfolio(
                 rationalLimit.store(limit)
             }
         }
-        val result = portfolio.use { it.minimize(cancellation, null, incumbents, terminal, accepted) }
-        return optimumOf(result, objective, incumbents)
+        val result =
+            portfolio.minimize(cancellation, null, incumbents, if (neighborhoodOnly) null else terminal, accepted)
+        if (neighborhoodOnly) {
+            check(result !is MinimizeResult.Infeasible) { "a heuristic neighborhood cannot refute the source" }
+            return OpenTheoryExecution.Optimize(values.incomplete(result, incumbents))
+        }
+        return optimumOf(result, objective, incumbents).withEvidence(rationalLimit.load())
     }
 
     private fun optimumOf(
@@ -355,16 +313,14 @@ internal class OpenPortfolio(
         (OpenTheoryPipeline.execute(request, params, FiniteEngine.FIXED, 1, null, tuning)
             as OpenTheoryExecution.Satisfy).result
 
-    private fun List<PortfolioArmFactory>.boundTo(binding: EngineInvocation): List<PortfolioArmFactory> =
-        map { factory ->
-            PortfolioArmFactory(
-                preparedPlan,
-                factory.armId,
-                factory.family,
-                binding = { SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs) },
-                descriptor = factory.descriptor,
-            ) { slot -> factory.materialize(preparedPlan, slot) }
-        }
+    private fun EngineInvocation.arm(
+        id: Int,
+        family: ArmFamily,
+        descriptor: PortfolioWorkerDescriptor? = null,
+        create: (PortfolioWorkerSlot) -> PortfolioWorker,
+    ) = PortfolioArmFactory(preparedPlan, id, family,
+        binding = { SourceWorkerBinding(this, provesResults = it.permitsSourceProofs) },
+        descriptor = descriptor, create = create)
 
     private fun theoryWorker(
         request: OpenTheoryRequest,
@@ -376,13 +332,15 @@ internal class OpenPortfolio(
             "theory/${request.route.name.lowercase()}",
             0,
             resumable = {
-                theorySlices(request, workerParams(slot), clausePool, slot.index) { worker.evidenceInvocation }
+                theorySlices(request, theoryParams.forWorker(slot), clausePool, slot.index) {
+                    worker.evidenceInvocation
+                }
             },
         ) { slice, _ ->
             toSolveResult(
                 decide(
                     request,
-                    workerParams(slot).copy(
+                    theoryParams.forWorker(slot).copy(
                         cancellation = theoryParams.cancellation.includingStop( slot.cancellation )
                             .includingStop( slice, )
                     ),
@@ -409,7 +367,7 @@ internal class OpenPortfolio(
             )
         }
         private val search = ResumableOpenTheory(
-            OpenTheoryPipeline.engineFor(request, tuning.lp), params,
+            OpenTheoryEngine(request, tuning.lp), params,
             clauseExchange = exchange,
         )
         override val isDone: Boolean get() = search.isDone
@@ -442,7 +400,7 @@ internal class OpenPortfolio(
         lateinit var worker: PortfolioWorker
         worker = PortfolioWorker.ofIncumbents("theory/${minimizer.theoryPipeline.name.lowercase()}", 0) { pooled ->
             // Read through the arm's own source, which records the bound that its exhaustion then proves.
-            val descent = minimizer.descent(workerParams(slot)) {
+            val descent = minimizer.descent(theoryParams.forWorker(slot)) {
                 pooled.current()?.let { objective.evaluateExact(it.assignment) }
             }
             DescentSearch(descent) { worker.evidenceInvocation }
@@ -499,17 +457,13 @@ internal class OpenPortfolio(
 
     private fun alnsFactory(
         armId: Int,
-        objective: LinearObjective,
-        identity: ModelIdentity,
+        binding: EngineInvocation,
         stop: ExecutionControl,
-    ): PortfolioArmFactory? {
-        if (request == null || completeOnly || (model.numBoolVars == 0 && model.numIntVars == 0)) return null
+    ): PortfolioArmFactory {
         val label = "alns/exact-neighborhood"
-        return PortfolioArmFactory(
-            preparedPlan,
-            armId,
-            ArmFamily.Lns,
-            descriptor = PortfolioWorkerDescriptor(
+        return binding.arm(
+            armId, ArmFamily.Lns,
+            descriptor = if (neighborhoodOnly) null else PortfolioWorkerDescriptor(
                 label = label,
                 armId = armId,
                 family = ArmFamily.Lns,
@@ -519,7 +473,7 @@ internal class OpenPortfolio(
                 evidenceModel = identity,
             ),
         ) { slot ->
-            val local = workerParams(slot)
+            val local = if (neighborhoodOnly) theoryParams.within(slot) else theoryParams.forWorker(slot)
             lateinit var worker: PortfolioWorker
             val adapter = slot.own(
                 OpenExactNeighborhood(
@@ -528,21 +482,13 @@ internal class OpenPortfolio(
                 ),
             )
             worker = neighborhoodAlnsWorker(
-                label,
-                armId,
-                ArmFamily.Lns,
-                objective,
-                stop,
+                label, armId, ArmFamily.Lns, objective, stop,
                 timeout = theoryParams.timeout,
                 exhausted = { adapter.exhausted },
                 declined = { adapter.declined },
-                open = {
-                    adapter.search(
-                        slot.seed,
-                        maximumImprovementMoves = theoryParams.alnsIterations.toLong(),
-                    )
-                },
-            ).bindEvidence(identity, provesResults = false)
+            ) {
+                adapter.search(slot.seed, maximumImprovementMoves = theoryParams.alnsIterations.toLong())
+            }.bindEvidence(identity, provesResults = false)
             worker
         }
     }
@@ -550,10 +496,10 @@ internal class OpenPortfolio(
     private fun localSearchFactories(
         firstArm: Int,
         cancellation: ExecutionControl,
-        objective: LinearObjective?,
+        binding: EngineInvocation,
     ): List<PortfolioArmFactory> {
-        if (completeOnly || localSearchArms <= 0) return emptyList()
-        if (!searchesContinuousOnly && model.numIntVars == 0 && model.numBoolVars == 0) {
+        if (engine == FiniteEngine.BACKTRACK || localSearchArms <= 0) return emptyList()
+        if (engine != FiniteEngine.LOCAL_SEARCH && model.numIntVars == 0 && model.numBoolVars == 0) {
             return emptyList()
         }
         val wideIntPins = wideIntegerPins(model)
@@ -590,10 +536,8 @@ internal class OpenPortfolio(
         val recipes = LocalSearchCatalog.diverse(profile.kind, armCount, profile)
         return recipes.mapIndexed { i, recipe ->
             val label = "ls/${recipe.label}"
-            PortfolioArmFactory(
-                preparedPlan,
-                firstArm + i,
-                ArmFamily.LocalSearch,
+            binding.arm(
+                firstArm + i, ArmFamily.LocalSearch,
                 descriptor = PortfolioWorkerDescriptor(
                     label = label,
                     armId = firstArm + i,
@@ -602,7 +546,7 @@ internal class OpenPortfolio(
                 ),
             ) { slot ->
                 val start = lazySeed.value
-                val local = workerParams(slot)
+                val local = theoryParams.forWorker(slot)
                 val theory = if (needsCompletion) {
                     slot.own(
                         TheoryCompletion(
@@ -706,7 +650,7 @@ internal class OpenPortfolio(
                         }
                     }
                 }
-                worker.bindEvidence(ModelIdentity.of(sourceModel, objective), provesResults = false)
+                worker.bindEvidence(identity, provesResults = false)
             }
         }
     }
@@ -790,65 +734,58 @@ internal fun openWitnessVerifier(
     preparedSource: PreparedSourcePlan? = null,
     pointNodeBudget: NodeBudget? = null,
     lpTuning: LpTuning = LpTuning.DEFAULT,
+    usePreparedProjections: Boolean = false,
 ): CandidateVerifier<Sample, Double?> {
-    val projection by lazy { PropagationProblem(model) }
-    return openWitnessVerifier(
-        model, objective, context, cancellation, preparedSource, pointNodeBudget, lpTuning,
-    ) { projection }
-}
-
-private fun openWitnessVerifier(
-    model: Problem,
-    objective: LinearObjective?,
-    context: SourceProofContext?,
-    cancellation: ExecutionControl,
-    preparedSource: PreparedSourcePlan? = null,
-    pointNodeBudget: NodeBudget? = null,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
-    projection: () -> PropagationProblem,
-): CandidateVerifier<Sample, Double?> = CandidateVerifier { candidate ->
-    val sample = candidate.assignment
-    val claimed = candidate.objective
-    val certificate = sample.witnessCertificate
-    if (certificate != null) {
-        if (!certificate.model.sameModel(ModelIdentity.of(model)) || certificate.kind != EvidenceKind.Witness) {
-            return@CandidateVerifier Verification.Rejected(
-                "witness certificate belongs to a different model or claim",
-            )
+    val projection by lazy {
+        if (!usePreparedProjections) PropagationProblem(model)
+        else PropagationProblem(model,
+            preparedSource?.factorProjections?.forEngineView(model) ?: model.selectedFactorProjections())
+    }
+    return CandidateVerifier { candidate ->
+        val sample = candidate.assignment
+        val claimed = candidate.objective
+        val certificate = sample.witnessCertificate
+        if (certificate != null) {
+            if (!certificate.model.sameModel(ModelIdentity.of(model)) || certificate.kind != EvidenceKind.Witness) {
+                return@CandidateVerifier Verification.Rejected(
+                    "witness certificate belongs to a different model or claim",
+                )
+            }
         }
-    }
-    if (claimed?.isNaN() == true) return@CandidateVerifier Verification.Rejected("objective is NaN")
-    if (context != null) return@CandidateVerifier context.linearWitnessVerifier(cancellation).verify(candidate)
-    val checked = if (model.factors.any { it is ExactSearchRow } ||
-        sample.exactInts?.any { !it.fitsLong() } == true
-    ) {
-        val source = model.absSourceWitnessContext(objective ?: LinearObjective(), cancellation)
-            ?: model.linearAuthorityContext(objective ?: LinearObjective(), ObjectiveSense.MINIMIZE, cancellation)
-        source?.linearWitnessVerifier(cancellation)?.verify(candidate)
-            ?: Verification.Indeterminate("exact original-source witness check unavailable")
-    } else {
-        verifyOpenWitness(model, sample, cancellation, projection())
-    }
-    val authoritative = if (checked is Verification.Indeterminate && preparedSource != null && !cancellation()) {
-        OpenExactNeighborhood(model, TheoryParams(cancellation = cancellation, nodeBudget = pointNodeBudget),
-            objective, preparedSource, lpTuning).use {
-            it.checkPoint(sample, cancellation)
+        if (claimed?.isNaN() == true) return@CandidateVerifier Verification.Rejected("objective is NaN")
+        if (context != null) return@CandidateVerifier context.linearWitnessVerifier(cancellation).verify(candidate)
+        val checked = if (model.factors.any { it is ExactSearchRow } ||
+            sample.exactInts?.any { !it.fitsLong() } == true
+        ) {
+            val source = model.absSourceWitnessContext(objective ?: LinearObjective(), cancellation)
+                ?: model.linearAuthorityContext(objective ?: LinearObjective(), ObjectiveSense.MINIMIZE, cancellation)
+            source?.linearWitnessVerifier(cancellation)?.verify(candidate)
+                ?: Verification.Indeterminate("exact original-source witness check unavailable")
+        } else {
+            verifyOpenWitness(model, sample, cancellation, projection)
         }
-    } else checked
-    authoritative.refusal()?.let { return@CandidateVerifier it }
-    if (objective == null || claimed == null) return@CandidateVerifier Verification.Accepted(candidate)
-    val exact = objective.evaluateExact(sample)
-    val value = exact.toDouble()
-    val claimTol = openObjectiveTolerance(model.semantics.effective.feasibilityTolerance.simplexFeasibilityTolerance())
-    val agrees = if (objective.realCoefficientValues.any { it != 0.0 }) {
-        abs(value - claimed) <= claimTol * maxOf(1.0, abs(value))
-    } else {
-        exact.num.abs() > bigIntOf(MAX_EXACT_INTEGER) || value == claimed
-    }
-    if (agrees) {
-        Verification.Accepted(candidate)
-    } else {
-        Verification.Rejected("objective $claimed, but the assignment scores $exact")
+        val authoritative = if (checked is Verification.Indeterminate && preparedSource != null && !cancellation()) {
+            OpenExactNeighborhood(model, TheoryParams(cancellation = cancellation, nodeBudget = pointNodeBudget),
+                objective, preparedSource, lpTuning).use {
+                it.checkPoint(sample, cancellation)
+            }
+        } else checked
+        authoritative.refusal()?.let { return@CandidateVerifier it }
+        if (objective == null || claimed == null) return@CandidateVerifier Verification.Accepted(candidate)
+        val exact = objective.evaluateExact(sample)
+        val value = exact.toDouble()
+        val claimTol =
+            openObjectiveTolerance(model.semantics.effective.feasibilityTolerance.simplexFeasibilityTolerance())
+        val agrees = if (objective.realCoefficientValues.any { it != 0.0 }) {
+            abs(value - claimed) <= claimTol * maxOf(1.0, abs(value))
+        } else {
+            exact.num.abs() > bigIntOf(MAX_EXACT_INTEGER) || value == claimed
+        }
+        if (agrees) {
+            Verification.Accepted(candidate)
+        } else {
+            Verification.Rejected("objective $claimed, but the assignment scores $exact")
+        }
     }
 }
 

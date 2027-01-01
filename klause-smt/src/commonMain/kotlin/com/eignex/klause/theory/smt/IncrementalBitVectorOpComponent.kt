@@ -29,6 +29,7 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
+import com.eignex.util.numbers.lowBits
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.rem
@@ -1142,10 +1143,7 @@ class IncrementalBitVectorOpComponent internal constructor(
 
         fun signed(u: BigInt): BigInt = if (u >= half) u - modulus else u
 
-        fun normalize(v: BigInt): BigInt {
-            val r = v % modulus
-            return if (r < BIG_ZERO) r + modulus else r
-        }
+        fun normalize(v: BigInt): BigInt = v.lowBits(width)
     }
 
     private class LazyOpEntry(
@@ -1271,7 +1269,7 @@ class IncrementalBitVectorOpComponent internal constructor(
             val width = constants.width
             val oversized = ub >= bigIntOf(width.toLong())
             return when (kind) {
-                LazyBvOpKind.SHL -> if (oversized) BIG_ZERO else (ua shl ub.toLongExact().toInt()) % constants.modulus
+                LazyBvOpKind.SHL -> if (oversized) BIG_ZERO else constants.normalize(ua shl ub.toLongExact().toInt())
                 LazyBvOpKind.LSHR -> if (oversized) BIG_ZERO else ua shr ub.toLongExact().toInt()
                 LazyBvOpKind.ASHR -> {
                     val neg = ua >= constants.half

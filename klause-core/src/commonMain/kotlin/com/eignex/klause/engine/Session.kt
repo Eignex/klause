@@ -109,13 +109,13 @@ interface Session<P : SolverParams> : AutoCloseable {
     /** Minimize under the captured scope, or reject unsupported optimization. */
     fun minimize(objective: Objective, params: P): MinimizeResult {
         requireUnscoped()
-        return optimizer().minimize(objective, params)
+        return solver.optimizer().minimize(objective, params)
     }
 
     /** Incumbent sequence under a scope captured at invocation; consume sequentially. */
     fun improvements(objective: Objective, params: P): Sequence<MinimizeResult> {
         requireUnscoped()
-        return optimizer().improvements(objective, params)
+        return solver.optimizer().improvements(objective, params)
     }
 
     /** Open a scoped sample cursor; close when stopping early. */
@@ -144,8 +144,8 @@ private fun Session<*>.requireUnscoped() {
 }
 
 @Suppress("UNCHECKED_CAST")
-private fun <P : SolverParams> Session<P>.optimizer(): Optimizer<P> = solver as? Optimizer<P>
-    ?: throw UnsupportedOperationException("Solver ${solver::class.simpleName} does not implement Optimizer")
+private fun <P : SolverParams> Solver<P>.optimizer(): Optimizer<P> = this as? Optimizer<P>
+    ?: throw UnsupportedOperationException("Solver ${this::class.simpleName} does not implement Optimizer")
 
 /** A [Session] retaining assumption scopes and exclusive ownership of open searches. */
 open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : Session<P> {
@@ -218,6 +218,9 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
     }
 
     @InternalKlauseApi
+    protected open val scopedSolver: Solver<P> get() = solver
+
+    @InternalKlauseApi
     open val isRootUnsat: Boolean get() = solver.problem.rootDeductions is PropagationResult.Unsat
 
     override fun solve(params: P): SolveResult =
@@ -240,19 +243,21 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
     }
 
     override fun resumableSolve(params: P): ResumableSolve? {
-        val source = resumableSolveScoped(applyStack(params)) ?: return null
+        val scoped = applyStack(params)
+        val source = (scopedSolver as? ResumableSolver<P>)?.resumableSolve(scoped) ?: return null
         return ownSolve(source) { active = null }.also { active = it }
     }
 
     override fun resumable(objective: Objective, params: P): ResumableSearch? {
-        val source = resumableScoped(objective, applyStack(params)) ?: return null
+        val scoped = applyStack(params)
+        val source = (scopedSolver as? ResumableOptimizer<P>)?.resumable(objective, scoped) ?: return null
         return ownSearch(source) { active = null }.also { active = it }
     }
 
     override fun samples(params: P): Sequence<Sample> =
-        guarded(samplesScoped(applyStack(params)).map { it.withSourceSemantics(solver.problem.semantics) })
+        guarded(scopedSolver.samples(applyStack(params)).map { it.withSourceSemantics(solver.problem.semantics) })
     override fun enumerate(params: P): Sequence<Sample> =
-        guarded(enumerateScoped(applyStack(params)).map { it.withSourceSemantics(solver.problem.semantics) })
+        guarded(scopedSolver.enumerate(applyStack(params)).map { it.withSourceSemantics(solver.problem.semantics) })
 
     override fun samples(config: SamplingConfig, params: P): Sequence<Sample> {
         val scoped = applyStack(params)
@@ -260,7 +265,7 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
     }
 
     private fun qualitySamples(config: SamplingConfig, params: P): Sequence<Sample> = when (config.quality) {
-        SampleQuality.CHEAP -> samplesScoped(params)
+        SampleQuality.CHEAP -> scopedSolver.samples(params)
         SampleQuality.ACCURATE -> solver.samples(config, params)
     }
 
@@ -283,19 +288,23 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
         else counting.count(config, mergedStack())
     }
 
-    override fun minimize(objective: Objective, params: P): MinimizeResult =
-        minimizeScoped(objective, applyStack(params)).withSourceSemantics(solver.problem.semantics)
+    override fun minimize(objective: Objective, params: P): MinimizeResult {
+        val scoped = applyStack(params)
+        return scopedSolver.optimizer().minimize(objective, scoped).withSourceSemantics(solver.problem.semantics)
+    }
 
-    override fun improvements(objective: Objective, params: P): Sequence<MinimizeResult> =
-        guarded(improvementsScoped(objective, applyStack(params)).map {
+    override fun improvements(objective: Objective, params: P): Sequence<MinimizeResult> {
+        val scoped = applyStack(params)
+        return guarded(scopedSolver.optimizer().improvements(objective, scoped).map {
             it.withSourceSemantics(solver.problem.semantics)
         })
+    }
 
-    override fun openSamples(params: P): SearchStream<Sample> = own(openSamplesScoped(applyStack(params))) {
+    override fun openSamples(params: P): SearchStream<Sample> = own(scopedSolver.openSamples(applyStack(params))) {
         it.withSourceSemantics(solver.problem.semantics)
     }
 
-    override fun openEnumerate(params: P): SearchStream<Sample> = own(openEnumerateScoped(applyStack(params))) {
+    override fun openEnumerate(params: P): SearchStream<Sample> = own(scopedSolver.openEnumerate(applyStack(params))) {
         it.withSourceSemantics(solver.problem.semantics)
     }
 
@@ -307,53 +316,25 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
     override fun openExactCount(config: ExactCountConfig): SearchStream<Count> =
         own(exactCountSequence(config).asSearchStream())
 
-    override fun openImprovements(objective: Objective, params: P): SearchStream<MinimizeResult> =
-        own(openImprovementsScoped(objective, applyStack(params))) { it.withSourceSemantics(solver.problem.semantics) }
+    override fun openImprovements(objective: Objective, params: P): SearchStream<MinimizeResult> {
+        val scoped = applyStack(params)
+        return own(scopedSolver.optimizer().openImprovements(objective, scoped)) {
+            it.withSourceSemantics(solver.problem.semantics)
+        }
+    }
 
     @InternalKlauseApi
-    open fun solveScoped(params: P): SolveResult = solver.solve(params)
+    open fun solveScoped(params: P): SolveResult = scopedSolver.solve(params)
 
     @InternalKlauseApi
     open val counting: CountingRunner get() = solver.problem.openCounting()
 
     @InternalKlauseApi
-    open fun resumableSolveScoped(params: P): ResumableSolve? =
-        (solver as? ResumableSolver<P>)?.resumableSolve(params)
-
-    @InternalKlauseApi
-    open fun resumableScoped(objective: Objective, params: P): ResumableSearch? =
-        (solver as? ResumableOptimizer<P>)?.resumable(objective, params)
-
-    @InternalKlauseApi
-    open fun samplesScoped(params: P): Sequence<Sample> = solver.samples(params)
-
-    @InternalKlauseApi
-    open fun enumerateScoped(params: P): Sequence<Sample> = solver.enumerate(params)
-
-    @InternalKlauseApi
-    open fun minimizeScoped(objective: Objective, params: P): MinimizeResult =
-        optimizer().minimize(objective, params)
-
-    @InternalKlauseApi
-    open fun improvementsScoped(objective: Objective, params: P): Sequence<MinimizeResult> =
-        optimizer().improvements(objective, params)
-
-    @InternalKlauseApi
-    open fun openSamplesScoped(params: P): SearchStream<Sample> = solver.openSamples(params)
-
-    @InternalKlauseApi
     open fun openQualitySamplesScoped(config: SamplingConfig, params: P): SearchStream<Sample> =
         when (config.quality) {
-            SampleQuality.CHEAP -> openSamplesScoped(params)
+            SampleQuality.CHEAP -> scopedSolver.openSamples(params)
             SampleQuality.ACCURATE -> qualitySamples(config, params).asSearchStream()
         }
-
-    @InternalKlauseApi
-    open fun openEnumerateScoped(params: P): SearchStream<Sample> = solver.openEnumerate(params)
-
-    @InternalKlauseApi
-    open fun openImprovementsScoped(objective: Objective, params: P): SearchStream<MinimizeResult> =
-        optimizer().openImprovements(objective, params)
 
     override fun close() {
         if (closed) return

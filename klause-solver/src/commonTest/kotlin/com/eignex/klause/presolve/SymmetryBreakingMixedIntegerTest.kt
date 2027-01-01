@@ -177,7 +177,7 @@ class SymmetryBreakingMixedIntegerTest {
             realUpper = DoubleArray(rows + 1) { Double.POSITIVE_INFINITY },
         ).bake()
         val objective = LinearObjective(realCoefficients = DoubleArray(rows + 1) { if (it == 0) -1.0 else 0.0 })
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem))
         val result = SymmetryBreaking.breakOnMatrix(
             matrix = matrix,
             cursor = matrix.newCursor(),

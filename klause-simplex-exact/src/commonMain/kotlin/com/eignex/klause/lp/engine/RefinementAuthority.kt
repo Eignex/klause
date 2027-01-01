@@ -479,12 +479,8 @@ internal class RefinementAuthority(val state: LpExactState, val meter: Refinemen
         if (entries > meter.limits.maxEntries) meter.stop(LpRefinementDecline.DIMENSION)
         meter.charge(source.numVars.toLong() + source.m, source.numVars * 96L + source.m * 64L)
         meter.charge(entries, entries * 32L)
-        matrix = List(source.numVars) { j ->
-            if (j < source.n) {
-                source.columnEntries(j).map { it.row to meter.number(it.number.value) }
-            } else {
-                listOf(j - source.n to BigFraction.ONE)
-            }
+        matrix = rationalColumns(source) { j, value ->
+            if (j < source.n) meter.number(value)
         }
         rhs = List(source.m) { meter.number(source.rhs(it).value) }
         costs = List(source.numVars) { meter.number(source.objective.cost(it).value) }

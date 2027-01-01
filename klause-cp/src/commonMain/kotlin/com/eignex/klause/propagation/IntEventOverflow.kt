@@ -26,28 +26,15 @@ internal class IntEventOverflow {
 
     operator fun get(key: Int): IntEventPosting? = entries[key]
 
-    fun subscribe(key: Int, factor: Int): Long {
-        subscribedKinds = subscribedKinds or (1 shl IntEvent.kindOf(key))
-        val before = entries.size
-        val posting = entries.getOrPut(key) { IntEventPosting() }
-        return append(posting, before) { posting.add(factor) }
-    }
-
-    // An advised propagator subscribes with its advisor and the position of the term the event moves.
     fun subscribe(key: Int, factor: Int, advisor: IntEventAdvisor, term: Int): Long {
         subscribedKinds = subscribedKinds or (1 shl IntEvent.kindOf(key))
         val before = entries.size
         val posting = entries.getOrPut(key) { IntEventPosting() }
-        val widening = if (posting.advisorCapacity == 0) posting.capacity * 3L + 2L else 0L
-        return widening + append(posting, before) { posting.add(factor, advisor, term) }
-    }
-
-    private inline fun append(posting: IntEventPosting, previousSize: Int, add: () -> Unit): Long {
+        val allocation = if (entries.size > before) 4L + posting.capacity * 3L + 2L else 0L
         val count = posting.size
-        val columns = if (posting.advisorCapacity > 0) 3L else 1L
-        val growth = if (count == posting.capacity) (count * 3L + 1L) * columns else 0L
-        add()
-        return entries.lastWork + (if (entries.size > previousSize) 4L else 0L) + 2L + growth
+        val growth = if (count == posting.capacity) (count * 3L + 1L) * IntEventPosting.COLUMNS else 0L
+        posting.add(factor, advisor, term)
+        return entries.lastWork + allocation + 2L + growth
     }
 
     fun forEach(visit: (Long) -> Unit = {}, action: (Int, IntEventPosting) -> Unit) {
@@ -122,9 +109,8 @@ internal class IntEventOverflow {
     private fun finishPosting(key: Int, posting: IntEventPosting, budget: ReclamationPreparation) {
         val count = posting.size.toLong()
         if (posting.capacity > count) {
-            val columns = if (posting.advisorCapacity > 0) 3L else 1L
-            val work = 7L + count * 2L * columns
-            val scratch = count * Int.SIZE_BYTES * columns
+            val work = 7L + count * 2L * IntEventPosting.COLUMNS
+            val scratch = count * Int.SIZE_BYTES * IntEventPosting.COLUMNS
             if (budget.supports(work, scratch)) {
                 budget.fund(work, scratch)
                 posting.trim()

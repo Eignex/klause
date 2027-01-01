@@ -1,7 +1,7 @@
 package com.eignex.klause.theory.smt
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.lp.BranchCell
+import com.eignex.klause.lp.BranchBounds
 import com.eignex.klause.lp.BranchOptimum
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -153,13 +153,9 @@ class SmtObjectiveDescent(
     }
 
     // A value to ask for next, or null when nothing suggests one below [best] and above the refuted value.
-    private fun goalWithin(reach: BranchCell.Optimum?, best: BigFraction): BigFraction? {
+    private fun goalWithin(reach: BranchBounds?, best: BigFraction): BigFraction? {
         val low = refuted
-        val within = when (val optimum = reach?.best) {
-            is BranchOptimum.Attained -> optimum.objective
-            is BranchOptimum.Limit -> optimum.bound
-            else -> null
-        }?.takeIf { it < best }
+        val within = reach?.best?.value?.takeIf { it < best }
         val goal = within ?: if (low != null) middle(low, best) else beyond(reach?.floor, best)
         return goal?.takeIf { it < best && (low == null || it > low) }
     }

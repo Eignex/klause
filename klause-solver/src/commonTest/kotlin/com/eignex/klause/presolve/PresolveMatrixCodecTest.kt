@@ -175,6 +175,7 @@ class PresolveMatrixCodecTest {
         )
 
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
+        matrix.propagateFixedColumns()
         assertTrue(matrix.modified)
         assertEquals(1, matrix.liveSlotCount)
         assertEquals(4L, matrix.columns.intLower(0))
@@ -209,6 +210,7 @@ class PresolveMatrixCodecTest {
         )
 
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
+        matrix.foldAllSingleVarRows()
         assertFalse(matrix.infeasible)
         assertEquals(0.0, matrix.columns.realLower(0))
         assertEquals(0.0, matrix.columns.realLower(1))
@@ -371,6 +373,7 @@ class PresolveMatrixCodecTest {
         )
 
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
+        matrix.foldAllSingleVarRows()
 
         assertFalse(matrix.infeasible)
         assertEquals(1L, matrix.columns.intLower(0))
@@ -397,6 +400,7 @@ class PresolveMatrixCodecTest {
         )
 
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
+        matrix.foldAllSingleVarRows()
 
         assertFalse(matrix.infeasible)
         assertEquals(true, matrix.columns.boolValueOrNull(0))

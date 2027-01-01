@@ -44,7 +44,7 @@ class MatrixBooleanPassesTest {
             numBoolVars = 4,
         )
         val baked = problem.bake()
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(baked))
         val budget = PresolveBudget(Long.MAX_VALUE)
         val token = budget.orSpent(ExecutionControl.Never)
         val sizeStats = { PresolveSizeStats(matrix.liveSlotCount, matrix.numBoolVars, matrix.numIntVars) }
@@ -124,7 +124,7 @@ class MatrixBooleanPassesTest {
     @Test
     fun `boolean column growth updates matrix structures and rolls back cleanly on transaction abort`() {
         val problem = intProblem(arrayOf(IntDomain(0, 1)), Clause(intArrayOf(pos(0), pos(1))), numBoolVars = 2)
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
         matrix.beginTransaction()
         val firstNew = matrix.appendBoolColumns(3)
@@ -175,7 +175,7 @@ class MatrixBooleanPassesTest {
             ),
             modelBounds = IntBounds.fromModelBounds(longArrayOf(1, 0), longArrayOf(1, 100), null, null),
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val res = StructuralReduction.reduceOnMatrix(matrix, matrix.newCursor(), isFinite = false)
 
         assertTrue(res.changed)
@@ -210,7 +210,7 @@ class MatrixBooleanPassesTest {
             Clause(intArrayOf(neg(2), neg(5))),
             numBoolVars = 6,
         )
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
 
         assertTrue(ComparisonClauseFold.foldOnMatrix(matrix, matrix.newCursor()).changed)
         assertTrue(
@@ -252,7 +252,7 @@ class MatrixBooleanPassesTest {
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
-        val exactMatrix = assertNotNull(PresolveMatrixCodec.load(exactProblem, foldSingleVar = false))
+        val exactMatrix = assertNotNull(PresolveMatrixCodec.load(exactProblem))
         val exactRes = Probing.probeIntervalOnMatrix(exactMatrix, exactMatrix.newCursor())
 
         assertTrue(exactRes.changed)
@@ -271,7 +271,7 @@ class MatrixBooleanPassesTest {
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
             semantics = mpsSemantics.resolve(),
         )
-        val numMatrix = assertNotNull(PresolveMatrixCodec.load(numProblem, foldSingleVar = false))
+        val numMatrix = assertNotNull(PresolveMatrixCodec.load(numProblem))
         val numRes = Probing.probeIntervalOnMatrix(numMatrix, numMatrix.newCursor())
 
         assertTrue(numRes.changed)
@@ -285,7 +285,7 @@ class MatrixBooleanPassesTest {
         val problem = intProblem(Array(3) { IntDomain(0, 3) }, AllDifferent(intArrayOf(0, 1, 2)))
         val objective = LinearObjective(intCoefficients = longArrayOf(2L, 2L, 2L), constant = 5L)
         val matrix = assertNotNull(
-            PresolveMatrixCodec.loadFinite(problem.bake(), objective = objective, foldSingleVar = false),
+            PresolveMatrixCodec.loadFinite(problem.bake(), objective = objective),
         )
         val cursor = matrix.newCursor()
         val res = SymmetryBreaking.breakOnMatrix(

@@ -53,7 +53,7 @@ val publishedLibraryModules = listOf(
 )
 
 val baseCliVersion = "0.0.1"
-val utilPin = "0.0.1-ci.52926816227.1-20261231.075410-1"
+val utilPin = "0.0.1-ci.53177013478.1-20270101.180016-1"
 val kumulantPin = "0.3.4-ci.50669543317.1-20261220.192743-1"
 val skemaPin = "0.4.1-ci.50741204791.1-20261221.061428-1"
 
@@ -131,31 +131,40 @@ configure(listOf(project(":klause-cli-core"), project(":klause-test-fixtures"), 
 
 // Shared conventions for published KMP library modules.
 configure(publishedLibraryModules.map(::project)) {
-    pluginManager.withPlugin("com.eignex.kmp") {
-        extensions.configure<EignexPublishExtension> {
-            githubRepo.set("Eignex/klause")
-            dokkaSourceLinkRef.set("main")
-        }
-        extensions.configure<KotlinMultiplatformExtension> {
-            @OptIn(ExperimentalAbiValidation::class)
-            abiValidation {
-                filters {
-                    exclude {
-                        annotatedWith.add(internalKlauseApiAnnotation)
-                    }
+    pluginManager.apply("com.eignex.kmp")
+    extensions.configure<EignexPublishExtension> {
+        githubRepo.set("Eignex/klause")
+        dokkaSourceLinkRef.set("main")
+    }
+    extensions.configure<KotlinMultiplatformExtension> {
+        @OptIn(ExperimentalAbiValidation::class)
+        abiValidation {
+            filters {
+                exclude {
+                    annotatedWith.add(internalKlauseApiAnnotation)
                 }
             }
         }
-        tasks.withType<AbstractTestTask>().configureEach {
-            testLogging.events = testLogging.events + TestLogEvent.STARTED
-            testLogging.info.events = testLogging.info.events + TestLogEvent.STARTED
-            testLogging.showStandardStreams = true
-            testLogging.exceptionFormat = TestExceptionFormat.FULL
+    }
+    tasks.withType<AbstractTestTask>().configureEach {
+        testLogging.events = testLogging.events + TestLogEvent.STARTED
+        testLogging.info.events = testLogging.info.events + TestLogEvent.STARTED
+        testLogging.showStandardStreams = true
+        testLogging.exceptionFormat = TestExceptionFormat.FULL
+    }
+    // Coverage belongs to this solver; instrumenting dependencies adds startup work unrelated to its report.
+    tasks.withType<Test>().configureEach {
+        extensions.configure<JacocoTaskExtension> {
+            includes = listOf("com.eignex.klause.*")
         }
-        // Coverage belongs to this solver; instrumenting dependencies adds startup work unrelated to its report.
-        tasks.withType<Test>().configureEach {
-            extensions.configure<JacocoTaskExtension> {
-                includes = listOf("com.eignex.klause.*")
+    }
+}
+
+project(":klause") {
+    extensions.configure<KotlinMultiplatformExtension> {
+        sourceSets.commonMain.dependencies {
+            for (module in publishedLibraryModules) {
+                if (module != ":klause") api(project(module))
             }
         }
     }

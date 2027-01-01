@@ -74,7 +74,7 @@ class RevisedSimplexRecoveryTest {
         val result = assertNotNull(solver.solve())
 
         assertFalse(result.optimal)
-        assertFalse(solver.scalingMetrics.applied)
+        assertFalse(solver.scalingApplied)
         assertEquals(LpFloatTermination.PIVOTS, solver.lastTermination)
         solver.close()
     }
@@ -137,7 +137,7 @@ class RevisedSimplexRecoveryTest {
         solver = RevisedSimplex(
             model,
             basisSolverFactory = hookedBasisSolvers(onFtran = { solve ->
-                if (failScaled && solver.scalingMetrics.applied) throw BasisArithmeticException("scaled failure")
+                if (failScaled && solver.scalingApplied) throw BasisArithmeticException("scaled failure")
                 solve()
             }),
         )
@@ -147,7 +147,7 @@ class RevisedSimplexRecoveryTest {
 
         assertNull(solver.solve())
 
-        assertFalse(solver.scalingMetrics.applied)
+        assertFalse(solver.scalingApplied)
         assertNull(solver.continuationBasis(model))
         assertNull(solver.solvedExactState)
         solver.close()
@@ -296,8 +296,8 @@ class RevisedSimplexRecoveryTest {
             assertNull(solver.solve())
 
             assertEquals(LpFloatTermination.NUMERICAL, solver.lastTermination)
-            assertTrue(solver.scalingMetrics.applied)
-            assertTrue(solver.scalingMetrics.fallbacks > 0)
+            assertTrue(solver.scalingApplied)
+            assertTrue(solver.scalingFallbacks > 0)
 
             val fixedX = ExactLpSide(ExactLpNumber.of(1L shl 27))
             assertTrue(trail.assertBound(0, false, fixedX, 1L))
@@ -307,7 +307,7 @@ class RevisedSimplexRecoveryTest {
             val recovered = assertNotNull(solver.resolveBounds())
 
             assertTrue(recovered.optimal)
-            assertTrue(solver.scalingMetrics.applied)
+            assertTrue(solver.scalingApplied)
             assertEquals(0.0, recovered.objective, 1e-6)
         }
     }

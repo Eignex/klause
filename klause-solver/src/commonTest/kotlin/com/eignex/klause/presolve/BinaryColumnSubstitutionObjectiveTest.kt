@@ -44,7 +44,7 @@ class BinaryColumnSubstitutionObjectiveTest {
         objectiveIntVars: Set<Int>,
         objective: LinearObjective,
     ): SubstitutedObjective? {
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(source, objective = objective, foldSingleVar = false))
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(source, objective = objective))
         val res = BinaryColumnSubstitution.substituteOnMatrix(matrix, objectiveIntVars = objectiveIntVars)
         if (!res.changed) return null
         val transformed = matrix.materializeBaked(source)
@@ -55,7 +55,7 @@ class BinaryColumnSubstitutionObjectiveTest {
     private class ProjectedObjective(val objective: LinearObjective, val numBoolVars: Int)
 
     private fun project(problem: BakedProblem, objective: LinearObjective): ProjectedObjective {
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, objective = objective, foldSingleVar = false))
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, objective = objective))
         val costs = objective.intCoefficients.indices.filter { objective.intCoefficients[it] != 0L }.toSet()
         BinaryColumnSubstitution.substituteOnMatrix(matrix, costs)
         return ProjectedObjective(checkNotNull(matrix.objective), matrix.numBoolVars)

@@ -1,8 +1,6 @@
 package com.eignex.klause.lp
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.ir.linear.exactColumnLower
-import com.eignex.klause.ir.linear.exactColumnUpper
 import com.eignex.klause.ir.linear.exactRow
 import com.eignex.klause.stats.SourceLpWorkStats
 import com.eignex.klause.util.ExecutionControl
@@ -20,13 +18,8 @@ class BranchCell(
     private val activity: Map<Int, BigFraction>,
     private val constant: BigFraction,
 ) {
-    // [best] belongs to models that share every integer of the point, unless it is unbounded. No model of the cell
-    // costs less than [floor].
-    @InternalKlauseApi
-    class Optimum(val best: BranchOptimum, val floor: BigFraction?)
-
     // The recession direction may move integers, see `objectiveUnboundedBelow`.
-    fun optimum(cancellation: ExecutionControl, onWork: (SourceLpWorkStats) -> Unit): Optimum {
+    fun optimum(cancellation: ExecutionControl, onWork: (SourceLpWorkStats) -> Unit): BranchBounds {
         val budget = SourceLpBudget(onWork = onWork)
         val part = partOfObjective(cancellation) ?: return UNDECIDED
         val columns = part.point.size
@@ -34,30 +27,22 @@ class BranchCell(
             if (!part.point.satisfiesSourceRows(part.rows, token)) return@run null
             val direction = exactRow(part.activity, BigFraction.ZERO)
             when (val found = sourceDescendingDirection(part.rows, direction, columns, token, budget)) {
-                is DescendingDirection.Found -> Optimum(BranchOptimum.Unbounded(found.direction), null)
+                is DescendingDirection.Found -> BranchBounds(BranchOptimum.Unbounded(found.direction))
                 DescendingDirection.None -> part.bounded(token, budget)
                 null -> null
             }
         } ?: UNDECIDED
     }
 
-    private fun bounded(token: ExecutionControl, budget: SourceLpBudget): Optimum {
+    private fun bounded(token: ExecutionControl, budget: SourceLpBudget): BranchBounds {
         val relaxed = optimizeClosedRows(activity, point, rows, token, budget).shifted(constant)
-        val floor = when (relaxed) {
-            is BranchOptimum.Attained -> relaxed.objective
-            is BranchOptimum.Limit -> relaxed.bound
-            is BranchOptimum.Unbounded, BranchOptimum.Undecided -> null
-        }
         val integers = realColumns until point.size
         val integral = relaxed is BranchOptimum.Attained && integers.all { relaxed.point[it].isInteger }
-        if (integers.isEmpty() || integral) return Optimum(relaxed, floor)
-        if (realColumns == 0) return Optimum(BranchOptimum.Undecided, floor)
+        if (integers.isEmpty() || integral) return BranchBounds(relaxed)
+        if (realColumns == 0) return BranchBounds(BranchOptimum.Undecided(), relaxed.value)
         val slice = ArrayList(rows)
-        for (column in integers) {
-            slice += exactColumnLower(column, point[column])
-            slice += exactColumnUpper(column, point[column])
-        }
-        return Optimum(optimizeClosedRows(activity, point, slice, token, budget).shifted(constant), floor)
+        for (column in integers) slice.fixColumn(column, point[column])
+        return BranchBounds(optimizeClosedRows(activity, point, slice, token, budget).shifted(constant), relaxed.value)
     }
 
     // The columns that rows connect to the objective. The point keeps the other rows satisfied.
@@ -108,6 +93,10 @@ class BranchCell(
     }
 
     private companion object {
-        val UNDECIDED = Optimum(BranchOptimum.Undecided, null)
+        val UNDECIDED = BranchBounds(BranchOptimum.Undecided())
     }
 }
+
+// The floor applies to the whole mixed cell. The best reachable cost can belong to a fixed integer slice.
+@InternalKlauseApi
+class BranchBounds(val best: BranchOptimum, val floor: BigFraction? = best.value)

@@ -114,12 +114,12 @@ class DivModPropagator(private val relation: DivMod) : Propagator {
         if (!tighten(state, relation.remainder, if (nonnegative) BIG_ZERO else BIG_ZERO - remainderLimit,
                 if (nonpositive) BIG_ZERO else remainderLimit, ::reason)) return false
         // Within each nonzero divisor sign, quotient extrema lie at operand interval endpoints.
-        val divisors = if (constant != null) listOf(constant) else {
+        val divisors = if (constant != null) listOf(constant) else buildList {
             val domain = checkNotNull(b)
-            val endpoints = arrayListOf(domain.min, domain.max)
-            if (domain.min <= -1L) endpoints += kotlin.math.min(domain.max, -1L)
-            if (domain.max >= 1L) endpoints += kotlin.math.max(domain.min, 1L)
-            endpoints.filter { it != 0L }.distinct().map(::bigIntOf)
+            add(bigIntOf(domain.min))
+            add(bigIntOf(domain.max))
+            if (domain.min < -1L && domain.max > 0L) add(bigIntOf(-1L))
+            if (domain.min < 0L && domain.max > 1L) add(BIG_ONE)
         }
         val quotients = divisors.flatMap { value ->
             listOf(checkNotNull(relation.outputs(bigIntOf(a.min), value)).first,
@@ -130,16 +130,13 @@ class DivModPropagator(private val relation: DivMod) : Propagator {
         val rest = state.intDomains[relation.remainder]
         val lowProduct = bigIntOf(a.min) - bigIntOf(rest.max)
         val highProduct = bigIntOf(a.max) - bigIntOf(rest.min)
-        val exactQuotients = divisors.flatMap { value -> listOf(lowProduct to value, highProduct to value) }
         val lowerQ = maxOf(
-            quotients.reduce { first, second -> minOf(first, second) },
-            exactQuotients.map { (product, value) -> ceilDiv(product, value) }
-                .reduce { first, second -> minOf(first, second) },
+            quotients.reduce(::minOf),
+            divisors.map { ceilDiv(if (it > BIG_ZERO) lowProduct else highProduct, it) }.reduce(::minOf),
         )
         val upperQ = minOf(
-            quotients.reduce { first, second -> maxOf(first, second) },
-            exactQuotients.map { (product, value) -> floorDiv(product, value) }
-                .reduce { first, second -> maxOf(first, second) },
+            quotients.reduce(::maxOf),
+            divisors.map { floorDiv(if (it > BIG_ZERO) highProduct else lowProduct, it) }.reduce(::maxOf),
         )
         if (!tighten(state, relation.quotient, lowerQ, upperQ, ::reason)) return false
         val q = state.intDomains[relation.quotient]

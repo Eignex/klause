@@ -4,6 +4,7 @@ import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.shl
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -23,7 +24,8 @@ class LpScalingTest {
         val view = LpScalingView.create(model)
 
         assertTrue(view.applied)
-        assertTrue(view.metrics.afterMatrixRatio < view.metrics.beforeMatrixRatio)
+        val magnitudes = view.colVal.map { abs(it) }
+        assertTrue(magnitudes.max() / magnitudes.min() < lpConditioning(model).matrixRatio)
         for (row in 0 until model.m) {
             assertEquals(-view.rowExponents[row], view.columnExponents[model.n + row])
         }
@@ -111,8 +113,7 @@ class LpScalingTest {
         })
 
         assertFalse(view.applied)
-        assertTrue(view.metrics.eligible)
-        assertEquals(LpScalingDecline.NONFINITE_SOURCE, view.metrics.decline)
+        assertEquals(LpScalingDecline.NONFINITE_SOURCE, view.decline)
         assertTrue(view.rowExponents.all { it == 0 })
         assertTrue(view.columnExponents.all { it == 0 })
     }
@@ -134,8 +135,8 @@ class LpScalingTest {
         val disabled = LpScalingView.create(model, LpScalingOptions(enabled = false))
 
         assertFalse(view.applied)
-        assertEquals(LpScalingDecline.PROJECTION_LOSS, view.metrics.decline)
-        assertEquals(LpScalingDecline.DISABLED, requireNotNull(disabled.refresh(model)).metrics.decline)
+        assertEquals(LpScalingDecline.PROJECTION_LOSS, view.decline)
+        assertEquals(LpScalingDecline.DISABLED, requireNotNull(disabled.refresh(model)).decline)
     }
 
     @Test
@@ -205,8 +206,9 @@ class LpScalingTest {
                 assertEquals(view.lowerD(j).toRawBits(), pushed.lowerD(j).toRawBits())
                 assertEquals(view.upperD(j).toRawBits(), pushed.upperD(j).toRawBits())
             }
-            assertEquals(view.metrics.copy(work = next.metrics.work), next.metrics)
-            assertTrue(next.metrics.work < view.metrics.work)
+            assertEquals(view.applied, next.applied)
+            assertEquals(view.decline, next.decline)
+            assertTrue(next.work < view.work)
         }
     }
 
@@ -334,9 +336,9 @@ class LpScalingTest {
                 val nextModel = assertNotNull(trail.state.ownerWorkingModel())
                 val bound = currentView.refreshWorkBound(nextModel)
                 val nextView = assertNotNull(currentView.refresh(nextModel))
-                assertTrue(nextView.metrics.work <= bound)
+                assertTrue(nextView.work <= bound)
                 assertTrue(rootView.sharesCostsWith(nextView))
-                totalWork += nextView.metrics.work
+                totalWork += nextView.work
                 currentView = nextView
             }
 
@@ -401,9 +403,9 @@ class LpScalingTest {
         val exact = LpScalingView.create(model, LpScalingOptions(numericalMode = false))
 
         assertFalse(numerical.applied)
-        assertEquals(LpScalingDecline.UNSAFE_TRANSFORM, numerical.metrics.decline)
+        assertEquals(LpScalingDecline.UNSAFE_TRANSFORM, numerical.decline)
         assertFalse(exact.applied)
-        assertEquals(LpScalingDecline.UNSAFE_TRANSFORM, exact.metrics.decline)
+        assertEquals(LpScalingDecline.UNSAFE_TRANSFORM, exact.decline)
     }
 
     @Test
@@ -415,9 +417,8 @@ class LpScalingTest {
             addRealRow(intArrayOf(x, y), doubleArrayOf(cleared, -2.0 * cleared), Relation.LE, 5.0 * cleared)
             addRealRow(intArrayOf(x), doubleArrayOf(1024.0), Relation.LE, 2048.0)
         }.build(Sense.MINIMIZE)
-        val scaled = LpScalingView.create(model, LpScalingOptions(numericalMode = true))
 
-        val view = LpScalingView.afterFallback(model, scaled.metrics, numericalMode = true)
+        val view = LpScalingView.afterFallback(model, numericalMode = true)
 
         assertFalse(view.equilibrated)
         assertContentEquals(doubleArrayOf(0.5, 1024.0, -1.0), view.colVal)

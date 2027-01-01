@@ -32,34 +32,7 @@ class LeafToleranceModel(
     val restoreReals: (Sample, DoubleArray, ExecutionControl) -> DoubleArray?,
 )
 
-// A minimization over the real coordinates of a fixed discrete point, run in rounds that each end at a point that
-// beats the previous one. A slice can retain unfinished work inside a round without renewing its allowance.
-@InternalKlauseApi
-interface RealCompletionOptimization : AutoCloseable {
-    // Work charged so far, across every call.
-    val work: Long
-
-    // Runs rounds until the optimization ends, or until `shouldPause` holds or `workLimit` units have been charged by
-    // this call. Safe checkpoints within rounds retain the same search and cumulative accounting.
-    fun advance(
-        cancellation: ExecutionControl,
-        workLimit: Long = 0L,
-        shouldPause: () -> Boolean = { false },
-    ): RealOptimizationStep
-
-    override fun close() = Unit
-}
-
-@InternalKlauseApi
-sealed interface RealOptimizationStep {
-    @InternalKlauseApi
-    data object Paused : RealOptimizationStep
-
-    @InternalKlauseApi
-    class Completed(val result: RealOptimizationResult) : RealOptimizationStep
-}
-
-// What a `RealCompletionOptimization` decides. Points hold every relation exactly.
+// Points hold every relation exactly.
 @InternalKlauseApi
 sealed interface RealOptimizationResult {
     @InternalKlauseApi

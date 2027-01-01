@@ -35,10 +35,10 @@ class PresolveInvocationTest {
         if (control()) return false
         val matrix = when (lane) {
             PresolveLane.SOURCE -> PresolveMatrixCodec.load(
-                problem, objective = context.linearObjective, control = control, foldSingleVar = false,
+                problem, objective = context.linearObjective, control = control,
             )
             PresolveLane.FINITE -> PresolveMatrixCodec.loadFinite(
-                problem, objective = context.linearObjective, control = control, foldSingleVar = false,
+                problem, objective = context.linearObjective, control = control,
             )
         } ?: return false
         val state = MatrixPassState(

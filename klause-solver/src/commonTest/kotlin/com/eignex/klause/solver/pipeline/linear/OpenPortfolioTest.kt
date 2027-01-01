@@ -138,7 +138,7 @@ class OpenPortfolioTest {
         )
 
         OpenPortfolio(model, request, params(), localSearchArms = 0, sourceArms = listOf(slow))
-            .solve(ExecutionControl.Never)
+            .execute(ExecutionControl.Never)
 
         assertTrue(clock.markNow() > started && !request.presolveCancellation())
     }

@@ -9,7 +9,7 @@ internal fun PropagationState.validateSelectedLearnedRetirement(index: Int): Lea
     val rows = learnedPolicy
     if (index !in 0 until rows.size || rows.retiredOf(index)) return LearnedRetirementStatus.StaleSelection
     val selectable = nativeEngine != null ||
-        (learned.store[index] === FlatLearnedClausePropagator && learned.hasStage(index, LearnedRowStage.PURE_BOOL))
+        (learned[index] === FlatLearnedClausePropagator && learned.hasStage(index, LearnedRowStage.PURE_BOOL))
     return if (rows.permanentOf(index) || !selectable) LearnedRetirementStatus.Unsupported else null
 }
 
@@ -33,7 +33,7 @@ private fun PropagationState.retireSelectedGeneralClause(
     if (learned.retiredOf(index)) return LearnedRetirementResult(LearnedRetirementStatus.AlreadyGone,
         payloadReleased = true)
     budget.visit(8L)
-    val prop = learned.store[index]
+    val prop = learned[index]
     val length = when {
         prop === FlatLearnedClausePropagator -> generalLearnedClauses?.literalCountOf(index) ?: 0
         else -> return LearnedRetirementResult(LearnedRetirementStatus.Unsupported)

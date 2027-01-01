@@ -14,9 +14,10 @@ import com.eignex.util.collections.IntArrayList
 // states a strict one as its closure, so each point an engine completes is checked against them.
 @InternalKlauseApi
 class DiscreteFloatRows(private val problem: Problem) {
-    private val factorIds = problem.factors.indices.filter { id ->
-        val factor = problem.factors[id]
-        factor is Linear && factor.hasRealStorage && factor.realVars.isEmpty()
+    private val factorIds = IntArrayList().apply {
+        problem.factors.forEachIndexed { id, factor ->
+            if (factor is Linear && factor.hasRealStorage && factor.realVars.isEmpty()) add(id)
+        }
     }.toIntArray()
 
     val isEmpty: Boolean get() = factorIds.isEmpty()

@@ -8,6 +8,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.exactRational
@@ -35,7 +36,7 @@ class SmtLibTest : RuntimeInitializedTest() {
     private fun openSolve(
         model: com.eignex.klause.ir.Problem,
         params: TheoryParams = TheoryParams(),
-    ): OpenTheoryResult = OpenTheoryEngine(model, model.componentPlan().theoryPipeline).solve(params)
+    ): OpenTheoryResult = OpenTheoryEngine(OpenTheoryRequest(model)).solve(params)
 
     private fun liraSat(
         model: com.eignex.klause.ir.Problem,

@@ -51,7 +51,7 @@ class MatrixRowSweepStrengtheningTest {
         problem: Problem,
         control: ExecutionControl = ExecutionControl.Never,
     ): Pair<PresolveMatrix, MatrixPassResult> {
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val result = MatrixRowSweep.sweep(matrix, matrix.newCursor(), strengthenOnly, control)
         return matrix to result
     }

@@ -7,10 +7,10 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryEngine
 import com.eignex.klause.solver.plan.ProblemPipeline
-import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.source.sourceRoute
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -72,7 +72,7 @@ class CnfLoweringTest {
                     sink.factors.add(Linear(longArrayOf(1L, -1L), intArrayOf(0, 1), LinearOp.EQ, offset))
                     val problem = openPair(sink)
 
-                    val result = OpenTheoryEngine(problem, problem.componentPlan().theoryPipeline).solve()
+                    val result = OpenTheoryEngine(OpenTheoryRequest(problem)).solve()
 
                     val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
                     assertEquals(ProblemPipeline.EXACT_LIRA, problem.sourceRoute())
@@ -90,7 +90,7 @@ class CnfLoweringTest {
         sink.factors.add(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 3))
         val problem = openPair(sink)
 
-        val result = OpenTheoryEngine(problem, problem.componentPlan().theoryPipeline).solve()
+        val result = OpenTheoryEngine(OpenTheoryRequest(problem)).solve()
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }

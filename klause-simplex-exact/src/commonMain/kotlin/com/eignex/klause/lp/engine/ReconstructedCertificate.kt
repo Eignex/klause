@@ -344,16 +344,7 @@ private class ReconstructionRun(
 
     private fun endpoint(j: Int, status: VarStatus): BigFraction? {
         meter.step()
-        val b = a.bounds[j]
-        return when (status) {
-            VarStatus.AT_LOWER -> b.lower?.takeUnless { compactPoint && it.strict }?.number?.value
-            VarStatus.AT_UPPER -> b.upper?.takeUnless { compactPoint && it.strict }?.number?.value
-            VarStatus.FIXED -> if (b.fixed) {
-                b.lower?.takeUnless { compactPoint && (it.strict || b.upper?.strict == true) }?.number?.value
-            } else null
-            VarStatus.FREE -> if (b.lower == null && b.upper == null) BigFraction.ZERO else null
-            VarStatus.BASIC -> null
-        }
+        return a.bounds[j].nonbasicSeat(status) { if (compactPoint) return null }
     }
 }
 
@@ -716,6 +707,25 @@ fun verifyRationalCertificate(
     state.model.n, state.model.m, sourcePrimal, null, ray, cancellation, limits,
 ) { ReconstructionAuthority(state, it) }
 
+// A basis solve publishes its point before BTRAN. Keep its checked logical coordinates for complementarity.
+internal class BasisCertificateVerifier(private val model: LpModel, private val meter: ExactBasisMeter) {
+    private var point: ReconstructedPoint? = null
+
+    fun check(
+        primal: List<BigFraction>? = null,
+        dual: List<BigFraction>? = null,
+        ray: List<BigFraction>? = null,
+    ): ReconstructedCertificate {
+        meter.phase = ExactBasisPhase.VERIFICATION
+        val checked = verifyRationalCertificate(
+            model.n, model.m, primal, dual, ray, meter.token, meter.verificationLimits(),
+            prior = point.takeIf { dual != null }, savePoint = { point = it },
+        ) { ReconstructionAuthority(model, it) }
+        meter.record(checked.metrics)
+        return checked
+    }
+}
+
 private inline fun verifyRationalCertificate(
     columns: Int,
     rows: Int,
@@ -724,6 +734,8 @@ private inline fun verifyRationalCertificate(
     ray: List<BigFraction>?,
     cancellation: ExecutionControl,
     limits: ReconstructionLimits,
+    prior: ReconstructedPoint? = null,
+    savePoint: (ReconstructedPoint?) -> Unit = {},
     capture: (ReconstructionMeter) -> ReconstructionAuthority,
 ): ReconstructedCertificate {
     val meter = ReconstructionMeter(limits, cancellation)
@@ -740,8 +752,10 @@ private inline fun verifyRationalCertificate(
         val current = ReconstructionRun(authority, meter)
         run = current
         meter.storage(((sourcePrimal?.size ?: 0).toLong() + (duals?.size ?: 0) + (ray?.size ?: 0)) * 24L)
+        current.point = prior
         sourcePrimal?.let { values ->
             current.point(values.map { meter.fraction(it) })
+            savePoint(current.point)
         }
         duals?.let { current.dual(it.map { value -> meter.fraction(value) }, ray = false) }
         if (ray != null && current.point == null) {

@@ -354,7 +354,6 @@ class ReconstructionAuthority private constructor(
         val captureSize = source?.keySize ?: requireNotNull(floating).let {
             (it.doubleView?.colVal?.size ?: it.csc.colVal.size).toLong() * 3L
         }
-        val retained = source?.reconstructionColumns()
         meter.step(captureSize)
         meter.storage(captureSize * 8L)
         if (floating?.finiteExactInput() == false) throw ReconstructionStop(ReconstructionDecline.INVALID_INPUT)
@@ -366,28 +365,10 @@ class ReconstructionAuthority private constructor(
             }
         }
         var entries = 0
-        fun admit(value: BigFraction) {
+        matrix = rationalColumns(source, floating, retain = true, onColumn = { meter.step() }) { _, value ->
             if (++entries > meter.limits.maxEntries) throw ReconstructionStop(ReconstructionDecline.DIMENSION)
             meter.storage(32L)
             meter.fraction(value)
-        }
-        matrix = if (retained == null) {
-            List(size) { j ->
-                meter.step()
-                val column = ArrayList<Pair<Int, BigFraction>>()
-                forEachColumn(j) { row, value ->
-                    admit(value)
-                    column += row to value
-                }
-                column.toList()
-            }.also { source?.retainReconstructionColumns(it) }
-        } else {
-            for (j in retained.indices) {
-                meter.step()
-                val column = retained[j]
-                for (i in column.indices) admit(column[i].second)
-            }
-            retained
         }
         var openStructuralBounds = false
         bounds = List(size) { j ->
@@ -421,15 +402,6 @@ class ReconstructionAuthority private constructor(
     fun witness(primal: List<BigFraction>, objective: BigFraction): ExactLpWitness =
         ExactLpWitness(primal, objective, checkedState = state, checkedBits = meter.maxBits)
 
-    private inline fun forEachColumn(column: Int, action: (Int, BigFraction) -> Unit) {
-        val exact = source
-        if (exact == null) {
-            requireNotNull(floating).forEachRationalColumn(column, action)
-        } else {
-            exact.forEachRationalColumn(column, action)
-        }
-    }
-
     private fun chargePremises(premises: ExactLpPremises?) {
         if (premises == null) return
         meter.step(premises.size)
@@ -454,4 +426,42 @@ class ReconstructionAuthority private constructor(
         }
         return LpExactSupport(state, rows.indices.filter { rows[it] }.map { it to state.model.row(it) }, sides)
     }
+}
+
+// Only reconstruction retains columns. Each consumer still admits every entry against its own budget.
+internal inline fun rationalColumns(
+    source: ExactLpModel?,
+    floating: LpModel? = null,
+    retain: Boolean = false,
+    onColumn: () -> Unit = {},
+    admit: (Int, BigFraction) -> Unit,
+): List<List<Pair<Int, BigFraction>>> {
+    source?.reconstructionColumns()?.let { columns ->
+        for (j in columns.indices) {
+            onColumn()
+            for (entry in columns[j]) admit(j, entry.second)
+        }
+        return columns
+    }
+    val columns = List(source?.numVars ?: requireNotNull(floating).numVars) { j ->
+        onColumn()
+        if (source != null) {
+            if (j < source.n) source.columnEntries(j).map {
+                admit(j, it.number.value)
+                it.row to it.number.value
+            } else {
+                admit(j, BigFraction.ONE)
+                listOf(j - source.n to BigFraction.ONE)
+            }
+        } else {
+            buildList {
+                requireNotNull(floating).forEachRationalColumn(j) { row, value ->
+                    admit(j, value)
+                    add(row to value)
+                }
+            }
+        }
+    }
+    if (retain) source?.retainReconstructionColumns(columns)
+    return columns
 }

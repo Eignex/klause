@@ -40,7 +40,7 @@ class MatrixRowSweepDiophantineTest {
         problem: Problem,
         control: ExecutionControl = ExecutionControl.Never,
     ): Pair<PresolveMatrix, MatrixPassResult> {
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val result = MatrixRowSweep.sweep(matrix, matrix.newCursor(), diophantineOptions(isFinite = false), control)
         return matrix to result
     }
@@ -49,7 +49,7 @@ class MatrixRowSweepDiophantineTest {
         problem: BakedProblem,
         control: ExecutionControl = ExecutionControl.Never,
     ): Pair<PresolveMatrix, MatrixPassResult> {
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem))
         val result = MatrixRowSweep.sweep(matrix, matrix.newCursor(), diophantineOptions(isFinite = true), control)
         return matrix to result
     }

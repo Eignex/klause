@@ -13,12 +13,14 @@ import com.eignex.klause.solution.rationalSample
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertSatisfaction
 import com.eignex.klause.solver.objective.toLinearObjective
+import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.linear.OpenPortfolio
+import com.eignex.klause.solver.pipeline.linear.OpenSourceObjective
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.projectBlocks
@@ -329,14 +331,15 @@ class SmtSessionArmTest {
     }
 
     // A portfolio with neither the theory nor local search, so any verdict is the session's.
-    private fun Problem.solveBy(arms: List<SourceSolveArm>): OpenTheoryResult = OpenPortfolio(
-        this,
-        request = null,
-        theoryParams = TheoryParams(),
-        localSearchArms = 0,
-        preparedSource = OpenTheoryRequest(this).preparedPlan,
-        sourceArms = arms,
-    ).solve(ExecutionControl.Never)
+    private fun Problem.solveBy(arms: List<SourceSolveArm>): OpenTheoryResult =
+        assertIs<OpenTheoryExecution.Satisfy>(OpenPortfolio(
+            this,
+            request = null,
+            theoryParams = TheoryParams(),
+            localSearchArms = 0,
+            preparedPlan = OpenTheoryRequest(this).preparedPlan,
+            sourceArms = arms,
+        ).execute(ExecutionControl.Never)).result
 
     private fun SmtLibProblem.solveBySession(): OpenTheoryResult = model.solveBy(source.solveArms.take(1))
 
@@ -378,10 +381,12 @@ class SmtSessionArmTest {
             request = null,
             theoryParams = TheoryParams(),
             localSearchArms = 0,
-            preparedSource = OpenTheoryRequest(model, stated).preparedPlan,
+            preparedPlan = OpenTheoryRequest(model, stated).preparedPlan,
+            sourceObjective = OpenSourceObjective(stated),
             sourceArms = source.solveArms,
         )
-        return portfolio.minimize(stated, minimizer = null, ExecutionControl.Never) to portfolio.provedLimit
+        val result = assertIs<OpenTheoryExecution.Optimize>(portfolio.execute(ExecutionControl.Never))
+        return result.result to result.evidence.limitBound
     }
 
     private fun SmtLibProblem.solveMixed(sourceArm: Boolean): OpenTheoryResult =

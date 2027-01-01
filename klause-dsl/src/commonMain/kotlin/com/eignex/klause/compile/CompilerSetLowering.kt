@@ -7,11 +7,12 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.SetLayout
 import com.eignex.klause.lowering.assertDifference
 import com.eignex.klause.lowering.assertInInterval
+import com.eignex.klause.lowering.forEachSetRun
+import com.eignex.klause.lowering.membershipLiteral
 import com.eignex.klause.lowering.postSetMembership
 import com.eignex.klause.lowering.reifyAndOfLits
 import com.eignex.klause.lowering.reifyInInterval
 import com.eignex.klause.lowering.reifyOrOfLits
-import com.eignex.klause.lowering.tseitinOr
 import com.eignex.klause.model.And
 import com.eignex.klause.model.BoolExpr
 import com.eignex.klause.model.BoolLiteral
@@ -181,7 +182,14 @@ private fun Lowering.lowerLiteralMembership(elem: IntExpr, set: SetLiteral, reif
     val dom = intDomains[x]
     val live = liveValues(sorted, dom)
     if (live.isEmpty()) return lowerTruth(false, reified)
-    if (reified) return reifyRuns(x, dom, live)
+    if (reified) {
+        val members = ArrayList<Int>()
+        forEachSetRun(live.size, live::get) { lo, hi ->
+            if (dom.min >= lo && dom.max <= hi) return trueLit()
+            members.add(reifyInInterval(x, dom, lo, hi))
+        }
+        return membershipLiteral(members)
+    }
     val lo = live[0]
     val hi = live[live.size - 1]
     if (hi - lo == (live.size - 1).toLong()) {
@@ -190,23 +198,6 @@ private fun Lowering.lowerLiteralMembership(elem: IntExpr, set: SetLiteral, reif
         factors += Table(intArrayOf(x), live.toLongArray())
     }
     return Lit.NONE
-}
-
-private fun Lowering.reifyRuns(x: Int, dom: IntDomain, live: LongArrayList): Int {
-    val runLits = ArrayList<Int>()
-    var i = 0
-    while (i < live.size) {
-        val lo = live[i]
-        var hi = lo
-        while (i + 1 < live.size && live[i + 1] == hi + 1L) {
-            i++
-            hi = live[i]
-        }
-        if (dom.min >= lo && dom.max <= hi) return trueLit()
-        runLits.add(reifyInInterval(x, dom, lo, hi))
-        i++
-    }
-    return if (runLits.size == 1) runLits[0] else tseitinOr(runLits)
 }
 
 internal fun Lowering.lowerSetIn(expr: SetIn, reified: Boolean): Int {

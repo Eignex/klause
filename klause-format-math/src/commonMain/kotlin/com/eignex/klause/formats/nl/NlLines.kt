@@ -65,9 +65,6 @@ internal class NlLine(
         return value.toInt()
     }
 
-    fun fraction(offset: Int, exact: Boolean, checkpoint: (Long) -> Unit = {}): BigFraction =
-        number(offset, exact).toFraction(checkpoint)
-
     fun number(offset: Int, exact: Boolean): SourceNumber {
         binaryNumbers.getOrNull(offset - firstBinaryNumber)?.let {
             return SourceNumber.of(checkNotNull(BigFraction.ofDouble(it)))

@@ -43,7 +43,7 @@ internal class OpenTheoryRequest(
     val maximize: Boolean = false,
     // Decomposition of the untransformed `model`, which a frontend routes and renders by. Preparation
     // retains it only for the identical model and projection binding; transformed sources select their own.
-    val componentPlan: ComponentPlan,
+    val componentPlan: ComponentPlan = model.componentPlan(),
     val presolveConfig: PresolveConfig = PresolveConfig.DEFAULT,
     val solutionSetSensitive: Boolean = false,
     val presolveCancellation: ExecutionControl = ExecutionControl.Never,
@@ -55,12 +55,6 @@ internal class OpenTheoryRequest(
     ),
     private val gapToleranceOverride: OptimalityTolerance? = null,
 ) {
-    constructor(
-        model: Problem,
-        objective: LinearObjective? = null,
-        maximize: Boolean = false,
-    ) : this(model, objective, maximize, model.componentPlan())
-
     // Complete open-theory route that the model declares, before source-safe preparation transforms it.
     val route: ProblemPipeline get() = componentPlan.theoryPipeline
 

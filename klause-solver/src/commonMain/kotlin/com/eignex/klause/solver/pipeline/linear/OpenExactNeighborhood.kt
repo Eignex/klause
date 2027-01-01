@@ -152,19 +152,15 @@ internal class OpenExactNeighborhood(
     fun search(
         seed: Long = 0,
         maximumMoves: Long = Long.MAX_VALUE,
-        completion: NeighborhoodRepair = this,
         maximumImprovementMoves: Long? = null,
-        nativeWork: () -> Long = { work },
-        completionStats: () -> SolveStats = { stats },
-        onClose: () -> Unit = ::close,
     ): NeighborhoodAlns =
-        NeighborhoodAlns(model.numBoolVars, centers(), completion, objective,
+        NeighborhoodAlns(model.numBoolVars, centers(), this, objective,
             coordinateValues = model::coordinateValues, seed = seed,
             nodeBudget = params.nodeBudget?.allowance, maximumMoves = minOf(maximumMoves, params.maxFlips),
             maximumInstructions = params.maxInstructions ?: Long.MAX_VALUE,
-            maximumImprovementMoves = maximumImprovementMoves, nativeWork = nativeWork,
-            completionStats = completionStats, onClose = onClose,
-            prepareBooleanCenter = if (completion === this) queries::prepareBooleanCenter else null,
+            maximumImprovementMoves = maximumImprovementMoves, nativeWork = { work },
+            completionStats = { stats }, onClose = ::close,
+            prepareBooleanCenter = queries::prepareBooleanCenter,
             rootBooleanValue = queries::rootBooleanValue)
 
     private fun centers(): List<BigFraction> {

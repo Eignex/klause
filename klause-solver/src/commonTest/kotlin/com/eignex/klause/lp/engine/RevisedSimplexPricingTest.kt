@@ -127,12 +127,12 @@ class RevisedSimplexPricingTest {
             })(matrix)
         }).use { solver ->
             val duals = doubleArrayOf(0.5)
-            assertTrue(solver.scalingMetrics.applied)
+            assertTrue(solver.scalingApplied)
             for (column in 0 until model.n) assertTrue(solver.columnDot(duals, column).isFinite())
             val result = assertNotNull(solver.solve())
             assertEquals(2, owners.size)
             assertNotSame(owners[0], owners[1])
-            assertFalse(solver.scalingMetrics.applied)
+            assertFalse(solver.scalingApplied)
             owners[0].values.fill(Double.NaN)
 
             assertEquals(-0.5, solver.columnDot(duals, 0))

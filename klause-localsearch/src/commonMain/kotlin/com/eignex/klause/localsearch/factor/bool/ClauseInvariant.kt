@@ -107,17 +107,13 @@ internal class ClauseInvariant private constructor(private val clause: Clause? =
         val li = litIndexForVar(literals, flippedVar)
         if (li < 0) return
         val newCount = state.intPayload[factorId]
-        val nowTrue = litTrueInLsState(state, literals, li)
-        val oldCount = if (nowTrue) newCount - 1 else newCount + 1
+        val delta = if (litTrueInLsState(state, literals, li)) 1 else -1
+        val oldCount = newCount - delta
         when {
-            oldCount == 0 && newCount == 1 -> {
-                for (v in clause.boolVars) state.boolMakeCount[v]--
-                state.boolBreakCount[flippedVar]++
-            }
-
-            oldCount == 1 && newCount == 0 -> {
-                state.boolBreakCount[flippedVar]--
-                for (v in clause.boolVars) state.boolMakeCount[v]++
+            oldCount == 0 || newCount == 0 -> {
+                val make = state.boolMakeCount
+                for (literal in literals) make[Lit.variable(literal)] -= delta
+                state.boolBreakCount[flippedVar] += delta
             }
 
             oldCount == 1 && newCount == 2 -> {

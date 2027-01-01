@@ -25,7 +25,7 @@ class CompactFactorExpansionTest {
         val sparse = RunsDomain(-2L, 90_001L, longArrayOf(-2, -1, 90_000, 90_001))
         val conflict = ConflictTable(intArrayOf(0, 1), longArrayOf(-1, 0, 90_000, 1))
         val problem = intProblem(conflict, sparse, IntDomain(0, 1)).bake()
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem))
 
         CompactFactorExpansion.expandOnMatrix(matrix, 0, conflict, PresolveScan(ExecutionControl.Never))
 
@@ -38,7 +38,7 @@ class CompactFactorExpansionTest {
         val sparse = RunsDomain(1L, 90_001L, longArrayOf(1, 2, 90_000, 90_001))
         val packing = BinPacking(intArrayOf(0, 1), longArrayOf(2, 2), capacity = 3)
         val problem = intProblem(packing, sparse, IntDomain(90_001, 90_002)).bake()
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem))
 
         CompactFactorExpansion.expandOnMatrix(matrix, 0, packing, PresolveScan(ExecutionControl.Never))
 
@@ -53,7 +53,7 @@ class CompactFactorExpansionTest {
         val domains = Array(arity) { if (it < fixedCount) IntDomain(0, 0) else IntDomain(0, 1) }
         val conflict = ConflictTable(IntArray(arity) { it }, LongArray(arity))
         val problem = intProblem(domains, conflict).bake()
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem))
 
         val outcome = CompactFactorExpansion.expandOnMatrix(
             matrix, 0, conflict, PresolveScan(ExecutionControl.Never),
@@ -72,7 +72,7 @@ class CompactFactorExpansionTest {
         val threeBinary = ConflictTable(intArrayOf(0, 1, 2), longArrayOf(0, 0, 0))
         val threeProblem = intProblem(Array(3) { IntDomain(0, 1) }, threeBinary).bake()
         val threeMatrix = assertNotNull(
-            PresolveMatrixCodec.loadFinite(threeProblem, foldSingleVar = false, tuning = tuning),
+            PresolveMatrixCodec.loadFinite(threeProblem, tuning = tuning),
         )
 
         val outcome = CompactFactorExpansion.expandOnMatrix(
@@ -88,7 +88,7 @@ class CompactFactorExpansionTest {
         val twoBinary = ConflictTable(intArrayOf(0, 1), longArrayOf(0, 0))
         val twoProblem = intProblem(Array(2) { IntDomain(0, 1) }, twoBinary).bake()
         val twoMatrix = assertNotNull(
-            PresolveMatrixCodec.loadFinite(twoProblem, foldSingleVar = false, tuning = tuning),
+            PresolveMatrixCodec.loadFinite(twoProblem, tuning = tuning),
         )
 
         val outcome = CompactFactorExpansion.expandOnMatrix(

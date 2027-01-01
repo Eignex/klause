@@ -1,22 +1,14 @@
-plugins {
-    id("com.eignex.kmp")
-}
-
-eignexPublish {
-    description.set("EUF, arrays, algebraic datatypes, bitvectors, and incremental SMT term sessions for the Klause constraint solver.")
-}
+eignexPublish.description.set("EUF, arrays, algebraic datatypes, bitvectors, and incremental SMT term sessions for the Klause constraint solver.")
 
 kotlin {
-    sourceSets {
-        commonMain.dependencies {
-            api(project(":klause-core"))
-            api(project(":klause-exact-linear"))
-            implementation(project(":klause-cp"))
-            implementation(project(":klause-polynomial"))
-            implementation(project(":klause-transcendental"))
-        }
-        commonTest.dependencies {
-            implementation(project(":klause-test-fixtures"))
-        }
+    sourceSets.commonMain.dependencies {
+        api(project(":klause-core"))
+        api(project(":klause-exact-linear"))
+        implementation(project(":klause-cp"))
+        implementation(project(":klause-polynomial"))
+        implementation(project(":klause-transcendental"))
+    }
+    sourceSets.commonTest.dependencies {
+        implementation(project(":klause-test-fixtures"))
     }
 }

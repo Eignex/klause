@@ -75,7 +75,7 @@ class GuardedIntegerSourceElementTest {
             shared.popTo(0)
             val retained = assertNotNull(state.learned.integerRows).single()
             native.forgetLearnedClauses { index, _ ->
-                native.learnedClausePermanent(index) || state.learned.store[index] === retained
+                native.learnedClausePermanent(index) || state.learned[index] === retained
             }
             val late = state.atomVarEq(0, 4)
             assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(13, 11)))

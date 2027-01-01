@@ -22,7 +22,7 @@ class BoundedVariableEliminationTest {
 
     // The matrix with unit clauses left as rows, so elimination itself has to consume them.
     private fun unseededMatrix(problem: Problem): PresolveMatrix =
-        assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false, seedUnitClauses = false))
+        assertNotNull(PresolveMatrixCodec.load(problem, seedUnitClauses = false))
 
     private fun mentions(problem: Problem, v: Int): Boolean =
         problem.factors.filterIsInstance<Clause>().any { c -> c.literals.any { Lit.variable(it) == v } }

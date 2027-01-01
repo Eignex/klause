@@ -1,7 +1,6 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
@@ -9,17 +8,15 @@ import com.eignex.klause.arithmetic.quadratic.QuadraticCandidates
 import com.eignex.klause.arithmetic.quadratic.QuadraticCertification
 import com.eignex.klause.arithmetic.quadratic.QuadraticControl
 import com.eignex.klause.arithmetic.quadratic.QuadraticModel
-import com.eignex.klause.arithmetic.quadratic.QuadraticRow
 import com.eignex.klause.arithmetic.quadratic.QuadraticRowRelation
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.util.numbers.BigFraction
 
 @InternalKlauseApi
 fun preparePolynomialQuadraticRefutation(
     atoms: List<PolynomialAtom>,
     arithmetic: PolynomialArithmetic,
 ): Iterator<Boolean?> = arithmetic.execution.iterator(sequence {
-    val control = QuadraticControl(maximumMatrixCells = null, execution = arithmetic.execution)
+    val control = QuadraticControl(execution = arithmetic.execution)
     val candidates = QuadraticCandidates(control)
     val checker = QuadraticCertification(control)
     for (atom in atoms) {
@@ -34,7 +31,7 @@ fun preparePolynomialQuadraticRefutation(
             val coordinates = objective.polynomial.variables
             for (premise in atoms) {
                 arithmetic.step()
-                val row = quadraticAffineRow(premise, coordinates, arithmetic) ?: continue
+                val row = affineRow(premise, model.dimension, arithmetic, coordinates) ?: continue
                 try {
                     val size = model.dimension.toLong() + 2
                     arithmetic.matrixCells(size, size)
@@ -89,63 +86,7 @@ private fun quadraticModel(polynomial: Polynomial, arithmetic: PolynomialArithme
         arithmetic.step()
         it.value to it.index
     }
-    val linear = MutableList(coordinates.size) {
-        arithmetic.step()
-        BigFraction.ZERO
-    }
-    val hessian = List(coordinates.size) {
-        arithmetic.step()
-        MutableList(coordinates.size) {
-            arithmetic.step()
-            BigFraction.ZERO
-        }
-    }
-    for (term in terms) {
-        arithmetic.step()
-        val variables = term.monomial.variables
-        if (variables.isEmpty()) continue
-        val i = ids.getValue(variables.first())
-        when {
-            variables.size == 2 -> {
-                val j = ids.getValue(variables.last())
-                hessian[i][j] += term.coefficient
-                hessian[j][i] += term.coefficient
-            }
-            term.monomial.exponent(variables.single()) == 2 ->
-                hessian[i][i] += term.coefficient * BigFraction.ofLong(2)
-            else -> linear[i] += term.coefficient
-        }
-    }
-    return QuadraticModel(linear, hessian, polynomial.coefficient(Monomial.ONE))
-}
-
-private fun quadraticAffineRow(
-    atom: PolynomialAtom,
-    coordinates: List<Int>,
-    arithmetic: PolynomialArithmetic,
-): QuadraticRow? {
-    val relation = when (atom.relation) {
-        PolynomialRelation.LE, PolynomialRelation.GE -> QuadraticRowRelation.LE
-        PolynomialRelation.LT, PolynomialRelation.GT -> QuadraticRowRelation.LT
-        PolynomialRelation.EQ -> QuadraticRowRelation.EQ
-        PolynomialRelation.NE -> return null
-    }
-    val reversed = atom.relation == PolynomialRelation.GE || atom.relation == PolynomialRelation.GT
-    val coefficients = MutableList(coordinates.size) {
-        arithmetic.step()
-        BigFraction.ZERO
-    }
-    for (term in atom.polynomial.terms) {
-        arithmetic.step()
-        val variable = term.monomial.variables.singleOrNull()
-        if (term.monomial == Monomial.ONE) continue
-        if (variable == null || term.monomial.exponent(variable) != 1) return null
-        val index = coordinates.indexOf(variable)
-        if (index < 0) return null
-        coefficients[index] += if (reversed) term.coefficient.negated() else term.coefficient
-    }
-    val constant = atom.polynomial.coefficient(Monomial.ONE)
-    return QuadraticRow(coefficients, if (reversed) constant else constant.negated(), relation)
+    return buildQuadraticModel(polynomial, coordinates.size, emptyList(), arithmetic, arithmetic::step, ids::getValue)
 }
 
 private fun quadraticConflict(

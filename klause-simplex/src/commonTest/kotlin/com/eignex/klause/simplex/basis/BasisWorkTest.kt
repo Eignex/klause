@@ -42,22 +42,21 @@ class BasisWorkTest {
         assertTrue(solver.refactorize(intArrayOf(0, 1)))
 
         assertTrue(solver.refactorize(intArrayOf(2, 3)))
-        val fallback = assertNotNull(solver.basisWork.build)
+        val fallback = assertNotNull(solver.lastBasisBuild)
         assertTrue(fallback.orderingAttempts > 0)
         assertEquals(0, fallback.reusedOrders)
         assertEquals(1, fallback.fallbacks)
         assertTrue(fallback.units > assertNotNull(fallback.installedBuildUnits) / 2)
 
         assertTrue(!solver.refactorize(intArrayOf(0, 0)))
-        val failed = assertNotNull(solver.basisWork.build)
-        assertTrue(!failed.successful)
+        val failed = assertNotNull(solver.lastBasisBuild)
         assertEquals(null, failed.installedBuildUnits)
         assertEquals(1, failed.fallbacks)
         assertTrue(solver.singular)
 
         assertTrue(solver.refactorize(intArrayOf(0, 1)))
-        val recovered = assertNotNull(solver.basisWork.build)
+        val recovered = assertNotNull(solver.lastBasisBuild)
         assertTrue(recovered.orderingAttempts > 0)
-        assertTrue(recovered.successful)
+        assertNotNull(recovered.installedBuildUnits)
     }
 }

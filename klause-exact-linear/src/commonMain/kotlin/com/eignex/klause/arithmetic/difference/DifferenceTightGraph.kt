@@ -221,7 +221,7 @@ internal class DifferenceTightGraph(private val numNodes: Int, edgeCapacity: Int
 
     // Resumes iterative Tarjan over `coreNodes[0 until coreCount]`. Non-core nodes are singletons
     // whose `sccId[x] == x` and `sccStart[x] == -1`; multi-node SCCs store their Tarjan root as
-    // `sccId` and record modified entries in `dirtySccNodes`/`dirtySccRoots` for O(dirty) resets.
+    // `sccId`. Only these components write members, including their roots, to `sccNodes`.
     @Suppress("LongParameterList")
     fun resumeCoreStrongComponents(
         tarjan: StrongComponentScratch,
@@ -231,14 +231,16 @@ internal class DifferenceTightGraph(private val numNodes: Int, edgeCapacity: Int
         sccStart: IntArray,
         sccEnd: IntArray,
         sccNodes: IntArray,
-        dirtySccNodes: IntArrayList,
-        dirtySccRoots: IntArrayList,
         stop: ExecutionControl,
     ): Boolean {
         val total = coreCount
         if (tarjan.activeTotal < 0) {
-            clearDirty(sccId, sccStart, dirtySccNodes, dirtySccRoots)
-            if (total == 0) return true
+            // Clearing a paused walk preserves its output prefix until beginSparse.
+            for (i in 0 until tarjan.memberCount) {
+                val node = sccNodes[i]
+                sccId[node] = node
+                sccStart[node] = -1
+            }
             val index = tarjan.index
             for (i in 0 until total) index[coreNodes[i]] = -1
             tarjan.beginSparse(total)
@@ -256,11 +258,7 @@ internal class DifferenceTightGraph(private val numNodes: Int, edgeCapacity: Int
                 if (first) sccStart[root] = tarjan.memberCount
                 sccId[member] = root
                 tarjan.appendMember(sccNodes, member)
-                dirtySccNodes.add(member)
-                if (member == root) {
-                    sccEnd[root] = tarjan.memberCount
-                    dirtySccRoots.add(root)
-                }
+                if (member == root) sccEnd[root] = tarjan.memberCount
             }
         }
     }
@@ -280,23 +278,6 @@ internal class DifferenceTightGraph(private val numNodes: Int, edgeCapacity: Int
             corePos[last] = pos
         }
         corePos[node] = -1
-    }
-
-    private fun clearDirty(
-        sccId: IntArray,
-        sccStart: IntArray,
-        dirtySccNodes: IntArrayList,
-        dirtySccRoots: IntArrayList,
-    ) {
-        for (i in 0 until dirtySccNodes.size) {
-            val node = dirtySccNodes[i]
-            sccId[node] = node
-        }
-        dirtySccNodes.clear()
-        for (i in 0 until dirtySccRoots.size) {
-            sccStart[dirtySccRoots[i]] = -1
-        }
-        dirtySccRoots.clear()
     }
 }
 
