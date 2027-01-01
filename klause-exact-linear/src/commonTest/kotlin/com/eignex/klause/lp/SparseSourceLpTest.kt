@@ -1,9 +1,7 @@
 package com.eignex.klause.lp
 
 import com.eignex.klause.lp.engine.LpExactState
-import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.engine.SourceLpFunding
-import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.checkedLpWitness
 import com.eignex.klause.lp.engine.exactColumn
 import com.eignex.klause.util.ExecutionControl
@@ -12,7 +10,6 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.shl
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -29,8 +26,8 @@ class SparseSourceLpTest {
                 BigFraction.MINUS_ONE),
         )
         val prepared = assertNotNull(SparseSourceLp.prepare(rows,
-            List(2) { exactColumn() }, List(2) { BigFraction.ZERO }, BigFraction.ZERO, limits,
-            rowPolicy = SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES).prepared)
+            List(2) { exactColumn() }, List(2) { BigFraction.ZERO }, BigFraction.ZERO,
+            compactEqualities = true).prepared)
         val model = assertNotNull(LpExactState(prepared.model).toWorkingModel())
         val points = listOf(
             listOf(BigFraction.ZERO, BigFraction.ONE),
@@ -38,35 +35,31 @@ class SparseSourceLpTest {
             listOf(BigFraction.ONE, BigFraction.ONE),
         )
 
-        assertEquals(1, prepared.emittedRowCount)
-        assertEquals(2, prepared.sourceRowCount)
-        assertContentEquals(intArrayOf(0, 1), prepared.rowSources(0))
+        assertEquals(1, prepared.model.m)
         for (point in points) {
             assertEquals(point.satisfiesSourceRows(rows), checkedLpWitness(model, point) != null)
         }
     }
 
     @Test
-    fun `equality compaction should require an explicit policy and closed opposing rows`() {
+    fun `equality compaction should require an explicit request and closed opposing rows`() {
         val upper = ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ONE), BigFraction.ONE)
         val lower = ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), BigFraction.MINUS_ONE)
         val cases = listOf(
-            listOf(upper, lower) to SparseSourceLpRowPolicy.IDENTITY,
-            listOf(upper, ExactRationalInequality(lower.columns, lower.coefficients, lower.rhs, true)) to
-                SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES,
-            listOf(upper, ExactRationalInequality(lower.columns, lower.coefficients, BigFraction.ZERO)) to
-                SparseSourceLpRowPolicy.UNCONDITIONAL_EQUALITIES,
+            listOf(upper, lower) to false,
+            listOf(upper, ExactRationalInequality(lower.columns, lower.coefficients, lower.rhs, true)) to true,
+            listOf(upper, ExactRationalInequality(lower.columns, lower.coefficients, BigFraction.ZERO)) to true,
         )
-        for ((rows, policy) in cases) {
+        for ((rows, compact) in cases) {
             val prepared = assertNotNull(SparseSourceLp.prepare(rows, listOf(exactColumn()),
-                listOf(BigFraction.ZERO), BigFraction.ZERO, limits, rowPolicy = policy).prepared)
+                listOf(BigFraction.ZERO), BigFraction.ZERO, compactEqualities = compact).prepared)
 
-            assertEquals(2, prepared.emittedRowCount)
+            assertEquals(2, prepared.model.m)
         }
     }
 
     @Test
-    fun `sparse preparation should preserve exact rows columns objective and adjacency`() {
+    fun `sparse preparation should preserve exact entries bounds and objective`() {
         val third = BigFraction.ofLong(3L).reciprocal()
         val rows = listOf(
             ExactRationalInequality(intArrayOf(0, 1), listOf(third, BigFraction.ZERO), BigFraction.ONE, true),
@@ -77,7 +70,7 @@ class SparseSourceLpTest {
             exactColumn(upper = 7L),
         )
 
-        val preparation = SparseSourceLp.prepare(rows, columns, listOf(third, BigFraction.ONE), third, limits)
+        val preparation = SparseSourceLp.prepare(rows, columns, listOf(third, BigFraction.ONE), third)
         val prepared = assertNotNull(preparation.prepared)
         val model = prepared.model
 
@@ -91,22 +84,17 @@ class SparseSourceLpTest {
         assertEquals(BigFraction.ONE, model.rhs(0).value)
         assertEquals(third, model.objective.cost(0).value)
         assertEquals(third, model.objective.constant.value)
-        assertContentEquals(intArrayOf(0), prepared.rowColumns(0))
-        assertContentEquals(intArrayOf(1), prepared.columnRows(1))
-        prepared.rowColumns(0)[0] = 1
-        assertContentEquals(intArrayOf(0), prepared.rowColumns(0))
     }
 
     @Test
-    fun `default sparse policy should admit scalars wider than 4096 bits and fund preparation from caller`() {
+    fun `sparse preparation should admit scalars wider than 4096 bits and fund preparation from caller`() {
         val wide = BigFraction.ofInteger(BIG_ONE shl 4200)
         val rows = listOf(ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ONE), wide))
-        val policy = SparseSourceLpPolicy()
 
         val admitted = SparseSourceLp.prepare(rows, listOf(exactColumn()), listOf(BigFraction.ZERO),
-            BigFraction.ZERO, policy, ExecutionControl.Never)
+            BigFraction.ZERO)
         val tightlyFunded = SparseSourceLp.prepare(rows, listOf(exactColumn()), listOf(BigFraction.ZERO),
-            BigFraction.ZERO, policy, ExecutionControl.Never, funding = SourceLpFunding(10L, Long.MAX_VALUE))
+            BigFraction.ZERO, workLimit = 10L)
 
         assertEquals(wide, assertNotNull(admitted.prepared).model.rhs(0).value)
         assertNull(tightlyFunded.prepared)
@@ -114,40 +102,34 @@ class SparseSourceLpTest {
     }
 
     @Test
-    fun `sparse preparation should distinguish work allocation width shape and cancellation declines`() {
+    fun `sparse preparation should distinguish work allocation shape and cancellation declines`() {
         val row = ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ONE), BigFraction.ONE)
+        val invalid = ExactRationalInequality(intArrayOf(1), listOf(BigFraction.ONE), BigFraction.ONE)
         val cases = listOf(
-            Triple(listOf(row), limits.copy(work = 0L), SparseSourceLpDecline.WORK),
-            Triple(listOf(row), limits.copy(allocation = 0L), SparseSourceLpDecline.ALLOCATION),
-            Triple(listOf(row), limits.copy(scalarBits = 1), SparseSourceLpDecline.SCALAR_WIDTH),
-            Triple(listOf(ExactRationalInequality(intArrayOf(1), listOf(BigFraction.ONE), BigFraction.ONE)),
-                limits, SparseSourceLpDecline.SHAPE),
+            prepare(listOf(row), work = 0L) to SparseSourceLpDecline.WORK,
+            prepare(listOf(row), allocation = 0L) to SparseSourceLpDecline.ALLOCATION,
+            prepare(listOf(invalid)) to SparseSourceLpDecline.SHAPE,
+            prepare(listOf(row), cancellation = ExecutionControl { true }) to SparseSourceLpDecline.CANCELLED,
         )
-        for ((rows, allowance, reason) in cases) {
-            val result = prepare(rows, allowance, cost = BigFraction.ofLong(2L))
-
+        for ((result, reason) in cases) {
             assertNull(result.prepared)
             assertEquals(reason, result.decline)
         }
-        val cancelled = prepare(listOf(row), limits, cancellation = ExecutionControl { true })
-        assertNull(cancelled.prepared)
-        assertEquals(SparseSourceLpDecline.CANCELLED, cancelled.decline)
     }
 
     @Test
     fun `a declined optional sparse allocation should leave room for a smaller query`() {
         val funding = SourceLpFunding(100_000L, 2_000L).also { it.grant(100_000L) }
         val budget = SourceLpBudget(funding = funding)
-        val policy = SparseSourceLpPolicy()
         var decline: SparseSourceLpDecline? = null
         fun admit(variables: Int) = budget.admitSparse(ExecutionControl.Never) { token ->
             SparseSourceLp.prepare(emptyList(), List(variables) { exactColumn() },
-                List(variables) { BigFraction.ZERO }, BigFraction.ZERO, policy, token, funding = funding)
-                .also { decline = it.decline }
+                List(variables) { BigFraction.ZERO }, BigFraction.ZERO, token,
+                allocationLimit = funding.remainingAllocation).also { decline = it.decline }
         }
 
         assertNull(admit(8))
-        assertEquals(SparseSourceLpDecline.CALLER_ALLOCATION, decline)
+        assertEquals(SparseSourceLpDecline.ALLOCATION, decline)
 
         assertNotNull(admit(1)).close()
         assertFalse(funding.exhausted)
@@ -156,7 +138,7 @@ class SparseSourceLpTest {
     @Test
     fun `sparse admission should resume without reserving or consuming another operation`() {
         val budget = SourceLpBudget(maxOperations = 1)
-        val admission = assertNotNull(budget.admitSparse(ExecutionControl.Never) { prepare(emptyList(), limits) })
+        val admission = assertNotNull(budget.admitSparse(ExecutionControl.Never) { prepare(emptyList()) })
         val reservedWork = budget.reservedWork
         val reservedAllocation = budget.reservedAllocation
 
@@ -179,11 +161,9 @@ class SparseSourceLpTest {
 
     private fun prepare(
         rows: List<ExactRationalInequality>,
-        allowance: SparseSourceLpLimits,
-        cost: BigFraction = BigFraction.ONE,
+        work: Long = Long.MAX_VALUE,
+        allocation: Long = Long.MAX_VALUE,
         cancellation: ExecutionControl = ExecutionControl.Never,
-    ) = SparseSourceLp.prepare(rows, listOf(exactColumn()), listOf(cost),
-        BigFraction.ZERO, allowance, cancellation)
-
-    private val limits = SparseSourceLpLimits(100_000L, 4L * 1024L * 1024L)
+    ) = SparseSourceLp.prepare(rows, listOf(exactColumn()), listOf(BigFraction.ONE),
+        BigFraction.ZERO, cancellation, workLimit = work, allocationLimit = allocation)
 }

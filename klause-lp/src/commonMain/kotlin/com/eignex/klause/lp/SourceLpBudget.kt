@@ -8,7 +8,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.rows.ExactRationalInequality
 import kotlin.time.ComparableTimeMark
-import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.TimeSource.Monotonic
 
 @InternalKlauseApi
@@ -26,8 +25,6 @@ class SourceLpSparseAdmission internal constructor(
 @InternalKlauseApi
 class SourceLpBudget(
     private val maxOperations: Int = Int.MAX_VALUE,
-    // Unset by default: funding and the stop token bound the work; only a caller that asks for one gets a clock cap.
-    private val maxActiveNanos: Long? = null,
     private val solveContext: () -> LpFloatSolveContext = { LpFloatSolveContext.Production },
     private val onWork: (SourceLpWorkStats) -> Unit = {},
     val funding: SourceLpFunding? = null,
@@ -73,7 +70,6 @@ class SourceLpBudget(
         private set
     val reservedWork: Long get() = total.modeledWork
     val reservedAllocation: Long get() = total.modeledAllocation
-    val activeNanos: Long get() = total.activeNs
     val measuredPreparationWork: Long get() = total.preparationWork
     val measuredFloatWork: Long get() = total.floatWork
     val measuredBoundCertificationWork: Long get() = total.boundCertificationWork
@@ -145,19 +141,31 @@ class SourceLpBudget(
         cancellation: ExecutionControl,
         additional: List<List<ExactRationalInequality>> = emptyList(),
         block: (ExecutionControl) -> T?,
-    ): T? = runAdmitted(rows, variables, cancellation, additional, block)
+    ): T? = runAdmitted(cancellation) {
+        if (variables < 0) return null
+        for (group in listOf(rows) + additional) {
+            for (row in group) {
+                if (cancellation()) return null
+                cancellation.charge(row.columns.size.toLong() + 1L)
+                if (row.columns.any { it !in 0 until variables }) return null
+            }
+        }
+        if (cancellation()) return null
+        block(cancellation)
+    }
 
     fun <T> runSparse(
         cancellation: ExecutionControl,
         prepare: (ExecutionControl) -> SparseSourceLpPreparation,
         block: (SparseSourceLp, ExecutionControl) -> T?,
-    ): T? {
-        var prepared: SparseSourceLp? = null
-        return runAdmitted(
-            emptyList(), 0, cancellation, emptyList(),
-            block = { token -> prepared?.let { block(it, token) } },
-            sparse = { token -> prepare(token).also { prepared = it.prepared } },
-        )
+    ): T? = runAdmitted(cancellation) {
+        val result = prepare(cancellation)
+        record(SourceLpWorkStats(modeledWork = result.work, modeledAllocation = result.allocation))
+        funding?.charge(0, result.allocation)
+        observe(preparation = result.work)
+        val prepared = result.prepared ?: return null
+        if (cancellation() || funding?.exhausted == true) return null
+        block(prepared, cancellation)
     }
 
     fun admitSparse(
@@ -167,10 +175,11 @@ class SourceLpBudget(
         SourceLpSparseAdmission(this, prepared)
     }
 
-    fun admitSparse(prepared: SparseSourceLp, cancellation: ExecutionControl): SourceLpSparseAdmission? =
-        admitSparse(cancellation) {
-            SparseSourceLpPreparation(prepared, null, SparseSourceLpMetrics(0L, 0L, 0L, 0L, 0L))
-        }
+    fun reserveSparseQuery(cancellation: ExecutionControl): Boolean =
+        runAdmitted(cancellation) {
+            if (cancellation()) return false
+            true
+        } == true
 
     fun <T> resumeSparse(
         admission: SourceLpSparseAdmission,
@@ -179,26 +188,19 @@ class SourceLpBudget(
     ): T? {
         require(admission.budget === this)
         if (admission.closed) return null
-        return runAdmitted(emptyList(), 0, cancellation, emptyList(),
-            block = { token -> block(admission.prepared, token) }, resumed = admission)
+        return runAdmitted(cancellation, admission) { block(admission.prepared, cancellation) }
     }
 
-    private fun <T> runAdmitted(
-        rows: List<ExactRationalInequality>,
-        variables: Int,
+    private inline fun <T> runAdmitted(
         cancellation: ExecutionControl,
-        additional: List<List<ExactRationalInequality>>,
-        block: (ExecutionControl) -> T?,
-        sparse: ((ExecutionControl) -> SparseSourceLpPreparation)? = null,
         resumed: SourceLpSparseAdmission? = null,
+        block: () -> T?,
     ): T? {
-        val activeCap = if (cancellation.workScheduled) null else maxActiveNanos
         if (cancellation() || paused) return null
         if (resumed == null && operations >= maxOperations) {
             operationDenied = true
             return null
         }
-        if (activeCap != null && activeNanos >= activeCap) return null
         if (resumed == null) {
             record(SourceLpWorkStats(operations = 1L, modeledWork = SOURCE_LP_ADMISSION_WORK))
         }
@@ -206,38 +208,9 @@ class SourceLpBudget(
         val outermost = activeStart == null
         if (outermost) activeStart = Monotonic.markNow()
         val start = checkNotNull(activeStart)
-        val token = if (activeCap == null) {
-            cancellation
-        } else {
-            // A requested cap is a deadline, so a phase handed this token can budget a share of the time left.
-            cancellation or ExecutionControl.until(start + (activeCap - activeNanos).nanoseconds)
-        }
         try {
             if (funding?.exhausted == true) return null
-            if (resumed != null) return block(token).takeUnless { token() || resumed.closed }
-            if (sparse != null) {
-                val preparation = sparse(token)
-                record(
-                    SourceLpWorkStats(
-                        modeledWork = preparation.metrics.work,
-                        modeledAllocation = preparation.metrics.allocation,
-                    ),
-                )
-                funding?.charge(0, preparation.metrics.allocation)
-                observe(preparation = preparation.metrics.work)
-                if (preparation.prepared == null || token() || funding?.exhausted == true) return null
-                return block(token).takeUnless { token() }
-            }
-            if (variables < 0) return null
-            for (group in listOf(rows) + additional) {
-                for (row in group) {
-                    if (token()) return null
-                    token.charge(row.columns.size.toLong() + 1L)
-                    if (row.columns.any { it !in 0 until variables }) return null
-                }
-            }
-            if (token()) return null
-            return block(token).takeUnless { token() }
+            return block().takeUnless { cancellation() || resumed?.closed == true }
         } finally {
             if (outermost) {
                 record(SourceLpWorkStats(activeNs = start.elapsedNow().inWholeNanoseconds))
