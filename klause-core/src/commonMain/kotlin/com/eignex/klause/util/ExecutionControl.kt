@@ -222,10 +222,9 @@ open class ExecutionControl(
     }
 }
 
-private class AccountingExecutionControl(val stop: ExecutionControl, owner: ExecutionControl) :
-    ExecutionControl(
-        owner,
-    ) {
+private class AccountingExecutionControl(private val source: ExecutionControl, owner: ExecutionControl) :
+    ExecutionControl(owner) {
+    val stop = stopRoot(source)
     override fun isCancelled(): Boolean = stop()
     override fun nonQuotaCancelled(): Boolean = stop.nonQuotaCancelled()
     override val stopPolling get() = stop.stopPolling
@@ -233,7 +232,7 @@ private class AccountingExecutionControl(val stop: ExecutionControl, owner: Exec
     override val admission: ArithmeticWorkSource? get() {
         val selected = super.admission ?: return null
         val identity = selected.quotaOwner ?: return selected
-        val observed = stop.admission
+        val observed = source.admission
         return if (observed?.quotaOwner === identity) {
             selected.withQuota(observed)
         } else {
@@ -299,11 +298,8 @@ private fun sameSourceNoLaterThan(first: ComparableTimeMark, second: ComparableT
             first <= second
         )
 
-private fun stopRoot(control: ExecutionControl): ExecutionControl {
-    var root = control
-    while (root is AccountingExecutionControl) root = root.stop
-    return root
-}
+private fun stopRoot(control: ExecutionControl): ExecutionControl =
+    if (control is AccountingExecutionControl) control.stop else control
 
 private fun containsStop(control: ExecutionControl, required: ExecutionControl): Boolean {
     var current = stopRoot(control)
