@@ -53,10 +53,6 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.source
-import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.source.SourceAttachment
-import com.eignex.klause.solver.source.SourceProblemRoute
-import com.eignex.klause.solver.source.prepareSource
 import com.eignex.skema.SchemaDef
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
@@ -471,47 +467,6 @@ class CompilerLiftIntegrationTest {
                 assertEquals(residual(3) - residual(2), predicted)
                 assertEquals(residual(3), committed)
             }
-        }
-    }
-
-    @Test
-    fun `integer image float squares should retain repeated source operands`() {
-        for (exact in listOf(false, true)) {
-            val program = parseFlatZinc(
-                """var 1..3: n; var float: x; var float: z;
-                    constraint int2float(n, x); constraint float_times(x, x, z);
-                    constraint float_eq(z, 4.0); solve satisfy;""",
-                exactFloats = exact,
-            )
-            val source = program.problem.factors.filterIsInstance<Product>().single()
-            assertEquals(program.floatVarsByName.getValue("x").varId, source.b)
-            if (source.isReal) assertEquals(source.a, source.b)
-            else assertEquals(program.intVarsByName.getValue("n"), source.intOperand)
-            val invocation = prepareSource(SourceAttachment(program.problem), engine = FiniteEngine.LOCAL_SEARCH)
-            val route = assertIs<SourceProblemRoute.Finite>(invocation.route)
-            val problem = route.problem
-            val product = problem.factors.filterIsInstance<Product>().single { it.isInteger }
-            assertEquals(product.a, product.b)
-            val scoring = assertNotNull(route.preparedPlan.finiteFactorProjections)
-            val state = LocalSearchState(LocalSearchModel.open(problem, scoring), Random(1))
-            val session = PropagationSession(PropagationProblem(problem, scoring))
-            session.pinInt(product.a, 2)
-            session.pinInt(product.result, 4)
-            state.assignMinimums(problem.numIntVars, 0)
-            for (id in 0 until problem.numBoolVars) {
-                state.assignment.setBool(id, session.boolValue(id) ?: false)
-            }
-            state.assignment.setInt(product.a, 2)
-            state.assignment.setInt(product.result, 4)
-            state.assignment.setReal(source.b, 2.0)
-            state.assignment.setReal(source.result, 4.0)
-            state.recompute()
-            assertEquals(0L, state.cost)
-
-            val (predicted, committed) = state.gradeMove(state.synthesizeChannelingMove(product.a, 3))
-
-            assertEquals(3L * 3L - 4L, state.factorDegree[problem.factors.indexOf(product)].toLong())
-            assertEquals(committed, predicted)
         }
     }
 

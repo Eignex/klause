@@ -42,6 +42,7 @@ val publishedLibraryModules = listOf(
     ":klause-transcendental",
     ":klause-smt",
     ":klause-format-smtlib",
+    ":klause-solver",
     ":klause",
 )
 
@@ -206,7 +207,7 @@ tasks.register("linuxX64TestAll") {
     description = "Runs Linux x64 native tests for all published library modules."
     dependsOn(
         publishedLibraryModules.map { path ->
-            if (path == ":klause") ":klause:linuxX64TestParallel" else "$path:linuxX64Test"
+            if (path == ":klause-solver") ":klause-solver:linuxX64TestParallel" else "$path:linuxX64Test"
         },
     )
 }

@@ -18,7 +18,7 @@ import com.eignex.klause.cli.config.semanticNumber
 import com.eignex.klause.cli.minizinc.MiniZincInstaller
 import com.eignex.klause.cli.mode.MODES
 import com.eignex.klause.cli.usageError
-import com.eignex.klause.config.KlauseConfigSchema
+import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.lp.bounding.LpEmphasis
@@ -334,9 +334,9 @@ internal class ParamsCommand(private val onAction: (CliAction) -> Unit) : CliktC
                     "KLAUSE_PRESOLVE_BUDGET_FRACTION" to
                         "Presolve share of -t (${CliKnobs.presolveBudgetFraction})",
                 )
-                for (key in KlauseConfigSchema.keys) {
-                    val env = key.propertyKey.uppercase().replace('.', '_')
-                    add(env to "Core config property (${key.propertyKey})")
+                for (propertyKey in KlauseConfig.propertyKeys) {
+                    val env = propertyKey.uppercase().replace('.', '_')
+                    add(env to "Core config property ($propertyKey)")
                 }
             }.filter { (k, v) -> matches(k, v, "env") }
         } else {

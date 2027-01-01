@@ -106,6 +106,7 @@ class ComparisonProvenanceTest {
             "solver-simplex",
             "solver-simplex-exact",
             "solver-smt",
+            "solver-orchestrator",
             "solver-transcendental",
             "solver-cli",
         ],
@@ -132,12 +133,14 @@ class ComparisonProvenanceTest {
         val solverSimplex = root.resolve("klause-simplex-jvm-SNAPSHOT.jar")
         val solverSimplexExact = root.resolve("klause-simplex-exact-jvm-SNAPSHOT.jar")
         val solverSmt = root.resolve("klause-smt-jvm-SNAPSHOT.jar")
+        val solverOrchestrator = root.resolve("klause-solver-jvm-SNAPSHOT.jar")
         val solverTranscendental = root.resolve("klause-transcendental-jvm-SNAPSHOT.jar")
         val solverCli = root.resolve("klause-cli-jvm-SNAPSHOT.jar")
         val classpath = listOf(
             harness, library, solver, solverCore, solverCp, solverDsl, solverExactLinear, solverFormatDiscrete,
             solverFormatFlatzinc, solverFormatMath, solverFormatSmtlib, solverLocalSearch, solverLp, solverNumerical,
-            solverPolynomial, solverSimplex, solverSimplexExact, solverSmt, solverTranscendental, solverCli,
+            solverPolynomial, solverSimplex, solverSimplexExact, solverSmt, solverOrchestrator,
+            solverTranscendental, solverCli,
         )
         for (file in classpath) {
             JarOutputStream(file.outputStream()).use { jar ->
@@ -165,6 +168,7 @@ class ComparisonProvenanceTest {
             "solver-simplex" -> solverSimplex
             "solver-simplex-exact" -> solverSimplexExact
             "solver-smt" -> solverSmt
+            "solver-orchestrator" -> solverOrchestrator
             "solver-transcendental" -> solverTranscendental
             "solver-cli" -> solverCli
             else -> solver
@@ -205,6 +209,7 @@ class ComparisonProvenanceTest {
             "solver-simplex",
             "solver-simplex-exact",
             "solver-smt",
+            "solver-orchestrator",
             "solver-transcendental",
             "solver-cli",
             "aot-cache",
@@ -233,6 +238,7 @@ class ComparisonProvenanceTest {
                 "lib/klause-simplex-jvm-SNAPSHOT.jar" to "solver-simplex",
                 "lib/klause-simplex-exact-jvm-SNAPSHOT.jar" to "solver-simplex-exact",
                 "lib/klause-smt-jvm-SNAPSHOT.jar" to "solver-smt",
+                "lib/klause-solver-jvm-SNAPSHOT.jar" to "solver-orchestrator",
                 "lib/klause-transcendental-jvm-SNAPSHOT.jar" to "solver-transcendental",
                 "lib/klause-cli-jvm-SNAPSHOT.jar" to "solver-cli",
                 "lib/klause-cli.aot" to "cache",
@@ -258,6 +264,7 @@ class ComparisonProvenanceTest {
             "solver-simplex" -> "lib/klause-simplex-jvm-SNAPSHOT.jar"
             "solver-simplex-exact" -> "lib/klause-simplex-exact-jvm-SNAPSHOT.jar"
             "solver-smt" -> "lib/klause-smt-jvm-SNAPSHOT.jar"
+            "solver-orchestrator" -> "lib/klause-solver-jvm-SNAPSHOT.jar"
             "solver-transcendental" -> "lib/klause-transcendental-jvm-SNAPSHOT.jar"
             "solver-cli" -> "lib/klause-cli-jvm-SNAPSHOT.jar"
             "aot-cache" -> "lib/klause-cli.aot"
