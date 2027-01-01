@@ -79,13 +79,11 @@ internal fun LpEngine.dualSimplex(
     model: LpModel,
     cancellation: ExecutionControl,
     workLimit: Long = nodeWorkBudget(),
-    iterationLimit: Int = 0,
 ): TableauCutSolver {
     requireOpen()
     return newTableauCutSolver(
         model,
         cancellation,
-        iterationLimit = iterationLimit,
         workLimit = workLimit,
         trackDegeneracy = true,
         pricing = pricingOptions,

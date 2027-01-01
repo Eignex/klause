@@ -89,9 +89,6 @@ data class LpBoundingTuning(
     // bound.
     val searchCutRounds: Int = 4,
 
-    // Initial row-activation batch floor; additional violated rows activate in subsequent passes.
-    val minRowGenerationBatch: Int = 16,
-
     // Default unique nogoods retained by LpNogoodPool; once full, further LP nogoods are dropped while search stays
     // complete.
     val lpNogoodPoolDefaultCap: Int = 4096,
@@ -145,7 +142,6 @@ data class LpBoundingTuning(
         TuningBounds.positive(rootRoundingUnproductiveWorkDivisor, "rootRoundingUnproductiveWorkDivisor")
         TuningBounds.nonNegative(gomoryCutsPerRound, "gomoryCutsPerRound")
         TuningBounds.nonNegative(searchCutRounds, "searchCutRounds")
-        TuningBounds.positive(minRowGenerationBatch, "minRowGenerationBatch")
         TuningBounds.nonNegative(lpNogoodPoolDefaultCap, "lpNogoodPoolDefaultCap")
         TuningBounds.nonNegative(shaveMaxIters, "shaveMaxIters")
         TuningBounds.nonNegative(obbtMaxVars, "obbtMaxVars")

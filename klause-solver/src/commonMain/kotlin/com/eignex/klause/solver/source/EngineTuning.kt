@@ -323,7 +323,6 @@ private val LP_BOUNDING_FIELDS = listOf<TuningField<LpBoundingTuning>>(
     field("root-rounding-unproductive-work-divisor", positiveLong) { copy(rootRoundingUnproductiveWorkDivisor = it) },
     field("gomory-cuts-per-round", nonNegativeInt) { copy(gomoryCutsPerRound = it) },
     field("search-cut-rounds", nonNegativeInt) { copy(searchCutRounds = it) },
-    field("min-row-generation-batch", positiveInt) { copy(minRowGenerationBatch = it) },
     field("lp-nogood-pool-default-cap", nonNegativeInt) { copy(lpNogoodPoolDefaultCap = it) },
     field("shave-max-iters", nonNegativeInt) { copy(shaveMaxIters = it) },
     field("obbt-max-vars", nonNegativeInt) { copy(obbtMaxVars = it) },

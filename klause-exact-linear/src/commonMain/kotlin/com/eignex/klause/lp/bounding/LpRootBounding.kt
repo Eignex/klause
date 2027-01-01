@@ -38,7 +38,6 @@ import com.eignex.util.numbers.CheckedLongOverflowException
 import kotlin.math.abs
 import kotlin.math.nextDown
 import kotlin.math.round
-import kotlin.time.TimeSource
 
 // The sound global objective lower bound at the root (`certifiedTightObjectiveLowerBound`) with the
 // harvested cuts, or NaN when the relaxation is empty, not optimal or overflows.
@@ -104,15 +103,6 @@ internal inline fun <T> LpEngine.observedRootSolve(simplex: TableauCutSolver, so
 private fun LpEngine.solveStandaloneRoot(relaxation: LpRelaxation, cancellation: ExecutionControl): Double {
     noteRootOverhead(relaxation.model.m.toLong())
     val workLimit = nodeWorkBudget()
-    val rowGenLimit = if (params.lpPlan.probe) {
-        rootSliceWorkAllowance()?.let { offered ->
-            if (offered <= 0L) return Double.NaN
-            minOf(workLimit, offered)
-        } ?: workLimit
-    } else workLimit
-    LpRowGeneration.eligibleRows(relaxation.model, relaxation.rowFactorIds)
-        ?.takeIf { LpRowGeneration.affordable(relaxation.model, rowGenLimit) }
-        ?.let { omissible -> return rowGenerationRootBound(relaxation, omissible, rowGenLimit, cancellation) }
     if (params.lpPlan.probe) {
         return resumableStandaloneRootBound(relaxation, workLimit, cancellation)
     }
@@ -182,41 +172,6 @@ private fun LpEngine.resumableStandaloneRootBound(
         pending.close()
     }
     return conclude(result, termination)
-}
-
-// The working solves share the single root solve's work limit. Only a result whose point satisfies every omitted
-// row is optimal, so an incomplete one bounds the relaxation without becoming a root point. As with a full
-// assembly, a refutation or unbounded relaxation supplies no root bound.
-private fun LpEngine.rowGenerationRootBound(
-    relaxation: LpRelaxation,
-    omissible: BooleanArray,
-    workLimit: Long,
-    cancellation: ExecutionControl,
-): Double {
-    val started = TimeSource.Monotonic.markNow()
-    val before = totalSolveWork()
-    val generation = LpRowGeneration(
-        relaxation.model, omissible, cancellation, workLimit, pivotLimit = 0,
-        newSolver = { model, work, pivots -> dualSimplex(model, cancellation, work, pivots) },
-        chargeSolve = { observeRootSolve(it) },
-        chargeWork = ::noteRootOverhead,
-        feasibilityTolerance = solveContext.feasibilityTolerance,
-        minBatch = boundingTuning.minRowGenerationBatch,
-    )
-    val outcome = generation.solve()
-    val result = (outcome as? LpRowGenerationOutcome.Solved)?.result
-    val bound = result?.let { checkedRootBound(relaxation, it) } ?: Double.NaN
-    retainRootPrimalGuidance(relaxation, result, cancellation)
-    val label = when {
-        outcome is LpRowGenerationOutcome.Infeasible -> "INFEASIBLE"
-        outcome is LpRowGenerationOutcome.Unbounded -> "UNBOUNDED"
-        result == null -> "DECLINED"
-        result.optimal -> "OPTIMAL"
-        else -> "INCOMPLETE"
-    }
-    sink.lp.observeRootRowGeneration(label, generation.solves, generation.scans, generation.installedRows,
-        relaxation.model.m, started.elapsedNow().inWholeNanoseconds, totalSolveWork() - before)
-    return bound
 }
 
 private fun LpEngine.checkedRootBound(
