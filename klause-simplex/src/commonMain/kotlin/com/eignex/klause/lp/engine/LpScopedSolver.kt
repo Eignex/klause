@@ -270,17 +270,6 @@ class LpScopedSolver(
         return (solver as? TableauCutSolver)?.liveTableauRowSource(basis)
     }
 
-    fun directionalCosts(
-        pointModel: LpModel,
-        columns: IntArray,
-        allowance: Long,
-        token: ExecutionControl,
-        charge: (Long) -> Unit,
-    ): List<LpDirectionalCost?>? {
-        if (closed || workingActive || pendingFloat != null || state !== pointModel.exactState || token()) return null
-        return (solver as? LpDirectionalCostSolver)?.directionalCosts(pointModel, columns, allowance, token, charge)
-    }
-
     fun numericalDirectionalBounds(
         point: LpModel, column: Int, split: Long, allowance: Long, minimumGain: Double?,
         token: ExecutionControl, directions: LpProbeDirections, retainDeductions: Boolean,
