@@ -145,9 +145,8 @@ internal class DiffnInvariant(
             if (j == r) continue
             state.checkScoringWork()
             val otherCross = state.assignment.intValue(across[j])
-            if (!beforeDiffnEnd(otherCross, cross, span)) continue
             val otherSpan = if (horizontal) rh(state, j, -1, 0L) else rw(state, j, -1, 0L)
-            if (!beforeDiffnEnd(cross, otherCross, otherSpan)) continue
+            if (!(beforeDiffnEnd(otherCross, cross, span) and beforeDiffnEnd(cross, otherCross, otherSpan))) continue
             val otherSize = if (horizontal) rw(state, j, -1, 0L) else rh(state, j, -1, 0L)
             if (nonStrict && (otherSize == 0L || otherSpan == 0L)) continue
             val other = state.assignment.intValue(along[j])
