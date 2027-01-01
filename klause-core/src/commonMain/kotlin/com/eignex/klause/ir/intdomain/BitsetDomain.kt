@@ -21,8 +21,7 @@ class BitsetDomain private constructor(
     internal val bitsetLo: Long,
     override val size: Int,
     storage: DomainStorageSettings,
-) : AbstractIntDomain(min, max, storage),
-    IntSpan {
+) : AbstractIntDomain(min, max, storage) {
 
     constructor(
         min: Long,

@@ -15,8 +15,7 @@ class SurvivorsDomain(
     max: Long,
     private val survivors: LongArray,
     storage: DomainStorageSettings = defaultDomainStorageSettings,
-) : AbstractIntDomain(min, max, storage),
-    IntSpan {
+) : AbstractIntDomain(min, max, storage) {
     override fun withStorage(settings: DomainStorageSettings): IntDomain =
         if (storage == settings) this else SurvivorsDomain(min, max, survivors, settings)
 
