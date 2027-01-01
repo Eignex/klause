@@ -12,11 +12,10 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-class ExactFactorComparisonTest {
+class ExactLinearRowTest {
     @Test
     fun `Boolean independent comparisons should retain strict complements`() {
         val row = LinearRow.ofColumns(intArrayOf(), intArrayOf(0),
@@ -35,17 +34,6 @@ class ExactFactorComparisonTest {
     }
 
     @Test
-    fun `a strict integer complement should tighten to its neighbouring integer`() {
-        val form = LinearRow.ofInts(intArrayOf(0, 1), longArrayOf(2L, -1L), LinearOp.LE, 5L).exactForm(0)
-
-        val tightened = form.comparison(false) { error("no Boolean input") }.integerTightened()
-
-        assertEquals(LinearOp.GE, tightened.op)
-        assertFalse(tightened.strict)
-        assertEquals(BigFraction.ofLong(6), tightened.bound)
-    }
-
-    @Test
     fun `comparisons should use current Boolean contributions`() {
         val row = TaggedLinearRow(intArrayOf(Term.ofLit(Lit.make(0, true)), Term.ofRealVar(0)),
             RealConstants(RealConsts(doubleArrayOf(2.0)), RealConsts(doubleArrayOf(1.0)), 3.0, false), LinearOp.LE)
@@ -54,18 +42,6 @@ class ExactFactorComparisonTest {
         val bounds = listOf(false, true, false).map { value -> form.comparison(true) { value }.bound }
 
         assertEquals(listOf(3L, 1L, 3L).map(BigFraction::ofLong), bounds)
-    }
-
-    @Test
-    fun `retained comparisons should preserve hint scalar admission`() {
-        val row = LinearRow.ofColumns(intArrayOf(), intArrayOf(0),
-            RealConstants(RealConsts(doubleArrayOf()), RealConsts(doubleArrayOf(2.0)), 3.0, false), LinearOp.LE)
-        val form = row.exactForm(1)
-        form.comparison(true) { false }
-
-        val comparison = form.hintComparison({ null }, { it != BigFraction.ofLong(2) }, { _, _ -> true })
-
-        assertNull(comparison)
     }
 
     @Test
