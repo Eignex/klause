@@ -103,3 +103,5 @@ private fun BigFraction.withinFloatSide(op: LinearOp): BigFraction {
     }
     return BigFraction.ofDouble(inner) ?: this
 }
+
+internal data class ExtremumOperand(val term: Int, val negated: Boolean = false)

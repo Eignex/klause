@@ -7,23 +7,11 @@ import kotlin.test.assertTrue
 
 class FlatLearnedClauseStorePermanentTest {
 
-    private class TrailHost(val trail: SearchTrail = SearchTrail()) : ClauseWatchHost {
-        override fun truth(literal: Int): Boolean? = trail.truth(literal)
-        override fun levelOf(literal: Int): Int = trail.levelOf(literal)
-        override fun implied(clauseId: Int, literal: Int): ComponentResult = ComponentResult.Consistent
-        override fun conflicted(clauseId: Int): ComponentResult =
-            ComponentResult.Conflict(SearchExplanation(IntArray(0)))
-
-        fun assignLiteral(literal: Int) {
-            trail.assignBool(literal ushr 1, if ((literal and 1) == 0) 1 else 0, source = null, atoms = null)
-        }
-    }
-
     @Test
     fun `permanent witness scan should skip surviving blocks after backtracking and recheck retracted ones`() {
         var scanWork = 0L
         val store = FlatLearnedClauseStore(glueLbd = 0, charge = WorkMeter { scanWork += it })
-        val setup = TrailHost()
+        val setup = TrailWatchHost()
         val blockSize = 1 shl PERMANENT_WITNESS_BLOCK_SHIFT
         val total = blockSize * 4
         val lits = Array(total) { i ->
@@ -34,7 +22,7 @@ class FlatLearnedClauseStorePermanentTest {
             store.attach(id, setup)
         }
 
-        val host = TrailHost()
+        val host = TrailWatchHost()
         val trail = host.trail
         // Level 1 satisfies all clauses in blocks 0..3 except clause 0 (level 2) and the last clause (level 3).
         trail.enter(SearchDecision.Bool(lits[1][0]))
@@ -88,7 +76,7 @@ class FlatLearnedClauseStorePermanentTest {
     @Test
     fun `permanent witness scan should invalidate block stamps when root drops swap clauses`() {
         val store = FlatLearnedClauseStore(glueLbd = 0)
-        val setup = TrailHost()
+        val setup = TrailWatchHost()
         val blockSize = 1 shl PERMANENT_WITNESS_BLOCK_SHIFT
         val total = blockSize * 2
         val lits = Array(total) { i ->
@@ -99,7 +87,7 @@ class FlatLearnedClauseStorePermanentTest {
             store.attach(id, setup)
         }
 
-        val host = TrailHost()
+        val host = TrailWatchHost()
         val trail = host.trail
         trail.enter(SearchDecision.Bool(lits[0][0]))
         for (i in 0 until total) host.assignLiteral(lits[i][0])
