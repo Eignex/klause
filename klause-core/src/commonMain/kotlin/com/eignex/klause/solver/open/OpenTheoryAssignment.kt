@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.open
 
-import com.eignex.klause.presolve.SourceMapping
-import com.eignex.klause.presolve.SourceRebuilds
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.AlgebraicReal
@@ -96,40 +95,15 @@ fun OpenTheoryAssignment.algebraicRealValue(id: Int): AlgebraicReal? = when (thi
 }
 
 // A checked witness produced directly by a source's native session, carrying its format-owned model.
-internal class NativeSessionAssignment(
+@InternalKlauseApi
+class NativeSessionAssignment(
     val payload: Any,
-    internal val base: OpenTheoryAssignment,
+    val base: OpenTheoryAssignment,
 ) : OpenTheoryAssignment by base
 
 // An exact witness value as a theory prints it: an integer or `numerator/denominator`.
-internal fun exactRational(text: String): BigFraction {
+@InternalKlauseApi
+fun exactRational(text: String): BigFraction {
     val parts = text.split('/')
     return BigFraction.of(parseBigInt(parts[0]), if (parts.size > 1) parseBigInt(parts[1]) else BIG_ONE)
-}
-
-internal fun SourceMapping.lift(assignment: OpenTheoryAssignment): OpenTheoryAssignment =
-    rebuild.lift(assignment, source.numBoolVars, source.numIntVars)
-
-// The open lane's half of the reconstruction: the steps live in the presolve layer, and a witness cannot be
-// written through, so the recovered values ride along in a wrapper.
-//
-// `numBoolVars` and `numIntVars` count the columns before the elimination, and `assignment` is asked for
-// every one of them, including the eliminated ones a pass leaves in place and unconstrained.
-//
-// Integers are materialized only when a step reads or recovers one, so literal-only reconstruction costs no
-// parsing.
-internal fun SourceRebuilds.lift(
-    assignment: OpenTheoryAssignment,
-    numBoolVars: Int,
-    numIntVars: Int,
-): OpenTheoryAssignment {
-    if (isEmpty) return assignment
-    val bools = BooleanArray(numBoolVars) { assignment.boolValue(it) }
-    if (!touchesInts) {
-        rebuildInto(bools)
-        return OpenTheoryAssignment.Rebuilt(assignment, bools, ints = null)
-    }
-    val ints = Array(numIntVars) { parseBigInt(assignment.intValue(it)) }
-    rebuildInto(bools, ints)
-    return OpenTheoryAssignment.Rebuilt(assignment, bools, ints)
 }

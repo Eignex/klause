@@ -1,10 +1,12 @@
 package com.eignex.klause.solver.open
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.solver.validation.CheckedLogisticSourceRay
 import com.eignex.util.numbers.BigFraction
 
 // What an open optimization established beside its optimum. Bounds are minimized working values.
-internal data class OpenEvidence(
+@InternalKlauseApi
+data class OpenEvidence(
     // The latest accepted source point and its value in source direction.
     val publication: SourceIncumbentPublication? = null,
     // The sum of the bounds of every independent block.

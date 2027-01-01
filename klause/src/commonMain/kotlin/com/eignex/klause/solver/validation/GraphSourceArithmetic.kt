@@ -17,8 +17,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.real.CircularFunction
 import com.eignex.util.numbers.BigFraction
 
-internal class CheckedSymbolicObjective(val value: ExactRealValue, val bounds: RationalEnclosure)
-
 internal class GraphSourceArithmetic(private val stop: ExecutionControl) {
     private val algebraic = AlgebraicArithmetic(PolynomialArithmetic(stop))
     private val symbolic by lazy(LazyThreadSafetyMode.NONE) {

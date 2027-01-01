@@ -12,7 +12,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-class Xcsp3SelectionTest {
+class Xcsp3SelectionIntegrationTest {
     @Test
     fun `conditional affine operands should preserve wide values and condition polarity`() {
         val parsed = Xcsp3.parse(
@@ -199,21 +199,6 @@ class Xcsp3SelectionTest {
                     """.trimIndent(),
                 )
             }
-        }
-    }
-
-    @Test
-    fun `empty constant matrix selection should be unsatisfiable`() {
-        for (rows in listOf(emptyList(), listOf(intArrayOf(), intArrayOf()))) {
-            val builder = Compiler.Builder()
-            val row = builder.newInt(0, 1)
-            val column = builder.newInt(0, 1)
-            val value = builder.newInt(0, 1)
-            builder.elementConstantMatrix(rows, row, column, value, rowOffset = 0, columnOffset = 0)
-
-            val result = builder.build().problem.bake().solve()
-
-            assertIs<SolveResult.Unsat>(result)
         }
     }
 

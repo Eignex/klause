@@ -1,0 +1,292 @@
+public final class com/eignex/klause/formats/dimacs/CnfDocument : com/eignex/klause/solver/source/DeferredSource {
+	public fun <init> (ILjava/util/List;ZLcom/eignex/klause/ir/EffectiveSourceSemantics;)V
+	public synthetic fun <init> (ILjava/util/List;ZLcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()Ljava/util/List;
+	public final fun component3 ()Z
+	public final fun component4 ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
+	public final fun copy (ILjava/util/List;ZLcom/eignex/klause/ir/EffectiveSourceSemantics;)Lcom/eignex/klause/formats/dimacs/CnfDocument;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/dimacs/CnfDocument;ILjava/util/List;ZLcom/eignex/klause/ir/EffectiveSourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/formats/dimacs/CnfDocument;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getClauses ()Ljava/util/List;
+	public fun getEmbeddedObjectiveSense ()Lcom/eignex/klause/ir/ObjectiveSense;
+	public final fun getNumBoolVars ()I
+	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
+	public final fun getTriviallyUnsat ()Z
+	public fun hashCode ()I
+	public fun prepare (Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/source/DeferredSourceOutcome;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/formats/dimacs/Dimacs {
+	public static final field INSTANCE Lcom/eignex/klause/formats/dimacs/Dimacs;
+	public final fun parse (Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/dimacs/CnfDocument;
+	public final fun parse (Ljava/lang/String;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/dimacs/CnfDocument;
+	public static synthetic fun parse$default (Lcom/eignex/klause/formats/dimacs/Dimacs;Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/dimacs/CnfDocument;
+	public static synthetic fun parse$default (Lcom/eignex/klause/formats/dimacs/Dimacs;Ljava/lang/String;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/dimacs/CnfDocument;
+	public final fun parseWcnf (Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/dimacs/WcnfDocument;
+	public final fun parseWcnf (Ljava/lang/String;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/dimacs/WcnfDocument;
+	public static synthetic fun parseWcnf$default (Lcom/eignex/klause/formats/dimacs/Dimacs;Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/dimacs/WcnfDocument;
+	public static synthetic fun parseWcnf$default (Lcom/eignex/klause/formats/dimacs/Dimacs;Ljava/lang/String;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/dimacs/WcnfDocument;
+}
+
+public final class com/eignex/klause/formats/dimacs/DimacsFormatException : com/eignex/klause/formats/FormatException {
+	public fun <init> (Ljava/lang/String;)V
+}
+
+public final class com/eignex/klause/formats/dimacs/DimacsSemanticsKt {
+	public static final fun getDimacsSemantics ()Lcom/eignex/klause/ir/SourceSemantics;
+	public static final fun getWcnfSemantics ()Lcom/eignex/klause/ir/SourceSemantics;
+}
+
+public final class com/eignex/klause/formats/dimacs/WcnfDocument : com/eignex/klause/solver/source/DeferredSource {
+	public fun <init> (ILjava/util/List;Ljava/util/List;ZJLcom/eignex/klause/ir/EffectiveSourceSemantics;)V
+	public synthetic fun <init> (ILjava/util/List;Ljava/util/List;ZJLcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()Ljava/util/List;
+	public final fun component3 ()Ljava/util/List;
+	public final fun component4 ()Z
+	public final fun component5 ()J
+	public final fun component6 ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
+	public final fun copy (ILjava/util/List;Ljava/util/List;ZJLcom/eignex/klause/ir/EffectiveSourceSemantics;)Lcom/eignex/klause/formats/dimacs/WcnfDocument;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/dimacs/WcnfDocument;ILjava/util/List;Ljava/util/List;ZJLcom/eignex/klause/ir/EffectiveSourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/formats/dimacs/WcnfDocument;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getEmbeddedObjectiveSense ()Lcom/eignex/klause/ir/ObjectiveSense;
+	public final fun getFixedCost ()J
+	public final fun getHardClauses ()Ljava/util/List;
+	public final fun getNumOriginalBoolVars ()I
+	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
+	public final fun getSoftClauses ()Ljava/util/List;
+	public final fun getTriviallyUnsat ()Z
+	public fun hashCode ()I
+	public fun prepare (Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/source/DeferredSourceOutcome;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/formats/dimacs/WeightedCnfClause {
+	public fun <init> (J[I)V
+	public final fun component1 ()J
+	public final fun component2 ()[I
+	public final fun copy (J[I)Lcom/eignex/klause/formats/dimacs/WeightedCnfClause;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/dimacs/WeightedCnfClause;J[IILjava/lang/Object;)Lcom/eignex/klause/formats/dimacs/WeightedCnfClause;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLiterals ()[I
+	public final fun getWeight ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/formats/opb/Opb {
+	public static final field INSTANCE Lcom/eignex/klause/formats/opb/Opb;
+	public final fun parse (Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/opb/OpbDocument;
+	public final fun parse (Ljava/lang/String;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/opb/OpbDocument;
+	public static synthetic fun parse$default (Lcom/eignex/klause/formats/opb/Opb;Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/opb/OpbDocument;
+	public static synthetic fun parse$default (Lcom/eignex/klause/formats/opb/Opb;Ljava/lang/String;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/opb/OpbDocument;
+}
+
+public final class com/eignex/klause/formats/opb/OpbDocument : com/eignex/klause/solver/source/DeferredSource {
+	public fun <init> (ILjava/util/List;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
+	public synthetic fun <init> (ILjava/util/List;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()Ljava/util/List;
+	public final fun component3 ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
+	public final fun copy (ILjava/util/List;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)Lcom/eignex/klause/formats/opb/OpbDocument;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/opb/OpbDocument;ILjava/util/List;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILjava/lang/Object;)Lcom/eignex/klause/formats/opb/OpbDocument;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getEmbeddedObjectiveSense ()Lcom/eignex/klause/ir/ObjectiveSense;
+	public final fun getHasObjective ()Z
+	public final fun getNumDeclaredVars ()I
+	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
+	public final fun getStatements ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun prepare (Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/source/DeferredSourceOutcome;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/formats/opb/OpbFormatException : com/eignex/klause/formats/FormatException {
+	public fun <init> (Ljava/lang/String;)V
+}
+
+public final class com/eignex/klause/formats/opb/OpbRelation {
+	public fun <init> (Ljava/util/List;Lcom/eignex/klause/model/PbOp;Ljava/math/BigInteger;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun component2 ()Lcom/eignex/klause/model/PbOp;
+	public final fun component3 ()Ljava/math/BigInteger;
+	public final fun copy (Ljava/util/List;Lcom/eignex/klause/model/PbOp;Ljava/math/BigInteger;)Lcom/eignex/klause/formats/opb/OpbRelation;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/opb/OpbRelation;Ljava/util/List;Lcom/eignex/klause/model/PbOp;Ljava/math/BigInteger;ILjava/lang/Object;)Lcom/eignex/klause/formats/opb/OpbRelation;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBound ()Ljava/math/BigInteger;
+	public final fun getOp ()Lcom/eignex/klause/model/PbOp;
+	public final fun getTerms ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/formats/opb/OpbSemanticsKt {
+	public static final fun getOpbSemantics ()Lcom/eignex/klause/ir/SourceSemantics;
+}
+
+public abstract interface class com/eignex/klause/formats/opb/OpbStatement {
+}
+
+public final class com/eignex/klause/formats/opb/OpbStatement$Constraint : com/eignex/klause/formats/opb/OpbStatement {
+	public fun <init> (Ljava/lang/Long;Lcom/eignex/klause/formats/opb/OpbRelation;)V
+	public final fun component1 ()Ljava/lang/Long;
+	public final fun component2 ()Lcom/eignex/klause/formats/opb/OpbRelation;
+	public final fun copy (Ljava/lang/Long;Lcom/eignex/klause/formats/opb/OpbRelation;)Lcom/eignex/klause/formats/opb/OpbStatement$Constraint;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/opb/OpbStatement$Constraint;Ljava/lang/Long;Lcom/eignex/klause/formats/opb/OpbRelation;ILjava/lang/Object;)Lcom/eignex/klause/formats/opb/OpbStatement$Constraint;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getRelation ()Lcom/eignex/klause/formats/opb/OpbRelation;
+	public final fun getSoftCost ()Ljava/lang/Long;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/formats/opb/OpbStatement$Objective : com/eignex/klause/formats/opb/OpbStatement {
+	public fun <init> (Ljava/util/List;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun copy (Ljava/util/List;)Lcom/eignex/klause/formats/opb/OpbStatement$Objective;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/opb/OpbStatement$Objective;Ljava/util/List;ILjava/lang/Object;)Lcom/eignex/klause/formats/opb/OpbStatement$Objective;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getTerms ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/formats/opb/OpbStatement$SoftHeader : com/eignex/klause/formats/opb/OpbStatement {
+	public fun <init> (Ljava/lang/Long;)V
+	public final fun component1 ()Ljava/lang/Long;
+	public final fun copy (Ljava/lang/Long;)Lcom/eignex/klause/formats/opb/OpbStatement$SoftHeader;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/opb/OpbStatement$SoftHeader;Ljava/lang/Long;ILjava/lang/Object;)Lcom/eignex/klause/formats/opb/OpbStatement$SoftHeader;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getTop ()Ljava/lang/Long;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/formats/opb/OpbTerm {
+	public fun <init> (Ljava/math/BigInteger;[I)V
+	public final fun component1 ()Ljava/math/BigInteger;
+	public final fun component2 ()[I
+	public final fun copy (Ljava/math/BigInteger;[I)Lcom/eignex/klause/formats/opb/OpbTerm;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/opb/OpbTerm;Ljava/math/BigInteger;[IILjava/lang/Object;)Lcom/eignex/klause/formats/opb/OpbTerm;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCoefficient ()Ljava/math/BigInteger;
+	public final fun getLiterals ()[I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/eignex/klause/formats/xcsp3/FExpr {
+	public static final field Companion Lcom/eignex/klause/formats/xcsp3/FExpr$Companion;
+}
+
+public final class com/eignex/klause/formats/xcsp3/FExpr$Call : com/eignex/klause/formats/xcsp3/FExpr {
+	public fun <init> (Ljava/lang/String;Ljava/util/List;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/util/List;
+	public final fun copy (Ljava/lang/String;Ljava/util/List;)Lcom/eignex/klause/formats/xcsp3/FExpr$Call;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/xcsp3/FExpr$Call;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lcom/eignex/klause/formats/xcsp3/FExpr$Call;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getArgs ()Ljava/util/List;
+	public final fun getFn ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/formats/xcsp3/FExpr$Companion {
+	public final fun isScalarTemplate (Ljava/lang/String;)Z
+	public final fun parse (Ljava/lang/String;)Lcom/eignex/klause/formats/xcsp3/FExpr;
+	public final fun substitute (Lcom/eignex/klause/formats/xcsp3/FExpr;Ljava/util/List;)Lcom/eignex/klause/formats/xcsp3/FExpr;
+}
+
+public final class com/eignex/klause/formats/xcsp3/FExpr$Num : com/eignex/klause/formats/xcsp3/FExpr {
+	public fun <init> (I)V
+	public final fun component1 ()I
+	public final fun copy (I)Lcom/eignex/klause/formats/xcsp3/FExpr$Num;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/xcsp3/FExpr$Num;IILjava/lang/Object;)Lcom/eignex/klause/formats/xcsp3/FExpr$Num;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getValue ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/formats/xcsp3/FExpr$Ref : com/eignex/klause/formats/xcsp3/FExpr {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/eignex/klause/formats/xcsp3/FExpr$Ref;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/xcsp3/FExpr$Ref;Ljava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/formats/xcsp3/FExpr$Ref;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getName ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/formats/xcsp3/FExpr$SetLit : com/eignex/klause/formats/xcsp3/FExpr {
+	public fun <init> (Ljava/util/List;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun copy (Ljava/util/List;)Lcom/eignex/klause/formats/xcsp3/FExpr$SetLit;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/xcsp3/FExpr$SetLit;Ljava/util/List;ILjava/lang/Object;)Lcom/eignex/klause/formats/xcsp3/FExpr$SetLit;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getIntervals ()Ljava/util/List;
+	public final fun getValues ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/formats/xcsp3/UnsupportedXcsp3Exception : com/eignex/klause/formats/FormatException {
+	public fun <init> (Ljava/lang/String;)V
+}
+
+public final class com/eignex/klause/formats/xcsp3/Xcsp3 {
+	public static final field INSTANCE Lcom/eignex/klause/formats/xcsp3/Xcsp3;
+	public final fun parse (Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/xcsp3/Xcsp3Problem;
+	public final fun parse (Ljava/lang/String;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/xcsp3/Xcsp3Problem;
+	public static synthetic fun parse$default (Lcom/eignex/klause/formats/xcsp3/Xcsp3;Lcom/eignex/util/io/CharSource;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/xcsp3/Xcsp3Problem;
+	public static synthetic fun parse$default (Lcom/eignex/klause/formats/xcsp3/Xcsp3;Ljava/lang/String;Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/xcsp3/Xcsp3Problem;
+}
+
+public final class com/eignex/klause/formats/xcsp3/Xcsp3Kt {
+	public static final fun getXcsp3Semantics ()Lcom/eignex/klause/ir/SourceSemantics;
+}
+
+public final class com/eignex/klause/formats/xcsp3/Xcsp3Problem : com/eignex/klause/ir/SourceSemanticsOwner {
+	public fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/ir/LinearObjectiveSpec;Ljava/util/Map;Lcom/eignex/klause/ir/ObjectiveSense;[ILjava/util/List;)V
+	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/ir/LinearObjectiveSpec;Ljava/util/Map;Lcom/eignex/klause/ir/ObjectiveSense;[ILjava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/eignex/klause/ir/Problem;
+	public final fun component2 ()Lcom/eignex/klause/ir/LinearObjectiveSpec;
+	public final fun component3 ()Ljava/util/Map;
+	public final fun component4 ()Lcom/eignex/klause/ir/ObjectiveSense;
+	public final fun component5 ()[I
+	public final fun component6 ()Ljava/util/List;
+	public final fun copy (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/ir/LinearObjectiveSpec;Ljava/util/Map;Lcom/eignex/klause/ir/ObjectiveSense;[ILjava/util/List;)Lcom/eignex/klause/formats/xcsp3/Xcsp3Problem;
+	public static synthetic fun copy$default (Lcom/eignex/klause/formats/xcsp3/Xcsp3Problem;Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/ir/LinearObjectiveSpec;Ljava/util/Map;Lcom/eignex/klause/ir/ObjectiveSense;[ILjava/util/List;ILjava/lang/Object;)Lcom/eignex/klause/formats/xcsp3/Xcsp3Problem;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDefinedVars ()[I
+	public final fun getDefinitionHints ()Ljava/util/List;
+	public final fun getIntVarNames ()Ljava/util/Map;
+	public final fun getObjective ()Lcom/eignex/klause/ir/LinearObjectiveSpec;
+	public final fun getProblem ()Lcom/eignex/klause/ir/Problem;
+	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
+	public final fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/formats/xcsp3/XmlElement {
+	public fun <init> (Ljava/lang/String;Ljava/util/Map;Ljava/util/List;Ljava/lang/String;)V
+	public final fun attr (Ljava/lang/String;)Ljava/lang/String;
+	public final fun child (Ljava/lang/String;)Lcom/eignex/klause/formats/xcsp3/XmlElement;
+	public final fun explicitParamIndices ()Ljava/util/Set;
+	public final fun getAttributes ()Ljava/util/Map;
+	public final fun getChildren ()Ljava/util/List;
+	public final fun getTag ()Ljava/lang/String;
+	public final fun getTextContent ()Ljava/lang/String;
+	public final fun substituteParams (Ljava/util/List;Ljava/util/Set;)Lcom/eignex/klause/formats/xcsp3/XmlElement;
+	public static synthetic fun substituteParams$default (Lcom/eignex/klause/formats/xcsp3/XmlElement;Ljava/util/List;Ljava/util/Set;ILjava/lang/Object;)Lcom/eignex/klause/formats/xcsp3/XmlElement;
+}
+
+public final class com/eignex/klause/formats/xcsp3/XmlElementKt {
+	public static final fun parseXml (Ljava/lang/String;)Lcom/eignex/klause/formats/xcsp3/XmlElement;
+}
+

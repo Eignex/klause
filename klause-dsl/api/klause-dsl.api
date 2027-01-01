@@ -99,11 +99,6 @@ public final class com/eignex/klause/config/KlauseConfigSchema : com/eignex/skem
 	public final fun getLpMaxTableauCells ()Lcom/eignex/klause/config/ConfigKey;
 }
 
-public final class com/eignex/klause/config/KlauseConfigSchemaKt {
-	public static final fun klausePropertyKey (Ljava/lang/String;)Ljava/lang/String;
-	public static final fun propertyKnob ()Lkotlin/properties/PropertyDelegateProvider;
-}
-
 public final class com/eignex/klause/config/LongConfigSpec : com/eignex/klause/config/ConfigSpec {
 	public static final field Companion Lcom/eignex/klause/config/LongConfigSpec$Companion;
 	public fun <init> (J)V
