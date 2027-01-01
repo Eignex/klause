@@ -78,9 +78,9 @@ open class LearnedRowPolicy(val rows: LearnedPolicyRows, val lifecycle: LearnedL
     fun boolReasonsOf(index: Int): Int = rows[index, LearnedRowColumn.BOOL_REASONS]
 
     fun addBoolReasons(index: Int, delta: Int) {
-        val count = boolReasonsOf(index) + delta
-        check(count >= 0)
-        rows[index, LearnedRowColumn.BOOL_REASONS] = count
+        val values = rows.rowValues(index)
+        val slot = rows.rowOffset(index) + LearnedRowColumn.BOOL_REASONS
+        values[slot] = (values[slot] + delta).also { check(it >= 0) }
     }
 
     // Offers the row to cap passes and returns the work of growing the candidate list.
