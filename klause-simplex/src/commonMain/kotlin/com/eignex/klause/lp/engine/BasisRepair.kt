@@ -124,17 +124,14 @@ fun decodeBasisRepair(
 ): EngineBasisState? {
     val rows = repair.columns.size
     if (structuralColumns < 0 || bounds.size != structuralColumns + rows || statuses.size != bounds.size) return null
-    val headings = IntArray(rows)
-    for (slot in 0 until rows) {
-        val column = repair.columns[slot]
-        val unitRow = repair.unitRows[slot]
-        headings[slot] = when {
-            column in bounds.indices && unitRow == -1 -> column
-            column == -1 && unitRow in 0 until rows -> structuralColumns + unitRow
-            else -> return null
-        }
-    }
+    val headings = IntArray(rows) { ownerHeading(repair.columns[it], repair.unitRows[it], bounds.size, rows) }
     return normalizeBasisState(headings, bounds, statuses, repair.columns, repair.unitRows)
+}
+
+private fun ownerHeading(column: Int, unitRow: Int, columns: Int, rows: Int): Int = when {
+    column in 0 until columns && unitRow == -1 -> column
+    column == -1 && unitRow in 0 until rows -> columns - rows + unitRow
+    else -> -1
 }
 
 @InternalKlauseApi
@@ -148,16 +145,8 @@ fun normalizeBasisState(
     val rows = headings.size
     if (statuses.size != bounds.size || ownerColumns.size != rows || ownerUnitRows.size != rows) return null
     val basic = basicColumnMask(headings, bounds.size) ?: return null
-    val structuralColumns = bounds.size - rows
     for (slot in headings.indices) {
-        val column = ownerColumns[slot]
-        val unitRow = ownerUnitRows[slot]
-        val mapped = when {
-            column in bounds.indices && unitRow == -1 -> column
-            column == -1 && unitRow in headings.indices -> structuralColumns + unitRow
-            else -> return null
-        }
-        if (mapped != headings[slot]) return null
+        if (ownerHeading(ownerColumns[slot], ownerUnitRows[slot], bounds.size, rows) != headings[slot]) return null
     }
     val normalized = Array(bounds.size) { column ->
         if (basic[column]) VarStatus.BASIC else normalizeNonbasicStatus(statuses[column], bounds[column])
