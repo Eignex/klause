@@ -79,26 +79,27 @@ class RowView(private val exact: FloatEvidenceModel, keepMembers: Boolean = true
 
     // Sides are 1 for lower, 2 for upper. `cache`, two slots per row, holds the first column cited through each row and
     // direction, so a row is scanned once per direction and a later column adds only the first column's read side.
-    fun citeReads(implied: Implied, j: Int, lowSide: Boolean, cache: IntArray, cite: (Int, Int) -> Unit) {
+    internal fun citeReads(implied: Implied, j: Int, lowSide: Boolean, cache: IntArray, sides: ByteArray) {
         val fromMost = lowSide == implied.coefficient > 0
         val slot = 2 * implied.row + if (fromMost) 0 else 1
         val first = cache[slot]
         if (first == CITED_ALL || (first >= 0 && first ushr 1 == j)) return
         if (first >= 0) {
-            citeRead(first, fromMost, cite)
+            citeRead(first, fromMost, sides)
             cache[slot] = CITED_ALL
             return
         }
         val terms = checkNotNull(members)[implied.row]
         for (k in 0 until terms.size) {
-            if (terms[k] ushr 1 == j) cache[slot] = terms[k] else citeRead(terms[k], fromMost, cite)
+            if (terms[k] ushr 1 == j) cache[slot] = terms[k] else citeRead(terms[k], fromMost, sides)
         }
     }
 
-    private fun citeRead(term: Int, fromMost: Boolean, cite: (Int, Int) -> Unit) {
+    private fun citeRead(term: Int, fromMost: Boolean, sides: ByteArray) {
         val column = term ushr 1
         val upperSide = fromMost == (term and 1 == 1)
-        if (if (upperSide) upper[column].isFinite() else lower[column].isFinite()) cite(column, if (upperSide) 2 else 1)
+        if (!(if (upperSide) upper[column] else lower[column]).isFinite()) return
+        sides[column] = (sides[column].toInt() or if (upperSide) 2 else 1).toByte()
     }
 
     private fun add(i: Int, j: Int, a: Double) {

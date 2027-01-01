@@ -536,9 +536,7 @@ class FloatDeductionCertificate private constructor(
                 val implied = rows.value.impliedBy(j, lowSide) ?: return null
                 if (citedRows != null && sides != null && cache != null) {
                     citedRows[implied.row] = true
-                    rows.value.citeReads(implied, j, lowSide, cache) { column, side ->
-                        sides[column] = (sides[column].toInt() or side).toByte()
-                    }
+                    rows.value.citeReads(implied, j, lowSide, cache, sides)
                 }
                 return implied.value
             }
