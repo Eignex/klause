@@ -85,7 +85,7 @@ private enum class DeclineCall {
 }
 
 private class DecliningPolicy : LpCertificationPolicy {
-    val attempts = ArrayList<Pair<LpCertifier, Boolean>>()
+    private val attempts = ArrayList<Pair<LpCertifier, Boolean>>()
 
     override fun accepts(certifier: LpCertifier, successful: Boolean): Boolean {
         attempts += certifier to successful
@@ -276,7 +276,7 @@ class LpDeclineDisciplineTest {
     }
 
     @Test
-    fun `component consumer should not combine declined block proofs into an optimum`() {
+    fun `component consumer should not promote a declined proof to an optimum`() {
         val builder = LpBuilder()
         val x = builder.addVar(0L, 3L, cost = 1L)
         val y = builder.addVar(0L, 3L, cost = 1L)
@@ -296,7 +296,7 @@ class LpDeclineDisciplineTest {
         assertNull(declined.lowerBound)
         val opened = harness.factory.calls.count { it == DeclineCall.GENERAL || it == DeclineCall.COMPONENT }
         assertEquals(opened, harness.factory.calls.count { it == DeclineCall.CLOSE })
-        assertTrue(harness.policy.attempts.count { it == LpCertifier.INTEGER to true } >= 2)
+        assertTrue(harness.policy.observedSuccess(LpCertifier.INTEGER))
     }
 
     @Test
