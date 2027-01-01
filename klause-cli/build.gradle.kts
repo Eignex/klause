@@ -1,7 +1,6 @@
 import org.jetbrains.kotlin.gradle.plugin.mpp.Executable
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
-import org.jetbrains.kotlin.konan.target.KonanTarget
 import java.nio.file.Files
 import java.nio.file.attribute.FileTime
 import java.time.Instant
@@ -10,29 +9,18 @@ plugins {
     id("com.eignex.cli")
 }
 
-eignexBuild { jvmToolchain.set(25) }
-
-// The JVM test job passes -Plint=false because the lint job owns detekt and KDoc checks.
-eignexLint { enabled.set(providers.gradleProperty("lint").map(String::toBoolean).orElse(true)) }
-
-// Keep exact escapes in existing fixtures and check new strings.
-detekt {
-    baseline.set(file("detekt-baseline.xml"))
-}
-
 // Build identity, mirrored by the MiniZinc solver configurations checked below. These feed the
 // generated BuildInfo that `--version` reports; release builds pass `-PciVersion`.
 val cliAppName = "Klause"
 val cliAppId = "com.eignex.klause"
-val baseCliVersion = "0.0.1"
-val cliVersion = providers.gradleProperty("ciVersion").orElse(baseCliVersion)
+val baseCliVersion = rootProject.extra["baseCliVersion"] as String
+val kumulantPin = rootProject.extra["kumulantPin"] as String
 
 eignexCli {
     mainClass.set("com.eignex.klause.cli.MainKt")
     entryPoint.set("com.eignex.klause.cli.main")
     appName.set(cliAppName)
     appId.set(cliAppId)
-    version.set(cliVersion)
     releaseAssetPrefix.set("klause")
 }
 
@@ -77,19 +65,9 @@ val checkMznSolverConfig = tasks.register("checkMznSolverConfig") {
 tasks.named("check") { dependsOn(checkMznSolverConfig) }
 
 kotlin {
-    targets.withType<KotlinNativeTarget>().configureEach {
-        binaries.withType<Executable>().configureEach {
-            if (target.konanTarget == KonanTarget.LINUX_X64 && buildType == NativeBuildType.RELEASE) {
-                // Kotlin's suggested threshold cut median wall time by 5% on solves lasting at least 100 ms.
-                binaryOption("preCodegenInlineThreshold", "40")
-            }
-        }
-    }
-
     sourceSets {
         commonMain {
             dependencies {
-                implementation("com.eignex:util:0.0.1-ci.52926816227.1-20261231.075410-1")
                 implementation(project(":klause-cli-core"))
                 implementation(project(":klause-cli-minizinc"))
                 implementation(project(":klause-cli-mip"))
@@ -98,7 +76,7 @@ kotlin {
                 implementation("co.touchlab:kermit:2.1.0")
                 implementation("com.github.ajalt.clikt:clikt:5.2.1")
                 // SolveStats exposes kumulant summary types, rendered as %%%mzn-stat lines.
-                implementation("com.eignex:kumulant:0.3.4-ci.50669543317.1-20261220.192743-1")
+                implementation("com.eignex:kumulant:$kumulantPin")
             }
         }
         jvmTest.dependencies {

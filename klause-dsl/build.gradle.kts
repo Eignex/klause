@@ -7,7 +7,7 @@ eignexPublish {
     description.set("Schema DSL, expression AST, compiler, and JSON factor codecs for the Klause constraint solver.")
 }
 
-val skemaPin = "0.4.1-ci.50741204791.1-20261221.061428-1"
+val skemaPin = rootProject.extra["skemaPin"] as String
 
 kotlin {
     sourceSets {

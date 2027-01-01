@@ -3,11 +3,6 @@ plugins {
     kotlin("plugin.serialization")
 }
 
-// Preserve exact whitespace and escapes in existing parser fixtures while checking new literals.
-detekt {
-    baseline.set(file("detekt-baseline.xml"))
-}
-
 eignexPublish {
     description.set("Multi-engine presolve, portfolio, ALNS, and source pipeline orchestration for the Klause constraint solver.")
 }

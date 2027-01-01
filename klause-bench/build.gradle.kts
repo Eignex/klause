@@ -8,25 +8,6 @@ plugins {
     application
 }
 
-eignexBuild { jvmToolchain.set(25) }
-
-// The JVM test job passes -Plint=false because the lint job owns detekt and KDoc checks.
-eignexLint { enabled.set(providers.gradleProperty("lint").map(String::toBoolean).orElse(true)) }
-
-// Keep exact escapes in existing fixtures and check new strings.
-detekt {
-    baseline.set(file("detekt-baseline.xml"))
-}
-
-eignexPublish {
-    publish.set(false)
-}
-
-// Skip doc generation; the lintDocs/dokka gate trips on internal KDoc links, as in :klause.
-tasks.withType<org.jetbrains.dokka.gradle.tasks.DokkaGenerateTask>().configureEach {
-    enabled = false
-}
-
 val labMacOs = System.getProperty("os.name").startsWith("Mac")
 val labBenchVersion = providers.gradleProperty("labBenchVersion").getOrElse("0.1.1")
 
