@@ -686,9 +686,8 @@ private fun liftBudget(c: Long, t: Long, offset: Long): Long {
 // The magnitude check spares the propagation hot loop a division on ordinary domains.
 private fun mulOverflows(a: Long, b: Long): Boolean {
     if (((a xor (a shr 63)) or (b xor (b shr 63))) ushr 31 == 0L) return false
-    if (a == 0L || b == 0L) return false
-    if (b == -1L) return a == Long.MIN_VALUE
-    return (a * b) / b != a
+    if (a in -1L..1L) return a == -1L && b == Long.MIN_VALUE
+    return (a * b) / a != b
 }
 
 private fun addOverflows(a: Long, b: Long): Boolean = ((a xor (a + b)) and (b xor (a + b))) < 0L
