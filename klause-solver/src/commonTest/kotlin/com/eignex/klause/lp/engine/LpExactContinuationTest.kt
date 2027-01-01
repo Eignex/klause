@@ -27,7 +27,8 @@ class LpExactContinuationTest {
 
         assertEquals(listOf(BigFraction.ZERO), assertNotNull(result.witness).primal)
         val metrics = assertNotNull(result.continuation)
-        assertTrue(assertNotNull(metrics.allocationByPhase[ContinuationPhase.ADMISSION]) > 4L * 1024L * 1024L)
+        val admission = metrics.operations.single { it.phase == ContinuationPhase.ADMISSION }
+        assertTrue(admission.allocation > 4L * 1024L * 1024L)
         assertEquals(metrics.work, cache.usedWork)
         assertEquals(metrics.allocation, cache.usedAllocation)
     }
@@ -188,7 +189,7 @@ class LpExactContinuationTest {
         assertNull(short.witness)
         assertEquals(0, full.metrics.builds)
         assertEquals(List(4) { BigFraction.ofLong(3).reciprocal() }, assertNotNull(full.witness).primal)
-        assertEquals(full.metrics.work, full.metrics.workByPhase.values.sum())
+        assertEquals(full.metrics.work, full.metrics.operations.sumOf { it.work })
     }
 
     @Test

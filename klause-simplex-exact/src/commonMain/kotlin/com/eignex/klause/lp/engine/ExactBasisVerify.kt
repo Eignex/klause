@@ -5,6 +5,7 @@ import com.eignex.klause.simplex.basis.RationalBasisLimits
 import com.eignex.klause.simplex.basis.RationalBasisOrder
 import com.eignex.klause.simplex.basis.isPermutation
 import com.eignex.klause.simplex.exact.BigRationalConflict
+import com.eignex.klause.simplex.exact.ExactPhaseWork
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -76,9 +77,6 @@ enum class ExactBasisDecline {
 }
 
 @InternalKlauseApi
-data class ExactBasisWork(val phase: ExactBasisPhase, val work: Long, val allocation: Long)
-
-@InternalKlauseApi
 enum class ExactBasisOrderDecline { UNSUPPORTED, UPDATED, STALE, INVALID }
 
 @InternalKlauseApi
@@ -90,13 +88,10 @@ data class ExactBasisMetrics(
     val solves: Int,
     val restarts: Int,
     val verificationChecks: Int,
-    val maxBits: Int,
-    val peakFill: Int,
-    val operations: List<ExactBasisWork>,
+    val operations: List<ExactPhaseWork<ExactBasisPhase>>,
     val decline: ExactBasisDecline?,
     val phase: ExactBasisPhase,
     val orderOffers: Int = 0,
-    val orderProposals: Int = 0,
     val orderAttempts: Int = 0,
     val orderFallbacks: Int = 0,
     val orderDecline: ExactBasisOrderDecline? = null,
@@ -169,7 +164,6 @@ class ExactBasisCache(
             meter.orderDecline = ExactBasisOrderDecline.INVALID
             return null
         }
-        meter.orderProposals++
         return RationalBasisOrder(rows, columns)
     }
 
@@ -294,13 +288,11 @@ private val dimensionDeclinedBasis = ExactBasisVerification(
     false,
     null,
     ExactBasisMetrics(
-        false, 0, 0, 0, 0, 0, 0, 0, 0,
-        object : AbstractList<ExactBasisWork>() {
-            private val phases = ExactBasisPhase.entries.map {
-                ExactBasisWork(it, if (it == ExactBasisPhase.ASSEMBLY) 1L else 0L, 0L)
+        false, 0, 0, 0, 0, 0, 0,
+        buildList {
+            for (phase in ExactBasisPhase.entries) {
+                add(ExactPhaseWork(phase, if (phase == ExactBasisPhase.ASSEMBLY) 1L else 0L, 0L))
             }
-            override val size: Int get() = phases.size
-            override fun get(index: Int): ExactBasisWork = phases[index]
         },
         ExactBasisDecline.DIMENSION, ExactBasisPhase.ASSEMBLY,
     ),
