@@ -83,8 +83,6 @@ internal class DifferenceEngine private constructor(
     private var sccStart: IntArray = EMPTY_INT_ARRAY
     private var sccNodes: IntArray = EMPTY_INT_ARRAY
     private var sccEnd: IntArray = EMPTY_INT_ARRAY
-    private val dirtySccNodes = IntArrayList()
-    private val dirtySccRoots = IntArrayList()
     private var components: StrongComponentScratch? = null
 
     var edgeCount: Int = source.size
@@ -404,8 +402,7 @@ internal class DifferenceEngine private constructor(
         }
         val completed = if (tight != null) {
             tight.resumeCoreStrongComponents(
-                tarjan, target, sccId, sccOrder, sccStart, sccEnd, sccNodes,
-                dirtySccNodes, dirtySccRoots, stop,
+                tarjan, target, sccId, sccOrder, sccStart, sccEnd, sccNodes, stop,
             )
         } else {
             resumeActiveStrongComponents(tarjan, stop)
@@ -450,17 +447,11 @@ internal class DifferenceEngine private constructor(
 
     private fun promoteLane(): Boolean {
         lane = lane.promoted(edgeCount, strict, exactEdgeBound, exactDiseqBound) ?: return false
-        disableTightTracking()
+        tightGraph = null
+        invalidateScc()
         potentialRevision++
         invalidateBfs()
         return true
-    }
-
-    private fun disableTightTracking() {
-        tightGraph = null
-        dirtySccNodes.clear()
-        dirtySccRoots.clear()
-        invalidateScc()
     }
 
     private fun invalidateScc() {
