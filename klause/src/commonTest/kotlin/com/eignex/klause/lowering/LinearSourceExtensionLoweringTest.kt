@@ -2,7 +2,6 @@ package com.eignex.klause.lowering
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.tolerantAcceptance
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceExtension.Piecewise.Segment
 import com.eignex.klause.ir.LinearSourceProblem
@@ -18,6 +17,7 @@ import com.eignex.klause.presolve.tolerantSemantics
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.tolerantAcceptance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigFraction.Companion.ofLong

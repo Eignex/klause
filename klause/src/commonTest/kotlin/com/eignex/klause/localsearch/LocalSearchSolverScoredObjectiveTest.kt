@@ -1,6 +1,5 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.backtrack.tolerantReals
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.intProblem
@@ -38,6 +37,7 @@ import com.eignex.klause.solver.pipeline.withContinuousSupport
 import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.theory.completion.LeafRealCompletion
+import com.eignex.klause.tolerantReals
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 import kotlin.test.Test

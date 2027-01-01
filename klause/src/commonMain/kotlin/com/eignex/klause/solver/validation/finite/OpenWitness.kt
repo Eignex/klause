@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.validation.finite
 
+import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -59,7 +60,7 @@ internal fun verifyOpenWitness(
             return Verification.Rejected("int $v = $x is outside its declared values")
         }
     }
-    verifyRealCoordinates(model, sample, cancellation).refusal()?.let { return it }
+    verifyRealCoordinates(model, sample, cancellation, ::TranscendentalArithmetic).refusal()?.let { return it }
     val retained = ArrayList<Int>()
     val selected = projection.selection
     var checkClausesDirectly = model.numRealVars > 0 && model.numIntVars == 0

@@ -118,7 +118,9 @@ private class OpenIntegerDefinitions(
 
     private fun update(id: Int, value: OpenIntBounds) {
         bounds[id] = value
-        crossed = value.lo != null && value.hi != null && value.lo > value.hi
+        val lo = value.lo
+        val hi = value.hi
+        crossed = lo != null && hi != null && lo > hi
         readers[id]?.forEach {
             if (!scan.visit(1)) return
             if (!queued[it]) {

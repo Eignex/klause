@@ -1,7 +1,5 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.arithmetic.difference.RealDifferenceEdge
-import com.eignex.klause.arithmetic.difference.RealDifferenceFragment
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.smtlib.admitSmt
@@ -23,7 +21,6 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
@@ -306,75 +303,6 @@ class DifferencePropagationTest {
             val witness = assertNotNull(session.model().valueOf(component.assignmentKey))
             assertTrue(witness.reals[0] != witness.reals[1])
             assertTrue(witness.reals[0] - witness.reals[1] <= BigFraction.ofLong(2L))
-        }
-    }
-
-    @Test
-    fun `real difference guard sweep should bound open buckets per pass and resume from its cursor`() {
-        // 74 open targets with non-violated edges plus a violated edge on the last target:
-        // one sweep pass charges every non-violated open bucket against the 64-head budget,
-        // so the last target is reached only when the next pass resumes from the saved cursor.
-        val numTargets = DIFFERENCE_GUARD_HEAD_SWEEP_BUDGET + 10
-        val numReals = numTargets + 1
-        val factors = ArrayList<Linear>()
-        for (i in 0 until numTargets) {
-            factors += exactReifiedDiff(Lit.make(i, true), i, numTargets, LinearOp.LE, BigFraction.ofLong(5L))
-        }
-        val violatedBool = numTargets
-        factors += realRow(intArrayOf(numTargets, numTargets - 1), doubleArrayOf(1.0, -1.0), LinearOp.LE, -1.0)
-        factors += exactReifiedDiff(
-            Lit.make(violatedBool, true), numTargets - 1, numTargets, LinearOp.LE, BigFraction.ZERO,
-        )
-        val numBools = numTargets + 2
-        val model = Problem(
-            numBoolVars = numBools,
-            intBounds = openBounds(0),
-            numRealVars = numReals,
-            realLower = DoubleArray(numReals) { Double.NEGATIVE_INFINITY },
-            realUpper = DoubleArray(numReals) { Double.POSITIVE_INFINITY },
-            factors = factors.toTypedArray(),
-        )
-        sourceComponent(model).use { component ->
-            val session = startedSession(numBools, component)
-
-            // Root pass sweeps at most 64 open buckets (0..63), so bucket numTargets - 1 is not swept yet.
-            assertEquals(null, session.boolValue(violatedBool))
-
-            // Activating another edge resumes from cursor = 64 and implies violatedBool in bucket numTargets - 1.
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertEquals(false, session.boolValue(violatedBool))
-        }
-    }
-
-    @Test
-    fun `one real difference guard sweep should imply violated guards across distinct target buckets`() {
-        val multiCount = 8
-        val edges = ArrayList<RealDifferenceEdge>()
-        for (i in 0 until multiCount) {
-            edges += RealDifferenceEdge(multiCount, i, BigFraction.MINUS_ONE)
-            edges += RealDifferenceEdge(i, multiCount, BigFraction.ZERO, guard = Lit.make(i, true))
-        }
-        val fragment = RealDifferenceFragment(edges)
-        val prop = assertNotNull(
-            DifferencePropagation.prepare(fragment, multiCount, ExecutionControl.Never),
-        )
-        val session = startedSession(multiCount)
-        val trail = IntArrayList()
-        val bools = IntArray(multiCount) { LIRA_UNASSIGNED }
-        val levels = IntArray(multiCount) { -1 }
-        val impliedLits = ArrayList<Int>()
-        val singlePass = prop.propagate(trail, bools, levels, session, ExecutionControl.Never, imply = { lit, reason ->
-            impliedLits += lit
-            val v = Lit.variable(lit)
-            bools[v] = if (Lit.isPositive(lit)) LIRA_TRUE else 0
-            levels[v] = 0
-            trail.add(v)
-            session.imply(lit, reason)
-        })
-        assertIs<ComponentResult.Consistent>(singlePass)
-        assertEquals(multiCount, impliedLits.size)
-        for (i in 0 until multiCount) {
-            assertEquals(false, session.boolValue(i))
         }
     }
 }

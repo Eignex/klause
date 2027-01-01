@@ -93,6 +93,7 @@ class ComparisonProvenanceTest {
             "solver",
             "solver-core",
             "solver-cp",
+            "solver-exact-linear",
             "solver-localsearch",
             "solver-lp",
             "solver-numerical",
@@ -110,6 +111,7 @@ class ComparisonProvenanceTest {
         val solver = root.resolve("klause-jvm-SNAPSHOT.jar")
         val solverCore = root.resolve("klause-core-jvm-SNAPSHOT.jar")
         val solverCp = root.resolve("klause-cp-jvm-SNAPSHOT.jar")
+        val solverExactLinear = root.resolve("klause-exact-linear-jvm-SNAPSHOT.jar")
         val solverLocalSearch = root.resolve("klause-localsearch-jvm-SNAPSHOT.jar")
         val solverLp = root.resolve("klause-lp-jvm-SNAPSHOT.jar")
         val solverNumerical = root.resolve("klause-numerical-jvm-SNAPSHOT.jar")
@@ -117,8 +119,8 @@ class ComparisonProvenanceTest {
         val solverSimplexExact = root.resolve("klause-simplex-exact-jvm-SNAPSHOT.jar")
         val solverCli = root.resolve("klause-cli-jvm-SNAPSHOT.jar")
         val classpath = listOf(
-            harness, library, solver, solverCore, solverCp, solverLocalSearch, solverLp, solverNumerical,
-            solverSimplex, solverSimplexExact, solverCli,
+            harness, library, solver, solverCore, solverCp, solverExactLinear, solverLocalSearch, solverLp,
+            solverNumerical, solverSimplex, solverSimplexExact, solverCli,
         )
         for (file in classpath) {
             JarOutputStream(file.outputStream()).use { jar ->
@@ -133,6 +135,7 @@ class ComparisonProvenanceTest {
             "library" -> library
             "solver-core" -> solverCore
             "solver-cp" -> solverCp
+            "solver-exact-linear" -> solverExactLinear
             "solver-localsearch" -> solverLocalSearch
             "solver-lp" -> solverLp
             "solver-numerical" -> solverNumerical
@@ -164,6 +167,7 @@ class ComparisonProvenanceTest {
             "solver",
             "solver-core",
             "solver-cp",
+            "solver-exact-linear",
             "solver-localsearch",
             "solver-lp",
             "solver-numerical",
@@ -183,6 +187,7 @@ class ComparisonProvenanceTest {
                 "lib/klause-jvm-SNAPSHOT.jar" to "solver",
                 "lib/klause-core-jvm-SNAPSHOT.jar" to "solver-core",
                 "lib/klause-cp-jvm-SNAPSHOT.jar" to "solver-cp",
+                "lib/klause-exact-linear-jvm-SNAPSHOT.jar" to "solver-exact-linear",
                 "lib/klause-localsearch-jvm-SNAPSHOT.jar" to "solver-localsearch",
                 "lib/klause-lp-jvm-SNAPSHOT.jar" to "solver-lp",
                 "lib/klause-numerical-jvm-SNAPSHOT.jar" to "solver-numerical",
@@ -199,6 +204,7 @@ class ComparisonProvenanceTest {
             "solver" -> "lib/klause-jvm-SNAPSHOT.jar"
             "solver-core" -> "lib/klause-core-jvm-SNAPSHOT.jar"
             "solver-cp" -> "lib/klause-cp-jvm-SNAPSHOT.jar"
+            "solver-exact-linear" -> "lib/klause-exact-linear-jvm-SNAPSHOT.jar"
             "solver-localsearch" -> "lib/klause-localsearch-jvm-SNAPSHOT.jar"
             "solver-lp" -> "lib/klause-lp-jvm-SNAPSHOT.jar"
             "solver-numerical" -> "lib/klause-numerical-jvm-SNAPSHOT.jar"

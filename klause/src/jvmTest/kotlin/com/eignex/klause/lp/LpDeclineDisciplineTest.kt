@@ -2,12 +2,14 @@ package com.eignex.klause.lp
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.boundedLpEngineProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.mps.MpsConstraint
 import com.eignex.klause.formats.mps.MpsModel
 import com.eignex.klause.formats.mps.MpsObjective
 import com.eignex.klause.formats.mps.MpsVar
 import com.eignex.klause.formats.mps.toProblem
+import com.eignex.klause.gatedRealProblem
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -16,7 +18,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
-import com.eignex.klause.lp.bounding.boundedLpEngineProblem
 import com.eignex.klause.lp.bounding.boundingEngine
 import com.eignex.klause.lp.bounding.redundantConstraintReductions
 import com.eignex.klause.lp.bounding.rootLpBoundsNoBake

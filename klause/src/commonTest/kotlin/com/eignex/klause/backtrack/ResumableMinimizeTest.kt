@@ -37,6 +37,7 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.sixVariableCover
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
@@ -595,17 +596,6 @@ class ResumableMinimizeTest : RuntimeInitializedTest() {
             }
         }
     }
-}
-
-internal fun sixVariableCover(): Problem {
-    val n = 6
-    val vars = IntArray(n) { it }
-    return intProblem(
-        Array(n) { IntDomain(0, 3) },
-        Linear(LongArray(n) { 1L }, vars, LinearOp.GE, 11L),
-        Linear(LongArray(n) { if (it % 2 == 0) 2L else 1L }, vars, LinearOp.LE, 19L),
-        Linear(LongArray(n) { if (it % 3 == 0) 3L else 1L }, vars, LinearOp.LE, 20L),
-    )
 }
 
 private fun pooledFive() = IncumbentExchange.minimizing<Sample>().apply {

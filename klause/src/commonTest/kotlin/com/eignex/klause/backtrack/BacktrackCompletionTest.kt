@@ -2,40 +2,16 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceFormat
-import com.eignex.klause.ir.SourceSemantics
-import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.solver.validation.FiniteSourceAcceptance
-import com.eignex.klause.solver.validation.capturedRealAcceptance
-import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.bigIntOf
+import com.eignex.klause.tolerantAcceptance
+import com.eignex.klause.tolerantReals
 import kotlin.test.Test
 import kotlin.test.assertIs
-
-// A slack of 1/1024, past the float LP's own feasibility tolerance.
-internal val dyadicSlack = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(1024)))
-
-// `factors` over real coordinates in `[lower(i), upper(i)]`, read within `dyadicSlack`.
-internal fun tolerantReals(factors: Array<Factor>, lower: DoubleArray, upper: DoubleArray) = Problem(
-    0, 0, emptyArray(), factors, numRealVars = lower.size, realLower = lower, realUpper = upper,
-    semantics = SourceSemantics(SourceFormat.IR, floats = FloatSemantics.Continuous,
-        feasibilityTolerance = dyadicSlack).resolve(),
-)
-
-// Acceptance of `source` within its tolerance, of exact points only when `exactPointsOnly`.
-internal fun tolerantAcceptance(source: Problem, exactPointsOnly: Boolean = false): FiniteSourceAcceptance {
-    val accepts = checkNotNull(capturedRealAcceptance(source, ExecutionControl.Never))
-    return FiniteSourceAcceptance({ (!exactPointsOnly || it.exactReals != null) && accepts(it) }, true)
-}
 
 class BacktrackCompletionTest {
     // `v >= 1` over `v` in `[0, bound]`.

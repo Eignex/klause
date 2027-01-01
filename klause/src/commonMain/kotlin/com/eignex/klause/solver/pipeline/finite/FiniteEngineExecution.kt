@@ -36,6 +36,7 @@ import com.eignex.klause.portfolio.ResumableBlock
 import com.eignex.klause.portfolio.capLp
 import com.eignex.klause.portfolio.editing
 import com.eignex.klause.presolve.ObjectiveAdjustment
+import com.eignex.klause.presolve.PresolveClauseEliminator
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.MinimizeResult
@@ -233,7 +234,7 @@ private fun executeSourceFinite(
 private fun FiniteExecutionRequest.backtrackSolver(problem: BakedProblem = this.problem): BacktrackSolver =
     BacktrackSolver.withLp(
         problem, lpSolveContext, tuning = settings.executionOptions.tuning.backtrack,
-        lpTuning = settings.executionOptions.tuning.lp,
+        lpTuning = settings.executionOptions.tuning.lp, clauseEliminator = PresolveClauseEliminator,
     )
 
 private inline fun <T> FiniteExecutionRequest.withLocalSearch(
@@ -700,7 +701,7 @@ private fun backtrackDryRun(
     kind: Kind,
 ): FiniteSolveOutcome.DryRun {
     val recipes = pool?.map { it() } ?: BacktrackCatalog.ranked(kind)
-    val solver = BacktrackSolver.withLp(problem, lpSolveContext)
+    val solver = BacktrackSolver.withLp(problem, lpSolveContext, clauseEliminator = PresolveClauseEliminator)
     return FiniteSolveOutcome.DryRun(
         heading = "solver dry-run: ${recipes.size} backtrack arm(s)",
         lines = buildList {

@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.validation.finite
 
+import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Assumptions
@@ -87,7 +88,7 @@ private fun checkSourceObligations(
         if (cancellation()) return Verification.Indeterminate("source tolerance check cancelled")
         if (!admitted) return Verification.Rejected("source tolerance check refutes the assignment")
     } else {
-        verifyRealCoordinates(problem, sample).refusal()?.let { return it }
+        verifyRealCoordinates(problem, sample, realArithmetic = ::TranscendentalArithmetic).refusal()?.let { return it }
     }
     return null
 }

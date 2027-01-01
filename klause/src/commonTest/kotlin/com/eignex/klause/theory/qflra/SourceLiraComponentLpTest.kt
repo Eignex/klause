@@ -10,23 +10,13 @@ import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.RealConsts
 import com.eignex.klause.ir.TaggedLinearRow
 import com.eignex.klause.ir.Term
-import com.eignex.klause.lp.engine.ExactBasisLimits
-import com.eignex.klause.lp.engine.FloatLpResult
-import com.eignex.klause.lp.engine.LpEngineFactory
-import com.eignex.klause.lp.engine.LpFloatAllowance
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
-import com.eignex.klause.lp.engine.LpRefinementLimits
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.PersistentLpSolver
-import com.eignex.klause.lp.engine.ProductionLpEngineFactory
-import com.eignex.klause.lp.engine.ReconstructionLimits
+import com.eignex.klause.lp.engine.TrackingLpFactory
+import com.eignex.klause.lp.engine.declinedReconstruction
 import com.eignex.klause.openBounds
 import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.realProblem
 import com.eignex.klause.reifiedRealRow
-import com.eignex.klause.simplex.basis.RationalBasisLimits
-import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
@@ -178,67 +168,3 @@ class SourceLiraComponentLpTest {
         Linear(intArrayOf(2), intArrayOf(0), LinearOp.LE, 1),
     )
 }
-
-internal class TrackingLpFactory(
-    private val resolve: (PersistentLpSolver, LpFloatAllowance?) -> FloatLpResult? = { solver, allowance ->
-        solver.resolveBounds(allowance)
-    },
-) : LpEngineFactory by ProductionLpEngineFactory {
-    var created = 0
-    var closed = 0
-    lateinit var lastCancellation: ExecutionControl
-
-    override fun newPersistentSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        refactorUpdateLimit: Int,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double,
-    ): PersistentLpSolver {
-        created++
-        lastCancellation = cancellation
-        val delegate = ProductionLpEngineFactory.newPersistentSolver(
-            model,
-            cancellation,
-            refactorUpdateLimit,
-            iterationLimit,
-            workLimit,
-            trackDegeneracy,
-            pricing,
-        )
-        return object : PersistentLpSolver by delegate {
-            override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = resolve(delegate, allowance)
-
-            override fun close() {
-                closed++
-                delegate.close()
-            }
-        }
-    }
-}
-
-// The float optimum survives while every exact reconstruction, refinement and continuation declines.
-internal fun declinedReconstruction(column: Int = 0, error: Double = 1e-6) = LpSolveContext(
-    engineFactory = TrackingLpFactory { solver, allowance ->
-        solver.resolveBounds(allowance)?.let { res ->
-            FloatLpResult(
-                res.basis,
-                res.objective,
-                res.duals,
-                res.primal.copyOf().also { it[column] += error },
-                optimal = true,
-                exactState = res.exactState,
-            )
-        }
-    },
-    refinementLimits = LpRefinementLimits(maxRounds = 0, maxCoordinates = 0),
-    exactContinuationLimits = ExactContinuationLimits(maxRows = 0, maxColumns = 0),
-    reconstructionLimits = ReconstructionLimits(maxCoordinates = 0),
-    basisLimits = ExactBasisLimits(
-        factor = RationalBasisLimits(dimension = 0),
-        verification = ReconstructionLimits(maxCoordinates = 0),
-    ),
-)

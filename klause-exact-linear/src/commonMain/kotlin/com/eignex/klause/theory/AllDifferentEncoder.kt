@@ -1,0 +1,22 @@
+package com.eignex.klause.theory
+
+import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.factor.global.AllDifferent
+
+@InternalKlauseApi
+object AllDifferentEncoder {
+    val linear = Encoder(EncoderSupport.EQUIVALENT) { factor, encoding ->
+        val formula = allDifferentLinearFormula(factor as AllDifferent, encoding.cancellation)
+            ?: return@Encoder EncoderDecline.RESOURCE
+        encoding.linearFormula(formula)
+        null
+    }
+
+    val polynomial = Encoder(EncoderSupport.EQUIVALENT) { factor, encoding ->
+        val formula = allDifferentPolynomialFormula(
+            factor as AllDifferent, encoding::integer, encoding::real, encoding::conditional, encoding.cancellation,
+        ) ?: return@Encoder EncoderDecline.RESOURCE
+        encoding.polynomial(formula)
+        null
+    }
+}

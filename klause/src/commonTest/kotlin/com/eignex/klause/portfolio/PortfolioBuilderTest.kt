@@ -2,7 +2,6 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.toBacktrackParams
-import com.eignex.klause.backtrack.tolerantReals
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
@@ -30,6 +29,7 @@ import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.buildPortfolioScenario
+import com.eignex.klause.tolerantReals
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

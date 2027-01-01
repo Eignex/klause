@@ -10,6 +10,7 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.lowering.algebraicFixing
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.theory.qfnra.PolynomialCondition
@@ -17,7 +18,6 @@ import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.QfNraQuery
 import com.eignex.klause.theory.qfnra.QfNraResult
-import com.eignex.klause.theory.qfnra.algebraicFixing
 import com.eignex.klause.theory.qfnra.prepareSampleCheck
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl

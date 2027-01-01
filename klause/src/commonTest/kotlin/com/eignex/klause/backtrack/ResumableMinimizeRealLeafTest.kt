@@ -2,6 +2,7 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.ValueSelector
+import com.eignex.klause.dyadicSlack
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.arithmetic.Abs
@@ -35,6 +36,8 @@ import com.eignex.klause.solver.search.SearchComponentStop
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchStopCause
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
+import com.eignex.klause.tolerantAcceptance
+import com.eignex.klause.tolerantReals
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test

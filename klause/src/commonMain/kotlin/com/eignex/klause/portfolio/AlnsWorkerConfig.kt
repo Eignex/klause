@@ -26,6 +26,7 @@ import com.eignex.klause.meta.alns.DiffnOrderScope
 import com.eignex.klause.meta.alns.ScoredAlns
 import com.eignex.klause.meta.alns.WeightedAlns
 import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
+import com.eignex.klause.presolve.PresolveClauseEliminator
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
@@ -150,6 +151,7 @@ internal data class AlnsWorkerConfig(
             pools?.nativeProjection,
             backtrackTuning,
             lpTuning,
+            clauseEliminator = PresolveClauseEliminator,
         )
         val context = WeightedAlns(sourceObjective, occurrences, relaxation, local, repair, cancellation)
         val alns = Alns(
@@ -205,6 +207,7 @@ internal data class AlnsWorkerConfig(
         pools?.nativeProjection,
         backtrackTuning,
         lpTuning,
+        clauseEliminator = PresolveClauseEliminator,
     ).apply {
         sharedPropagationIndexes = pools?.propagationIndexes
     }
