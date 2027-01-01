@@ -4,6 +4,8 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearStorage
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.forEachVariable
+import com.eignex.klause.factor.variableVisits
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntSpan
@@ -43,10 +45,7 @@ private const val SEED_BOOL_FIXED = 7L
 private const val SEED_REAL_RANGE = 9L
 private const val PROFILE_ROUND_END = -1
 
-internal fun Factor.symmetryDegree(): Long =
-    if (this is Clause) structuralKeyWeight.toLong() else intVars.size.toLong() + boolVars.size + variables.reals.size
-
-internal fun Factor.symmetryKeyWeight(degree: Long = symmetryDegree()): Long =
+internal fun Factor.symmetryKeyWeight(degree: Long = variableVisits): Long =
     if (this is Clause) degree else maxOf(structuralKeyWeight.toLong(), degree)
 
 // Clauses hash small literal arrays directly; non-clausal factors (Linear, AllDifferent, tables, etc.) allocate
@@ -309,11 +308,8 @@ internal class SymmetryIncidence private constructor(val problem: Problem) {
     var arcs = 0
         private set
 
-    inline fun forEachVertex(factor: Factor, action: (Int) -> Unit) {
-        for (v in factor.intVars) action(v)
-        for (v in factor.boolVars) action(nInt + v)
-        for (r in factor.variables.reals) action(discreteCount + r)
-    }
+    inline fun forEachVertex(factor: Factor, action: (Int) -> Unit) =
+        factor.forEachVariable({ action(nInt + it) }, action, { action(discreteCount + it) })
 
     private inline fun forEachVertexWithPortKey(factor: Factor, action: (vertex: Int, portKey: Long) -> Unit): Boolean {
         when (factor) {
@@ -652,7 +648,7 @@ internal class RefinementPartition private constructor(
         for (i in 0 until dirtyFactors.size) {
             if ((i and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) return false
             val factor = problem.factors[dirtyFactors[i]]
-            cancellation.charge(1L + factor.symmetryDegree())
+            cancellation.charge(1L + factor.variableVisits)
             incidence.forEachVertex(factor) { markDirtyVertex(it) }
         }
         return true
