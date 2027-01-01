@@ -70,7 +70,7 @@ internal fun PropagationState.liveFactorAt(fid: Int): Propagator? = when {
     }
 
     retiredLearnedFactor(fid) -> null
-    else -> learned.store[fid - baseFactorCount]
+    else -> learned[fid - baseFactorCount]
 }
 
 // General-lane learned compact PB rows keep static per-literal postings in [GeneralPbRows].
@@ -157,12 +157,8 @@ private fun PropagationState.admitPbRow(
     permanent: Boolean,
     origin: Int,
 ): Int {
-    val factor = totalFactorCount
-    addGeneralLearnedRow(prop, initialStage, lbd, permanent, origin)
-    learned.nonClauseCount++
+    val factor = addGeneralLearnedRow(prop, initialStage, lbd, permanent, origin, LearnedKind.Pb)
     admittedPbRows++
-    work++
-    work += learned.trackCapObject(learned.size - 1, permanent, LearnedKind.Pb)
     learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Admitted)
     return factor
 }
@@ -171,11 +167,7 @@ internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd:
     learned.lifecycle.note(LearnedKind.Integer, LearnedStage.Constructed)
     learned.lifecycle.note(LearnedKind.Integer, LearnedStage.Admitted)
     val propagator = LearnedIntegerPropagator(row, this)
-    val factor = totalFactorCount
-    addGeneralLearnedRow(propagator, 0, lbd, false, OWN_ORIGIN)
-    learned.nonClauseCount++
-    work++
-    work += learned.trackCapObject(learned.size - 1, false, LearnedKind.Integer)
+    val factor = addGeneralLearnedRow(propagator, 0, lbd, false, OWN_ORIGIN, LearnedKind.Integer)
     val rows = learned.integerRows ?: LearnedIntegerRows().also {
         learned.integerRows = it
         work++
@@ -183,13 +175,11 @@ internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd:
     work += rows.admissionWork
     work += rows.admit(propagator)
 
-    val boolWatches = propagator.boolEventWatches
-    for (term in boolWatches.indices) work += subscribeBoolLearnedRow(boolWatches[term], factor, propagator, term)
+    subscribeTerms(boolRowAdvisors, propagator.boolEventWatches, factor, propagator, 0) { boolRowAdvisors = it }
     val watches = propagator.initialIntEventWatches
-    if (watches.isNotEmpty()) {
-        intEvents.switchOn()
-        val offset = propagator.boolTermCount
-        for (i in watches.indices) work += intEvents.subscribeLearnedRow(watches[i], factor, propagator, offset + i)
+    if (watches.isNotEmpty()) intEvents.switchOn()
+    subscribeTerms(intEvents.overflow, watches, factor, propagator, propagator.boolTermCount) {
+        intEvents.overflow = it
     }
     for (guard in row.guards) installLitWatch(guard xor 1, factor)
     return factor
@@ -199,11 +189,7 @@ internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd:
 // its own survives compaction, so the lazy reasons that name it keep naming it.
 internal fun PropagationState.addObjectiveCutoff(propagator: ObjectiveCutoffPropagator): Int {
     check(nativeEngine == null && objectiveCutoffIndex < 0)
-    val factor = totalFactorCount
-    addGeneralLearnedRow(propagator, 0, 1, permanent = true, OWN_ORIGIN)
-    learned.nonClauseCount++
-    work++
-    work += learned.trackCapObject(learned.size - 1, isPermanent = true)
+    val factor = addGeneralLearnedRow(propagator, 0, 1, permanent = true, OWN_ORIGIN)
     objectiveCutoffIndex = learned.size - 1
     return factor
 }
@@ -212,9 +198,26 @@ internal fun PropagationState.addObjectiveCutoff(propagator: ObjectiveCutoffProp
 internal fun PropagationState.subscribeObjectiveCutoff(propagator: ObjectiveCutoffPropagator, factor: Int) {
     intEvents.switchOn()
     propagator.initActivity(this)
-    val watches = propagator.initialIntEventWatches
-    for (term in watches.indices) work += intEvents.subscribeAdvised(watches[term], factor, propagator, term)
+    subscribeTerms(intEvents.overflow, propagator.initialIntEventWatches, factor, propagator, 0) {
+        intEvents.overflow = it
+    }
     for (literal in propagator.initialBoolWatchers) installLitWatch(literal, factor, NO_BLOCKER)
+}
+
+private inline fun PropagationState.subscribeTerms(
+    existing: IntEventOverflow?,
+    watches: IntArray,
+    factor: Int,
+    advisor: IntEventAdvisor,
+    offset: Int,
+    install: (IntEventOverflow) -> Unit,
+) {
+    if (watches.isEmpty()) return
+    val index = existing ?: IntEventOverflow().also {
+        install(it)
+        work += 12L
+    }
+    for (i in watches.indices) work += index.subscribe(watches[i], factor, advisor, offset + i)
 }
 
 // Does not propagate; PropagationSession.addLearnedClause does.
@@ -339,13 +342,13 @@ fun PropagationState.forgetLearnedClauses(
     for (i in 0 until n) {
         work++
         if (remap[i] >= 0) {
-            val propagator = learned.store[i]
+            val propagator = learned[i]
             if (propagator is LearnedIntegerPropagator) {
                 val rows = checkNotNull(learned.integerRows)
                 work += rows.admissionWork
                 work += rows.admit(propagator)
             }
-            work += learned.store.move(i, w)
+            work += learned.rows.move(i, w)
             if (learned.retiredOf(w)) {
                 learned.retiredCount++
                 learned.markRetiredBit(w)
@@ -359,7 +362,7 @@ fun PropagationState.forgetLearnedClauses(
             w++
         }
     }
-    work += learned.store.truncateTo(newCount)
+    work += learned.rows.truncateTo(newCount)
     val refBase = problem.numFactors
     learned.integerRows?.let { rows ->
         work += rows.trimmingWork + 1L
@@ -411,11 +414,15 @@ fun PropagationState.forgetLearnedClauses(
     learned.pendingAttach.remapIds(remap, baseOffset = refBase, charge = { work++ }) { !learned.retiredOf(it) }
     work += atoms.dirtyFactors.size * 2L
     atoms.dirtyFactors.remapFactors(remap, refBase)
-    if (intEvents.overflow != null) {
-        work += intEvents.remapLearned(remap, refBase)
+    intEvents.overflow?.let {
+        val (replacement, cost) = it.remap(remap, refBase)
+        intEvents.overflow = replacement
+        work += cost
     }
-    if (boolRowAdvisors != null) {
-        work += remapBoolLearnedRows(remap, refBase)
+    boolRowAdvisors?.let {
+        val (replacement, cost) = it.remap(remap, refBase)
+        boolRowAdvisors = replacement
+        work += cost
     }
 
     // Level-0 and assumption-level reasons survive the restart and outlive this renumber; stale learned fids
@@ -449,18 +456,26 @@ fun PropagationState.forgetLearnedClauses(
     return true
 }
 
-private fun PropagationState.addGeneralLearnedRow(
+internal fun PropagationState.addGeneralLearnedRow(
     propagator: LearnedPropagator,
     stage: Int,
     lbd: Int,
     permanent: Boolean,
     origin: Int,
-) {
+    kind: LearnedKind = LearnedKind.Clause,
+): Int {
     checkBindingCurrent()
-    val rows = learned.store
+    val index = learned.size
+    val rows = learned.rows
     work += rows.admissionWork + 1L
     check(nextLearnedAdmissionKey < Long.MAX_VALUE)
-    rows.add(propagator, stage, lbd, permanent, origin, nextLearnedAdmissionKey++)
+    rows.add(stage, lbd, permanent, origin, nextLearnedAdmissionKey++, propagator)
+    if (propagator !== FlatLearnedClausePropagator) {
+        learned.nonClauseCount++
+        work++
+    }
+    work += learned.trackCapObject(index, permanent, kind)
+    return baseFactorCount + index
 }
 
 internal fun PropagationState.noteLearnedBoolReason(factor: Int, delta: Int) {
@@ -484,7 +499,7 @@ internal fun PropagationState.remapReasons(reasons: IntArray, remap: IntArray, r
 // Releases what row `index` holds outside its metadata. A retirement the cap ranking did not choose also invalidates
 // that ranking's handles.
 internal fun PropagationState.retireLearnedRow(index: Int) {
-    val propagator = learned.store[index]
+    val propagator = learned[index]
     learned.retire(index, learnedKind(index))
     if (propagator === FlatLearnedClausePropagator) generalLearnedClauses?.retire(index)
     if (propagator is WatchedPseudoBooleanPropagator) generalPbRows?.retireFactor(baseFactorCount + index)
@@ -493,11 +508,9 @@ internal fun PropagationState.retireLearnedRow(index: Int) {
         rows.unlink(propagator)
         if (rows.isEmpty()) learned.integerRows = null
     }
-    learned.store[index] = RetiredLearnedPropagator
-    learned.store.setPayload(index, null)
 }
 
-internal fun PropagationState.learnedKind(index: Int): LearnedKind = when (learned.store[index]) {
+internal fun PropagationState.learnedKind(index: Int): LearnedKind = when (learned[index]) {
     is WatchedPseudoBooleanPropagator, is LearnedExactPbPropagator -> LearnedKind.Pb
     is LearnedIntegerPropagator -> LearnedKind.Integer
     else -> LearnedKind.Clause
@@ -524,7 +537,7 @@ internal fun PropagationState.recheckRetractedLearning(fid: Int) {
 internal fun PropagationState.deferLearnedAttachment(fid: Int) {
     val index = fid - baseFactorCount
     if (index !in 0 until learned.size || learned.retiredOf(index)) return
-    if (learned.store[index] === FlatLearnedClausePropagator) {
+    if (learned[index] === FlatLearnedClausePropagator) {
         generalLearnedClauses?.deferAttachment(index)
         return
     }

@@ -257,7 +257,6 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
         val targetPostings = (postingCap / PB_POSTING_REDUCE_DIVISOR).coerceAtLeast(1L)
         val candidates = PbReductionCandidates(glueThreshold)
         val base = state.baseFactorCount
-        val store = state.learned.store
         val active = activeRowIds()
         for (i in 0 until active.size) {
             val slot = active[i]
@@ -289,8 +288,6 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
                 val entry = rows[slot]
                 val learnedIdx = entry.factorId - base
                 state.learned.retire(learnedIdx, LearnedKind.Pb)
-                store[learnedIdx] = RetiredLearnedPropagator
-                store.setPayload(learnedIdx, null)
                 slotByLearned[learnedIdx] = -1
                 retireSlot(slot)
                 retired++

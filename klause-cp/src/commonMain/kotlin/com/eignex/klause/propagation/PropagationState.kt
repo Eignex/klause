@@ -190,22 +190,6 @@ class PropagationState private constructor(
     // Learned rows with Boolean terms subscribe by falsified literal so [advise] updates activity without queuing.
     internal var boolRowAdvisors: IntEventOverflow? = null
 
-    internal fun subscribeBoolLearnedRow(falseLit: Int, fid: Int, row: LearnedIntegerPropagator, term: Int): Long {
-        var added = 0L
-        val index = boolRowAdvisors ?: IntEventOverflow().also {
-            boolRowAdvisors = it
-            added += 12L
-        }
-        return added + index.subscribe(falseLit, fid, row, term)
-    }
-
-    internal fun remapBoolLearnedRows(remap: IntArray, base: Int): Long {
-        val previous = boolRowAdvisors ?: return 0L
-        val (replacement, cost) = previous.remap(remap, base)
-        boolRowAdvisors = replacement
-        return cost
-    }
-
     internal fun propEnq(fid: Int) = enqueue(factorQueue, fid)
 
     private fun enqueue(queue: PropagationQueue, fid: Int, atCurrentLevel: Boolean = false) {
@@ -544,7 +528,8 @@ class PropagationState private constructor(
                 else refPayloadStore.size
             override fun get(index: Int): Any? =
                 if (index >= baseFactorCount && nativeEngine == null) {
-                    learned.store.payload(index - baseFactorCount)
+                    if (index >= size) throw IndexOutOfBoundsException("factor payload $index outside $size")
+                    learned.rows.payload(index - baseFactorCount)
                 } else refPayloadStore[index]
             override fun add(index: Int, element: Any?) {
                 refPayloadStore.add(index, element)
@@ -560,7 +545,7 @@ class PropagationState private constructor(
                     snapshottableIndices.remove(index)
                 }
                 return if (index >= baseFactorCount && nativeEngine == null) {
-                    learned.store.setPayload(index - baseFactorCount, element)
+                    learned.rows.setPayload(index - baseFactorCount, element)
                 } else refPayloadStore.set(index, element)
             }
         }
@@ -600,7 +585,7 @@ class PropagationState private constructor(
     private val hasBooleanObjectiveCutoff: Boolean
         get() = nativeEngine?.objectiveCutoff?.bound != null ||
             (objectiveCutoffIndex >= 0 &&
-                (learned.store[objectiveCutoffIndex] as? ObjectiveCutoffPropagator)?.let {
+                (learned[objectiveCutoffIndex] as? ObjectiveCutoffPropagator)?.let {
                     it.booleanOnly && it.bound != null
                 } == true)
     internal val hasPbRowSource: Boolean get() = admittedPbRows > 0L || basePbRowSource || hasBooleanObjectiveCutoff
@@ -618,8 +603,6 @@ class PropagationState private constructor(
     private val nonIntEventWatcherOcc: Array<IntArray> by lazy(LazyThreadSafetyMode.NONE) {
         projection.nonIntEventWatcherIntOccurrences
     }
-
-    internal val learnedClauses: List<LearnedPropagator> get() = learned.store
 
     /** True iff any binary clause is known — the gate for binary-resolution minimization. */
     val hasBinaryClauses: Boolean get() = learned.binaryClauseCount > 0
@@ -1650,7 +1633,7 @@ class PropagationState private constructor(
             if (posting != null) {
                 for (i in 0 until posting.size) {
                     work++
-                    val row = posting.advisor(i) ?: continue
+                    val row = posting.advisor(i)
                     if (row.advise(this, posting.term(i))) enqueue(queue, posting.factor(i), atCurrentLevel)
                     visit()
                 }
@@ -1715,28 +1698,28 @@ class PropagationState private constructor(
         events.dirtyKinds[v] = 0
         for (kind in 0 until IntEvent.COUNT) {
             if (mask and (1 shl kind) == 0) continue
-            if (staged) adviseLearnedRows(v, kind)
-            events.forEachWatcher(IntEvent.pack(v, kind), !staged, { work += it }, { fid, row, term ->
-                work++
-                if (row.advise(this, term)) enqueue(queue, fid, atCurrentLevel)
-            }) { fid ->
+            val packed = IntEvent.pack(v, kind)
+            if (staged) adviseLearnedRows(packed, kind, factorQueue, false, staged)
+            events.base.forEach(packed) { fid ->
                 work++
                 enqueue(queue, fid, atCurrentLevel)
                 accumulateDirtyVar(fid, v)
                 visit()
             }
+            if (!staged) adviseLearnedRows(packed, kind, queue, atCurrentLevel, staged)
         }
     }
 
-    // The seed fixpoint wakes base subscribers only, but every bound move must reach a summed activity.
-    private fun adviseLearnedRows(v: Int, kind: Int) {
+    // The seed fixpoint posts advice to the live queue before waking base subscribers.
+    private fun adviseLearnedRows(packed: Int, kind: Int, queue: PropagationQueue, current: Boolean, staged: Boolean) {
         val overflow = intEvents.overflow ?: return
         if (overflow.subscribedKinds and (1 shl kind) == 0) return
-        val posting = overflow[IntEvent.pack(v, kind)] ?: return
+        val posting = overflow[packed]
+        if (!staged) work += overflow.lookupWork
+        if (posting == null) return
         for (i in 0 until posting.size) {
             work++
-            val row = posting.advisor(i) ?: continue
-            if (row.advise(this, posting.term(i))) propEnq(posting.factor(i))
+            if (posting.advisor(i).advise(this, posting.term(i))) enqueue(queue, posting.factor(i), current)
         }
     }
 

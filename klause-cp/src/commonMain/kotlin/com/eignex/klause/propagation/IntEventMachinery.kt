@@ -9,7 +9,7 @@ import com.eignex.util.collections.MutableIntObjectMap
 // Every structure is empty when no factor opts in.
 internal class IntEventMachinery private constructor(
     projection: PropagationProblem,
-    private val base: BaseWatchers,
+    val base: BaseWatchers,
     // Per delta-consuming factor, the subscribed variables that fired since it last drained. Never cleared on
     // backtrack, so it is a superset of the real changes: a stale entry is harmless because the consumer diffs
     // its own reversible baseline, and no real change is missed.
@@ -25,52 +25,6 @@ internal class IntEventMachinery private constructor(
 
     @Suppress("DoubleMutabilityForCollection") // null until the first learned row subscribes
     internal var overflow: IntEventOverflow? = null
-
-    // The base index is frozen, so later subscriptions go to the sparse `overflow`.
-    fun subscribeAdvised(packed: Int, fid: Int, advisor: IntEventAdvisor, term: Int): Long =
-        subscribeOverflow { it.subscribe(packed, fid, advisor, term) }
-
-    fun subscribeLearnedRow(packed: Int, fid: Int, row: LearnedIntegerPropagator, term: Int): Long =
-        subscribeAdvised(packed, fid, row, term)
-
-    private inline fun subscribeOverflow(subscribe: (IntEventOverflow) -> Long): Long {
-        var work = 0L
-        val index = overflow ?: IntEventOverflow().also {
-            overflow = it
-            work += 12L
-        }
-        return work + subscribe(index)
-    }
-
-    fun remapLearned(remap: IntArray, base: Int): Long {
-        val previous = overflow ?: return 0L
-        val (replacement, work) = previous.remap(remap, base)
-        overflow = replacement
-        return work
-    }
-
-    // [advise] receives each advised subscriber with the position of the term the event moves; [action] every other
-    // subscriber.
-    inline fun forEachWatcher(
-        packed: Int,
-        includeOverflow: Boolean,
-        charge: (Long) -> Unit,
-        advise: (Int, IntEventAdvisor, Int) -> Unit,
-        action: (Int) -> Unit,
-    ) {
-        base.forEach(packed, action)
-        if (!includeOverflow) return
-        val index = overflow
-        if (index == null || (index.subscribedKinds and (1 shl IntEvent.kindOf(packed))) == 0) return
-        val posting = index[packed]
-        charge(index.lookupWork)
-        if (posting != null) {
-            for (i in 0 until posting.size) {
-                val row = posting.advisor(i)
-                if (row == null) action(posting.factor(i)) else advise(posting.factor(i), row, posting.term(i))
-            }
-        }
-    }
 
     // Kinds that occurred since the variable was last drained. Over-setting only over-wakes; under-setting drops
     // a wake. The driver marks and undoes only between propagation cycles, when every mask is clear, so no

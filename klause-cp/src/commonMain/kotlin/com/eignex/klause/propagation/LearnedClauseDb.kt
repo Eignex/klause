@@ -17,9 +17,12 @@ class LearnedClauseDb(
     reserveRows: Boolean = true,
     rowOwner: PropagationState? = null,
 ) : LearnedRowPolicy(LearnedPolicyRows(GENERAL_COLUMNS, objectColumns = true, reserveRows), LearnedLifecycle()) {
-    internal val store = GeneralLearnedRows(rows)
+    internal operator fun get(index: Int): LearnedPropagator {
+        if (index !in 0 until size) throw IndexOutOfBoundsException("learned row $index outside $size")
+        return rows.propagator(index) as LearnedPropagator? ?: RetiredLearnedPropagator
+    }
 
-    fun rowAt(index: Int): Propagator = store[index]
+    fun rowAt(index: Int): Propagator = this[index]
     val pendingAttach = IntArrayList()
     internal var permanentArithmeticCount = 0
     internal var nonClauseCount = 0
@@ -77,6 +80,8 @@ class LearnedClauseDb(
     override fun retire(index: Int, kind: LearnedKind) {
         super.retire(index, kind)
         markRetiredBit(index)
+        rows.setPropagator(index, null)
+        rows.setPayload(index, null)
         if (kind != LearnedKind.Clause) nonClauseCount--
     }
 

@@ -251,7 +251,7 @@ class GuardedIntegerSourceTest {
             shared.popTo(0)
             val state = native.explanationState
             val retained = assertNotNull(state.learned.integerRows).single()
-            native.forgetLearnedClauses { index, _ -> state.learned.store[index] === retained }
+            native.forgetLearnedClauses { index, _ -> state.learned[index] === retained }
             assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(9, 11)))
             assertEquals(6L, native.intDomain(0).max)
 

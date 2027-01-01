@@ -23,7 +23,7 @@ import com.eignex.klause.util.StopPolling
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 
-// Stateless marker occupying `learned.store[index]` for a flat learned clause managed by `GeneralLearnedClauses`.
+// Stateless marker occupying `learned[index]` for a flat learned clause managed by `GeneralLearnedClauses`.
 // Keeps policy columns, cap ranking, retirement and export aligned with non-clause learned rows at zero per-clause
 // object cost.
 internal object FlatLearnedClausePropagator : LearnedPropagator {
@@ -134,7 +134,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     fun isFlatClause(learnedIndex: Int): Boolean =
         learnedIndex in 0 until state.learned.size &&
             !state.learned.retiredOf(learnedIndex) &&
-            state.learned.store[learnedIndex] === FlatLearnedClausePropagator
+            state.learned[learnedIndex] === FlatLearnedClausePropagator
 
     fun literalCountOf(learnedIndex: Int): Int =
         if (learnedIndex in 0 until payloads.size) payloads.length(learnedIndex) else 0
@@ -197,16 +197,10 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
             }
         }
         val learnedIndex = state.learned.size
-        val newFid = state.baseFactorCount + learnedIndex
         state.work += payloads.admissionWorkAt(learnedIndex, literals.size)
         payloads.addAt(learnedIndex, literals)
         ensureWatchSlots(learnedIndex)
-        state.checkBindingCurrent()
-        val rows = state.learned.store
-        state.work += rows.admissionWork + 1L
-        check(state.nextLearnedAdmissionKey < Long.MAX_VALUE)
-        rows.add(FlatLearnedClausePropagator, initialStage, lbd, permanent, origin, state.nextLearnedAdmissionKey++)
-        state.work += state.learned.trackCapObject(learnedIndex, permanent)
+        val newFid = state.addGeneralLearnedRow(FlatLearnedClausePropagator, initialStage, lbd, permanent, origin)
         if (literals.size == 2) state.learned.binaryClauseCount++
         if (literals.size <= 1) {
             learnedUnits.add(learnedIndex)
@@ -902,7 +896,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     }
 
     // Compacts flat payloads, watch lists, queues, and reason trail during `forgetLearnedClauses`,
-    // called after `learned.store` has been compacted to `newCount`.
+    // called after `learned.rows` has been compacted to `newCount`.
     fun remap(remap: IntArray, newCount: Int) {
         val retiredSurvivors = state.learned.retiredCount > 0
         payloads.compactRemap(remap, newCount, charge = { state.work += it }) { from, to ->
@@ -928,7 +922,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         retiredCount = 0
         for (i in 0 until newCount) {
             state.work++
-            if (state.learned.store[i] !== FlatLearnedClausePropagator) continue
+            if (state.learned[i] !== FlatLearnedClausePropagator) continue
             if (state.learned.retiredOf(i)) {
                 retiredCount++
                 continue
