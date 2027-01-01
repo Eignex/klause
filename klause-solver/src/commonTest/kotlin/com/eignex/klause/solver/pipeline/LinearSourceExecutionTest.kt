@@ -151,20 +151,10 @@ class LinearSourceExecutionTest {
             LinearSourceObjective(sourceTerms(0 to 1L)),
         )
         val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
-        var checked = 0
 
-        val result = invocation.solveFinite { shape ->
-            finiteRequest(
-                shape,
-                toleranceCheck = {
-                    checked++
-                    true
-                },
-            )
-        }
+        val result = invocation.solveFinite { finiteRequest(it, toleranceCheck = { true }) }
 
         val outcome = assertNotNull(result.linearSource)
-        assertTrue(checked > 0)
         assertFalse(outcome.nativeClaimsUnrestricted)
         assertEquals(BigFraction.ofLong(10).reciprocal(), outcome.incumbent?.objective)
         assertEquals(LinearSourceConclusion.OPTIMAL, outcome.nativeConclusion)

@@ -177,14 +177,6 @@ const val RECONSTRUCTION_TOLERANCE: Double = 1e-9
 @InternalKlauseApi
 fun boundTargetTolerance(simplexTolerance: Double = SIMPLEX_TOLERANCE): Double = 10.0 * simplexTolerance
 
-@InternalKlauseApi
-const val CLEANUP_PRICING_TOLERANCE: Double = 1e-12
-
-// Exact duals: `2⁻⁶⁴`, the floor of a basic equation's terms relative to the largest row, below which the row
-// reads against the largest instead (binary64 / 64-bit scale floor).
-@InternalKlauseApi
-const val EXACT_DUAL_TERMS_FLOOR: Double = 5.421010862427522e-20
-
 // Minimum tableau-cut violation score (fixed-node MIP A/B over 1e-5..1e-3, 3 seeds, tied verdicts and
 // objectives); effective floor also respects 10x simplex feasibility tolerance.
 internal const val DEFAULT_TABLEAU_MIN_VIOLATION: Double = 1e-4

@@ -1469,7 +1469,6 @@ class LpEngine(
                     check(leafSample(session, relaxation.floatReals(result.primal, problem))).also { refused = !it }
                 }
             },
-            floatOffset = relaxation.objectiveConstant.toDouble(),
             claim = LpClaim.ATTAINED_OPTIMUM,
             acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
         ))
@@ -1544,7 +1543,6 @@ class LpEngine(
             params.cancellation,
             sink.lp.certificationObserver(LpRoute.STANDALONE),
             { result -> check(leafSample(session, relaxation.floatReals(result.primal, problem))) },
-            relaxation.objectiveConstant.toDouble(),
         )) ?: return@WorkCursor null
         sink.lp.observeComponentSplit(float.blocks)
         leafSample(session, relaxation.floatReals(float.primal, problem))

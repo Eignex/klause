@@ -291,7 +291,6 @@ internal class PrimalSimplexPhases(
         numerical: LpScalingView,
         progress: SolveProgress,
         beta: DoubleArray,
-        primalPricingTolerance: Double,
         rowPtr: IntArray,
         rowCols: IntArray,
         rowVals: DoubleArray,
@@ -376,7 +375,7 @@ internal class PrimalSimplexPhases(
                 val atLower = status[j] == VarStatus.AT_LOWER || (status[j] == VarStatus.FREE && dj < 0.0)
                 // From lower, increasing improves iff d_j < 0; from upper, decreasing improves iff d_j > 0.
                 val gain = if (atLower) -dj else dj
-                if (gain <= primalPricingTolerance) continue
+                if (gain <= tolerance) continue
                 if (bland) {
                     q = j // first (lowest-index) improving column
                     qAtLower = atLower

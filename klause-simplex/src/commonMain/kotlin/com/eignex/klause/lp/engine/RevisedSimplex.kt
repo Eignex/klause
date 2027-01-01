@@ -43,7 +43,6 @@ class RevisedSimplex(
     val reuseRationalOrder: Boolean = true,
     scalingOptions: LpScalingOptions = LpScalingOptions(),
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
-    private val primalPricingTolerance: Double = simplexDualTolerance(feasibilityTolerance),
     syntheticWorkEnabled: Boolean = false,
     private val phaseOneLongSteps: Boolean = true,
     private val phaseOneIncrementalValues: Boolean = true,
@@ -2019,7 +2018,7 @@ class RevisedSimplex(
             if (!primalFeasible(beta)) return CoreStepOutcome.Done(null) // phase-1 could not reach feasibility
         }
         return when (primalPhases.optimize(
-            model, numerical, progress, beta, primalPricingTolerance, rowPtr, rowCols, rowVals,
+            model, numerical, progress, beta, rowPtr, rowCols, rowVals,
             canRetryUnscaled = canRetryUnscaled(progress),
         )) {
             PrimalPhaseResult.COMPLETE -> if ((model.exactState == null || numericalMode) && !primalFeasible(beta)) {

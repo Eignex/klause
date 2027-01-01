@@ -61,9 +61,9 @@ class LpSolveSessionTest {
         }
         val sink = LpStatsSink()
 
-        LpSolveSession(LpSolveContext(factory), componentSplit = false).use { owner ->
+        LpSolveSession(LpSolveContext(factory, numericalDeductions = true), componentSplit = false).use { owner ->
             owner.openSolveFloat(model, ExecutionControl.Never, sink.certificationObserver(LpRoute.STANDALONE),
-                { error("a stopped solve supplies no point") }, 0.0).use { cursor ->
+                { error("a stopped solve supplies no point") }).use { cursor ->
                 assertIs<WorkStep.Paused>(cursor.advance(1L))
                 assertTrue(sink.standaloneWork > 0L)
 
@@ -78,13 +78,13 @@ class LpSolveSessionTest {
         var proposals = 0
         val context = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ ->
             error("float-only completion must not certify")
-        })
+        }, numericalDeductions = true)
 
         LpSolveSession(context, componentSplit = false).use { owner ->
             owner.openSolveFloat(model, ExecutionControl.Never, null, {
                 proposals++
                 false
-            }, 0.0).use { cursor ->
+            }).use { cursor ->
                 var step = cursor.advance(1L)
                 assertIs<WorkStep.Paused>(step)
                 repeat(64) { if (step is WorkStep.Paused) step = cursor.advance(1L) }

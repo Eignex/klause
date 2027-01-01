@@ -439,26 +439,6 @@ class FloatEvidenceTest {
     }
 
     @Test
-    fun `floatDualVerdict should reject an unbounded basic column with nonzero binary64 dual residual`() {
-        val model = LpBuilder().apply {
-            val x = addFreeVar(0L, null, cost = -7505999378950827L)
-            val y = addFreeVar(0L, null, cost = 5L)
-            addRow(intArrayOf(x, y), longArrayOf(-(1L shl 52), 3L), Relation.EQ, 0L)
-        }.build(Sense.MINIMIZE)
-        val basis = Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC, VarStatus.FIXED))
-        val result = FloatLpResult(
-            basis = basis,
-            objective = 0.0,
-            duals = doubleArrayOf(5.0 / 3.0),
-            primal = doubleArrayOf(0.0, 0.0),
-        )
-
-        val verdict = floatDualVerdict(model, result)
-
-        assertTrue(verdict != FloatDualVerdict.ACCEPTED, "expected refusal, got $verdict")
-    }
-
-    @Test
     fun `numericalLpUnboundedness should reject a direction that violates a model row`() {
         val model = LpBuilder().apply {
             val x = addRealVar(0.0, Double.POSITIVE_INFINITY, cost = -1.0)

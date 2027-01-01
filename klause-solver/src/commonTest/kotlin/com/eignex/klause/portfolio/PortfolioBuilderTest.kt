@@ -191,7 +191,7 @@ class PortfolioBuilderTest {
         val problem = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         for (engine in listOf(EngineMix.LOCAL_SEARCH, EngineMix.ALNS)) {
             val tolerantScenario = PortfolioScenario(
-                1, 1, Kind.CSP, engine, reportLsResiduals = true, reportLsPhaseTimes = true,
+                1, 1, Kind.CSP, engine, reportLsResiduals = true, reportLsPhaseTimes = true, numericalLp = true,
                 toleranceCheck = { s -> s.reals.size == 1 && s.reals[0] in 0.0..1.0 },
             )
             val tolerantWorker = numericalFactory(problem, tolerantScenario).materialize(0, 3L, NodeBudget(10_000))

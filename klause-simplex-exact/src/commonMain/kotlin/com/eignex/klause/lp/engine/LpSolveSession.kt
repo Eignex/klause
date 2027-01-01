@@ -30,7 +30,6 @@ class LpSolveSession(
         observer: LpCertificationObserver? = null,
         counterResults: LpCounterResults? = null,
         floatAccept: ((FloatLpResult) -> Boolean)? = null,
-        floatOffset: Double = 0.0,
         refinementLimits: LpRefinementLimits? = null,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
         acceptFloatInfeasibility: Boolean = false,
@@ -51,7 +50,7 @@ class LpSolveSession(
                 observer?.observeSolve(current.lastMetrics, current is ComponentLpSolverCapability)
             }
             certification.certify(model, current, result, cancellation, observer, counterResults,
-                refinementLimits, floatAccept, floatOffset, claim, acceptFloatInfeasibility, continuationLimits,
+                refinementLimits, floatAccept, claim, acceptFloatInfeasibility, continuationLimits,
                 workLimit = workLimit, citeFloatInfeasibility = citeFloatInfeasibility)
         }
     }
@@ -63,7 +62,6 @@ class LpSolveSession(
         workLimit: Long = 0L,
         observer: LpCertificationObserver? = null,
         floatAccept: ((FloatLpResult) -> Boolean)? = null,
-        floatOffset: Double = 0.0,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
         acceptFloatInfeasibility: Boolean = false,
         counterResults: LpCounterResults? = null,
@@ -91,7 +89,7 @@ class LpSolveSession(
                 checkpoint(current.lastMetrics.workOps)
                 if (cancellation()) return@WorkCursor cancelledResult()
                 certification.certify(model, current, result, cancellation, observer, counterResults,
-                    floatAccept = floatAccept, floatOffset = floatOffset, claim = claim,
+                    floatAccept = floatAccept, claim = claim,
                     acceptFloatInfeasibility = acceptFloatInfeasibility,
                     refinementLimits = refinementLimits, continuationLimits = continuationLimits,
                     workLimit = workLimit, citeFloatInfeasibility = citeFloatInfeasibility)
@@ -116,7 +114,6 @@ class LpSolveSession(
         cancellation: ExecutionControl,
         observer: LpCertificationObserver?,
         floatAccept: (FloatLpResult) -> Boolean,
-        floatOffset: Double,
     ): WorkCursor<FloatLpResult?> {
         check(!closed && activeSolve == null) { "LP solve session is closed or suspended" }
         requireNotNull(model.exactState) { "retained solves require immutable exact authority" }
@@ -132,7 +129,7 @@ class LpSolveSession(
                 }
                 checkpoint(current.lastMetrics.workOps)
                 if (cancellation()) return@WorkCursor null
-                certification.acceptFloat(model, result, cancellation, observer, floatAccept, floatOffset)
+                certification.acceptFloat(result, cancellation, observer, floatAccept)
             }
         }.also { activeSolve = it }
     }

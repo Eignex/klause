@@ -212,8 +212,6 @@ class EngineTuningTest {
             "lp.dse-max-density=1.01",
             "lp.artificial-bound-factor=1.0",
             "lp.perturbation-max-heal-ratio=0.0",
-            "lp.exact-dual-budget-fraction=0.0",
-            "lp.exact-dual-budget-fraction=1.01",
             "lp.reconstruction-floor-bits=0",
             "lp.reconstruction-floor-bits=61",
             "lp.default-dual-scale-bits=-1",

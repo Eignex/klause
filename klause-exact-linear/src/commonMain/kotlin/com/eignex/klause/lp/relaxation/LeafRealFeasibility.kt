@@ -69,7 +69,6 @@ fun leafRealFeasibility(
                 context = context,
                 pricing = pricing,
                 floatAccept = floatAccept,
-                floatOffset = relaxation.objectiveConstant.toDouble(),
                 claim = if (objective == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM,
                 acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
             )

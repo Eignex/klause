@@ -218,19 +218,18 @@ fun solveAndCertify(
     pricing: LpPricingOptions = LpPricingOptions(),
     refinementLimits: LpRefinementLimits? = null,
     floatAccept: ((FloatLpResult) -> Boolean)? = null,
-    floatOffset: Double = 0.0,
     claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
     acceptFloatInfeasibility: Boolean = false,
     continuationLimits: ExactContinuationLimits = context.continuationLimits,
 ): CertifiedLpResult {
     val solve = CertifiedSolve(
-        cancellation, workLimit, componentSplit, observer, context, pricing, refinementLimits, floatOffset, claim,
+        cancellation, workLimit, componentSplit, observer, context, pricing, refinementLimits, claim,
         acceptFloatInfeasibility, continuationLimits,
     )
-    if (claim == LpClaim.ATTAINED_OPTIMUM && floatAccept != null && workLimit == 0L &&
-        model.exactState == null && model.floatProjectionAuthoritative()
+    if (context.numericalDeductions && claim == LpClaim.ATTAINED_OPTIMUM && floatAccept != null &&
+        workLimit == 0L && model.exactState == null && model.floatProjectionAuthoritative()
     ) {
-        return solve.certifyProjected(model, warm, counterResults, floatAccept)
+        return solve.certifyProjected(model, warm, floatAccept)
     }
     val authoritative = if (model.exactState != null) model else solve.importedAuthority(model)
     if (authoritative == null) return CertifiedLpResult(null, null, null, null, null, false, { null })
@@ -245,7 +244,6 @@ private class CertifiedSolve(
     val context: LpSolveContext,
     val pricing: LpPricingOptions,
     val refinementLimits: LpRefinementLimits?,
-    val floatOffset: Double,
     val claim: LpClaim,
     val acceptFloatInfeasibility: Boolean,
     val continuationLimits: ExactContinuationLimits,
@@ -282,52 +280,32 @@ private class CertifiedSolve(
     }
 }
 
-// A faithful source projection supplies the same float candidate without allocating a trail or rational matrix.
-// A refusal imports authority for a warm solve and the proof ladder. A work-capped source keeps its single-pass
-// route: even a second warm factorization would consume part of that invocation's float allowance.
+// Numerical deductions read one solve of a faithful source projection, without allocating a trail or rational matrix:
+// a float optimum the caller refuses, or any stop its ray does not decide, leaves the LP undecided.
 private fun CertifiedSolve.certifyProjected(
     model: LpModel,
     warm: Basis?,
-    counterResults: LpCounterResults?,
     floatAccept: (FloatLpResult) -> Boolean,
 ): CertifiedLpResult = solved(model, warm) { solver, result ->
-    if (cancellation()) return@solved CertifiedLpResult(null, null, null, null, null, false, { null })
-    if (context.numericalDeductions && acceptFloatInfeasibility) {
+    val undecided = CertifiedLpResult(null, null, null, null, null, false, { null })
+    if (cancellation()) return@solved undecided
+    if (acceptFloatInfeasibility) {
         numericalLpRefutation(
             model, solver, result, cancellation, observer, context.feasibilityTolerance, context.tuning,
         )?.let { return@solved it }
     }
-    var sourceRefused = false
     if (result != null && result.optimal) {
         val timer = LpPhaseTimer(observer, LpSolvePhase.SOURCE_FLOAT_ACCEPTANCE)
-        // Numerical deductions take the engine's optimality on its scaled model as the optimum; exact deductions need
-        // the float duals to bound the objective.
-        val dualAccepted = context.numericalDeductions || floatDualFeasible(model, result, floatOffset)
-        val accepted = dualAccepted && floatAccept(result)
-        sourceRefused = dualAccepted && !accepted
+        val accepted = floatAccept(result)
         timer.finish(if (accepted) "ACCEPTED" else "REFUSED")
-        if (accepted && !cancellation()) {
-            return@solved CertifiedLpResult(result, null, null, null, null, false, { null }, floatOptimum = result)
-        }
-        // Numerical deductions never complete exactly: a float optimum the caller refuses leaves the solve undecided.
-        if (sourceRefused && context.numericalDeductions) {
-            return@solved CertifiedLpResult(null, null, null, null, null, false, { null })
-        }
+        return@solved if (accepted && !cancellation()) {
+            CertifiedLpResult(result, null, null, null, null, false, { null }, floatOptimum = result)
+        } else undecided
     }
-    // Numerical deductions read this solve alone: an unbounded stop stands on its ray, and any other stop leaves the LP
-    // undecided rather than importing authority for exact work.
-    if (context.numericalDeductions) {
-        val unbounded = if (acceptFloatInfeasibility) {
-            numericalLpUnboundedness(model, solver, result, floatAccept, cancellation, observer)
-        } else null
-        return@solved unbounded ?: CertifiedLpResult(null, null, null, null, null, false, { null })
-    }
-    if (cancellation()) return@solved CertifiedLpResult(null, null, null, null, null, false, { null })
-    val authoritative = importedAuthority(model)
-        ?: return@solved CertifiedLpResult(null, null, null, null, null, false, { null })
-    certifyAuthoritative(
-        model, authoritative, result?.basis ?: warm, counterResults, floatAccept.takeUnless { sourceRefused },
-    )
+    val unbounded = if (acceptFloatInfeasibility) {
+        numericalLpUnboundedness(model, solver, result, floatAccept, cancellation, observer)
+    } else null
+    unbounded ?: undecided
 }
 
 private fun CertifiedSolve.certifyAuthoritative(
@@ -351,7 +329,7 @@ private fun CertifiedSolve.certifyAuthoritative(
         LpCertificationSession(context, pricing).use { certification ->
             certification.certify(
                 authoritative, solver, result, cancellation, observer, counters,
-                refinementLimits, floatAccept, floatOffset, claim, acceptFloatInfeasibility, continuationLimits,
+                refinementLimits, floatAccept, claim, acceptFloatInfeasibility, continuationLimits,
                 workLimit = workLimit,
             )
         }

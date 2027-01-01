@@ -21,7 +21,6 @@ import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.search.ResumableCandidateCompletion
 import com.eignex.klause.solver.search.after
 import com.eignex.klause.solver.validation.DiscreteFloatRows
-import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.RealOptimizationResult
 import com.eignex.klause.solver.validation.RealOptimizationStep
 import com.eignex.klause.solver.validation.decide
@@ -87,7 +86,6 @@ class LeafRealCompletion(
         absCompletion ?: AbsRealCompletion(problem, encoders)
     } else null
     var observeLp: ((LpVerdict, LpStats) -> Unit)? = null
-    var observeFloat: ((Sample) -> Unit)? = null
 
     override fun complete(candidate: Sample, cancellation: ExecutionControl): Completion =
         complete(candidate, cancellation, realPins = null)
@@ -189,7 +187,7 @@ class LeafRealCompletion(
                 leafSolver().openSolve(
                     candidate,
                     cancellation,
-                    acceptanceCheck(),
+                    toleranceCheck,
                     sourceEncoding = TheoryLeafLinearEncoding(encoded),
                     sink = sink,
                     realPins = realPins,
@@ -210,25 +208,13 @@ class LeafRealCompletion(
         val real = leafSolver().solve(
             candidate,
             cancellation,
-            toleranceCheck = acceptanceCheck(),
+            toleranceCheck = toleranceCheck,
             sink = sink,
             sourceEncoding = TheoryLeafLinearEncoding(encoded),
             realPins = realPins,
         )
         observeLeaf(real)
         return checkedCompletion(candidate, cancellation, real, sink)
-    }
-
-    private fun acceptanceCheck(): ((Sample) -> Boolean)? {
-        val acceptance = toleranceCheck as? FiniteSourceAcceptance
-        return if (observeFloat == null) toleranceCheck else FiniteSourceAcceptance(
-            { sample ->
-                observeFloat?.invoke(sample)
-                toleranceCheck?.invoke(sample) == true
-            },
-            toleranceCheck.permitsToleranceOptimum(),
-            unscaledAccept = acceptance?.unscaledAccept,
-        )
     }
 
     private fun checkedCompletion(

@@ -24,7 +24,6 @@ class LpCertificationSession(private val context: LpSolveContext, private val pr
         counterResults: LpCounterResults?,
         refinementLimits: LpRefinementLimits? = null,
         floatAccept: ((FloatLpResult) -> Boolean)? = null,
-        floatOffset: Double = 0.0,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
         acceptFloatInfeasibility: Boolean = false,
         continuationLimits: ExactContinuationLimits = context.continuationLimits,
@@ -37,18 +36,15 @@ class LpCertificationSession(private val context: LpSolveContext, private val pr
                 citeRay = citeFloatInfeasibility,
             )?.let { return@observedClaim it }
         }
-        // Tolerance semantics accept a float optimum before any exact work. Under numerical deductions one that is not
-        // accepted leaves the solve undecided; otherwise it falls through to the exact ladder.
-        if ((claim == LpClaim.ATTAINED_OPTIMUM || claim == LpClaim.FEASIBLE_COMPLETION) &&
-            floatAccept != null && result != null && result.optimal &&
-            !cancellation()
-        ) {
-            acceptFloat(model, result, cancellation, observation, floatAccept, floatOffset)?.let { float ->
-                return@observedClaim CertifiedLpResult(float, null, null, null, null, false, { null },
-                    floatOptimum = float)
-            }
-        }
         if (context.numericalDeductions) {
+            if (floatAccept != null &&
+                (claim == LpClaim.ATTAINED_OPTIMUM || claim == LpClaim.FEASIBLE_COMPLETION)
+            ) {
+                acceptFloat(result, cancellation, observation, floatAccept)?.let { float ->
+                    return@observedClaim CertifiedLpResult(float, null, null, null, null, false, { null },
+                        floatOptimum = float)
+                }
+            }
             val unbounded = if (claim == LpClaim.ATTAINED_OPTIMUM && acceptFloatInfeasibility && floatAccept != null) {
                 numericalLpUnboundedness(model, solver, result, floatAccept, cancellation, observation)
             } else null
@@ -91,21 +87,18 @@ class LpCertificationSession(private val context: LpSolveContext, private val pr
         certified
     }
 
-    // The float acceptance step alone: a refused or non-optimal point decides nothing and starts no exact work. Under
-    // numerical deductions the engine's optimality on its scaled model makes a float optimum the optimum and
-    // `floatAccept` decides its point; otherwise its float duals must also bound the objective.
+    // The float acceptance step alone: a refused or non-optimal point decides nothing and starts no exact work. The
+    // engine's optimality on its scaled model makes a float optimum the optimum under numerical deductions, and
+    // `floatAccept` decides its point. Exact deductions take no float optimum.
     fun acceptFloat(
-        model: LpModel,
         result: FloatLpResult?,
         cancellation: ExecutionControl,
         observer: LpCertificationObserver?,
         floatAccept: (FloatLpResult) -> Boolean,
-        floatOffset: Double,
     ): FloatLpResult? {
-        if (result == null || !result.optimal || cancellation()) return null
+        if (!context.numericalDeductions || result == null || !result.optimal || cancellation()) return null
         val timer = LpPhaseTimer(observer, LpSolvePhase.FLOAT_ACCEPTANCE)
-        val float = if (context.numericalDeductions) result.takeIf(floatAccept)
-        else floatOptimum(model, result, floatAccept, floatOffset, cancellation, observer, context.tuning)
+        val float = result.takeIf(floatAccept)
         timer.finish(if (float != null) "ACCEPTED" else "REFUSED")
         return float
     }
@@ -193,69 +186,4 @@ fun numericalLpUnboundedness(
     return if (accepted) {
         CertifiedLpResult(null, null, null, null, null, false, { null }, floatUnboundedness = recession)
     } else null
-}
-
-// A float optimum the dual check cannot prove under the engine's duals is checked again under the exact duals of
-// its own basis: at a dual-degenerate optimum a reduced cost that is exactly zero takes a random sign from any
-// inexact duals, and only the exact zero clears a column nothing bounds. A basis whose exact duals leave some
-// reduced cost truly wrong-signed, or whose exact duals decline, gets one cleanup: primal pivots from its own basis
-// at a pricing tolerance well below the engine's. A stop the engine made early moves on to the true optimum in a few
-// pivots; a basis already optimal but priced with noisy duals finds nothing to pivot on and is left to the exact
-// ladder, so the pivots are capped.
-private fun floatOptimum(
-    model: LpModel,
-    result: FloatLpResult,
-    floatAccept: (FloatLpResult) -> Boolean,
-    offset: Double,
-    cancellation: ExecutionControl,
-    observer: LpCertificationObserver?,
-    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
-): FloatLpResult? {
-    val verdict = provenFloatOptimum(model, result, offset, cancellation, observer, tuning)
-    if (verdict == FloatDualVerdict.ACCEPTED) return result.takeIf(floatAccept)
-    if (verdict == FloatDualVerdict.REFUSED || cancellation()) return null
-    val timer = LpPhaseTimer(observer, LpSolvePhase.CLEANUP)
-    val cleanup = RevisedSimplex(
-        model,
-        cancellation,
-        refactorUpdateLimit = tuning.defaultRefactorUpdateLimit,
-        iterationLimit = tuning.cleanupPivots,
-        primalPricingTolerance = CLEANUP_PRICING_TOLERANCE,
-        tuning = tuning,
-    ).use {
-        val cleaned = it.solvePrimal(result.basis)
-        timer.finish(it.lastTermination?.name ?: "OTHER", it.lastWorkOps, it.lastPivots)
-        cleaned
-    }
-        ?.takeIf { it.optimal && !cancellation() }
-        ?: return null
-    return cleanup.takeIf {
-        provenFloatOptimum(model, it, offset, cancellation, observer, tuning) == FloatDualVerdict.ACCEPTED &&
-            floatAccept(it)
-    }
-}
-
-// ACCEPTED when the engine's duals or the basis's exact duals prove the optimum; WRONG_SIGNED when that is left
-// undecided by a declined exact solve or refuted by a truly wrong-signed exact reduced cost; REFUSED otherwise.
-private fun provenFloatOptimum(
-    model: LpModel,
-    result: FloatLpResult,
-    offset: Double,
-    cancellation: ExecutionControl,
-    observer: LpCertificationObserver?,
-    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
-): FloatDualVerdict {
-    if (floatDualFeasible(model, result, offset)) return FloatDualVerdict.ACCEPTED
-    val timer = LpPhaseTimer(observer, LpSolvePhase.EXACT_DUALS)
-    val exact = exactBasisDuals(
-        model,
-        result.basis,
-        result.duals,
-        cancellation.shorten(tuning.exactDualBudgetFraction),
-        tuning = tuning,
-    )
-    val verdict = exact.duals?.let { floatDualVerdict(model, result, offset, exactDuals = it) }
-        ?: FloatDualVerdict.WRONG_SIGNED
-    timer.finish(exact.decline?.name ?: verdict.name, steps = exact.steps)
-    return verdict
 }
