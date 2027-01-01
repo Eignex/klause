@@ -1,14 +1,13 @@
 package com.eignex.klause.solver.incumbent
 
+import com.eignex.klause.runArms
 import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.CyclicBarrier
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import kotlin.test.assertNotNull
 
 class IncumbentExchangeConcurrencyTest {
 
-    private val arms = 4
     private val perArm = 200
 
     @Test
@@ -30,15 +29,11 @@ class IncumbentExchangeConcurrencyTest {
     @Test
     fun `incumbent assignment should always match its objective`() {
         val exchange = IncumbentExchange.minimizing<Int>()
-        val mismatched = ConcurrentLinkedQueue<String>()
         runArms { arm ->
             publishDescending(exchange, arm) {}
-            val standing = exchange.current()
-            if (standing != null && standing.assignment.toDouble() != standing.objective) {
-                mismatched += "${standing.assignment}/${standing.objective}"
-            }
+            val standing = assertNotNull(exchange.current())
+            assertEquals(standing.assignment.toDouble(), standing.objective)
         }
-        assertTrue(mismatched.isEmpty(), "mismatched: $mismatched")
     }
 
     private fun publishDescending(
@@ -53,16 +48,5 @@ class IncumbentExchangeConcurrencyTest {
         }
         val last = exchange.offer(1, 1.0)
         if (last is Publication.Installed) onInstalled(last)
-    }
-
-    private fun runArms(body: (Int) -> Unit) {
-        val barrier = CyclicBarrier(arms)
-        val threads = List(arms) { arm ->
-            Thread {
-                barrier.await()
-                body(arm)
-            }.apply { start() }
-        }
-        threads.forEach { it.join() }
     }
 }

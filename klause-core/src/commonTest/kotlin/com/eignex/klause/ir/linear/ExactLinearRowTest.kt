@@ -1,11 +1,11 @@
 package com.eignex.klause.ir.linear
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.RealConsts
-import com.eignex.klause.ir.TaggedLinearRow
 import com.eignex.klause.ir.Term
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -35,8 +35,10 @@ class ExactLinearRowTest {
 
     @Test
     fun `comparisons should use current Boolean contributions`() {
-        val row = TaggedLinearRow(intArrayOf(Term.ofLit(Lit.make(0, true)), Term.ofRealVar(0)),
-            RealConstants(RealConsts(doubleArrayOf(2.0)), RealConsts(doubleArrayOf(1.0)), 3.0, false), LinearOp.LE)
+        val row = Linear.exact(
+            intArrayOf(Term.ofLit(Lit.make(0, true)), Term.ofRealVar(0)),
+            listOf(BigFraction.ofLong(2), BigFraction.ONE), LinearOp.LE, BigFraction.ofLong(3),
+        )
         val form = row.exactForm(1)
 
         val bounds = listOf(false, true, false).map { value -> form.comparison(true) { value }.bound }

@@ -215,16 +215,41 @@ class ProblemRecorderTest {
     }
 
     @Test
-    fun `cancelled integer bound tightening should leave open bounds intact`() {
-        val recorder = ProblemRecorder(ExecutionControl.Never)
+    fun `stopping row inference should retain proved bounds without reading more rows`() {
+        var stopped = false
+        val recorder = ProblemRecorder(ExecutionControl { stopped })
         val a = recorder.integer()
-        recorder.row(Lit.NONE, intArrayOf(Term.ofIntVar(a)), numbers(1), LinearOp.GE, BigFraction.of(1, 1))
-        recorder.row(Lit.NONE, intArrayOf(Term.ofIntVar(a)), numbers(1), LinearOp.LE, BigFraction.of(5, 1))
+        val terms = intArrayOf(Term.ofIntVar(a))
+        recorder.row(Lit.NONE, terms, numbers(1), LinearOp.GE, BigFraction.ONE)
+        recorder.row(Lit.NONE, terms, numbers(1), LinearOp.LE, BigFraction.ofLong(5))
+        recorder.row(Lit.NONE, terms, numbers(1), LinearOp.LE, BigFraction.ofLong(4))
+        var polls = 0
 
-        val bounds = recorder.integerBounds(ExecutionControl { true })
+        val bounds = recorder.integerBounds(ExecutionControl { (++polls >= 3).also { stopped = it } })
 
-        assertTrue(bounds.isOpenLower(a))
+        assertEquals(1L, bounds.lower(a))
         assertTrue(bounds.isOpenUpper(a))
+    }
+
+    @Test
+    fun `stopping guarded inference should leave the remaining clauses unread`() {
+        var stopped = false
+        val recorder = ProblemRecorder(ExecutionControl { stopped })
+        val column = recorder.integer()
+        val terms = intArrayOf(Term.ofIntVar(column))
+        val guards = List(3) { index ->
+            recorder.allocate().also {
+                recorder.row(it, terms, numbers(1), LinearOp.GE, BigFraction.ofLong(index + 1L))
+            }
+        }
+        recorder.add(intArrayOf(guards[0], guards[1]))
+        recorder.add(intArrayOf(guards[1], guards[2]))
+        recorder.add(intArrayOf(guards[0], guards[2]))
+        var polls = 0
+
+        val bounds = recorder.integerBounds(ExecutionControl { (++polls >= 6).also { stopped = it } })
+
+        assertEquals(1L, bounds.lower(column))
     }
 
     @Test

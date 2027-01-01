@@ -2,7 +2,6 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.count.CountingRunner
-import com.eignex.klause.count.CountingSupport
 import com.eignex.klause.count.LeafCandidateCompleter
 import com.eignex.klause.factor.objective.MutableObjectiveBound
 import com.eignex.klause.factor.objective.ObjectiveBoundFactor
@@ -40,6 +39,11 @@ fun interface FinitePointChecker {
         cancellation: ExecutionControl,
         assumptions: Assumptions,
     ): Verification<Sample, Unit>
+}
+
+@InternalKlauseApi
+fun interface CountingSupport {
+    fun open(problem: BakedProblem, completer: LeafCandidateCompleter?): CountingRunner
 }
 
 @InternalKlauseApi

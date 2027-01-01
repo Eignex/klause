@@ -202,9 +202,7 @@ class BitsetDomain private constructor(
         val arr = bitset ?: return includeInteriorSingleWord(values, count)
         var added = 0
         for (i in 0 until count) {
-            val v = values[i]
-            require(v > min && v < max) { "includeInteriorValues($v) outside ($min, $max)" }
-            if (i > 0) require(v > values[i - 1]) { "includeInteriorValues must be strictly sorted" }
+            val v = interiorValueAt(values, i)
             if (!contains(v)) added++
         }
         if (added == 0) return this
@@ -219,9 +217,7 @@ class BitsetDomain private constructor(
     private fun includeInteriorSingleWord(values: LongArray, count: Int): IntDomain {
         var word = word0
         for (i in 0 until count) {
-            val v = values[i]
-            require(v > min && v < max) { "includeInteriorValues($v) outside ($min, $max)" }
-            if (i > 0) require(v > values[i - 1]) { "includeInteriorValues must be strictly sorted" }
+            val v = interiorValueAt(values, i)
             word = word or (1L shl (v - bitsetLo).toInt())
         }
         return if (word == word0) this else ofWord(word)

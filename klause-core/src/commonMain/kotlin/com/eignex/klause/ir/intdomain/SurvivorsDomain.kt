@@ -84,9 +84,7 @@ class SurvivorsDomain(
         var vi = 0
         var oi = 0
         while (vi < count) {
-            val v = values[vi]
-            require(v > min && v < max) { "includeInteriorValues($v) outside ($min, $max)" }
-            if (vi > 0) require(v > values[vi - 1]) { "includeInteriorValues must be strictly sorted" }
+            val v = interiorValueAt(values, vi)
             while (survivors[si] < v) {
                 out[oi++] = survivors[si++]
             }

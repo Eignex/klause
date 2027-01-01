@@ -2,7 +2,6 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.count.CountingRunner
-import com.eignex.klause.count.CountingSupport
 import com.eignex.klause.count.LeafCandidateCompleter
 import com.eignex.klause.count.countingWith
 import com.eignex.klause.factor.bool.Clause

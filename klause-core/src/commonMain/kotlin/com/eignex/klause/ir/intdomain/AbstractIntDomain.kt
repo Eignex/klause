@@ -37,6 +37,13 @@ abstract class AbstractIntDomain(val storage: DomainStorageSettings) : IntDomain
             return holes.coerceAtMost(Long.MAX_VALUE.toULong()).toLong()
         }
 
+    protected fun interiorValueAt(values: LongArray, index: Int): Long {
+        val value = values[index]
+        require(value > min && value < max) { "includeInteriorValues($value) outside ($min, $max)" }
+        require(index == 0 || value > values[index - 1]) { "includeInteriorValues must be strictly sorted" }
+        return value
+    }
+
     override fun excludeValues(values: LongArray): IntDomain? {
         if (values.isEmpty()) return this
         if (this is ContiguousDomain || this is RunsDomain) return excludeFromRuns(values)
