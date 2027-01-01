@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation.factor.table.internals
 
+import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.internals.ExtensionalSupportIndex
 import com.eignex.klause.factor.table.internals.MDD_MAX_DENSE_SPAN
 import com.eignex.klause.factor.table.internals.SUPPORT_INDEX_MAX_BYTES
@@ -67,64 +68,44 @@ internal class MddTransitionIndex(
     var rootSnapshot: MddRootSnapshot? = null
 
     companion object {
-        @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
-        fun build(
-            transitions: LongArray,
-            layerStarts: IntArray,
-            numStatesPerLayer: IntArray,
-            recordStride: Int,
-            symbolHi: LongArray? = null,
-        ): MddTransitionIndex {
-            val n = numStatesPerLayer.size - 1
-            if (layerStarts.size == 2 && n > 1) {
-                val block = build(transitions, layerStarts, numStatesPerLayer.copyOf(2), recordStride, symbolHi)
-                return MddTransitionIndex(
-                    Array(n) { block.fwdHead[0] },
-                    Array(n) { block.fwdPtr[0] },
-                    Array(n) { block.bwdHead[0] },
-                    Array(n) { block.bwdSrc[0] },
-                    Array(n) { block.bwdSym[0] },
-                    block.bwdSymHi?.let { bounds -> Array(n) { bounds[0] } },
-                    block.minSym,
-                    block.maxSym,
-                )
-            }
+        // A shared automaton has one record block. Index it once and reuse the same arrays in each layer.
+        private inline fun <reified T> Array<T>.perLayer(n: Int): Array<T> =
+            if (size == n) this else Array(n) { this[0] }
+
+        fun build(mdd: Mdd): MddTransitionIndex {
+            val n = mdd.layerStarts.lastIndex
+            val transitions = mdd.transitions
             val fwdHead = Array(n) { IntArray(0) }
             val fwdPtr = Array(n) { IntArray(0) }
             val bwdHead = Array(n) { IntArray(0) }
             val bwdSrc = Array(n) { IntArray(0) }
             val bwdSym = Array(n) { LongArray(0) }
-            val bwdSymHi = if (symbolHi != null) Array(n) { LongArray(0) } else null
+            val bwdSymHi = if (mdd.symbolHi != null) Array(n) { LongArray(0) } else null
             var minSym = Long.MAX_VALUE
             var maxSym = Long.MIN_VALUE
             for (i in 0 until n) {
-                val numI = numStatesPerLayer[i]
-                val numN = numStatesPerLayer[i + 1]
-                val start = layerStarts[i]
-                val end = layerStarts[i + 1]
+                val numI = mdd.numStatesPerLayer[i]
+                val numN = mdd.numStatesPerLayer[i + 1]
                 val fHead = IntArray(numI + 1)
                 val bHead = IntArray(numN + 1)
-                var p = start
-                while (p < end) {
+                mdd.forEachRecord(i) { p ->
                     val src = transitions[p].toInt()
                     val dst = transitions[p + 2].toInt()
                     if (src in 0 until numI) fHead[src + 1]++
                     if (dst in 0 until numN) bHead[dst + 1]++
-                    p += recordStride
                 }
                 for (k in 0 until numI) fHead[k + 1] += fHead[k]
                 for (k in 0 until numN) bHead[k + 1] += bHead[k]
                 val fPtr = IntArray(fHead[numI])
                 val bSrc = IntArray(bHead[numN])
                 val bSym = LongArray(bHead[numN])
-                val bHi = if (symbolHi != null) LongArray(bHead[numN]) else null
+                val bHi = if (mdd.symbolHi != null) LongArray(bHead[numN]) else null
                 val fCur = fHead.copyOf()
                 val bCur = bHead.copyOf()
-                p = start
-                while (p < end) {
+                mdd.forEachRecord(i) { p ->
                     val src = transitions[p].toInt()
                     val symLo = transitions[p + 1]
-                    val symHi = symbolHi?.get(p / recordStride) ?: symLo
+                    val symHi = mdd.recordSymbolHi(p)
                     val dst = transitions[p + 2].toInt()
                     if (symLo < minSym) minSym = symLo
                     if (symHi > maxSym) maxSym = symHi
@@ -135,7 +116,6 @@ internal class MddTransitionIndex(
                         bSym[slot] = symLo
                         if (bHi != null) bHi[slot] = symHi
                     }
-                    p += recordStride
                 }
                 fwdHead[i] = fHead
                 fwdPtr[i] = fPtr
@@ -148,7 +128,11 @@ internal class MddTransitionIndex(
                 minSym = 0L
                 maxSym = -1L
             }
-            return MddTransitionIndex(fwdHead, fwdPtr, bwdHead, bwdSrc, bwdSym, bwdSymHi, minSym, maxSym)
+            val layers = mdd.seq.size
+            return MddTransitionIndex(
+                fwdHead.perLayer(layers), fwdPtr.perLayer(layers), bwdHead.perLayer(layers),
+                bwdSrc.perLayer(layers), bwdSym.perLayer(layers), bwdSymHi?.perLayer(layers), minSym, maxSym,
+            )
         }
     }
 }

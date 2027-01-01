@@ -47,16 +47,8 @@ class FactorProjectionPreparation(private val problem: Problem) {
         TableRelation(table.arity, table.tuples, table.hi),
     ) { TableGroupCache(table.arity, table.tuples, table.hi) }
 
-    internal fun mddIndex(mdd: Mdd): MddTransitionIndex = diagrams.getOrPut(
-        DiagramRelation(
-            mdd.transitions, mdd.symbolHi, mdd.layerStarts, mdd.numStatesPerLayer, mdd.recordStride, mdd.initial,
-            mdd.accepting,
-        ),
-    ) {
-        MddTransitionIndex.build(
-            mdd.transitions, mdd.layerStarts, mdd.numStatesPerLayer, mdd.recordStride, mdd.symbolHi,
-        )
-    }
+    internal fun mddIndex(mdd: Mdd): MddTransitionIndex =
+        diagrams.getOrPut(DiagramRelation(mdd)) { MddTransitionIndex.build(mdd) }
 
     // Arrays use reference identity: equal contents alone do not declare shared immutable relation data.
     @Suppress("AvoidReferentialEquality")
@@ -68,21 +60,17 @@ class FactorProjectionPreparation(private val problem: Problem) {
     }
 
     @Suppress("AvoidReferentialEquality")
-    private class DiagramRelation(
-        val transitions: LongArray,
-        val symbolHi: LongArray?,
-        val layerStarts: IntArray,
-        val states: IntArray,
-        val stride: Int,
-        val initial: Int,
-        val accepting: IntArray,
-    ) {
-        override fun equals(other: Any?): Boolean = other is DiagramRelation &&
-            transitions === other.transitions && symbolHi === other.symbolHi &&
-            layerStarts === other.layerStarts && states === other.states &&
-            stride == other.stride && initial == other.initial && accepting === other.accepting
+    private class DiagramRelation(val mdd: Mdd) {
+        override fun equals(other: Any?): Boolean = other is DiagramRelation && with(mdd) {
+            transitions === other.mdd.transitions && symbolHi === other.mdd.symbolHi &&
+                layerStarts === other.mdd.layerStarts && numStatesPerLayer === other.mdd.numStatesPerLayer &&
+                recordStride == other.mdd.recordStride && initial == other.mdd.initial &&
+                accepting === other.mdd.accepting
+        }
 
-        override fun hashCode(): Int = transitions.hashCode() xor (symbolHi?.hashCode() ?: 0) xor
-            layerStarts.hashCode() xor states.hashCode() xor stride xor initial xor accepting.hashCode()
+        override fun hashCode(): Int = with(mdd) {
+            transitions.hashCode() xor (symbolHi?.hashCode() ?: 0) xor layerStarts.hashCode() xor
+                numStatesPerLayer.hashCode() xor recordStride xor initial xor accepting.hashCode()
+        }
     }
 }

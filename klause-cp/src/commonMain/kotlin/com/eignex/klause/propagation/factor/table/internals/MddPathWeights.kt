@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation.factor.table.internals
 
+import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.internals.MDD_PATH_WEIGHT_MAX_CELLS
 import com.eignex.klause.factor.table.internals.MDD_PATH_WEIGHT_MAX_EDGES
 import com.eignex.klause.factor.table.internals.MDD_PATH_WEIGHT_MAX_STATES
@@ -11,13 +12,12 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
 
 internal class MddPathWeights private constructor(
-    private val seq: IntArray,
-    private val sizes: IntArray,
-    private val transitions: LongArray,
+    private val mdd: Mdd,
     private val index: MddTransitionIndex,
-    private val initial: Int,
-    private val accepting: IntArray,
 ) {
+    private val seq = mdd.seq
+    private val sizes = mdd.numStatesPerLayer
+    private val transitions = mdd.transitions
     private val prefix = Array(sizes.size) { IntArray(sizes[it]) }
     private val suffix = Array(sizes.size) { IntArray(sizes[it]) }
     private var domains: Array<IntDomain>? = null
@@ -60,7 +60,7 @@ internal class MddPathWeights private constructor(
                 }
             }
         }
-        val total = suffix[0][initial]
+        val total = suffix[0][mdd.initial]
         return if (total == 0) null else ExtensionalSupportCounts(counts, total)
     }
 
@@ -72,7 +72,7 @@ internal class MddPathWeights private constructor(
                 suffix[layer][s] = 0
             }
         }
-        for (s in accepting) {
+        for (s in mdd.accepting) {
             if (!visit()) return false
             if (s in suffix.last().indices) suffix.last()[s] = 1
         }
@@ -88,7 +88,7 @@ internal class MddPathWeights private constructor(
                 suffix[layer][src] = sum.toInt()
             }
         }
-        prefix[0][initial] = 1
+        prefix[0][mdd.initial] = 1
         for (layer in seq.indices) {
             val domain = state.intDomains[seq[layer]]
             for (p in index.fwdPtr[layer]) {
@@ -116,15 +116,15 @@ internal class MddPathWeights private constructor(
     companion object {
         fun build(
             state: PropagationState,
-            seq: IntArray,
-            sizes: IntArray,
-            transitions: LongArray,
+            mdd: Mdd,
             index: MddTransitionIndex,
-            initial: Int,
-            accepting: IntArray,
             visit: () -> Boolean,
         ): MddPathWeights? {
-            if (index.hasIntervals || seq.size > MDD_PATH_WEIGHT_MAX_STATES || initial !in 0 until sizes[0]) return null
+            val sizes = mdd.numStatesPerLayer
+            val seq = mdd.seq
+            if (index.hasIntervals || seq.size > MDD_PATH_WEIGHT_MAX_STATES || mdd.initial !in 0 until sizes[0]) {
+                return null
+            }
             var states = 0
             var edges = 0
             for (layer in sizes.indices) {
@@ -151,12 +151,12 @@ internal class MddPathWeights private constructor(
                     for (edge in head[src] until head[src + 1]) {
                         if (!visit()) return null
                         val p = pointers[edge]
-                        if (!symbols.add(transitions[p + 1])) return null
+                        if (!symbols.add(mdd.transitions[p + 1])) return null
                     }
                 }
             }
             state.mddPathWeightCells += cells
-            return MddPathWeights(seq, sizes, transitions, index, initial, accepting)
+            return MddPathWeights(mdd, index)
         }
     }
 }
