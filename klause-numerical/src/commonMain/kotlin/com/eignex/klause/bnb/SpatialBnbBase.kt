@@ -15,7 +15,6 @@ import com.eignex.klause.lp.cut.ModelCutSeparator
 import com.eignex.klause.lp.cut.RltCut
 import com.eignex.klause.lp.cut.RltLane
 import com.eignex.klause.lp.cut.RltSystem
-import com.eignex.klause.lp.cut.perRoundCutWorkLimit
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -218,11 +217,12 @@ abstract class SpatialBnbAdapterBase(
     ): List<BnbLocalRow>
 
     protected abstract fun separateViolatedTangents(
+        rows: MutableList<BnbLocalRow>,
         nodeDepth: Int,
         primal: DoubleArray,
         exactPrimal: List<BigFraction>?,
         stop: ExecutionControl,
-    ): List<BnbLocalRow>
+    )
 
     protected abstract fun rltTarget(primal: DoubleArray, stop: ExecutionControl): Pair<RltSystem, RltLane>?
 
@@ -252,11 +252,12 @@ abstract class SpatialBnbAdapterBase(
     protected open val usesLazyMcCormick: Boolean get() = false
 
     protected open fun separateLazyMcCormickRows(
+        rows: MutableList<BnbLocalRow>,
         primal: DoubleArray,
         globalCut: Boolean,
         maxCuts: Int,
         stop: ExecutionControl,
-    ): List<BnbLocalRow> = emptyList()
+    ) = Unit
 
     protected open fun canRunRootBoundedObbt(): Boolean = false
 
@@ -294,20 +295,16 @@ abstract class SpatialBnbAdapterBase(
         val lazyCap = tuning.spatialLazyMcCormickMaxCutsPerRound
         val lazy = usesLazyMcCormick
         val maxRootCuts = if (lazy) maxOf(cutTuning.maxRootCuts, maxRounds * lazyCap) else cutTuning.maxRootCuts
-        val maxPerRound = if (lazy) {
-            minOf(maxOf(cutTuning.maxRootCutsPerRound, lazyCap), maxRootCuts)
-        } else {
-            minOf(cutTuning.maxRootCutsPerRound, maxRootCuts)
-        }
+        val maxPerRound = if (lazy) maxOf(cutTuning.maxRootCutsPerRound, lazyCap) else cutTuning.maxRootCutsPerRound
         val canSeparateMip = canSeparateMipAtRoot()
         val canRunBoundedObbt = canRunRootBoundedObbt()
-        if (maxRounds <= 0 || maxPerRound <= 0 ||
+        if (maxRounds <= 0 || maxPerRound <= 0 || maxRootCuts <= 0 ||
             (!quadraticCuts.hasStructure && !lazy && !canSeparateMip && !canRunBoundedObbt)
         ) {
             return initial
         }
         if (checkPreCutWitness(node, initial, stop)) return initial
-        val roundWorkLimit = perRoundCutWorkLimit(cutTuning.rootCutWorkLimit, maxRounds)
+        val roundWorkLimit = cutTuning.rootCutRoundWorkLimit
         val rounds = BnbNodeCutRounds(driver, sink, initial, graph.numColumns, numericalMode)
         var totalAdded = 0
         var stalledRounds = 0
@@ -316,39 +313,26 @@ abstract class SpatialBnbAdapterBase(
             for (round in 0 until maxRounds) {
                 val roundCap = minOf(maxPerRound, maxRootCuts - totalAdded)
                 if (stop() || roundCap <= 0) break
-                val lazyCuts = if (lazy) {
-                    separateLazyMcCormickRows(rounds.current.primal, globalCut = true, minOf(roundCap, lazyCap), stop)
-                } else {
-                    emptyList()
+                val cuts = ArrayList<BnbLocalRow>()
+                val point = rounds.current
+                if (lazy) {
+                    separateLazyMcCormickRows(cuts, point.primal, globalCut = true, minOf(roundCap, lazyCap), stop)
                 }
-                val quadBudget = roundCap - lazyCuts.size
-                val quadCuts = if (quadraticCuts.hasStructure && quadBudget > 0 && !stop()) {
+                val tangents = cuts.size
+                if (quadraticCuts.hasStructure && tangents < roundCap && !stop()) {
                     separateQuadraticCutRows(
-                        primal = rounds.current.primal,
-                        globalCut = true,
-                        maxCuts = quadBudget,
-                        workLimit = roundWorkLimit,
-                        stop = stop,
+                        cuts, point.primal, globalCut = true, roundCap - tangents, roundWorkLimit, stop,
                     )
-                } else {
-                    emptyList()
                 }
-                val mipBudget = quadBudget - quadCuts.size
-                val mipCuts = if (canSeparateMip && mipBudget > 0 && !stop()) {
-                    separateMipRootCutRows(rounds.current, mipBudget, roundWorkLimit, stop)
-                } else {
-                    emptyList()
-                }
-                val cuts = ArrayList<BnbLocalRow>(lazyCuts.size + quadCuts.size + mipCuts.size).apply {
-                    addAll(lazyCuts)
-                    addAll(quadCuts)
-                    addAll(mipCuts)
+                val quadratic = cuts.size - tangents
+                if (canSeparateMip && cuts.size < roundCap && !stop()) {
+                    separateMipRootCutRows(cuts, point, roundCap - cuts.size, roundWorkLimit, stop)
                 }
                 if (cuts.isEmpty()) break
                 totalAdded += cuts.size
-                tangentCutsAdded += lazyCuts.size
-                quadraticCutsAdded += quadCuts.size
-                val prevObjective = rounds.current.objective
+                tangentCutsAdded += tangents
+                quadraticCutsAdded += quadratic
+                val prevObjective = point.objective
                 rounds.resolve(cuts, stop) { basis -> solveNodeLp(node, basis, stop) }?.let { return it }
                 if (rounds.finished) break
                 val objective = rounds.current.objective
@@ -389,39 +373,26 @@ abstract class SpatialBnbAdapterBase(
 
         for (round in 0 until maxTangentRoundsPerNode) {
             if (stop()) return cancelledNodeLp(rounds.iterations)
-            val currentPrimal = rounds.current.primal
-            val tangentCuts = separateViolatedTangents(node.depth, currentPrimal, exactPrimalOf(rounds.current), stop)
-            val lazyMcCormickCuts = if (usesLazyMcCormick && !stop()) {
+            val point = rounds.current
+            val cuts = ArrayList<BnbLocalRow>()
+            separateViolatedTangents(cuts, node.depth, point.primal, exactPrimalOf(point), stop)
+            if (usesLazyMcCormick && !stop()) {
                 separateLazyMcCormickRows(
-                    primal = currentPrimal,
-                    globalCut = node.depth == 0,
-                    maxCuts = tuning.spatialLazyMcCormickMaxCutsPerRound,
-                    stop = stop,
+                    cuts, point.primal, node.depth == 0, tuning.spatialLazyMcCormickMaxCutsPerRound, stop,
                 )
-            } else {
-                emptyList()
             }
-            val quadCuts = if (round == 0 && node.depth in 1..tuning.spatialNodeBqpRltMaxDepth &&
+            val tangents = cuts.size
+            if (round == 0 && node.depth in 1..tuning.spatialNodeBqpRltMaxDepth &&
                 tuning.spatialNodeBqpRltMaxCuts > 0 && quadraticCuts.hasStructure && !stop()
             ) {
                 separateQuadraticCutRows(
-                    primal = currentPrimal,
-                    globalCut = false,
-                    maxCuts = tuning.spatialNodeBqpRltMaxCuts,
-                    workLimit = cutTuning.rootCutRoundWorkLimit,
-                    stop = stop,
+                    cuts, point.primal, globalCut = false, tuning.spatialNodeBqpRltMaxCuts,
+                    cutTuning.rootCutRoundWorkLimit, stop,
                 )
-            } else {
-                emptyList()
-            }
-            val cuts = ArrayList<BnbLocalRow>(tangentCuts.size + lazyMcCormickCuts.size + quadCuts.size).apply {
-                addAll(tangentCuts)
-                addAll(lazyMcCormickCuts)
-                addAll(quadCuts)
             }
             if (cuts.isEmpty()) break
-            tangentCutsAdded += tangentCuts.size + lazyMcCormickCuts.size
-            quadraticCutsAdded += quadCuts.size
+            tangentCutsAdded += tangents
+            quadraticCutsAdded += cuts.size - tangents
             rounds.resolve(cuts, stop) { basis -> solveNodeLp(node, basis, stop) }?.let { return it }
             if (rounds.finished) break
         }
@@ -1147,13 +1118,13 @@ abstract class SpatialBnbAdapterBase(
     }
 
     private fun separateQuadraticCutRows(
+        rows: MutableList<BnbLocalRow>,
         primal: DoubleArray,
         globalCut: Boolean,
         maxCuts: Int,
         workLimit: Long,
         stop: ExecutionControl,
-    ): List<BnbLocalRow> {
-        val rows = ArrayList<BnbLocalRow>(maxCuts)
+    ) {
         quadraticCuts.separate(
             primal = primal,
             feasibilityTolerance = solveContext.feasibilityTolerance,
@@ -1166,7 +1137,6 @@ abstract class SpatialBnbAdapterBase(
             onBqpCut = { cut -> bqpCutToLocalRow(cut)?.let(rows::add) },
             onRltCut = { cut -> rltCutToLocalRow(cut, globalCut)?.let(rows::add) },
         ) { rltTarget(primal, stop) }
-        return rows
     }
 
     private fun bqpCutToLocalRow(cut: BqpCut): BnbLocalRow? {
@@ -1194,13 +1164,14 @@ abstract class SpatialBnbAdapterBase(
         )
     }
 
-    protected fun separateMipRootCutRows(
+    private fun separateMipRootCutRows(
+        rows: MutableList<BnbLocalRow>,
         res: BnbNodeLpResult.Optimal,
         maxCuts: Int,
         workLimit: Long,
         stop: ExecutionControl,
-    ): List<BnbLocalRow> {
-        if (maxCuts <= 0 || stop()) return emptyList()
+    ) {
+        if (stop()) return
         val cuts = ModelCutSeparator.separate(
             exactModel = driver.solver.state.model,
             lpModel = driver.solver.state.ownerWorkingModel(),
@@ -1214,10 +1185,8 @@ abstract class SpatialBnbAdapterBase(
             feasibilityTolerance = solveContext.feasibilityTolerance,
             tuning = cutTuning,
         )
-        if (cuts.isEmpty()) return emptyList()
-        return List(cuts.size) { i ->
-            val cut = cuts[i]
-            BnbLocalRow(cut.toScopedRow(nextLocalRowId++), origin = null, permanent = cut.global)
+        for (cut in cuts) {
+            rows.add(BnbLocalRow(cut.toScopedRow(nextLocalRowId++), origin = null, permanent = cut.global))
         }
     }
 

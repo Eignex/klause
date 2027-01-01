@@ -11,13 +11,13 @@ import com.eignex.klause.lp.cut.RootCutDeferred
 import com.eignex.klause.lp.cut.RootCutInfeasible
 import com.eignex.klause.lp.cut.RootCutPoint
 import com.eignex.klause.lp.cut.RootCutProgress
-import com.eignex.klause.lp.cut.RootCutRound
 import com.eignex.klause.lp.cut.RootCutStep
 import com.eignex.klause.lp.cut.separateRootCuts
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
+import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.adaptedTo
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
@@ -142,10 +142,10 @@ internal class LpRootStep private constructor(
             }
             point = solver.separateRootCuts(
                 initial = cutPoint(checkNotNull(point)),
-                maxRounds = cutTuning.defaultRootCutRounds, numericalMode = numericalMode,
+                numericalMode = numericalMode,
                 feasibilityTolerance = tolerance, stop = stop, nextRowId = { nextRowId++ },
                 onModelCutWork = engine::noteRootOverhead, tuning = cutTuning, progress = progress,
-                resolve = { round, previous -> append(round, previous, stop) },
+                resolve = { cuts, previous -> append(cuts, previous, stop) },
             )
             if (resolving || !progress.completed) return null
         }
@@ -159,12 +159,12 @@ internal class LpRootStep private constructor(
     }
 
     private fun append(
-        round: RootCutRound,
+        cuts: List<LpScopedRow>,
         previous: RootCutPoint<FloatLpResult>,
         stop: ExecutionControl,
     ): RootCutStep<FloatLpResult>? {
-        if (!solver.append(emptyList(), round.rows, scoped = false, token = lifetime)) return null
-        round.rows.mapNotNullTo(rows) {
+        if (!solver.append(emptyList(), cuts, scoped = false, token = lifetime)) return null
+        cuts.mapNotNullTo(rows) {
             LpGlobalRow.of(it.terms, it.rhs, relaxation, !numericalMode, cutTuning.modelCutMaxIntCoeff)
         }
         val next = solve(previous.basis?.adaptedTo(solver.state.model), stop)

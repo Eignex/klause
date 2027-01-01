@@ -470,12 +470,12 @@ class ExactSpatialBnbAdapter(
     }
 
     override fun separateViolatedTangents(
+        rows: MutableList<BnbLocalRow>,
         nodeDepth: Int,
         primal: DoubleArray,
         exactPrimal: List<BigFraction>?,
         stop: ExecutionControl,
-    ): List<BnbLocalRow> {
-        val rows = ArrayList<BnbLocalRow>()
+    ) {
         val pt = exactPrimal ?: List(graph.numColumns) { BigFraction.ofDouble(primal[it]) ?: BigFraction.ZERO }
         for (op in graph.ops) {
             if (stop()) break
@@ -498,7 +498,6 @@ class ExactSpatialBnbAdapter(
                 }
             }
         }
-        return rows
     }
 
     // Empty when the operator needs more arithmetic than its limits allow.
