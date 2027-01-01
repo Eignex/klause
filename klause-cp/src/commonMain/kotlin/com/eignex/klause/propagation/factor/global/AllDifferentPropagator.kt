@@ -129,13 +129,13 @@ internal class AllDifferentPropagator(
         singles: IntArrayList,
         premises: IntArray,
     ): IntArray? {
-        // Cache each fixed owner's single-literal reason so peer exclusions share one array and collapse in HallHoles.
-        val reasonCache = MutableIntObjectMap<IntArray>()
+        // Only a batch looks up the same reason across several target rows.
+        val reasonCache = if (singles.size > 1) MutableIntObjectMap<IntArray>() else null
         fun reasonFor(owner: Int): IntArray? {
-            val cached = reasonCache[owner]
+            val cached = reasonCache?.get(owner)
             if (cached != null) return if (cached === NO_FIXED_REASON) null else cached
             val built = hallReason(state, intArrayOf(owner), premises)
-            reasonCache.put(owner, built ?: NO_FIXED_REASON)
+            reasonCache?.put(owner, built ?: NO_FIXED_REASON)
             return built
         }
 

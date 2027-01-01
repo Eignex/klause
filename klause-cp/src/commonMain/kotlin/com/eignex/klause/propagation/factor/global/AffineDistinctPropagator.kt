@@ -301,14 +301,14 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     private fun filterFixed(state: PropagationState, singles: IntArrayList, shifts: LongArray?): Boolean {
-        val reasonCache = MutableIntObjectMap<IntArray>()
+        val reasonCache = if (singles.size > 1) MutableIntObjectMap<IntArray>() else null
         fun ownerReason(owner: Int): IntArray? {
             if (state.currentLevel == 0) return null
-            val cached = reasonCache[owner]
+            val cached = reasonCache?.get(owner)
             if (cached != null) return if (cached === NO_AFFINE_FIXED_REASON) null else cached
             val v = vars[owner]
             val built = state.fixedHallReason(v, state.intDomains[v].min, state.undo.size, state.currentLevel)
-            reasonCache.put(owner, if (built.isEmpty()) NO_AFFINE_FIXED_REASON else built)
+            reasonCache?.put(owner, if (built.isEmpty()) NO_AFFINE_FIXED_REASON else built)
             return if (built.isEmpty()) null else built
         }
 
