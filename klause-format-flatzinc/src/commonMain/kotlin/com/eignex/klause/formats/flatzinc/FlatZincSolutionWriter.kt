@@ -257,3 +257,10 @@ internal fun objectiveColumn(solve: SolveDirective): ObjectiveColumn? = when (so
     is SolveDirective.Maximize -> ObjectiveColumn(solve.varId, solve.kind)
     SolveDirective.Satisfy -> null
 }
+
+private fun FlatZincProgram.forSample(sample: Sample): FlatZincProgram {
+    require(sample.coordinateFrame == null || sample.coordinateFrame === problem) {
+        "FlatZinc sample belongs to a different coordinate frame"
+    }
+    return this
+}

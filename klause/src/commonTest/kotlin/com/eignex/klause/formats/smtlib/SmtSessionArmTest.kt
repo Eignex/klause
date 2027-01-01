@@ -232,32 +232,6 @@ class SmtSessionArmTest {
     }
 
     @Test
-    fun `a restricted session should name the bits of a word by their place in the block`() {
-        val problem = admitSmt(
-            "(declare-const x (_ BitVec 2)) (declare-const y (_ BitVec 2)) (assert (= x #b01)) (assert (= y #b10))",
-        )
-        val (low, high) = problem.bitColumns("y")
-        val completion = ScriptedCompletion(listOf(SourceCompletion.Withheld))
-
-        assertNotNull(problem.armsOf(intArrayOf(high, low)).single()).decide(completion)
-
-        assertEquals(mapOf(0 to true, 1 to false), completion.asked?.bools)
-    }
-
-    @Test
-    fun `a word shared by two blocks should not keep its conjuncts from the block of another word`() {
-        val problem = admitSmt(
-            "(declare-const x (_ BitVec 2)) (declare-const y (_ BitVec 1)) (declare-const z (_ BitVec 1)) " +
-                "(assert (= ((_ extract 0 0) x) y)) (assert (distinct ((_ extract 0 0) x) y)) " +
-                "(assert (= ((_ extract 1 1) x) z))",
-        )
-        val (low, high) = problem.bitColumns("x")
-        val arms = problem.armsOf(problem.bitColumns("y") + low, problem.bitColumns("z") + high)
-
-        assertIs<SolveResult.Unsat>(assertNotNull(arms.first()).decide(ScriptedCompletion(emptyList())))
-    }
-
-    @Test
     fun `an arm should decline an objective its script does not state`() {
         val problem = admitSmt("(declare-const x Int) (assert (>= x 3)) (maximize (* 2 x))")
         val arm = problem.source.solveArms.first()
@@ -314,23 +288,6 @@ class SmtSessionArmTest {
     }
 
     @Test
-    fun `a session model should give the results of functions at its constants`() {
-        for (objective in listOf("(f x)", "(* x (f x))")) {
-            val problem = admitSmt(
-                "(declare-fun f (Int) Int) (declare-const x Int) (assert (= x 3)) (assert (= (f x) 4)) " +
-                    "(assert (= (f (f x)) 9)) (minimize $objective)",
-            )
-            val completion = ScriptedCompletion(listOf(SourceCompletion.Withheld))
-
-            problem.source.solveArms.first().decide(completion)
-
-            val point = assertNotNull(completion.asked)
-            val results = problem.applicationColumns().getValue("f").map { point.ints[Term.intVar(it.result)] }
-            assertEquals(setOf<BigInt?>(bigIntOf(4), bigIntOf(9)), results.toSet(), objective)
-        }
-    }
-
-    @Test
     fun `a session alone should settle an objective over a function`() {
         val problem = admitSmt(
             "(declare-fun f (Int) Int) (declare-const x Int) (assert (<= 0 x 3)) (assert (<= 0 (f x) 9)) " +
@@ -367,13 +324,6 @@ class SmtSessionArmTest {
             blocks.map { SourceColumns(it, IntArray(0), IntArray(0)) },
             ExecutionControl.Never,
         )
-
-    // The columns of a bit-vector constant, the least significant bit first.
-    private fun SmtLibProblem.bitColumns(constant: String): IntArray {
-        val binding = sourceBindings.single { it.declaration.name == constant }
-        val names = assertIs<SmtReconstruction.Bits>(binding.reconstruction).names
-        return IntArray(names.size) { encodingBoolVarNames.getValue(names[it]) }
-    }
 
     private class ScriptedCompletion(outcomes: List<SourceCompletion>) : SourcePointCompletion {
         private val remaining = ArrayDeque(outcomes)

@@ -41,13 +41,6 @@ internal fun Sample.withNearestReals(
     return published
 }
 
-// A private bound on the arithmetic one publication spends narrowing, apart from any search or verdict allowance, so
-// narrowing neither debits a search nor depends on a token that has already stopped.
-internal fun publicationNarrowing(): ExecutionControl {
-    var polls = 0
-    return ExecutionControl { ++polls > PUBLICATION_NARROWING_POLLS }
-}
-
 internal fun AlgebraicReal.publishedDouble(): Double =
     narrowToNearestDoubles(listOf(this), publicationNarrowing()).single().approximateDouble
 

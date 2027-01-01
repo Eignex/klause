@@ -3,7 +3,6 @@ package com.eignex.klause.theory.qflra
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.smtlib.admitSmt
-import com.eignex.klause.formats.smtlib.smtExactRealValue
 import com.eignex.klause.formats.smtlib.solveSource
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -15,6 +14,7 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.exactRational
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchDecision
@@ -228,15 +228,9 @@ class DifferencePropagationTest {
             """.trimIndent(),
         )
         val sat = assertIs<OpenTheoryResult.Sat>(satSmt.solveSource())
-        val x = assertNotNull(
-            sat.assignment.smtExactRealValue(satSmt.realVarNames.getValue("x"), ExecutionControl.Never)?.rational,
-        )
-        val y = assertNotNull(
-            sat.assignment.smtExactRealValue(satSmt.realVarNames.getValue("y"), ExecutionControl.Never)?.rational,
-        )
-        val z = assertNotNull(
-            sat.assignment.smtExactRealValue(satSmt.realVarNames.getValue("z"), ExecutionControl.Never)?.rational,
-        )
+        val x = exactRational(sat.assignment.realValue(satSmt.realVarNames.getValue("x")))
+        val y = exactRational(sat.assignment.realValue(satSmt.realVarNames.getValue("y")))
+        val z = exactRational(sat.assignment.realValue(satSmt.realVarNames.getValue("z")))
         assertTrue(y < z && z < x && x - y < BigFraction.of(1L, 3L))
 
         val unsatSmt = admitSmt(

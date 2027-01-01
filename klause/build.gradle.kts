@@ -27,8 +27,10 @@ kotlin {
             api(project(":klause-numerical"))
             api(project(":klause-exact-linear"))
             api(project(":klause-polynomial"))
+            api(project(":klause-format-flatzinc"))
             api(project(":klause-transcendental"))
             api(project(":klause-smt"))
+            api(project(":klause-format-smtlib"))
             compileOnly("org.jetbrains.kotlinx:kotlinx-serialization-core")
         }
         commonTest.dependencies {

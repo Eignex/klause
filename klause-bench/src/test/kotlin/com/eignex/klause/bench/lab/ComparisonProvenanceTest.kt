@@ -96,7 +96,9 @@ class ComparisonProvenanceTest {
             "solver-dsl",
             "solver-exact-linear",
             "solver-format-discrete",
+            "solver-format-flatzinc",
             "solver-format-math",
+            "solver-format-smtlib",
             "solver-localsearch",
             "solver-lp",
             "solver-numerical",
@@ -120,7 +122,9 @@ class ComparisonProvenanceTest {
         val solverDsl = root.resolve("klause-dsl-jvm-SNAPSHOT.jar")
         val solverExactLinear = root.resolve("klause-exact-linear-jvm-SNAPSHOT.jar")
         val solverFormatDiscrete = root.resolve("klause-format-discrete-jvm-SNAPSHOT.jar")
+        val solverFormatFlatzinc = root.resolve("klause-format-flatzinc-jvm-SNAPSHOT.jar")
         val solverFormatMath = root.resolve("klause-format-math-jvm-SNAPSHOT.jar")
+        val solverFormatSmtlib = root.resolve("klause-format-smtlib-jvm-SNAPSHOT.jar")
         val solverLocalSearch = root.resolve("klause-localsearch-jvm-SNAPSHOT.jar")
         val solverLp = root.resolve("klause-lp-jvm-SNAPSHOT.jar")
         val solverNumerical = root.resolve("klause-numerical-jvm-SNAPSHOT.jar")
@@ -132,8 +136,8 @@ class ComparisonProvenanceTest {
         val solverCli = root.resolve("klause-cli-jvm-SNAPSHOT.jar")
         val classpath = listOf(
             harness, library, solver, solverCore, solverCp, solverDsl, solverExactLinear, solverFormatDiscrete,
-            solverFormatMath, solverLocalSearch, solverLp, solverNumerical, solverPolynomial, solverSimplex,
-            solverSimplexExact, solverSmt, solverTranscendental, solverCli,
+            solverFormatFlatzinc, solverFormatMath, solverFormatSmtlib, solverLocalSearch, solverLp, solverNumerical,
+            solverPolynomial, solverSimplex, solverSimplexExact, solverSmt, solverTranscendental, solverCli,
         )
         for (file in classpath) {
             JarOutputStream(file.outputStream()).use { jar ->
@@ -151,7 +155,9 @@ class ComparisonProvenanceTest {
             "solver-dsl" -> solverDsl
             "solver-exact-linear" -> solverExactLinear
             "solver-format-discrete" -> solverFormatDiscrete
+            "solver-format-flatzinc" -> solverFormatFlatzinc
             "solver-format-math" -> solverFormatMath
+            "solver-format-smtlib" -> solverFormatSmtlib
             "solver-localsearch" -> solverLocalSearch
             "solver-lp" -> solverLp
             "solver-numerical" -> solverNumerical
@@ -189,7 +195,9 @@ class ComparisonProvenanceTest {
             "solver-dsl",
             "solver-exact-linear",
             "solver-format-discrete",
+            "solver-format-flatzinc",
             "solver-format-math",
+            "solver-format-smtlib",
             "solver-localsearch",
             "solver-lp",
             "solver-numerical",
@@ -215,7 +223,9 @@ class ComparisonProvenanceTest {
                 "lib/klause-dsl-jvm-SNAPSHOT.jar" to "solver-dsl",
                 "lib/klause-exact-linear-jvm-SNAPSHOT.jar" to "solver-exact-linear",
                 "lib/klause-format-discrete-jvm-SNAPSHOT.jar" to "solver-format-discrete",
+                "lib/klause-format-flatzinc-jvm-SNAPSHOT.jar" to "solver-format-flatzinc",
                 "lib/klause-format-math-jvm-SNAPSHOT.jar" to "solver-format-math",
+                "lib/klause-format-smtlib-jvm-SNAPSHOT.jar" to "solver-format-smtlib",
                 "lib/klause-localsearch-jvm-SNAPSHOT.jar" to "solver-localsearch",
                 "lib/klause-lp-jvm-SNAPSHOT.jar" to "solver-lp",
                 "lib/klause-numerical-jvm-SNAPSHOT.jar" to "solver-numerical",
@@ -238,7 +248,9 @@ class ComparisonProvenanceTest {
             "solver-dsl" -> "lib/klause-dsl-jvm-SNAPSHOT.jar"
             "solver-exact-linear" -> "lib/klause-exact-linear-jvm-SNAPSHOT.jar"
             "solver-format-discrete" -> "lib/klause-format-discrete-jvm-SNAPSHOT.jar"
+            "solver-format-flatzinc" -> "lib/klause-format-flatzinc-jvm-SNAPSHOT.jar"
             "solver-format-math" -> "lib/klause-format-math-jvm-SNAPSHOT.jar"
+            "solver-format-smtlib" -> "lib/klause-format-smtlib-jvm-SNAPSHOT.jar"
             "solver-localsearch" -> "lib/klause-localsearch-jvm-SNAPSHOT.jar"
             "solver-lp" -> "lib/klause-lp-jvm-SNAPSHOT.jar"
             "solver-numerical" -> "lib/klause-numerical-jvm-SNAPSHOT.jar"

@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
@@ -14,7 +15,8 @@ import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 
-internal class SmtLibPolynomialProblem(
+@InternalKlauseApi
+class SmtLibPolynomialProblem(
     private val capturedFormula: PolynomialRealFormula,
     val realCount: Int,
     val boolCount: Int,
@@ -55,17 +57,29 @@ internal class SmtLibPolynomialProblem(
     val boolVarNames: Map<String, Int> get() = bools.toMap()
 }
 
-internal fun SmtLibPolynomialProblem.integerSource(
+@InternalKlauseApi
+fun SmtLibPolynomialProblem.integerSource(
     semantics: EffectiveSourceSemantics = smtLibSemantics.resolve(),
 ): NonlinearIntegerProblem = NonlinearIntegerProblem(
     formula, realCount, boolCount, intVarNames, realVarNames, boolVarNames, semantics,
 )
 
-internal fun SmtLibPolynomialProblem.realSource(semantics: EffectiveSourceSemantics = smtLibSemantics.resolve()):
+@InternalKlauseApi
+fun SmtLibPolynomialProblem.realSource(semantics: EffectiveSourceSemantics = smtLibSemantics.resolve()):
     PolynomialRealProblem {
     require(intVarNames.isEmpty()) { "real source contains integer declarations" }
     return PolynomialRealProblem(formula, realCount, boolCount, sourceRealCount, sourceBoolCount,
         realVarNames, boolVarNames, semantics)
+}
+
+@InternalKlauseApi
+fun parseSmtPolynomial(
+    text: String,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+): SmtLibPolynomialProblem {
+    val commands = SExprReader(text).readAll().map(::scalarCommand)
+    val declared = commands.filterIsInstance<SmtScalarCommand.Declaration>().map { smtSymbol(it.spelling) }
+    return captureSmtFormula(commands, cancellation, smtLibSemantics.resolve(), declared.toSet())
 }
 
 internal fun captureSmtFormula(

@@ -1,0 +1,355 @@
+// Klib ABI Dump
+// Targets: [linuxX64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <com.eignex:klause-format-flatzinc>
+sealed interface com.eignex.klause.formats.flatzinc/FlatZincArray { // com.eignex.klause.formats.flatzinc/FlatZincArray|null[0]
+    abstract val length // com.eignex.klause.formats.flatzinc/FlatZincArray.length|{}length[0]
+        abstract fun <get-length>(): kotlin/Int // com.eignex.klause.formats.flatzinc/FlatZincArray.length.<get-length>|<get-length>(){}[0]
+    abstract val name // com.eignex.klause.formats.flatzinc/FlatZincArray.name|{}name[0]
+        abstract fun <get-name>(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.name.<get-name>|<get-name>(){}[0]
+
+    final class BoolParam : com.eignex.klause.formats.flatzinc/FlatZincArray { // com.eignex.klause.formats.flatzinc/FlatZincArray.BoolParam|null[0]
+        constructor <init>(kotlin/String, kotlin/BooleanArray) // com.eignex.klause.formats.flatzinc/FlatZincArray.BoolParam.<init>|<init>(kotlin.String;kotlin.BooleanArray){}[0]
+
+        final val length // com.eignex.klause.formats.flatzinc/FlatZincArray.BoolParam.length|{}length[0]
+            final fun <get-length>(): kotlin/Int // com.eignex.klause.formats.flatzinc/FlatZincArray.BoolParam.length.<get-length>|<get-length>(){}[0]
+        final val name // com.eignex.klause.formats.flatzinc/FlatZincArray.BoolParam.name|{}name[0]
+            final fun <get-name>(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.BoolParam.name.<get-name>|<get-name>(){}[0]
+        final val values // com.eignex.klause.formats.flatzinc/FlatZincArray.BoolParam.values|{}values[0]
+            final fun <get-values>(): kotlin/BooleanArray // com.eignex.klause.formats.flatzinc/FlatZincArray.BoolParam.values.<get-values>|<get-values>(){}[0]
+
+        final fun component1(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.BoolParam.component1|component1(){}[0]
+        final fun component2(): kotlin/BooleanArray // com.eignex.klause.formats.flatzinc/FlatZincArray.BoolParam.component2|component2(){}[0]
+        final fun copy(kotlin/String = ..., kotlin/BooleanArray = ...): com.eignex.klause.formats.flatzinc/FlatZincArray.BoolParam // com.eignex.klause.formats.flatzinc/FlatZincArray.BoolParam.copy|copy(kotlin.String;kotlin.BooleanArray){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.flatzinc/FlatZincArray.BoolParam.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.flatzinc/FlatZincArray.BoolParam.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.BoolParam.toString|toString(){}[0]
+    }
+
+    final class FloatParam : com.eignex.klause.formats.flatzinc/FlatZincArray { // com.eignex.klause.formats.flatzinc/FlatZincArray.FloatParam|null[0]
+        constructor <init>(kotlin/String, kotlin/DoubleArray) // com.eignex.klause.formats.flatzinc/FlatZincArray.FloatParam.<init>|<init>(kotlin.String;kotlin.DoubleArray){}[0]
+
+        final val length // com.eignex.klause.formats.flatzinc/FlatZincArray.FloatParam.length|{}length[0]
+            final fun <get-length>(): kotlin/Int // com.eignex.klause.formats.flatzinc/FlatZincArray.FloatParam.length.<get-length>|<get-length>(){}[0]
+        final val name // com.eignex.klause.formats.flatzinc/FlatZincArray.FloatParam.name|{}name[0]
+            final fun <get-name>(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.FloatParam.name.<get-name>|<get-name>(){}[0]
+        final val values // com.eignex.klause.formats.flatzinc/FlatZincArray.FloatParam.values|{}values[0]
+            final fun <get-values>(): kotlin/DoubleArray // com.eignex.klause.formats.flatzinc/FlatZincArray.FloatParam.values.<get-values>|<get-values>(){}[0]
+
+        final fun component1(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.FloatParam.component1|component1(){}[0]
+        final fun component2(): kotlin/DoubleArray // com.eignex.klause.formats.flatzinc/FlatZincArray.FloatParam.component2|component2(){}[0]
+        final fun copy(kotlin/String = ..., kotlin/DoubleArray = ...): com.eignex.klause.formats.flatzinc/FlatZincArray.FloatParam // com.eignex.klause.formats.flatzinc/FlatZincArray.FloatParam.copy|copy(kotlin.String;kotlin.DoubleArray){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.flatzinc/FlatZincArray.FloatParam.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.flatzinc/FlatZincArray.FloatParam.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.FloatParam.toString|toString(){}[0]
+    }
+
+    final class IntParam : com.eignex.klause.formats.flatzinc/FlatZincArray { // com.eignex.klause.formats.flatzinc/FlatZincArray.IntParam|null[0]
+        constructor <init>(kotlin/String, kotlin/LongArray) // com.eignex.klause.formats.flatzinc/FlatZincArray.IntParam.<init>|<init>(kotlin.String;kotlin.LongArray){}[0]
+
+        final val length // com.eignex.klause.formats.flatzinc/FlatZincArray.IntParam.length|{}length[0]
+            final fun <get-length>(): kotlin/Int // com.eignex.klause.formats.flatzinc/FlatZincArray.IntParam.length.<get-length>|<get-length>(){}[0]
+        final val name // com.eignex.klause.formats.flatzinc/FlatZincArray.IntParam.name|{}name[0]
+            final fun <get-name>(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.IntParam.name.<get-name>|<get-name>(){}[0]
+        final val values // com.eignex.klause.formats.flatzinc/FlatZincArray.IntParam.values|{}values[0]
+            final fun <get-values>(): kotlin/LongArray // com.eignex.klause.formats.flatzinc/FlatZincArray.IntParam.values.<get-values>|<get-values>(){}[0]
+
+        final fun component1(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.IntParam.component1|component1(){}[0]
+        final fun component2(): kotlin/LongArray // com.eignex.klause.formats.flatzinc/FlatZincArray.IntParam.component2|component2(){}[0]
+        final fun copy(kotlin/String = ..., kotlin/LongArray = ...): com.eignex.klause.formats.flatzinc/FlatZincArray.IntParam // com.eignex.klause.formats.flatzinc/FlatZincArray.IntParam.copy|copy(kotlin.String;kotlin.LongArray){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.flatzinc/FlatZincArray.IntParam.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.flatzinc/FlatZincArray.IntParam.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.IntParam.toString|toString(){}[0]
+    }
+
+    final class IntSetParam : com.eignex.klause.formats.flatzinc/FlatZincArray { // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam|null[0]
+        constructor <init>(kotlin/String, kotlin.collections/List<com.eignex.klause.formats.flatzinc/FlatZincIntSet>) // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.<init>|<init>(kotlin.String;kotlin.collections.List<com.eignex.klause.formats.flatzinc.FlatZincIntSet>){}[0]
+
+        final val length // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.length|{}length[0]
+            final fun <get-length>(): kotlin/Int // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.length.<get-length>|<get-length>(){}[0]
+        final val name // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.name|{}name[0]
+            final fun <get-name>(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.name.<get-name>|<get-name>(){}[0]
+        final val values // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.values|{}values[0]
+            final fun <get-values>(): kotlin.collections/List<com.eignex.klause.formats.flatzinc/FlatZincIntSet> // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.values.<get-values>|<get-values>(){}[0]
+
+        final fun component1(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.component1|component1(){}[0]
+        final fun component2(): kotlin.collections/List<com.eignex.klause.formats.flatzinc/FlatZincIntSet> // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.component2|component2(){}[0]
+        final fun copy(kotlin/String = ..., kotlin.collections/List<com.eignex.klause.formats.flatzinc/FlatZincIntSet> = ...): com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.copy|copy(kotlin.String;kotlin.collections.List<com.eignex.klause.formats.flatzinc.FlatZincIntSet>){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.IntSetParam.toString|toString(){}[0]
+    }
+
+    final class SetVars : com.eignex.klause.formats.flatzinc/FlatZincArray { // com.eignex.klause.formats.flatzinc/FlatZincArray.SetVars|null[0]
+        constructor <init>(kotlin/String, kotlin.collections/List<com.eignex.klause.formats.flatzinc/SetVarLayout>) // com.eignex.klause.formats.flatzinc/FlatZincArray.SetVars.<init>|<init>(kotlin.String;kotlin.collections.List<com.eignex.klause.formats.flatzinc.SetVarLayout>){}[0]
+
+        final val layouts // com.eignex.klause.formats.flatzinc/FlatZincArray.SetVars.layouts|{}layouts[0]
+            final fun <get-layouts>(): kotlin.collections/List<com.eignex.klause.formats.flatzinc/SetVarLayout> // com.eignex.klause.formats.flatzinc/FlatZincArray.SetVars.layouts.<get-layouts>|<get-layouts>(){}[0]
+        final val length // com.eignex.klause.formats.flatzinc/FlatZincArray.SetVars.length|{}length[0]
+            final fun <get-length>(): kotlin/Int // com.eignex.klause.formats.flatzinc/FlatZincArray.SetVars.length.<get-length>|<get-length>(){}[0]
+        final val name // com.eignex.klause.formats.flatzinc/FlatZincArray.SetVars.name|{}name[0]
+            final fun <get-name>(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.SetVars.name.<get-name>|<get-name>(){}[0]
+
+        final fun component1(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.SetVars.component1|component1(){}[0]
+        final fun component2(): kotlin.collections/List<com.eignex.klause.formats.flatzinc/SetVarLayout> // com.eignex.klause.formats.flatzinc/FlatZincArray.SetVars.component2|component2(){}[0]
+        final fun copy(kotlin/String = ..., kotlin.collections/List<com.eignex.klause.formats.flatzinc/SetVarLayout> = ...): com.eignex.klause.formats.flatzinc/FlatZincArray.SetVars // com.eignex.klause.formats.flatzinc/FlatZincArray.SetVars.copy|copy(kotlin.String;kotlin.collections.List<com.eignex.klause.formats.flatzinc.SetVarLayout>){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.flatzinc/FlatZincArray.SetVars.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.flatzinc/FlatZincArray.SetVars.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.SetVars.toString|toString(){}[0]
+    }
+
+    final class Vars : com.eignex.klause.formats.flatzinc/FlatZincArray { // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars|null[0]
+        constructor <init>(kotlin/String, kotlin/IntArray, com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.ElementKind, kotlin.collections/List<com.eignex.klause.lowering/FloatCoordinate>? = ...) // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.<init>|<init>(kotlin.String;kotlin.IntArray;com.eignex.klause.formats.flatzinc.FlatZincArray.Vars.ElementKind;kotlin.collections.List<com.eignex.klause.lowering.FloatCoordinate>?){}[0]
+
+        final val elementKind // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.elementKind|{}elementKind[0]
+            final fun <get-elementKind>(): com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.ElementKind // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.elementKind.<get-elementKind>|<get-elementKind>(){}[0]
+        final val floatCoordinates // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.floatCoordinates|{}floatCoordinates[0]
+            final fun <get-floatCoordinates>(): kotlin.collections/List<com.eignex.klause.lowering/FloatCoordinate>? // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.floatCoordinates.<get-floatCoordinates>|<get-floatCoordinates>(){}[0]
+        final val length // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.length|{}length[0]
+            final fun <get-length>(): kotlin/Int // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.length.<get-length>|<get-length>(){}[0]
+        final val name // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.name|{}name[0]
+            final fun <get-name>(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.name.<get-name>|<get-name>(){}[0]
+        final val varIds // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.varIds|{}varIds[0]
+            final fun <get-varIds>(): kotlin/IntArray // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.varIds.<get-varIds>|<get-varIds>(){}[0]
+
+        final fun component1(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.component1|component1(){}[0]
+        final fun component2(): kotlin/IntArray // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.component2|component2(){}[0]
+        final fun component3(): com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.ElementKind // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.component3|component3(){}[0]
+        final fun component4(): kotlin.collections/List<com.eignex.klause.lowering/FloatCoordinate>? // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.component4|component4(){}[0]
+        final fun copy(kotlin/String = ..., kotlin/IntArray = ..., com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.ElementKind = ..., kotlin.collections/List<com.eignex.klause.lowering/FloatCoordinate>? = ...): com.eignex.klause.formats.flatzinc/FlatZincArray.Vars // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.copy|copy(kotlin.String;kotlin.IntArray;com.eignex.klause.formats.flatzinc.FlatZincArray.Vars.ElementKind;kotlin.collections.List<com.eignex.klause.lowering.FloatCoordinate>?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.toString|toString(){}[0]
+
+        final enum class ElementKind : kotlin/Enum<com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.ElementKind> { // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.ElementKind|null[0]
+            enum entry Bool // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.ElementKind.Bool|null[0]
+            enum entry Float // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.ElementKind.Float|null[0]
+            enum entry Int // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.ElementKind.Int|null[0]
+
+            final val entries // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.ElementKind.entries|#static{}entries[0]
+                final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.ElementKind> // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.ElementKind.entries.<get-entries>|<get-entries>#static(){}[0]
+
+            final fun valueOf(kotlin/String): com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.ElementKind // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.ElementKind.valueOf|valueOf#static(kotlin.String){}[0]
+            final fun values(): kotlin/Array<com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.ElementKind> // com.eignex.klause.formats.flatzinc/FlatZincArray.Vars.ElementKind.values|values#static(){}[0]
+        }
+    }
+}
+
+sealed interface com.eignex.klause.formats.flatzinc/OutputItem { // com.eignex.klause.formats.flatzinc/OutputItem|null[0]
+    final class Literal : com.eignex.klause.formats.flatzinc/OutputItem { // com.eignex.klause.formats.flatzinc/OutputItem.Literal|null[0]
+        constructor <init>(kotlin/String) // com.eignex.klause.formats.flatzinc/OutputItem.Literal.<init>|<init>(kotlin.String){}[0]
+
+        final val text // com.eignex.klause.formats.flatzinc/OutputItem.Literal.text|{}text[0]
+            final fun <get-text>(): kotlin/String // com.eignex.klause.formats.flatzinc/OutputItem.Literal.text.<get-text>|<get-text>(){}[0]
+
+        final fun component1(): kotlin/String // com.eignex.klause.formats.flatzinc/OutputItem.Literal.component1|component1(){}[0]
+        final fun copy(kotlin/String = ...): com.eignex.klause.formats.flatzinc/OutputItem.Literal // com.eignex.klause.formats.flatzinc/OutputItem.Literal.copy|copy(kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.flatzinc/OutputItem.Literal.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.flatzinc/OutputItem.Literal.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.flatzinc/OutputItem.Literal.toString|toString(){}[0]
+    }
+
+    final class ShowArray : com.eignex.klause.formats.flatzinc/OutputItem { // com.eignex.klause.formats.flatzinc/OutputItem.ShowArray|null[0]
+        constructor <init>(kotlin/String) // com.eignex.klause.formats.flatzinc/OutputItem.ShowArray.<init>|<init>(kotlin.String){}[0]
+
+        final val name // com.eignex.klause.formats.flatzinc/OutputItem.ShowArray.name|{}name[0]
+            final fun <get-name>(): kotlin/String // com.eignex.klause.formats.flatzinc/OutputItem.ShowArray.name.<get-name>|<get-name>(){}[0]
+
+        final fun component1(): kotlin/String // com.eignex.klause.formats.flatzinc/OutputItem.ShowArray.component1|component1(){}[0]
+        final fun copy(kotlin/String = ...): com.eignex.klause.formats.flatzinc/OutputItem.ShowArray // com.eignex.klause.formats.flatzinc/OutputItem.ShowArray.copy|copy(kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.flatzinc/OutputItem.ShowArray.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.flatzinc/OutputItem.ShowArray.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.flatzinc/OutputItem.ShowArray.toString|toString(){}[0]
+    }
+
+    final class ShowVar : com.eignex.klause.formats.flatzinc/OutputItem { // com.eignex.klause.formats.flatzinc/OutputItem.ShowVar|null[0]
+        constructor <init>(kotlin/String) // com.eignex.klause.formats.flatzinc/OutputItem.ShowVar.<init>|<init>(kotlin.String){}[0]
+
+        final val name // com.eignex.klause.formats.flatzinc/OutputItem.ShowVar.name|{}name[0]
+            final fun <get-name>(): kotlin/String // com.eignex.klause.formats.flatzinc/OutputItem.ShowVar.name.<get-name>|<get-name>(){}[0]
+
+        final fun component1(): kotlin/String // com.eignex.klause.formats.flatzinc/OutputItem.ShowVar.component1|component1(){}[0]
+        final fun copy(kotlin/String = ...): com.eignex.klause.formats.flatzinc/OutputItem.ShowVar // com.eignex.klause.formats.flatzinc/OutputItem.ShowVar.copy|copy(kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.flatzinc/OutputItem.ShowVar.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.flatzinc/OutputItem.ShowVar.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.flatzinc/OutputItem.ShowVar.toString|toString(){}[0]
+    }
+}
+
+sealed interface com.eignex.klause.formats.flatzinc/SolveDirective { // com.eignex.klause.formats.flatzinc/SolveDirective|null[0]
+    final enum class ObjKind : kotlin/Enum<com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind> { // com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind|null[0]
+        enum entry Bool // com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind.Bool|null[0]
+        enum entry Float // com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind.Float|null[0]
+        enum entry Int // com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind.Int|null[0]
+
+        final val entries // com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind.entries|#static{}entries[0]
+            final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind> // com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind.entries.<get-entries>|<get-entries>#static(){}[0]
+
+        final fun valueOf(kotlin/String): com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind // com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind.valueOf|valueOf#static(kotlin.String){}[0]
+        final fun values(): kotlin/Array<com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind> // com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind.values|values#static(){}[0]
+    }
+
+    final class Maximize : com.eignex.klause.formats.flatzinc/SolveDirective { // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize|null[0]
+        constructor <init>(kotlin/Int, com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind) // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.<init>|<init>(kotlin.Int;com.eignex.klause.formats.flatzinc.SolveDirective.ObjKind){}[0]
+
+        final val kind // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.kind|{}kind[0]
+            final fun <get-kind>(): com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.kind.<get-kind>|<get-kind>(){}[0]
+        final val varId // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.varId|{}varId[0]
+            final fun <get-varId>(): kotlin/Int // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.varId.<get-varId>|<get-varId>(){}[0]
+
+        final fun component1(): kotlin/Int // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.component1|component1(){}[0]
+        final fun component2(): com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.component2|component2(){}[0]
+        final fun copy(kotlin/Int = ..., com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind = ...): com.eignex.klause.formats.flatzinc/SolveDirective.Maximize // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.copy|copy(kotlin.Int;com.eignex.klause.formats.flatzinc.SolveDirective.ObjKind){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.flatzinc/SolveDirective.Maximize.toString|toString(){}[0]
+    }
+
+    final class Minimize : com.eignex.klause.formats.flatzinc/SolveDirective { // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize|null[0]
+        constructor <init>(kotlin/Int, com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind) // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.<init>|<init>(kotlin.Int;com.eignex.klause.formats.flatzinc.SolveDirective.ObjKind){}[0]
+
+        final val kind // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.kind|{}kind[0]
+            final fun <get-kind>(): com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.kind.<get-kind>|<get-kind>(){}[0]
+        final val varId // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.varId|{}varId[0]
+            final fun <get-varId>(): kotlin/Int // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.varId.<get-varId>|<get-varId>(){}[0]
+
+        final fun component1(): kotlin/Int // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.component1|component1(){}[0]
+        final fun component2(): com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.component2|component2(){}[0]
+        final fun copy(kotlin/Int = ..., com.eignex.klause.formats.flatzinc/SolveDirective.ObjKind = ...): com.eignex.klause.formats.flatzinc/SolveDirective.Minimize // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.copy|copy(kotlin.Int;com.eignex.klause.formats.flatzinc.SolveDirective.ObjKind){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.flatzinc/SolveDirective.Minimize.toString|toString(){}[0]
+    }
+
+    final object Satisfy : com.eignex.klause.formats.flatzinc/SolveDirective { // com.eignex.klause.formats.flatzinc/SolveDirective.Satisfy|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.flatzinc/SolveDirective.Satisfy.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.formats.flatzinc/SolveDirective.Satisfy.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.formats.flatzinc/SolveDirective.Satisfy.toString|toString(){}[0]
+    }
+}
+
+final class com.eignex.klause.formats.flatzinc/FlatZincIntSet { // com.eignex.klause.formats.flatzinc/FlatZincIntSet|null[0]
+    final val ends // com.eignex.klause.formats.flatzinc/FlatZincIntSet.ends|{}ends[0]
+        final fun <get-ends>(): kotlin/LongArray // com.eignex.klause.formats.flatzinc/FlatZincIntSet.ends.<get-ends>|<get-ends>(){}[0]
+    final val intervalCount // com.eignex.klause.formats.flatzinc/FlatZincIntSet.intervalCount|{}intervalCount[0]
+        final fun <get-intervalCount>(): kotlin/Int // com.eignex.klause.formats.flatzinc/FlatZincIntSet.intervalCount.<get-intervalCount>|<get-intervalCount>(){}[0]
+    final val isEmpty // com.eignex.klause.formats.flatzinc/FlatZincIntSet.isEmpty|{}isEmpty[0]
+        final fun <get-isEmpty>(): kotlin/Boolean // com.eignex.klause.formats.flatzinc/FlatZincIntSet.isEmpty.<get-isEmpty>|<get-isEmpty>(){}[0]
+    final val starts // com.eignex.klause.formats.flatzinc/FlatZincIntSet.starts|{}starts[0]
+        final fun <get-starts>(): kotlin/LongArray // com.eignex.klause.formats.flatzinc/FlatZincIntSet.starts.<get-starts>|<get-starts>(){}[0]
+
+    final fun contains(kotlin/Long): kotlin/Boolean // com.eignex.klause.formats.flatzinc/FlatZincIntSet.contains|contains(kotlin.Long){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.flatzinc/FlatZincIntSet.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.formats.flatzinc/FlatZincIntSet.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincIntSet.toString|toString(){}[0]
+
+    final object Companion { // com.eignex.klause.formats.flatzinc/FlatZincIntSet.Companion|null[0]
+        final val EMPTY // com.eignex.klause.formats.flatzinc/FlatZincIntSet.Companion.EMPTY|{}EMPTY[0]
+            final fun <get-EMPTY>(): com.eignex.klause.formats.flatzinc/FlatZincIntSet // com.eignex.klause.formats.flatzinc/FlatZincIntSet.Companion.EMPTY.<get-EMPTY>|<get-EMPTY>(){}[0]
+
+        final fun ofValues(kotlin/LongArray): com.eignex.klause.formats.flatzinc/FlatZincIntSet // com.eignex.klause.formats.flatzinc/FlatZincIntSet.Companion.ofValues|ofValues(kotlin.LongArray){}[0]
+        final fun range(kotlin/Long, kotlin/Long): com.eignex.klause.formats.flatzinc/FlatZincIntSet // com.eignex.klause.formats.flatzinc/FlatZincIntSet.Companion.range|range(kotlin.Long;kotlin.Long){}[0]
+    }
+}
+
+final class com.eignex.klause.formats.flatzinc/FlatZincProgram { // com.eignex.klause.formats.flatzinc/FlatZincProgram|null[0]
+    constructor <init>(com.eignex.klause.ir/Problem, com.eignex.klause.formats.flatzinc/SolveDirective, kotlin.collections/Map<kotlin/String, kotlin/Int>, kotlin.collections/Map<kotlin/String, kotlin/Int>, kotlin.collections/Map<kotlin/String, com.eignex.klause.lowering/FloatCoordinate>, kotlin.collections/Map<kotlin/String, com.eignex.klause.formats.flatzinc/FlatZincArray>, kotlin.collections/List<com.eignex.klause.formats.flatzinc/OutputItem>?, com.eignex.klause.ir/SearchHints?, kotlin.collections/Map<kotlin/String, kotlin.collections/List<kotlin/String>> = ..., kotlin.collections/Map<kotlin/String, com.eignex.klause.formats.flatzinc/SetVarLayout> = ..., kotlin.collections/Map<kotlin/String, com.eignex.klause.lowering/FloatRepresentation> = ..., com.eignex.klause.ir/EffectiveSourceSemantics = ..., kotlin.collections/List<com.eignex.klause.ir/DefinitionHint> = ...) // com.eignex.klause.formats.flatzinc/FlatZincProgram.<init>|<init>(com.eignex.klause.ir.Problem;com.eignex.klause.formats.flatzinc.SolveDirective;kotlin.collections.Map<kotlin.String,kotlin.Int>;kotlin.collections.Map<kotlin.String,kotlin.Int>;kotlin.collections.Map<kotlin.String,com.eignex.klause.lowering.FloatCoordinate>;kotlin.collections.Map<kotlin.String,com.eignex.klause.formats.flatzinc.FlatZincArray>;kotlin.collections.List<com.eignex.klause.formats.flatzinc.OutputItem>?;com.eignex.klause.ir.SearchHints?;kotlin.collections.Map<kotlin.String,kotlin.collections.List<kotlin.String>>;kotlin.collections.Map<kotlin.String,com.eignex.klause.formats.flatzinc.SetVarLayout>;kotlin.collections.Map<kotlin.String,com.eignex.klause.lowering.FloatRepresentation>;com.eignex.klause.ir.EffectiveSourceSemantics;kotlin.collections.List<com.eignex.klause.ir.DefinitionHint>){}[0]
+
+    final val arraysByName // com.eignex.klause.formats.flatzinc/FlatZincProgram.arraysByName|{}arraysByName[0]
+        final fun <get-arraysByName>(): kotlin.collections/Map<kotlin/String, com.eignex.klause.formats.flatzinc/FlatZincArray> // com.eignex.klause.formats.flatzinc/FlatZincProgram.arraysByName.<get-arraysByName>|<get-arraysByName>(){}[0]
+    final val boolVarsByName // com.eignex.klause.formats.flatzinc/FlatZincProgram.boolVarsByName|{}boolVarsByName[0]
+        final fun <get-boolVarsByName>(): kotlin.collections/Map<kotlin/String, kotlin/Int> // com.eignex.klause.formats.flatzinc/FlatZincProgram.boolVarsByName.<get-boolVarsByName>|<get-boolVarsByName>(){}[0]
+    final val definitionHints // com.eignex.klause.formats.flatzinc/FlatZincProgram.definitionHints|{}definitionHints[0]
+        final fun <get-definitionHints>(): kotlin.collections/List<com.eignex.klause.ir/DefinitionHint> // com.eignex.klause.formats.flatzinc/FlatZincProgram.definitionHints.<get-definitionHints>|<get-definitionHints>(){}[0]
+    final val enumLabelsByVar // com.eignex.klause.formats.flatzinc/FlatZincProgram.enumLabelsByVar|{}enumLabelsByVar[0]
+        final fun <get-enumLabelsByVar>(): kotlin.collections/Map<kotlin/String, kotlin.collections/List<kotlin/String>> // com.eignex.klause.formats.flatzinc/FlatZincProgram.enumLabelsByVar.<get-enumLabelsByVar>|<get-enumLabelsByVar>(){}[0]
+    final val floatRepresentations // com.eignex.klause.formats.flatzinc/FlatZincProgram.floatRepresentations|{}floatRepresentations[0]
+        final fun <get-floatRepresentations>(): kotlin.collections/Map<kotlin/String, com.eignex.klause.lowering/FloatRepresentation> // com.eignex.klause.formats.flatzinc/FlatZincProgram.floatRepresentations.<get-floatRepresentations>|<get-floatRepresentations>(){}[0]
+    final val floatVarsByName // com.eignex.klause.formats.flatzinc/FlatZincProgram.floatVarsByName|{}floatVarsByName[0]
+        final fun <get-floatVarsByName>(): kotlin.collections/Map<kotlin/String, com.eignex.klause.lowering/FloatCoordinate> // com.eignex.klause.formats.flatzinc/FlatZincProgram.floatVarsByName.<get-floatVarsByName>|<get-floatVarsByName>(){}[0]
+    final val intVarsByName // com.eignex.klause.formats.flatzinc/FlatZincProgram.intVarsByName|{}intVarsByName[0]
+        final fun <get-intVarsByName>(): kotlin.collections/Map<kotlin/String, kotlin/Int> // com.eignex.klause.formats.flatzinc/FlatZincProgram.intVarsByName.<get-intVarsByName>|<get-intVarsByName>(){}[0]
+    final val outputItems // com.eignex.klause.formats.flatzinc/FlatZincProgram.outputItems|{}outputItems[0]
+        final fun <get-outputItems>(): kotlin.collections/List<com.eignex.klause.formats.flatzinc/OutputItem>? // com.eignex.klause.formats.flatzinc/FlatZincProgram.outputItems.<get-outputItems>|<get-outputItems>(){}[0]
+    final val problem // com.eignex.klause.formats.flatzinc/FlatZincProgram.problem|{}problem[0]
+        final fun <get-problem>(): com.eignex.klause.ir/Problem // com.eignex.klause.formats.flatzinc/FlatZincProgram.problem.<get-problem>|<get-problem>(){}[0]
+    final val searchHints // com.eignex.klause.formats.flatzinc/FlatZincProgram.searchHints|{}searchHints[0]
+        final fun <get-searchHints>(): com.eignex.klause.ir/SearchHints? // com.eignex.klause.formats.flatzinc/FlatZincProgram.searchHints.<get-searchHints>|<get-searchHints>(){}[0]
+    final val semantics // com.eignex.klause.formats.flatzinc/FlatZincProgram.semantics|{}semantics[0]
+        final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.formats.flatzinc/FlatZincProgram.semantics.<get-semantics>|<get-semantics>(){}[0]
+    final val setVarsByName // com.eignex.klause.formats.flatzinc/FlatZincProgram.setVarsByName|{}setVarsByName[0]
+        final fun <get-setVarsByName>(): kotlin.collections/Map<kotlin/String, com.eignex.klause.formats.flatzinc/SetVarLayout> // com.eignex.klause.formats.flatzinc/FlatZincProgram.setVarsByName.<get-setVarsByName>|<get-setVarsByName>(){}[0]
+    final val solve // com.eignex.klause.formats.flatzinc/FlatZincProgram.solve|{}solve[0]
+        final fun <get-solve>(): com.eignex.klause.formats.flatzinc/SolveDirective // com.eignex.klause.formats.flatzinc/FlatZincProgram.solve.<get-solve>|<get-solve>(){}[0]
+    final val sourceProgram // com.eignex.klause.formats.flatzinc/FlatZincProgram.sourceProgram|{}sourceProgram[0]
+        final fun <get-sourceProgram>(): com.eignex.klause.formats.flatzinc/FlatZincProgram // com.eignex.klause.formats.flatzinc/FlatZincProgram.sourceProgram.<get-sourceProgram>|<get-sourceProgram>(){}[0]
+
+    final fun component1(): com.eignex.klause.ir/Problem // com.eignex.klause.formats.flatzinc/FlatZincProgram.component1|component1(){}[0]
+    final fun component10(): kotlin.collections/Map<kotlin/String, com.eignex.klause.formats.flatzinc/SetVarLayout> // com.eignex.klause.formats.flatzinc/FlatZincProgram.component10|component10(){}[0]
+    final fun component11(): kotlin.collections/Map<kotlin/String, com.eignex.klause.lowering/FloatRepresentation> // com.eignex.klause.formats.flatzinc/FlatZincProgram.component11|component11(){}[0]
+    final fun component12(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.formats.flatzinc/FlatZincProgram.component12|component12(){}[0]
+    final fun component13(): kotlin.collections/List<com.eignex.klause.ir/DefinitionHint> // com.eignex.klause.formats.flatzinc/FlatZincProgram.component13|component13(){}[0]
+    final fun component2(): com.eignex.klause.formats.flatzinc/SolveDirective // com.eignex.klause.formats.flatzinc/FlatZincProgram.component2|component2(){}[0]
+    final fun component3(): kotlin.collections/Map<kotlin/String, kotlin/Int> // com.eignex.klause.formats.flatzinc/FlatZincProgram.component3|component3(){}[0]
+    final fun component4(): kotlin.collections/Map<kotlin/String, kotlin/Int> // com.eignex.klause.formats.flatzinc/FlatZincProgram.component4|component4(){}[0]
+    final fun component5(): kotlin.collections/Map<kotlin/String, com.eignex.klause.lowering/FloatCoordinate> // com.eignex.klause.formats.flatzinc/FlatZincProgram.component5|component5(){}[0]
+    final fun component6(): kotlin.collections/Map<kotlin/String, com.eignex.klause.formats.flatzinc/FlatZincArray> // com.eignex.klause.formats.flatzinc/FlatZincProgram.component6|component6(){}[0]
+    final fun component7(): kotlin.collections/List<com.eignex.klause.formats.flatzinc/OutputItem>? // com.eignex.klause.formats.flatzinc/FlatZincProgram.component7|component7(){}[0]
+    final fun component8(): com.eignex.klause.ir/SearchHints? // com.eignex.klause.formats.flatzinc/FlatZincProgram.component8|component8(){}[0]
+    final fun component9(): kotlin.collections/Map<kotlin/String, kotlin.collections/List<kotlin/String>> // com.eignex.klause.formats.flatzinc/FlatZincProgram.component9|component9(){}[0]
+    final fun copy(com.eignex.klause.ir/Problem = ..., com.eignex.klause.formats.flatzinc/SolveDirective = ..., kotlin.collections/Map<kotlin/String, kotlin/Int> = ..., kotlin.collections/Map<kotlin/String, kotlin/Int> = ..., kotlin.collections/Map<kotlin/String, com.eignex.klause.lowering/FloatCoordinate> = ..., kotlin.collections/Map<kotlin/String, com.eignex.klause.formats.flatzinc/FlatZincArray> = ..., kotlin.collections/List<com.eignex.klause.formats.flatzinc/OutputItem>? = ..., com.eignex.klause.ir/SearchHints? = ..., kotlin.collections/Map<kotlin/String, kotlin.collections/List<kotlin/String>> = ..., kotlin.collections/Map<kotlin/String, com.eignex.klause.formats.flatzinc/SetVarLayout> = ..., kotlin.collections/Map<kotlin/String, com.eignex.klause.lowering/FloatRepresentation> = ..., com.eignex.klause.ir/EffectiveSourceSemantics = ..., kotlin.collections/List<com.eignex.klause.ir/DefinitionHint> = ...): com.eignex.klause.formats.flatzinc/FlatZincProgram // com.eignex.klause.formats.flatzinc/FlatZincProgram.copy|copy(com.eignex.klause.ir.Problem;com.eignex.klause.formats.flatzinc.SolveDirective;kotlin.collections.Map<kotlin.String,kotlin.Int>;kotlin.collections.Map<kotlin.String,kotlin.Int>;kotlin.collections.Map<kotlin.String,com.eignex.klause.lowering.FloatCoordinate>;kotlin.collections.Map<kotlin.String,com.eignex.klause.formats.flatzinc.FlatZincArray>;kotlin.collections.List<com.eignex.klause.formats.flatzinc.OutputItem>?;com.eignex.klause.ir.SearchHints?;kotlin.collections.Map<kotlin.String,kotlin.collections.List<kotlin.String>>;kotlin.collections.Map<kotlin.String,com.eignex.klause.formats.flatzinc.SetVarLayout>;kotlin.collections.Map<kotlin.String,com.eignex.klause.lowering.FloatRepresentation>;com.eignex.klause.ir.EffectiveSourceSemantics;kotlin.collections.List<com.eignex.klause.ir.DefinitionHint>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.flatzinc/FlatZincProgram.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.formats.flatzinc/FlatZincProgram.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.formats.flatzinc/FlatZincProgram.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.formats.flatzinc/OznApplier { // com.eignex.klause.formats.flatzinc/OznApplier|null[0]
+    constructor <init>(kotlin/String) // com.eignex.klause.formats.flatzinc/OznApplier.<init>|<init>(kotlin.String){}[0]
+
+    final fun render(com.eignex.klause.formats.flatzinc/FlatZincProgram, com.eignex.klause.solution/Sample, kotlin/Boolean = ..., com.eignex.klause.util/ExecutionControl = ...): kotlin/String // com.eignex.klause.formats.flatzinc/OznApplier.render|render(com.eignex.klause.formats.flatzinc.FlatZincProgram;com.eignex.klause.solution.Sample;kotlin.Boolean;com.eignex.klause.util.ExecutionControl){}[0]
+    final fun render(com.eignex.klause.formats.flatzinc/FlatZincProgram, com.eignex.klause.solver.open/OpenTheoryAssignment, kotlin/Boolean = ..., com.eignex.klause.util/ExecutionControl = ...): kotlin/String // com.eignex.klause.formats.flatzinc/OznApplier.render|render(com.eignex.klause.formats.flatzinc.FlatZincProgram;com.eignex.klause.solver.open.OpenTheoryAssignment;kotlin.Boolean;com.eignex.klause.util.ExecutionControl){}[0]
+}
+
+final class com.eignex.klause.formats.flatzinc/SetVarLayout { // com.eignex.klause.formats.flatzinc/SetVarLayout|null[0]
+    constructor <init>(kotlin/String, kotlin/IntArray, kotlin/IntArray) // com.eignex.klause.formats.flatzinc/SetVarLayout.<init>|<init>(kotlin.String;kotlin.IntArray;kotlin.IntArray){}[0]
+
+    final val elements // com.eignex.klause.formats.flatzinc/SetVarLayout.elements|{}elements[0]
+        final fun <get-elements>(): kotlin/IntArray // com.eignex.klause.formats.flatzinc/SetVarLayout.elements.<get-elements>|<get-elements>(){}[0]
+    final val indicatorBoolIds // com.eignex.klause.formats.flatzinc/SetVarLayout.indicatorBoolIds|{}indicatorBoolIds[0]
+        final fun <get-indicatorBoolIds>(): kotlin/IntArray // com.eignex.klause.formats.flatzinc/SetVarLayout.indicatorBoolIds.<get-indicatorBoolIds>|<get-indicatorBoolIds>(){}[0]
+    final val name // com.eignex.klause.formats.flatzinc/SetVarLayout.name|{}name[0]
+        final fun <get-name>(): kotlin/String // com.eignex.klause.formats.flatzinc/SetVarLayout.name.<get-name>|<get-name>(){}[0]
+
+    final fun component1(): kotlin/String // com.eignex.klause.formats.flatzinc/SetVarLayout.component1|component1(){}[0]
+    final fun component2(): kotlin/IntArray // com.eignex.klause.formats.flatzinc/SetVarLayout.component2|component2(){}[0]
+    final fun component3(): kotlin/IntArray // com.eignex.klause.formats.flatzinc/SetVarLayout.component3|component3(){}[0]
+    final fun copy(kotlin/String = ..., kotlin/IntArray = ..., kotlin/IntArray = ...): com.eignex.klause.formats.flatzinc/SetVarLayout // com.eignex.klause.formats.flatzinc/SetVarLayout.copy|copy(kotlin.String;kotlin.IntArray;kotlin.IntArray){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.flatzinc/SetVarLayout.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.formats.flatzinc/SetVarLayout.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.formats.flatzinc/SetVarLayout.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.formats.flatzinc/UnsupportedFlatZincException : com.eignex.klause.formats.flatzinc/FlatZincParseException { // com.eignex.klause.formats.flatzinc/UnsupportedFlatZincException|null[0]
+    constructor <init>(kotlin/String, kotlin/Int, kotlin/Int) // com.eignex.klause.formats.flatzinc/UnsupportedFlatZincException.<init>|<init>(kotlin.String;kotlin.Int;kotlin.Int){}[0]
+}
+
+final class com.eignex.klause.formats.minizinc/OznParseException : com.eignex.klause.formats/FormatException { // com.eignex.klause.formats.minizinc/OznParseException|null[0]
+    constructor <init>(kotlin/String) // com.eignex.klause.formats.minizinc/OznParseException.<init>|<init>(kotlin.String){}[0]
+}
+
+open class com.eignex.klause.formats.flatzinc/FlatZincParseException : com.eignex.klause.formats/FormatException { // com.eignex.klause.formats.flatzinc/FlatZincParseException|null[0]
+    constructor <init>(kotlin/String, kotlin/Int, kotlin/Int) // com.eignex.klause.formats.flatzinc/FlatZincParseException.<init>|<init>(kotlin.String;kotlin.Int;kotlin.Int){}[0]
+}
+
+final val com.eignex.klause.formats.flatzinc/flatZincSemantics // com.eignex.klause.formats.flatzinc/flatZincSemantics|{}flatZincSemantics[0]
+    final fun <get-flatZincSemantics>(): com.eignex.klause.ir/SourceSemantics // com.eignex.klause.formats.flatzinc/flatZincSemantics.<get-flatZincSemantics>|<get-flatZincSemantics>(){}[0]
+
+final fun (com.eignex.klause.formats.flatzinc/FlatZincProgram).com.eignex.klause.formats.flatzinc/linearObjective(): com.eignex.klause.solver.objective/LinearObjective? // com.eignex.klause.formats.flatzinc/linearObjective|linearObjective@com.eignex.klause.formats.flatzinc.FlatZincProgram(){}[0]
+final fun com.eignex.klause.formats.flatzinc/parseFlatZinc(com.eignex.util.io/CharSource, kotlin/Long? = ..., kotlin/Long? = ..., kotlin/Boolean = ..., com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.flatzinc/FlatZincProgram // com.eignex.klause.formats.flatzinc/parseFlatZinc|parseFlatZinc(com.eignex.util.io.CharSource;kotlin.Long?;kotlin.Long?;kotlin.Boolean;com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides){}[0]
+final fun com.eignex.klause.formats.flatzinc/parseFlatZinc(kotlin/String, kotlin/Long? = ..., kotlin/Long? = ..., kotlin/Boolean = ..., com.eignex.klause.ir/ProblemSettings = ..., com.eignex.klause.ir/SemanticOverrides = ...): com.eignex.klause.formats.flatzinc/FlatZincProgram // com.eignex.klause.formats.flatzinc/parseFlatZinc|parseFlatZinc(kotlin.String;kotlin.Long?;kotlin.Long?;kotlin.Boolean;com.eignex.klause.ir.ProblemSettings;com.eignex.klause.ir.SemanticOverrides){}[0]
+final fun com.eignex.klause.formats.flatzinc/writeFlatZincSolution(com.eignex.klause.formats.flatzinc/FlatZincProgram, com.eignex.klause.solution/Sample, kotlin/Boolean = ...): kotlin/String // com.eignex.klause.formats.flatzinc/writeFlatZincSolution|writeFlatZincSolution(com.eignex.klause.formats.flatzinc.FlatZincProgram;com.eignex.klause.solution.Sample;kotlin.Boolean){}[0]
+final fun com.eignex.klause.formats.flatzinc/writeFlatZincSolution(com.eignex.klause.formats.flatzinc/FlatZincProgram, com.eignex.klause.solver.open/OpenTheoryAssignment, kotlin/Boolean = ...): kotlin/String // com.eignex.klause.formats.flatzinc/writeFlatZincSolution|writeFlatZincSolution(com.eignex.klause.formats.flatzinc.FlatZincProgram;com.eignex.klause.solver.open.OpenTheoryAssignment;kotlin.Boolean){}[0]

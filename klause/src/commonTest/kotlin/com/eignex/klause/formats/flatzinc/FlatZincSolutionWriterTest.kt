@@ -33,7 +33,6 @@ import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.times
 import kotlin.math.sqrt
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -55,16 +54,6 @@ class FlatZincSolutionWriterTest {
             assertEquals(listOf("----------"), output.lineSequence().filter { it.isNotBlank() }
                 .filterNot { it.startsWith('%') }.toList())
         }
-    }
-
-    @Test
-    fun `valid decimal coordinates should need no adjustment allowance`() {
-        val program = parseFlatZinc("var 0.0..2.0: x; solve satisfy;")
-
-        val published = program.publishedReals({ error("no booleans") }, { error("no integers") },
-            { 1.0 }, ExecutionControl { true })
-
-        assertContentEquals(doubleArrayOf(1.0), published)
     }
 
     @Test
@@ -179,18 +168,6 @@ class FlatZincSolutionWriterTest {
             assertTrue("x = ${Double.MAX_VALUE};" in output.lines(), "$name\n$output")
             assertTrue("% klause-float-rounding: x = overflow" in output.lines(), "$name\n$output")
         }
-    }
-
-    @Test
-    fun `a narrowing out of allowance should print the interval midpoint as undetermined`() {
-        val program = parseFlatZinc("var 0.0..2.0: x :: output_var; solve satisfy;", exactFloats = true)
-        val root = AlgebraicArithmetic().roots(RationalPolynomial.of(-1, 0, 1)).last()
-        val assignment = OpenTheoryAssignment.ExactNra(ExactNraAssignment(BooleanArray(0), listOf(root)))
-
-        val output = writeFlatZincSolution(program.sourceProgram, assignment, false, ExecutionControl { true })
-
-        assertTrue("x = ${root.approximateDouble};" in output.lines(), output)
-        assertTrue("% klause-float-rounding: x = undetermined" in output.lines(), output)
     }
 
     @Test

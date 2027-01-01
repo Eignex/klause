@@ -231,10 +231,5 @@ class SmtBitVectorExportArithmeticTest {
         reconstructModel(satisfyingAssignment()).values.associate { it.first.name to it.second }
 
     private fun export(script: String, unboundedIntHi: Long = DEFAULT_UNBOUNDED_INT_HI): SmtLibProblem =
-        exportSmtProblem(
-            captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never),
-            ProblemSettings(),
-            ExecutionControl.Never,
-            resolveSmtLibSemantics(DEFAULT_UNBOUNDED_INT_LO, unboundedIntHi),
-        )
+        admitSmt(script, unboundedIntHi = unboundedIntHi)
 }

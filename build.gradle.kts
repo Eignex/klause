@@ -38,8 +38,10 @@ val publishedLibraryModules = listOf(
     ":klause-numerical",
     ":klause-exact-linear",
     ":klause-polynomial",
+    ":klause-format-flatzinc",
     ":klause-transcendental",
     ":klause-smt",
+    ":klause-format-smtlib",
     ":klause",
 )
 
