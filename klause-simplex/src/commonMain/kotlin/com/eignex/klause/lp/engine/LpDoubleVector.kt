@@ -2,13 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.InternalKlauseApi
 
-private const val WORD_SHIFT = 6
-private const val WORD_BITS = 1 shl WORD_SHIFT
-private const val WORD_MASK = WORD_BITS - 1
-
 private val EMPTY_DOUBLES = DoubleArray(0)
-private val EMPTY_LONGS = LongArray(0)
-private val EMPTY_BOOLEANS = BooleanArray(0)
 
 // The leaf chunk covering `index`, at a fixed depth for up to three levels.
 @Suppress("UNCHECKED_CAST", "NOTHING_TO_INLINE")
@@ -59,13 +53,11 @@ private fun requireAscending(indices: IntArray, size: Int) {
     }
 }
 
-// Rewrites the leaves covering the ascending `indices[from until to]`, copying each touched node once. A leaf entry
-// covers `1 shl entryShift` indices, and `updateLeaf` returns its argument when the leaf keeps its content.
+// Rewrites the leaves covering the ascending indices, copying each touched node at most once.
 @Suppress("UNCHECKED_CAST")
 private fun updateLeaves(
     node: Any,
     shift: Int,
-    entryShift: Int,
     indices: IntArray,
     from: Int,
     to: Int,
@@ -75,15 +67,14 @@ private fun updateLeaves(
     if (shift == 0) return updateLeaf(node, from, to)
     val children = node as Array<Any>
     var copied: Array<Any>? = null
-    val indexShift = entryShift + shift
     var pos = from
     while (pos < to) {
-        val slot = (indices[pos] ushr indexShift) and CHUNK_MASK
+        val slot = (indices[pos] ushr shift) and CHUNK_MASK
         var end = pos + 1
-        while (end < to && ((indices[end] ushr indexShift) and CHUNK_MASK) == slot) end++
+        while (end < to && ((indices[end] ushr shift) and CHUNK_MASK) == slot) end++
         val oldChild = children[slot]
         val newChild =
-            updateLeaves(oldChild, shift - CHUNK_SHIFT, entryShift, indices, pos, end, onReserve, updateLeaf)
+            updateLeaves(oldChild, shift - CHUNK_SHIFT, indices, pos, end, onReserve, updateLeaf)
         if (newChild !== oldChild) {
             val target = copied ?: run {
                 onReserve(0, children.size)
@@ -145,7 +136,7 @@ class LpDoubleVector private constructor(
         if (indices.isEmpty()) return this
         if (indices.size == 1) return with(indices[0], values[0], onReserve)
         requireAscending(indices, size)
-        val updated = updateLeaves(root, rootShift, 0, indices, 0, indices.size, onReserve) { node, from, to ->
+        val updated = updateLeaves(root, rootShift, indices, 0, indices.size, onReserve) { node, from, to ->
             updatedLeaf(node as DoubleArray, indices, values, from, to, onReserve)
         }
         return if (updated === root) this else LpDoubleVector(size, rootShift, updated)
@@ -306,146 +297,13 @@ class LpDoubleVector private constructor(
     }
 }
 
-// Fixed-size persistent 32-ary bit vector packed 64 bits per Long (2048 bits per leaf chunk).
-@InternalKlauseApi
-class LpBitVector private constructor(
-    val size: Int,
-    private val rootShift: Int,
-    private val root: Any,
-) {
-    operator fun get(index: Int): Boolean {
-        if (index !in 0 until size) throw IndexOutOfBoundsException("index=$index size=$size")
-        val wordIndex = index ushr WORD_SHIFT
-        val word = (leafAt(root, rootShift, wordIndex) as LongArray)[wordIndex and CHUNK_MASK]
-        return ((word ushr (index and WORD_MASK)) and 1L) != 0L
-    }
-
-    fun with(
-        index: Int,
-        value: Boolean,
-        onReserve: (leafWords: Int, spineRefs: Int) -> Unit = { _, _ -> },
-    ): LpBitVector {
-        require(index in 0 until size)
-        if (get(index) == value) return this
-        val wordIndex = index ushr WORD_SHIFT
-        val leaf = leafAt(root, rootShift, wordIndex) as LongArray
-        onReserve(leaf.size, 0)
-        val copied = leaf.copyOf()
-        val slot = wordIndex and CHUNK_MASK
-        copied[slot] = copied[slot] xor (1L shl (index and WORD_MASK))
-        return LpBitVector(size, rootShift, replaceLeaf(root, rootShift, wordIndex, copied, onReserve))
-    }
-
-    // Applies updates for strictly ascending distinct indices in one pass, copying each touched chunk at most once.
-    fun withSorted(
-        indices: IntArray,
-        values: BooleanArray,
-        onReserve: (leafWords: Int, spineRefs: Int) -> Unit = { _, _ -> },
-    ): LpBitVector {
-        require(indices.size == values.size)
-        if (indices.isEmpty()) return this
-        if (indices.size == 1) return with(indices[0], values[0], onReserve)
-        requireAscending(indices, size)
-        val updated =
-            updateLeaves(root, rootShift, WORD_SHIFT, indices, 0, indices.size, onReserve) { node, from, to ->
-                updatedLeaf(node as LongArray, indices, values, from, to, onReserve)
-            }
-        return if (updated === root) this else LpBitVector(size, rootShift, updated)
-    }
-
-    fun forEachSetBit(action: (Int) -> Boolean): Boolean {
-        if (size == 0) return true
-        return forEachLeaf(root, rootShift, 0) { node, baseWord ->
-            val words = node as LongArray
-            for (w in words.indices) {
-                var bits = words[w]
-                val baseBit = (baseWord + w) shl WORD_SHIFT
-                while (bits != 0L) {
-                    if (!action(baseBit + bits.countTrailingZeroBits())) return@forEachLeaf false
-                    bits = bits and (bits - 1L)
-                }
-            }
-            true
-        }
-    }
-
-    fun toBooleanArray(): BooleanArray {
-        if (size == 0) return EMPTY_BOOLEANS
-        val out = BooleanArray(size)
-        forEachSetBit { bit ->
-            out[bit] = true
-            true
-        }
-        return out
-    }
-
-    private fun updatedLeaf(
-        leaf: LongArray,
-        indices: IntArray,
-        values: BooleanArray,
-        from: Int,
-        to: Int,
-        onReserve: (leafWords: Int, spineRefs: Int) -> Unit,
-    ): LongArray {
-        var changed = false
-        for (pos in from until to) {
-            val index = indices[pos]
-            val slot = (index ushr WORD_SHIFT) and CHUNK_MASK
-            val current = ((leaf[slot] ushr (index and WORD_MASK)) and 1L) != 0L
-            if (current != values[pos]) {
-                changed = true
-                break
-            }
-        }
-        if (!changed) return leaf
-        onReserve(leaf.size, 0)
-        val copied = leaf.copyOf()
-        for (pos in from until to) {
-            val index = indices[pos]
-            val slot = (index ushr WORD_SHIFT) and CHUNK_MASK
-            val mask = 1L shl (index and WORD_MASK)
-            copied[slot] = if (values[pos]) copied[slot] or mask else copied[slot] and mask.inv()
-        }
-        return copied
-    }
-
-    @InternalKlauseApi
-    companion object {
-        val EMPTY: LpBitVector = LpBitVector(0, 0, EMPTY_LONGS)
-
-        fun build(size: Int, valueAt: (Int) -> Boolean): LpBitVector {
-            require(size >= 0)
-            if (size == 0) return EMPTY
-            val wordCount = ((size - 1) ushr WORD_SHIFT) + 1
-            val shift = rootShiftFor(wordCount)
-            return LpBitVector(size, shift, buildNode(size, wordCount, shift, 0, valueAt))
-        }
-
-        fun of(values: BooleanArray): LpBitVector = build(values.size) { values[it] }
-
-        private fun buildNode(
-            size: Int,
-            wordCount: Int,
-            shift: Int,
-            baseWord: Int,
-            valueAt: (Int) -> Boolean,
-        ): Any {
-            val len = nodeLength(wordCount, baseWord, shift)
-            if (shift == 0) {
-                val leaf = LongArray(len)
-                for (w in 0 until len) {
-                    val baseBit = (baseWord + w) shl WORD_SHIFT
-                    val limit = minOf(WORD_BITS, size - baseBit)
-                    var word = 0L
-                    for (bit in 0 until limit) {
-                        if (valueAt(baseBit + bit)) word = word or (1L shl bit)
-                    }
-                    leaf[w] = word
-                }
-                return leaf
-            }
-            val childShift = shift - CHUNK_SHIFT
-            return Array(len) { slot -> buildNode(size, wordCount, childShift, baseWord + (slot shl shift), valueAt) }
-        }
-    }
+// This vector with the ascending `columns` reading `valueAt`. A lone column goes without a scratch array.
+internal inline fun LpDoubleVector.withColumns(
+    columns: IntArray,
+    noinline onCopy: (Int, Int) -> Unit,
+    valueAt: (Int) -> Double,
+): LpDoubleVector = when (columns.size) {
+    0 -> this
+    1 -> with(columns[0], valueAt(columns[0]), onCopy)
+    else -> withSorted(columns, DoubleArray(columns.size) { valueAt(columns[it]) }, onCopy)
 }

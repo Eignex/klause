@@ -185,6 +185,27 @@ class Csc(
     val rowMajor: LpWordRows? = null,
 )
 
+// Projected endpoints are finite. The owner uses infinities for absent sides, while ordinary LP arrays
+// keep explicit presence flags and a zero placeholder.
+internal fun LpDoubleVector.boundValues(present: BooleanArray? = null): DoubleArray {
+    val result = toDoubleArray()
+    for (j in result.indices) {
+        val finite = result[j].isFinite()
+        if (present != null) present[j] = finite
+        if (!finite) result[j] = 0.0
+    }
+    return result
+}
+
+private fun LpDoubleVector.boundPresence(): BooleanArray {
+    val present = BooleanArray(size)
+    forEachIndexed { column, value ->
+        present[column] = value.isFinite()
+        true
+    }
+    return present
+}
+
 // Built when any real column or row is present, after the same normalizations as the Long core.
 @InternalKlauseApi
 class LpDoubleView(
@@ -206,10 +227,8 @@ class LpDoubleView(
     lower: DoubleArray = DoubleArray(upper.size),
     hasLower: BooleanArray = BooleanArray(upper.size) { true },
     val sharedCost: LpDoubleVector? = null,
-    val sharedLower: LpDoubleVector? = null,
-    val sharedHasLower: LpBitVector? = null,
-    val sharedUpper: LpDoubleVector? = null,
-    val sharedHasUpper: LpBitVector? = null,
+    internal val sharedLower: LpDoubleVector? = null,
+    internal val sharedUpper: LpDoubleVector? = null,
 ) {
     private val rawCost: DoubleArray = cost
     private val rawLower: DoubleArray = lower
@@ -218,20 +237,26 @@ class LpDoubleView(
     private val rawHasUpper: BooleanArray = hasUpper
 
     val cost: DoubleArray get() = sharedCost?.toDoubleArray() ?: rawCost
-    val lower: DoubleArray get() = sharedLower?.toDoubleArray() ?: rawLower
-    val hasLower: BooleanArray get() = sharedHasLower?.toBooleanArray() ?: rawHasLower
-    val upper: DoubleArray get() = sharedUpper?.toDoubleArray() ?: rawUpper
-    val hasUpper: BooleanArray get() = sharedHasUpper?.toBooleanArray() ?: rawHasUpper
+    val lower: DoubleArray get() = sharedLower?.boundValues() ?: rawLower
+    val hasLower: BooleanArray get() = sharedLower?.boundPresence() ?: rawHasLower
+    val upper: DoubleArray get() = sharedUpper?.boundValues() ?: rawUpper
+    val hasUpper: BooleanArray get() = sharedUpper?.boundPresence() ?: rawHasUpper
 
     fun costD(j: Int): Double = sharedCost?.get(j) ?: rawCost[j]
 
-    fun lowerD(j: Int): Double = sharedLower?.get(j) ?: rawLower[j]
+    fun lowerD(j: Int): Double {
+        val value = sharedLower?.get(j) ?: return rawLower[j]
+        return if (value == Double.NEGATIVE_INFINITY) 0.0 else value
+    }
 
-    fun upperD(j: Int): Double = sharedUpper?.get(j) ?: rawUpper[j]
+    fun upperD(j: Int): Double {
+        val value = sharedUpper?.get(j) ?: return rawUpper[j]
+        return if (value == Double.POSITIVE_INFINITY) 0.0 else value
+    }
 
-    fun hasFiniteLower(j: Int): Boolean = sharedHasLower?.get(j) ?: rawHasLower[j]
+    fun hasFiniteLower(j: Int): Boolean = sharedLower?.get(j)?.isFinite() ?: rawHasLower[j]
 
-    fun hasFiniteUpper(j: Int): Boolean = sharedHasUpper?.get(j) ?: rawHasUpper[j]
+    fun hasFiniteUpper(j: Int): Boolean = sharedUpper?.get(j)?.isFinite() ?: rawHasUpper[j]
 
     fun exactRhs(i: Int): BigFraction = shifts.value.rhs(i) ?: exactDouble(rhs[i])
 
@@ -277,9 +302,7 @@ class LpDoubleView(
             rhs: DoubleArray,
             cost: LpDoubleVector,
             lower: LpDoubleVector,
-            hasLower: LpBitVector,
             upper: LpDoubleVector,
-            hasUpper: LpBitVector,
             objConstant: Double,
         ): LpDoubleView = LpDoubleView(
             colPtr = colPtr,
@@ -294,9 +317,7 @@ class LpDoubleView(
             hasLower = EMPTY_BOOLEANS,
             sharedCost = cost,
             sharedLower = lower,
-            sharedHasLower = hasLower,
             sharedUpper = upper,
-            sharedHasUpper = hasUpper,
         )
     }
 }

@@ -18,6 +18,22 @@ import kotlin.test.assertTrue
 class LpScalingTest {
 
     @Test
+    fun `objective refresh should preserve missing endpoints across independently projected owners`() {
+        val trail = LpBoundTrail(exactModel(listOf(exactColumn())))
+        val parent = trail.state
+        assertTrue(parent.canProjectWorkingModel())
+        assertTrue(trail.replaceObjective(ExactLpObjective(listOf(ExactLpNumber.of(1L)))))
+        val view = LpScalingView.create(assertNotNull(parent.ownerWorkingModel()), LpScalingOptions(enabled = false))
+        val next = assertNotNull(trail.state.ownerWorkingModel())
+
+        val refreshed = assertNotNull(view.refresh(next))
+
+        assertEquals(1.0, refreshed.costD(0))
+        assertEquals(0.0, refreshed.lowerD(0))
+        assertEquals(0.0, refreshed.upperD(0))
+    }
+
+    @Test
     fun `the power of two view should map structural and logical coordinates`() {
         val model = mixedScaleModel()
 
@@ -103,6 +119,27 @@ class LpScalingTest {
             assertEquals(model.upperD(column) / factor, view.upperD(column), 0.0)
             assertEquals(model.costD(column) * factor, view.costD(column), 0.0)
         }
+    }
+
+    @Test
+    fun `unscaled projections should distinguish an absent side from a signed zero bound`() {
+        val trail = LpBoundTrail(exactModel(listOf(exactColumn())))
+        val free = assertNotNull(trail.state.ownerWorkingModel())
+        val options = LpScalingOptions(enabled = false)
+        val initial = LpScalingView.create(free, options)
+        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.ofIeee(-0.0)), 0L))
+        val bounded = assertNotNull(trail.state.ownerWorkingModel())
+
+        val refreshed = assertNotNull(initial.refresh(bounded))
+
+        assertFalse(free.hasFiniteLower(0))
+        assertEquals(0.0.toRawBits(), initial.lowerD(0).toRawBits())
+        assertTrue(bounded.hasFiniteLower(0))
+        assertEquals((-0.0).toRawBits(), refreshed.lowerD(0).toRawBits())
+        assertFalse(bounded.hasFiniteUpper(0))
+        assertEquals(0.0.toRawBits(), refreshed.upperD(0).toRawBits())
+        assertContentEquals(doubleArrayOf(0.0), assertNotNull(bounded.doubleView).upper)
+        assertContentEquals(booleanArrayOf(true), assertNotNull(bounded.doubleView).hasLower)
     }
 
     @Test
