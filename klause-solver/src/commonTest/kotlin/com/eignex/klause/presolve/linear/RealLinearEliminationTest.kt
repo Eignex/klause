@@ -37,12 +37,7 @@ class RealLinearEliminationTest {
         ).withSourceSemantics(mpsSemantics.resolve())
         val objective = LinearObjective(realCoefficients = doubleArrayOf(3.0, 1.0))
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
-            linearObjective = objective,
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem, objective = objective)
 
         assertFalse(prepared.infeasible)
         assertTrue(prepared.changed)
@@ -78,11 +73,7 @@ class RealLinearEliminationTest {
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 10.0, 10.0),
         ).withSourceSemantics(mpsSemantics.resolve())
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem)
 
         assertFalse(prepared.infeasible)
         assertTrue(prepared.changed)
@@ -108,11 +99,7 @@ class RealLinearEliminationTest {
             realUpper = doubleArrayOf(1.0, 10.0, 10.0),
         ).withSourceSemantics(mpsSemantics.resolve())
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem)
 
         assertFalse(prepared.infeasible)
         assertTrue(prepared.changed)
@@ -142,11 +129,7 @@ class RealLinearEliminationTest {
             realUpper = doubleArrayOf(20.0, 3.0, 3.0),
         ).withSourceSemantics(mpsSemantics.resolve())
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem)
 
         assertFalse(prepared.infeasible)
         assertTrue(prepared.changed)
@@ -171,11 +154,7 @@ class RealLinearEliminationTest {
             realUpper = doubleArrayOf(2.0, 10.0),
         ).withSourceSemantics(mpsSemantics.resolve())
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+singleton-column").withEffort(maxRounds = 1),
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem, "+singleton-column")
 
         assertFalse(prepared.infeasible)
         assertTrue(prepared.changed)
@@ -204,12 +183,7 @@ class RealLinearEliminationTest {
         ).withSourceSemantics(mpsSemantics.resolve())
         val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0, 0.0))
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+singleton-column").withEffort(maxRounds = 1),
-            linearObjective = objective,
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem, "+singleton-column", objective = objective)
 
         assertTrue(prepared.changed)
         assertEquals(0, prepared.problem.factors.size)
@@ -230,11 +204,7 @@ class RealLinearEliminationTest {
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 10.0),
         )
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+affine,+singleton-column").withEffort(maxRounds = 1),
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem, "+affine,+singleton-column")
 
         assertFalse(prepared.changed)
         assertEquals(1, prepared.problem.factors.size)
@@ -267,11 +237,7 @@ class RealLinearEliminationTest {
             realUpper = doubleArrayOf(10.0, 100.0, 10.0),
         ).withSourceSemantics(mpsSemantics.resolve())
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem)
 
         assertFalse(prepared.infeasible)
         assertEquals(2, prepared.problem.factors.size)
@@ -286,11 +252,7 @@ class RealLinearEliminationTest {
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 10.0, 10.0),
         ).withSourceSemantics(mpsSemantics.resolve())
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem)
 
         assertFalse(prepared.infeasible)
         assertEquals(2, prepared.problem.factors.size)
@@ -305,11 +267,7 @@ class RealLinearEliminationTest {
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
         ).withSourceSemantics(mpsSemantics.resolve())
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem)
 
         assertFalse(prepared.infeasible)
     }
@@ -323,11 +281,7 @@ class RealLinearEliminationTest {
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
         ).withSourceSemantics(mpsSemantics.resolve())
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem)
 
         assertFalse(prepared.infeasible)
         assertEquals(2, prepared.problem.factors.size)
@@ -342,11 +296,7 @@ class RealLinearEliminationTest {
             realUpper = doubleArrayOf(4503599627370495.0, 1.5, 10.0),
         ).withSourceSemantics(mpsSemantics.resolve())
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem)
 
         assertFalse(prepared.infeasible)
         assertEquals(2, prepared.problem.factors.size)
@@ -361,12 +311,7 @@ class RealLinearEliminationTest {
         ).withSourceSemantics(mpsSemantics.resolve())
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1e16, 3333333333333333.5))
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
-            linearObjective = objective,
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem, objective = objective)
 
         assertFalse(prepared.infeasible)
         assertEquals(1, prepared.problem.factors.size)
@@ -384,12 +329,7 @@ class RealLinearEliminationTest {
         ).withSourceSemantics(mpsSemantics.resolve())
         val objective = LinearObjective(realCoefficients = DoubleArray(6) { 1.0 })
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
-            linearObjective = objective,
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem, objective = objective)
 
         assertFalse(prepared.infeasible)
         val reducedObj = assertNotNull(prepared.objective)
@@ -415,11 +355,7 @@ class RealLinearEliminationTest {
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 1.0),
         ).withSourceSemantics(mpsSemantics.resolve())
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem)
 
         assertFalse(prepared.infeasible)
         assertEquals(1, prepared.problem.factors.size)
@@ -467,12 +403,7 @@ class RealLinearEliminationTest {
             realCoefficients = doubleArrayOf(3.0, 1.0),
         )
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
-            linearObjective = objective,
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem, objective = objective)
 
         assertFalse(prepared.infeasible)
         assertEquals(0, prepared.problem.factors.size)
@@ -514,12 +445,7 @@ class RealLinearEliminationTest {
             realCoefficients = doubleArrayOf(0.0, -1.0),
         )
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+singleton-column").withEffort(maxRounds = 1),
-            linearObjective = objective,
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem, "+singleton-column", objective = objective)
 
         assertTrue(prepared.changed)
         assertEquals(0, prepared.problem.factors.size)
@@ -544,11 +470,7 @@ class RealLinearEliminationTest {
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 0.0),
         ).withSourceSemantics(mpsSemantics.resolve())
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+affine,+strengthen").withEffort(maxRounds = 2),
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem, "+affine,+strengthen", maxRounds = 2)
 
         assertFalse(prepared.infeasible)
         assertEquals(2, prepared.problem.factors.size)
@@ -582,12 +504,7 @@ class RealLinearEliminationTest {
             realCoefficients = doubleArrayOf(2.0, 1.0),
         )
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
-            linearObjective = objective,
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem, objective = objective)
 
         assertFalse(prepared.infeasible)
         assertTrue(prepared.changed)
@@ -638,12 +555,7 @@ class RealLinearEliminationTest {
             realCoefficients = doubleArrayOf(2.0, 3.0),
         )
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
-            linearObjective = objective,
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem, objective = objective)
 
         assertFalse(prepared.infeasible)
         assertTrue(prepared.changed)
@@ -680,12 +592,7 @@ class RealLinearEliminationTest {
         ).withSourceSemantics(mpsSemantics.resolve())
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1e9, 0.0, 0.0))
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
-            linearObjective = objective,
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem, objective = objective)
 
         assertFalse(prepared.infeasible)
         assertFalse(prepared.changed)
@@ -703,13 +610,21 @@ class RealLinearEliminationTest {
             realUpper = doubleArrayOf(4.0, 5.0, 5.0, 5.0),
         ).withSourceSemantics(mpsSemantics.resolve())
 
-        val prepared = PresolvePipeline.prepareSource(
-            problem = problem,
-            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
-            allowRealColumnReductions = true,
-        )
+        val prepared = prepare(problem)
 
         assertFalse(prepared.infeasible)
         assertFalse(prepared.changed)
     }
+
+    private fun prepare(
+        problem: Problem,
+        passes: String = "+affine",
+        objective: LinearObjective? = null,
+        maxRounds: Int = 1,
+    ) = PresolvePipeline.prepareSource(
+        problem = problem,
+        config = PresolveConfig.parse("off,$passes").withEffort(maxRounds = maxRounds),
+        linearObjective = objective,
+        allowRealColumnReductions = true,
+    )
 }

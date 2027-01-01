@@ -3,7 +3,6 @@ package com.eignex.klause.theory.qflra
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.LpPropagator
-import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.TrackingLpFactory
 import com.eignex.klause.solver.search.ComponentResult
@@ -30,15 +29,11 @@ import kotlin.test.assertTrue
 class IncrementalLiraCoreColumnsTest {
     @Test
     fun `incremental column and row addition should preserve slack rows and exact witness soundness`() {
-        val lp = LpPropagator(object : LpSearchPolicy {
-            override val eagerAssertionScopes: Boolean get() = false
-        })
+        val lp = LpPropagator(DeferredAssertions)
         IncrementalLiraCore(lp = lp).use { core ->
             val x = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
             val y = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
-            val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertTrue(core.install())
+            val session = core.startSession(0)
 
             val sumBound = assertNotNull(
                 core.normalizeRelation(
@@ -80,17 +75,13 @@ class IncrementalLiraCoreColumnsTest {
         val factory = TrackingLpFactory()
         val context = LpSolveContext(engineFactory = factory)
         val lp = LpPropagator(
-            policy = object : LpSearchPolicy {
-                override val eagerAssertionScopes: Boolean get() = false
-            },
+            policy = DeferredAssertions,
             solveContext = context,
         )
         IncrementalLiraCore(lp = lp, solveContext = { context }).use { core ->
             val x = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
             val y = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
-            val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertTrue(core.install())
+            val session = core.startSession(0)
             core.addUnconditionalRow(
                 assertNotNull(
                     core.normalizeRelation(
@@ -138,49 +129,27 @@ class IncrementalLiraCoreColumnsTest {
 
     @Test
     fun `retracting a scope with pending columns should preserve scope rollback and retain new variables`() {
-        val lp = LpPropagator(object : LpSearchPolicy {
-            override val eagerAssertionScopes: Boolean get() = false
-        })
+        val lp = LpPropagator(DeferredAssertions)
         IncrementalLiraCore(lp = lp).use { core ->
             val x = core.addRealVariable()
             val y = core.addRealVariable(lower = BigFraction.ZERO)
-            val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(2))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertTrue(core.install())
+            val session = core.startSession(2)
 
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertTrue(core.atLevel(1))
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(listOf(realTerm(x, 1)), LinearOp.LE, BigFraction.ofLong(2), false),
-                ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
-                1,
-            )
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(
-                        listOf(realTerm(x, 1), realTerm(y, 1)),
-                        LinearOp.LE,
-                        BigFraction.ofLong(4),
-                        false,
-                    ),
-                ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
-                1,
+            core.decide(session, Lit.make(0, true))
+            core.assertRelation(session, Lit.make(0, true), listOf(realTerm(x, 1)), LinearOp.LE, BigFraction.ofLong(2))
+            core.assertRelation(
+                session,
+                Lit.make(0, true),
+                listOf(realTerm(x, 1), realTerm(y, 1)),
+                LinearOp.LE,
+                BigFraction.ofLong(4),
             )
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
             val z = core.addRealVariable(lower = BigFraction.ofLong(3), upper = BigFraction.ofLong(5))
             val w = core.addIntVariable(lower = bigIntOf(1), upper = bigIntOf(1))
             assertTrue(core.hasPendingColumns)
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(listOf(realTerm(z, 1)), LinearOp.LE, BigFraction.ofLong(3), false),
-                ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
-                1,
-            )
+            core.assertRelation(session, Lit.make(0, true), listOf(realTerm(z, 1)), LinearOp.LE, BigFraction.ofLong(3))
             core.addUnconditionalRow(
                 assertNotNull(
                     core.normalizeRelation(
@@ -196,15 +165,8 @@ class IncrementalLiraCoreColumnsTest {
             core.retract(0)
             assertTrue(core.hasPendingColumns)
 
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
-            assertTrue(core.atLevel(1))
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(listOf(realTerm(x, 1)), LinearOp.GE, BigFraction.ofLong(10), false),
-                ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(1, true))),
-                1,
-            )
+            core.decide(session, Lit.make(1, true))
+            core.assertRelation(session, Lit.make(1, true), listOf(realTerm(x, 1)), LinearOp.GE, BigFraction.ofLong(10))
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
             assertFalse(core.hasPendingColumns)
 
@@ -221,18 +183,13 @@ class IncrementalLiraCoreColumnsTest {
 
     @Test
     fun `interleaved column additions with direct row assertions and queries should preserve shifted slack bounds`() {
-        val lp = LpPropagator(object : LpSearchPolicy {
-            override val eagerAssertionScopes: Boolean get() = false
-        })
+        val lp = LpPropagator(DeferredAssertions)
         IncrementalLiraCore(lp = lp).use { core ->
             val x = core.addRealVariable()
             val y = core.addRealVariable()
-            val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(2))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertTrue(core.install())
+            val session = core.startSession(2)
 
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertTrue(core.atLevel(1))
+            core.decide(session, Lit.make(0, true))
             val sumRel = assertNotNull(
                 core.normalizeRelation(
                     listOf(realTerm(x, 1), realTerm(y, 1)),
@@ -262,15 +219,8 @@ class IncrementalLiraCoreColumnsTest {
 
             val u = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
             val uCol = core.realColumn(u)
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
-            assertTrue(core.atLevel(2))
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(listOf(realTerm(u, 1)), LinearOp.LE, BigFraction.ofLong(4), false),
-                ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(1, true))),
-                2,
-            )
+            core.decide(session, Lit.make(1, true))
+            core.assertRelation(session, Lit.make(1, true), listOf(realTerm(u, 1)), LinearOp.LE, BigFraction.ofLong(4))
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
             val entailed = assertNotNull(
                 core.entailingPremise(
@@ -290,9 +240,7 @@ class IncrementalLiraCoreColumnsTest {
         var cancelled = false
         val stop = ExecutionControl(Cancellation { cancelled })
         val lp = LpPropagator(
-            policy = object : LpSearchPolicy {
-                override val eagerAssertionScopes: Boolean get() = false
-            },
+            policy = DeferredAssertions,
             cancellation = stop,
         )
         IncrementalLiraCore(lp = lp).use { core ->
@@ -333,16 +281,12 @@ class IncrementalLiraCoreColumnsTest {
         val factory = TrackingLpFactory()
         val context = LpSolveContext(engineFactory = factory)
         val lp = LpPropagator(
-            policy = object : LpSearchPolicy {
-                override val eagerAssertionScopes: Boolean get() = false
-            },
+            policy = DeferredAssertions,
             solveContext = context,
         )
         IncrementalLiraCore(lp = lp, solveContext = { context }).use { core ->
             val x = List(6) { core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10)) }
-            val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(0))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertTrue(core.install())
+            val session = core.startSession(0)
             val createdBeforeRows = factory.created
             for (i in 1 until x.size) {
                 val sum = listOf(realTerm(x[i - 1], 1), realTerm(x[i], 1))
@@ -366,9 +310,7 @@ class IncrementalLiraCoreColumnsTest {
         var cancelled = false
         val stop = ExecutionControl(Cancellation { cancelled })
         val lp = LpPropagator(
-            policy = object : LpSearchPolicy {
-                override val eagerAssertionScopes: Boolean get() = false
-            },
+            policy = DeferredAssertions,
             cancellation = stop,
         )
         IncrementalLiraCore(lp = lp).use { core ->

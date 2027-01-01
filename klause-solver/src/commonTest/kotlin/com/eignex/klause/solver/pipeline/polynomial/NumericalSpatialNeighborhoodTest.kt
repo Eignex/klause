@@ -23,38 +23,8 @@ class NumericalSpatialNeighborhoodTest {
 
     @Test
     fun `spatial alns repair should stay bounded by shared node budget under high lp work per node`() {
-        val n = 6
-        val columns = (0 until n).map { SpatialColumnSpec("x$it", BnbColumnKind.REAL, 0.0, 2.0) }.toMutableList()
-        val ops = ArrayList<SpatialOpNode>()
-        val coeffs = MutableList(n) { -0.25 }
-        for (i in 0 until n) {
-            for (j in i + 1 until n) {
-                ops += SpatialOpNode(ops.size, NonlinearOperator.Product, intArrayOf(i, j), columns.size)
-                columns += SpatialColumnSpec("w_${i}_$j", BnbColumnKind.REAL, 0.0, 4.0)
-                coeffs += if ((i + j) % 2 == 0) -1.0 else 1.0
-            }
-        }
-        val rows = listOf(
-            SpatialLinearRow(IntArray(n) { it }, DoubleArray(n) { 1.0 }, lower = n * 0.5, upper = n * 1.5),
-            SpatialLinearRow(
-                IntArray(n) { it },
-                DoubleArray(n) { if (it % 2 == 0) 1.0 else -1.0 },
-                lower = -1.0,
-                upper = 1.0,
-            ),
-        )
-        val build = SpatialBnbGraphBuild(
-            SpatialExpressionGraph(columns, rows, ops, SpatialObjective(coeffs.toDoubleArray())),
-            0, 0, 0, 0, 0, n,
-        )
-        val center = requireNotNull(build.toSample(DoubleArray(columns.size) { 1.0 }, 1e-6))
         val budget = NodeBudget(24)
-        val config = SpatialBnbConfig(tuning = BnbTuning(bnbLpWorkPerNode = 200L, spatialAlnsSubproblemNodes = 64L))
-        val neighborhood = NumericalSpatialNeighborhood(
-            build, null, BacktrackParams(randomSeed = 7L), config, budget, ExecutionControl.Never,
-            { SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected } },
-            { center to 0.0 }, { center }, { 0.0 }, { null },
-        )
+        val neighborhood = productNeighborhood(budget, subproblemNodes = 64L)
 
         neighborhood.open(1L, 100L, Long.MAX_VALUE, false).use { alns ->
             assertTrue(alns.advance(ExecutionControl.Never, Long.MAX_VALUE))
@@ -66,38 +36,8 @@ class NumericalSpatialNeighborhoodTest {
 
     @Test
     fun `spatial alns repair should cap a single subproblem by spatialAlnsSubproblemNodes`() {
-        val n = 6
-        val columns = (0 until n).map { SpatialColumnSpec("x$it", BnbColumnKind.REAL, 0.0, 2.0) }.toMutableList()
-        val ops = ArrayList<SpatialOpNode>()
-        val coeffs = MutableList(n) { -0.25 }
-        for (i in 0 until n) {
-            for (j in i + 1 until n) {
-                ops += SpatialOpNode(ops.size, NonlinearOperator.Product, intArrayOf(i, j), columns.size)
-                columns += SpatialColumnSpec("w_${i}_$j", BnbColumnKind.REAL, 0.0, 4.0)
-                coeffs += if ((i + j) % 2 == 0) -1.0 else 1.0
-            }
-        }
-        val rows = listOf(
-            SpatialLinearRow(IntArray(n) { it }, DoubleArray(n) { 1.0 }, lower = n * 0.5, upper = n * 1.5),
-            SpatialLinearRow(
-                IntArray(n) { it },
-                DoubleArray(n) { if (it % 2 == 0) 1.0 else -1.0 },
-                lower = -1.0,
-                upper = 1.0,
-            ),
-        )
-        val build = SpatialBnbGraphBuild(
-            SpatialExpressionGraph(columns, rows, ops, SpatialObjective(coeffs.toDoubleArray())),
-            0, 0, 0, 0, 0, n,
-        )
-        val center = requireNotNull(build.toSample(DoubleArray(columns.size) { 1.0 }, 1e-6))
         val budget = NodeBudget(200)
-        val config = SpatialBnbConfig(tuning = BnbTuning(bnbLpWorkPerNode = 200L, spatialAlnsSubproblemNodes = 16L))
-        val neighborhood = NumericalSpatialNeighborhood(
-            build, null, BacktrackParams(randomSeed = 7L), config, budget, ExecutionControl.Never,
-            { SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected } },
-            { center to 0.0 }, { center }, { 0.0 }, { null },
-        )
+        val neighborhood = productNeighborhood(budget, subproblemNodes = 16L)
 
         neighborhood.open(2L, 1L, Long.MAX_VALUE, false).use { alns ->
             assertTrue(alns.advance(ExecutionControl.Never, Long.MAX_VALUE))
@@ -109,38 +49,8 @@ class NumericalSpatialNeighborhoodTest {
 
     @Test
     fun `spatial alns repair should pause across small instruction slices and resume to completion`() {
-        val n = 6
-        val columns = (0 until n).map { SpatialColumnSpec("x$it", BnbColumnKind.REAL, 0.0, 2.0) }.toMutableList()
-        val ops = ArrayList<SpatialOpNode>()
-        val coeffs = MutableList(n) { -0.25 }
-        for (i in 0 until n) {
-            for (j in i + 1 until n) {
-                ops += SpatialOpNode(ops.size, NonlinearOperator.Product, intArrayOf(i, j), columns.size)
-                columns += SpatialColumnSpec("w_${i}_$j", BnbColumnKind.REAL, 0.0, 4.0)
-                coeffs += if ((i + j) % 2 == 0) -1.0 else 1.0
-            }
-        }
-        val rows = listOf(
-            SpatialLinearRow(IntArray(n) { it }, DoubleArray(n) { 1.0 }, lower = n * 0.5, upper = n * 1.5),
-            SpatialLinearRow(
-                IntArray(n) { it },
-                DoubleArray(n) { if (it % 2 == 0) 1.0 else -1.0 },
-                lower = -1.0,
-                upper = 1.0,
-            ),
-        )
-        val build = SpatialBnbGraphBuild(
-            SpatialExpressionGraph(columns, rows, ops, SpatialObjective(coeffs.toDoubleArray())),
-            0, 0, 0, 0, 0, n,
-        )
-        val center = requireNotNull(build.toSample(DoubleArray(columns.size) { 1.0 }, 1e-6))
         val budget = NodeBudget(160)
-        val config = SpatialBnbConfig(tuning = BnbTuning(bnbLpWorkPerNode = 200L, spatialAlnsSubproblemNodes = 36L))
-        val neighborhood = NumericalSpatialNeighborhood(
-            build, null, BacktrackParams(randomSeed = 7L), config, budget, ExecutionControl.Never,
-            { SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected } },
-            { center to 0.0 }, { center }, { 0.0 }, { null },
-        )
+        val neighborhood = productNeighborhood(budget, subproblemNodes = 36L)
 
         neighborhood.open(3L, 1L, Long.MAX_VALUE, false).use { alns ->
             val firstDone = alns.advance(ExecutionControl.Never, 8L)
@@ -157,5 +67,41 @@ class NumericalSpatialNeighborhoodTest {
             assertTrue(budget.spent >= spentAfterFirst)
             assertTrue(budget.spent <= 64L, "expected resumed repair near subproblem cap, got ${budget.spent}")
         }
+    }
+
+    private fun productNeighborhood(budget: NodeBudget, subproblemNodes: Long): NumericalSpatialNeighborhood {
+        val n = 6
+        val columns = (0 until n).map { SpatialColumnSpec("x$it", BnbColumnKind.REAL, 0.0, 2.0) }.toMutableList()
+        val ops = ArrayList<SpatialOpNode>()
+        val coeffs = MutableList(n) { -0.25 }
+        for (i in 0 until n) {
+            for (j in i + 1 until n) {
+                ops += SpatialOpNode(ops.size, NonlinearOperator.Product, intArrayOf(i, j), columns.size)
+                columns += SpatialColumnSpec("w_${i}_$j", BnbColumnKind.REAL, 0.0, 4.0)
+                coeffs += if ((i + j) % 2 == 0) -1.0 else 1.0
+            }
+        }
+        val rows = listOf(
+            SpatialLinearRow(IntArray(n) { it }, DoubleArray(n) { 1.0 }, lower = n * 0.5, upper = n * 1.5),
+            SpatialLinearRow(
+                IntArray(n) { it },
+                DoubleArray(n) { if (it % 2 == 0) 1.0 else -1.0 },
+                lower = -1.0,
+                upper = 1.0,
+            ),
+        )
+        val build = SpatialBnbGraphBuild(
+            SpatialExpressionGraph(columns, rows, ops, SpatialObjective(coeffs.toDoubleArray())),
+            0, 0, 0, 0, 0, n,
+        )
+        val center = requireNotNull(build.toSample(DoubleArray(columns.size) { 1.0 }, 1e-6))
+        val config = SpatialBnbConfig(
+            tuning = BnbTuning(bnbLpWorkPerNode = 200L, spatialAlnsSubproblemNodes = subproblemNodes),
+        )
+        return NumericalSpatialNeighborhood(
+            build, null, BacktrackParams(randomSeed = 7L), config, budget, ExecutionControl.Never,
+            { SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected } },
+            { center to 0.0 }, { center }, { 0.0 }, { null },
+        )
     }
 }

@@ -4,7 +4,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.LpEffortProfile
 import com.eignex.klause.lp.bounding.LpPropagator
-import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.FloatLpResult
@@ -24,10 +23,6 @@ import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.SearchAtomPremise
-import com.eignex.klause.solver.search.SearchAtomRegistry
-import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.realTerm
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -41,172 +36,24 @@ import kotlin.test.assertTrue
 class IncrementalLiraCoreCompleteCheckTest {
     @Test
     fun `repeated missing bound side rejections should back off partial strict margin bound escalations`() {
-        var injectRejection = true
-        var spentWork = 0L
-        var workLimit = Long.MAX_VALUE
-        val stop = ExecutionControl(Cancellation { spentWork >= workLimit })
-        val context = LpSolveContext(
-            engineFactory = TrackingLpFactory { solver, allowance ->
-                solver.resolveBounds(allowance)?.let { res ->
-                    if (!injectRejection) {
-                        res
-                    } else {
-                        FloatLpResult(
-                            basis = Basis(IntArray(0), emptyArray()),
-                            objective = 0.0,
-                            duals = DoubleArray(res.duals.size) { 1.0 },
-                            primal = DoubleArray(res.primal.size),
-                            optimal = true,
-                            exactState = res.exactState,
-                        )
-                    }
-                }
-            },
+        assertRejectionsBackOff(
+            partial = true,
+            checks = 24,
+            affordable = 14L,
+            rejectedPrimal = { 0.0 },
+            refinementLimits = null,
+            effort = LpEffortProfile(),
         )
-        val lp = LpPropagator(
-            policy = object : LpSearchPolicy {
-                override val eagerAssertionScopes: Boolean get() = false
-            },
-            solveContext = context,
-            cancellation = stop,
-            certificationObserver = object : LpCertificationObserver {
-                override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
-                    if (cost is LpCertifierCost.Metered) spentWork += cost.work
-                }
-
-                override fun observeExactInput(accepted: Boolean) = Unit
-                override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
-                override fun observeBasisVerification(metrics: ExactBasisMetrics) {
-                    spentWork += metrics.work
-                }
-
-                override fun observeContinuation(metrics: ExactContinuationMetrics) {
-                    spentWork += metrics.work
-                }
-            },
-        )
-        IncrementalLiraCore(lp = lp, solveContext = { context }).use { core ->
-            val x = core.addRealVariable()
-            val y = core.addRealVariable()
-            val z = core.addRealVariable()
-            val w = core.addRealVariable()
-            val checks = 24
-            val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(checks + 4))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertTrue(core.install())
-
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertTrue(core.atLevel(session.decisionLevel))
-            core.enqueueAssertion(
-                assertNotNull(core.normalizeRelation(listOf(realTerm(x, 1)), LinearOp.GE, BigFraction.ONE, false)),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
-                session.decisionLevel,
-            )
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(
-                        listOf(realTerm(x, 1), realTerm(y, 1)),
-                        LinearOp.GE,
-                        BigFraction.ONE,
-                        true,
-                    ),
-                ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
-                session.decisionLevel,
-            )
-            assertIs<ComponentResult.Consistent>(core.flushPending(session))
-
-            // Calibrate one rejected bound escalation, then cap the logical allowance well below unbacked-off work.
-            assertIs<RelaxationSolveOutcome.Indeterminate>(
-                core.solveRelaxation(session, partialConflictOnly = true, stop = stop),
-            )
-            val oneRejectionWork = spentWork
-            assertTrue(oneRejectionWork > 0L)
-            spentWork = 0L
-            workLimit = oneRejectionWork * 14L
-
-            for (step in 1..checks) {
-                val lit = Lit.make(step, true)
-                assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(lit)))
-                assertTrue(core.atLevel(session.decisionLevel))
-                core.enqueueAssertion(
-                    assertNotNull(
-                        core.normalizeRelation(
-                            listOf(realTerm(z, 1)),
-                            LinearOp.LE,
-                            BigFraction.ofLong((checks + 2 - step).toLong()),
-                            false,
-                        ),
-                    ),
-                    SearchAtomPremise.Asserted(SearchDecision.Bool(lit)),
-                    session.decisionLevel,
-                )
-                assertIs<ComponentResult.Consistent>(core.flushPending(session))
-                assertIs<RelaxationSolveOutcome.Indeterminate>(
-                    core.solveRelaxation(
-                        session,
-                        partialConflictOnly = true,
-                        stop = stop,
-                    ),
-                )
-            }
-
-            session.popTo(0)
-            core.retract(0)
-            injectRejection = false
-            val litA = Lit.make(checks + 1, true)
-            val litB = Lit.make(checks + 2, true)
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(litA)))
-            assertTrue(core.atLevel(session.decisionLevel))
-            core.enqueueAssertion(
-                assertNotNull(core.normalizeRelation(listOf(realTerm(w, 1)), LinearOp.LE, BigFraction.ONE, false)),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(litA)),
-                session.decisionLevel,
-            )
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(litB)))
-            assertTrue(core.atLevel(session.decisionLevel))
-            core.enqueueAssertion(
-                assertNotNull(core.normalizeRelation(listOf(realTerm(w, 1)), LinearOp.GE, BigFraction.ONE, true)),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(litB)),
-                session.decisionLevel,
-            )
-            assertIs<ComponentResult.Consistent>(core.flushPending(session))
-
-            val conflict = assertIs<RelaxationSolveOutcome.Conflict>(
-                core.solveRelaxation(session, partialConflictOnly = false, stop = stop),
-            )
-            assertEquals(
-                setOf(Lit.make(checks + 1, false), Lit.make(checks + 2, false)),
-                assertNotNull(conflict.explanation).literals.toSet(),
-            )
-        }
     }
 
     @Test
     fun `complete check should recover interior point while backed off`() {
-        var injectRejection = true
+        val factory = RejectingFactory { 0.0 }
         val context = LpSolveContext(
-            engineFactory = TrackingLpFactory { solver, allowance ->
-                solver.resolveBounds(allowance)?.let { res ->
-                    if (!injectRejection) {
-                        res
-                    } else {
-                        FloatLpResult(
-                            basis = Basis(IntArray(0), emptyArray()),
-                            objective = 0.0,
-                            duals = DoubleArray(res.duals.size) { 1.0 },
-                            primal = DoubleArray(res.primal.size),
-                            optimal = true,
-                            exactState = res.exactState,
-                        )
-                    }
-                }
-            },
+            engineFactory = factory.factory,
         )
         val lp = LpPropagator(
-            policy = object : LpSearchPolicy {
-                override val eagerAssertionScopes: Boolean get() = false
-            },
+            policy = DeferredAssertions,
             solveContext = context,
         )
         IncrementalLiraCore(lp = lp, solveContext = { context }).use { core ->
@@ -215,44 +62,27 @@ class IncrementalLiraCoreCompleteCheckTest {
             val z = core.addRealVariable()
             val w = core.addRealVariable()
             val warmup = STRICT_MARGIN_BOUND_BACKOFF_THRESHOLD + 2
-            val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(warmup + 2))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertTrue(core.install())
+            val session = core.startSession(warmup + 2)
 
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertTrue(core.atLevel(session.decisionLevel))
-            core.enqueueAssertion(
-                assertNotNull(core.normalizeRelation(listOf(realTerm(x, 1)), LinearOp.GE, BigFraction.ONE, false)),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
-                session.decisionLevel,
-            )
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(
-                        listOf(realTerm(x, 1), realTerm(y, 1)),
-                        LinearOp.GE,
-                        BigFraction.ONE,
-                        true,
-                    ),
-                ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
-                session.decisionLevel,
+            core.decide(session, Lit.make(0, true))
+            core.assertRelation(session, Lit.make(0, true), listOf(realTerm(x, 1)), LinearOp.GE, BigFraction.ONE)
+            core.assertRelation(
+                session,
+                Lit.make(0, true),
+                listOf(realTerm(x, 1), realTerm(y, 1)),
+                LinearOp.GE,
+                BigFraction.ONE,
+                strict = true,
             )
             for (step in 1..warmup) {
                 val lit = Lit.make(step, true)
-                assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(lit)))
-                assertTrue(core.atLevel(session.decisionLevel))
-                core.enqueueAssertion(
-                    assertNotNull(
-                        core.normalizeRelation(
-                            listOf(realTerm(z, 1)),
-                            LinearOp.LE,
-                            BigFraction.ofLong((warmup + 2 - step).toLong()),
-                            false,
-                        ),
-                    ),
-                    SearchAtomPremise.Asserted(SearchDecision.Bool(lit)),
-                    session.decisionLevel,
+                core.decide(session, lit)
+                core.assertRelation(
+                    session,
+                    lit,
+                    listOf(realTerm(z, 1)),
+                    LinearOp.LE,
+                    BigFraction.ofLong((warmup + 2 - step).toLong()),
                 )
                 assertIs<ComponentResult.Consistent>(core.flushPending(session))
                 assertIs<RelaxationSolveOutcome.Indeterminate>(
@@ -262,20 +92,11 @@ class IncrementalLiraCoreCompleteCheckTest {
 
             session.popTo(0)
             core.retract(0)
-            injectRejection = false
+            factory.rejecting = false
             val litC = Lit.make(warmup + 1, true)
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(litC)))
-            assertTrue(core.atLevel(session.decisionLevel))
-            core.enqueueAssertion(
-                assertNotNull(core.normalizeRelation(listOf(realTerm(w, 1)), LinearOp.GE, BigFraction.ZERO, true)),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(litC)),
-                session.decisionLevel,
-            )
-            core.enqueueAssertion(
-                assertNotNull(core.normalizeRelation(listOf(realTerm(w, 1)), LinearOp.LE, BigFraction.ONE, true)),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(litC)),
-                session.decisionLevel,
-            )
+            core.decide(session, litC)
+            core.assertRelation(session, litC, listOf(realTerm(w, 1)), LinearOp.GE, BigFraction.ZERO, strict = true)
+            core.assertRelation(session, litC, listOf(realTerm(w, 1)), LinearOp.LE, BigFraction.ONE, strict = true)
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
             val solved = assertIs<RelaxationSolveOutcome.Feasible>(
                 core.solveRelaxation(session, partialConflictOnly = false),
@@ -287,34 +108,37 @@ class IncrementalLiraCoreCompleteCheckTest {
 
     @Test
     fun `complete check should finish within logical work allowance without repeating rejected bound escalation`() {
-        var injectRejection = true
+        assertRejectionsBackOff(
+            partial = false,
+            checks = 16,
+            affordable = 12L,
+            rejectedPrimal = { if (it == 0) 0.0 else Double.NaN },
+            refinementLimits = LpRefinementLimits(maxRounds = 0, maxCoordinates = 0),
+            effort = LpEffortProfile(continuation = ExactContinuationLimits(maxRows = 0, maxColumns = 0)),
+        )
+    }
+
+    // Calibrates one rejected bound escalation, then allows `affordable` of them for more checks than that.
+    @Suppress("LongParameterList")
+    private fun assertRejectionsBackOff(
+        partial: Boolean,
+        checks: Int,
+        affordable: Long,
+        rejectedPrimal: (Int) -> Double,
+        refinementLimits: LpRefinementLimits?,
+        effort: LpEffortProfile,
+    ) {
+        val factory = RejectingFactory(rejectedPrimal)
         var spentWork = 0L
         var workLimit = Long.MAX_VALUE
         val stop = ExecutionControl(Cancellation { spentWork >= workLimit })
         val context = LpSolveContext(
-            engineFactory = TrackingLpFactory { solver, allowance ->
-                solver.resolveBounds(allowance)?.let { res ->
-                    if (!injectRejection) {
-                        res
-                    } else {
-                        FloatLpResult(
-                            basis = Basis(IntArray(0), emptyArray()),
-                            objective = 0.0,
-                            duals = DoubleArray(res.duals.size) { 1.0 },
-                            primal = DoubleArray(res.primal.size) { if (it == 0) 0.0 else Double.NaN },
-                            optimal = true,
-                            exactState = res.exactState,
-                        )
-                    }
-                }
-            },
-            refinementLimits = LpRefinementLimits(maxRounds = 0, maxCoordinates = 0),
+            engineFactory = factory.factory,
+            refinementLimits = refinementLimits,
         )
         val lp = LpPropagator(
-            policy = object : LpSearchPolicy {
-                override val eagerAssertionScopes: Boolean get() = false
-            },
-            effort = { LpEffortProfile(continuation = ExactContinuationLimits(maxRows = 0, maxColumns = 0)) },
+            policy = DeferredAssertions,
+            effort = { effort },
             solveContext = context,
             cancellation = stop,
             certificationObserver = object : LpCertificationObserver {
@@ -338,61 +162,43 @@ class IncrementalLiraCoreCompleteCheckTest {
             val y = core.addRealVariable()
             val z = core.addRealVariable()
             val w = core.addRealVariable()
-            val checks = 16
-            val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(checks + 4))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertTrue(core.install())
+            val session = core.startSession(checks + 4)
 
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertTrue(core.atLevel(session.decisionLevel))
-            core.enqueueAssertion(
-                assertNotNull(core.normalizeRelation(listOf(realTerm(x, 1)), LinearOp.GE, BigFraction.ONE, false)),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
-                session.decisionLevel,
-            )
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(
-                        listOf(realTerm(x, 1), realTerm(y, 1)),
-                        LinearOp.GE,
-                        BigFraction.ONE,
-                        true,
-                    ),
-                ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
-                session.decisionLevel,
+            core.decide(session, Lit.make(0, true))
+            core.assertRelation(session, Lit.make(0, true), listOf(realTerm(x, 1)), LinearOp.GE, BigFraction.ONE)
+            core.assertRelation(
+                session,
+                Lit.make(0, true),
+                listOf(realTerm(x, 1), realTerm(y, 1)),
+                LinearOp.GE,
+                BigFraction.ONE,
+                strict = true,
             )
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
             assertIs<RelaxationSolveOutcome.Indeterminate>(
-                core.solveRelaxation(session, partialConflictOnly = false, stop = stop),
+                core.solveRelaxation(session, partialConflictOnly = partial, stop = stop),
             )
-            val oneCompleteWork = spentWork
-            assertTrue(oneCompleteWork > 0L)
+            val oneRejectionWork = spentWork
+            assertTrue(oneRejectionWork > 0L)
             spentWork = 0L
-            workLimit = oneCompleteWork * 12L
+            workLimit = oneRejectionWork * affordable
 
             for (step in 1..checks) {
                 val lit = Lit.make(step, true)
-                assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(lit)))
-                assertTrue(core.atLevel(session.decisionLevel))
-                core.enqueueAssertion(
-                    assertNotNull(
-                        core.normalizeRelation(
-                            listOf(realTerm(z, 1)),
-                            LinearOp.LE,
-                            BigFraction.ofLong((checks + 2 - step).toLong()),
-                            false,
-                        ),
-                    ),
-                    SearchAtomPremise.Asserted(SearchDecision.Bool(lit)),
-                    session.decisionLevel,
+                core.decide(session, lit)
+                core.assertRelation(
+                    session,
+                    lit,
+                    listOf(realTerm(z, 1)),
+                    LinearOp.LE,
+                    BigFraction.ofLong((checks + 2 - step).toLong()),
                 )
                 assertIs<ComponentResult.Consistent>(core.flushPending(session))
                 assertIs<RelaxationSolveOutcome.Indeterminate>(
                     core.solveRelaxation(
                         session,
-                        partialConflictOnly = false,
+                        partialConflictOnly = partial,
                         stop = stop,
                     ),
                 )
@@ -400,23 +206,13 @@ class IncrementalLiraCoreCompleteCheckTest {
 
             session.popTo(0)
             core.retract(0)
-            injectRejection = false
+            factory.rejecting = false
             val litA = Lit.make(checks + 1, true)
             val litB = Lit.make(checks + 2, true)
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(litA)))
-            assertTrue(core.atLevel(session.decisionLevel))
-            core.enqueueAssertion(
-                assertNotNull(core.normalizeRelation(listOf(realTerm(w, 1)), LinearOp.LE, BigFraction.ONE, false)),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(litA)),
-                session.decisionLevel,
-            )
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(litB)))
-            assertTrue(core.atLevel(session.decisionLevel))
-            core.enqueueAssertion(
-                assertNotNull(core.normalizeRelation(listOf(realTerm(w, 1)), LinearOp.GE, BigFraction.ONE, true)),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(litB)),
-                session.decisionLevel,
-            )
+            core.decide(session, litA)
+            core.assertRelation(session, litA, listOf(realTerm(w, 1)), LinearOp.LE, BigFraction.ONE)
+            core.decide(session, litB)
+            core.assertRelation(session, litB, listOf(realTerm(w, 1)), LinearOp.GE, BigFraction.ONE, strict = true)
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
             val conflict = assertIs<RelaxationSolveOutcome.Conflict>(
@@ -459,63 +255,29 @@ class IncrementalLiraCoreCompleteCheckTest {
         }
         val context = LpSolveContext(engineFactory = factory)
         val lp = LpPropagator(
-            policy = object : LpSearchPolicy {
-                override val eagerAssertionScopes: Boolean get() = false
-            },
+            policy = DeferredAssertions,
             solveContext = context,
         )
         IncrementalLiraCore(lp = lp, solveContext = { context }).use { core ->
             val x = core.addRealVariable()
             val y = core.addRealVariable()
             val z = core.addRealVariable()
-            val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(3))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertTrue(core.install())
+            val session = core.startSession(3)
 
             val litA = Lit.make(0, true)
             val litB = Lit.make(1, true)
             val litC = Lit.make(2, true)
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(litA)))
-            assertTrue(core.atLevel(session.decisionLevel))
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(
-                        listOf(realTerm(x, 1), realTerm(y, 1)),
-                        LinearOp.LE,
-                        BigFraction.ONE,
-                        false,
-                    ),
-                ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(litA)),
-                session.decisionLevel,
-            )
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(litB)))
-            assertTrue(core.atLevel(session.decisionLevel))
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(
-                        listOf(realTerm(y, 1), realTerm(z, 1)),
-                        LinearOp.LE,
-                        BigFraction.ONE,
-                        false,
-                    ),
-                ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(litB)),
-                session.decisionLevel,
-            )
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(litC)))
-            assertTrue(core.atLevel(session.decisionLevel))
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(
-                        listOf(realTerm(x, 1), realTerm(y, 2), realTerm(z, 1)),
-                        LinearOp.GE,
-                        BigFraction.ofLong(3),
-                        false,
-                    ),
-                ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(litC)),
-                session.decisionLevel,
+            core.decide(session, litA)
+            core.assertRelation(session, litA, listOf(realTerm(x, 1), realTerm(y, 1)), LinearOp.LE, BigFraction.ONE)
+            core.decide(session, litB)
+            core.assertRelation(session, litB, listOf(realTerm(y, 1), realTerm(z, 1)), LinearOp.LE, BigFraction.ONE)
+            core.decide(session, litC)
+            core.assertRelation(
+                session,
+                litC,
+                listOf(realTerm(x, 1), realTerm(y, 2), realTerm(z, 1)),
+                LinearOp.GE,
+                BigFraction.ofLong(3),
             )
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
@@ -530,6 +292,27 @@ class IncrementalLiraCoreCompleteCheckTest {
                 setOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false)),
                 assertNotNull(conflict.explanation).literals.toSet(),
             )
+        }
+    }
+
+    // Answers every resolve with an optimum that no exact check accepts while `rejecting`.
+    private class RejectingFactory(private val rejectedPrimal: (Int) -> Double) {
+        var rejecting = true
+        val factory = TrackingLpFactory { solver, allowance ->
+            solver.resolveBounds(allowance)?.let { res ->
+                if (!rejecting) {
+                    res
+                } else {
+                    FloatLpResult(
+                        basis = Basis(IntArray(0), emptyArray()),
+                        objective = 0.0,
+                        duals = DoubleArray(res.duals.size) { 1.0 },
+                        primal = DoubleArray(res.primal.size, rejectedPrimal),
+                        optimal = true,
+                        exactState = res.exactState,
+                    )
+                }
+            }
         }
     }
 }

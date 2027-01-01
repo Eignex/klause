@@ -7,6 +7,8 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.propagation.FinitePropagationInterrupted
+import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.recordingState
@@ -21,20 +23,14 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 @RunWith(Parameterized::class)
 class IndicatedLinearPropagatorTest(private val reified: Boolean) {
     @Test
     fun `first root grant pauses unassigned indicated linear rows and resumes to completion`() {
         val n = 4096
-        val guard = Lit.make(0, true)
-        val coeffs = LongArray(n) { 1L }
-        val vars = IntArray(n) { it }
-        val row = if (reified) {
-            Linear.reified(guard, coeffs, vars, LinearOp.LE, 2048L)
-        } else {
-            Linear.implied(guard, coeffs, vars, LinearOp.LE, 2048L)
-        }
+        val row = unitRow(n, LinearOp.LE, 2048L)
         val state = recordingState(intProblem(Array(n) { IntDomain(0L, 2L) }, row, numBoolVars = 1))
         state.beginRootFixpoint().forEach { }
         val start = state.work
@@ -60,14 +56,7 @@ class IndicatedLinearPropagatorTest(private val reified: Boolean) {
     @Test
     fun `short grants pause and resume indicated linear rows when settling the indicator`() {
         val n = 64
-        val guard = Lit.make(0, true)
-        val coeffs = LongArray(n) { 1L }
-        val vars = IntArray(n) { it }
-        val row = if (reified) {
-            Linear.reified(guard, coeffs, vars, LinearOp.LE, 32L)
-        } else {
-            Linear.implied(guard, coeffs, vars, LinearOp.LE, 32L)
-        }
+        val row = unitRow(n, LinearOp.LE, 32L)
         val state = recordingState(intProblem(Array(n) { IntDomain(1L, 2L) }, row, numBoolVars = 1))
         val factor = state.factorAt(0)
         state.workLimit = state.work + 8L
@@ -75,32 +64,14 @@ class IndicatedLinearPropagatorTest(private val reified: Boolean) {
         assertFailsWith<FinitePropagationInterrupted> { factor.propagate(state, 0) }
         assertNull(state.boolValues[0])
 
-        var finished = false
-        for (attempt in 1..32) {
-            state.workLimit = state.work + 8L
-            try {
-                assertTrue(factor.propagate(state, 0))
-                finished = true
-                break
-            } catch (_: FinitePropagationInterrupted) {
-                continue
-            }
-        }
-        assertTrue(finished)
+        factor.assertFinishes(state)
         assertEquals(false, state.boolValues[0])
     }
 
     @Test
     fun `short grants pause and resume active indicated linear rows during bound tightening`() {
         val n = 64
-        val guard = Lit.make(0, true)
-        val coeffs = LongArray(n) { 1L }
-        val vars = IntArray(n) { it }
-        val row = if (reified) {
-            Linear.reified(guard, coeffs, vars, LinearOp.LE, 9L)
-        } else {
-            Linear.implied(guard, coeffs, vars, LinearOp.LE, 9L)
-        }
+        val row = unitRow(n, LinearOp.LE, 9L)
         val state = recordingState(intProblem(Array(n) { IntDomain(0L, 10L) }, row, numBoolVars = 1))
         assertTrue(state.pinBool(0, true))
         state.currentFactor = 0
@@ -111,32 +82,14 @@ class IndicatedLinearPropagatorTest(private val reified: Boolean) {
         assertEquals(9L, state.intDomains.first().max)
         assertEquals(10L, state.intDomains.last().max)
 
-        var finished = false
-        for (attempt in 1..32) {
-            state.workLimit = state.work + 8L
-            try {
-                assertTrue(factor.propagate(state, 0))
-                finished = true
-                break
-            } catch (_: FinitePropagationInterrupted) {
-                continue
-            }
-        }
-        assertTrue(finished)
+        factor.assertFinishes(state)
         assertTrue(state.intDomains.all { it.max == 9L })
     }
 
     @Test
     fun `undo and indicator change while paused discard the partial indicated row scan`() {
         val n = 16
-        val guard = Lit.make(0, true)
-        val coeffs = LongArray(n) { 1L }
-        val vars = IntArray(n) { it }
-        val row = if (reified) {
-            Linear.reified(guard, coeffs, vars, LinearOp.LE, 10L)
-        } else {
-            Linear.implied(guard, coeffs, vars, LinearOp.LE, 10L)
-        }
+        val row = unitRow(n, LinearOp.LE, 10L)
         val state = recordingState(intProblem(Array(n) { IntDomain(0L, 10L) }, row, numBoolVars = 1))
         val root = state.mark()
         assertTrue(state.setInt(0, 10L))
@@ -156,15 +109,7 @@ class IndicatedLinearPropagatorTest(private val reified: Boolean) {
     @Test
     fun `wide indicated linear rows pause within a finite grant and resume to settle`() {
         val n = 64
-        val unit = BigFraction.ofLong(Long.MAX_VALUE) * BigFraction.ofLong(4L)
-        val row = Linear.exact(
-            refs = IntArray(n) { Term.ofIntVar(it) },
-            coefficients = List(n) { unit },
-            op = LinearOp.LE,
-            rhs = unit * BigFraction.ofLong(32L),
-            reification = if (reified) Linear.Reification.EQUIVALENT else Linear.Reification.IMPLIED,
-            activatorLit = Lit.make(0, true),
-        )
+        val row = wideRow(n, 32L)
         val state = recordingState(intProblem(Array(n) { IntDomain(1L, 2L) }, row, numBoolVars = 1))
         val factor = state.factorAt(0)
         state.workLimit = state.work + 8L
@@ -172,33 +117,14 @@ class IndicatedLinearPropagatorTest(private val reified: Boolean) {
         assertFailsWith<FinitePropagationInterrupted> { factor.propagate(state, 0) }
         assertNull(state.boolValues[0])
 
-        var finished = false
-        for (attempt in 1..32) {
-            state.workLimit = state.work + 8L
-            try {
-                assertTrue(factor.propagate(state, 0))
-                finished = true
-                break
-            } catch (_: FinitePropagationInterrupted) {
-                continue
-            }
-        }
-        assertTrue(finished)
+        factor.assertFinishes(state)
         assertEquals(false, state.boolValues[0])
     }
 
     @Test
     fun `active wide indicated linear rows pause and resume bound tightening across grants`() {
         val n = 16
-        val unit = BigFraction.ofLong(Long.MAX_VALUE) * BigFraction.ofLong(4L)
-        val row = Linear.exact(
-            refs = IntArray(n) { Term.ofIntVar(it) },
-            coefficients = List(n) { unit },
-            op = LinearOp.LE,
-            rhs = unit * BigFraction.ofLong(9L),
-            reification = if (reified) Linear.Reification.EQUIVALENT else Linear.Reification.IMPLIED,
-            activatorLit = Lit.make(0, true),
-        )
+        val row = wideRow(n, 9L)
         val state = recordingState(intProblem(Array(n) { IntDomain(0L, 10L) }, row, numBoolVars = 1))
         assertTrue(state.pinBool(0, true))
         state.currentFactor = 0
@@ -210,32 +136,14 @@ class IndicatedLinearPropagatorTest(private val reified: Boolean) {
         assertEquals(9L, state.intDomains.first().max)
         assertEquals(10L, state.intDomains.last().max)
 
-        var finished = false
-        for (attempt in 1..64) {
-            state.workLimit = state.work + 8L
-            try {
-                assertTrue(factor.propagate(state, 0))
-                finished = true
-                break
-            } catch (_: FinitePropagationInterrupted) {
-                continue
-            }
-        }
-        assertTrue(finished)
+        factor.assertFinishes(state, attempts = 64)
         assertTrue(state.intDomains.all { it.max == 9L })
     }
 
     @Test
     fun `short indicated linear row pauses and resumes all bounds settling after fast summation`() {
         val n = 16
-        val guard = Lit.make(0, true)
-        val coeffs = LongArray(n) { 1L }
-        val vars = IntArray(n) { it }
-        val row = if (reified) {
-            Linear.reified(guard, coeffs, vars, LinearOp.NE, n.toLong())
-        } else {
-            Linear.implied(guard, coeffs, vars, LinearOp.NE, n.toLong())
-        }
+        val row = unitRow(n, LinearOp.NE, n.toLong())
         val state = recordingState(intProblem(Array(n) { IntDomain(0L, 2L) }, row, numBoolVars = 1), level = 1)
         for (v in 0 until n) assertTrue(state.setInt(v, 1L))
         state.currentFactor = 0
@@ -245,32 +153,14 @@ class IndicatedLinearPropagatorTest(private val reified: Boolean) {
         assertFailsWith<FinitePropagationInterrupted> { factor.propagate(state, 0) }
         assertNull(state.boolValues[0])
 
-        var finished = false
-        for (attempt in 1..32) {
-            state.workLimit = state.work + 8L
-            try {
-                assertTrue(factor.propagate(state, 0))
-                finished = true
-                break
-            } catch (_: FinitePropagationInterrupted) {
-                continue
-            }
-        }
-        assertTrue(finished)
+        factor.assertFinishes(state)
         assertEquals(false, state.boolValues[0])
     }
 
     @Test
     fun `short indicated linear row pauses and resumes slack skip pass after fast summation`() {
         val n = 16
-        val guard = Lit.make(0, true)
-        val coeffs = LongArray(n) { 1L }
-        val vars = IntArray(n) { it }
-        val row = if (reified) {
-            Linear.reified(guard, coeffs, vars, LinearOp.LE, 20L)
-        } else {
-            Linear.implied(guard, coeffs, vars, LinearOp.LE, 20L)
-        }
+        val row = unitRow(n, LinearOp.LE, 20L)
         val state = recordingState(intProblem(Array(n) { IntDomain(0L, 2L) }, row, numBoolVars = 1))
         assertTrue(state.pinBool(0, true))
         state.currentFactor = 0
@@ -279,18 +169,7 @@ class IndicatedLinearPropagatorTest(private val reified: Boolean) {
 
         assertFailsWith<FinitePropagationInterrupted> { factor.propagate(state, 0) }
 
-        var finished = false
-        for (attempt in 1..8) {
-            state.workLimit = state.work + 8L
-            try {
-                assertTrue(factor.propagate(state, 0))
-                finished = true
-                break
-            } catch (_: FinitePropagationInterrupted) {
-                continue
-            }
-        }
-        assertTrue(finished)
+        factor.assertFinishes(state, attempts = 8)
         assertTrue(state.intDomains.all { it == IntDomain(0L, 2L) })
     }
 
@@ -298,20 +177,8 @@ class IndicatedLinearPropagatorTest(private val reified: Boolean) {
     fun `short indicated linear row completes while another indicated row is paused`() {
         val longSize = 64
         val shortSize = 4
-        val longGuard = Lit.make(0, true)
-        val shortGuard = Lit.make(1, true)
-        val longRow = if (reified) {
-            Linear.reified(longGuard, LongArray(longSize) { 1L }, IntArray(longSize) { it }, LinearOp.LE, 32L)
-        } else {
-            Linear.implied(longGuard, LongArray(longSize) { 1L }, IntArray(longSize) { it }, LinearOp.LE, 32L)
-        }
-        val shortCoeffs = LongArray(shortSize) { 1L }
-        val shortVars = IntArray(shortSize) { longSize + it }
-        val shortRow = if (reified) {
-            Linear.reified(shortGuard, shortCoeffs, shortVars, LinearOp.LE, 6L)
-        } else {
-            Linear.implied(shortGuard, shortCoeffs, shortVars, LinearOp.LE, 6L)
-        }
+        val longRow = unitRow(longSize, LinearOp.LE, 32L)
+        val shortRow = unitRow(shortSize, LinearOp.LE, 6L, guard = 1, firstVar = longSize)
         val domains = Array(longSize + shortSize) { if (it < longSize) IntDomain(1L, 2L) else IntDomain(0L, 2L) }
         val state = recordingState(intProblem(domains, longRow, shortRow, numBoolVars = 2))
         val longFactor = state.factorAt(0)
@@ -336,14 +203,7 @@ class IndicatedLinearPropagatorTest(private val reified: Boolean) {
 
     @Test
     fun `fast indicated linear path tightens bounds without allocating a resumable scan`() {
-        val guard = Lit.make(0, true)
-        val coeffs = longArrayOf(1L, 1L)
-        val vars = intArrayOf(0, 1)
-        val row = if (reified) {
-            Linear.reified(guard, coeffs, vars, LinearOp.LE, 4L)
-        } else {
-            Linear.implied(guard, coeffs, vars, LinearOp.LE, 4L)
-        }
+        val row = unitRow(2, LinearOp.LE, 4L)
         val state = recordingState(intProblem(arrayOf(IntDomain(0L, 5L), IntDomain(0L, 5L)), row, numBoolVars = 1))
         assertTrue(state.pinBool(0, true))
         assertTrue(state.tightenIntMin(0, 2L))
@@ -353,6 +213,42 @@ class IndicatedLinearPropagatorTest(private val reified: Boolean) {
 
         assertEquals(2L, state.intDomains[1].max)
         assertEquals(0L, state.compactScanAllocations)
+    }
+
+    private fun unitRow(size: Int, op: LinearOp, rhs: Long, guard: Int = 0, firstVar: Int = 0): Linear {
+        val coeffs = LongArray(size) { 1L }
+        val vars = IntArray(size) { firstVar + it }
+        val activator = Lit.make(guard, true)
+        return if (reified) {
+            Linear.reified(activator, coeffs, vars, op, rhs)
+        } else {
+            Linear.implied(activator, coeffs, vars, op, rhs)
+        }
+    }
+
+    private fun wideRow(size: Int, rhs: Long): Linear {
+        val unit = BigFraction.ofLong(Long.MAX_VALUE) * BigFraction.ofLong(4L)
+        return Linear.exact(
+            refs = IntArray(size) { Term.ofIntVar(it) },
+            coefficients = List(size) { unit },
+            op = LinearOp.LE,
+            rhs = unit * BigFraction.ofLong(rhs),
+            reification = if (reified) Linear.Reification.EQUIVALENT else Linear.Reification.IMPLIED,
+            activatorLit = Lit.make(0, true),
+        )
+    }
+
+    private fun Propagator.assertFinishes(state: PropagationState, attempts: Int = 32) {
+        repeat(attempts) {
+            state.workLimit = state.work + 8L
+            try {
+                assertTrue(propagate(state, 0))
+                return
+            } catch (_: FinitePropagationInterrupted) {
+                // The next grant resumes the paused scan.
+            }
+        }
+        fail("the row did not finish within $attempts grants")
     }
 
     companion object {

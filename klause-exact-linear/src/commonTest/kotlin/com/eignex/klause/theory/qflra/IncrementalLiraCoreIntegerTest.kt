@@ -4,19 +4,15 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.lp.bounding.LpPropagator
-import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.lp.engine.declinedReconstruction
 import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.RegisteredTheoryDecision
-import com.eignex.klause.solver.search.SearchAtomPremise
-import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchResult
-import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.realTerm
@@ -39,49 +35,34 @@ import kotlin.test.assertTrue
 class IncrementalLiraCoreIntegerTest {
     @Test
     fun `incremental core lattice reduction should explain unbounded integer parity contradictions`() {
-        val lp = LpPropagator(object : LpSearchPolicy {
-            override val eagerAssertionScopes: Boolean get() = false
-        })
+        val lp = LpPropagator(DeferredAssertions)
         IncrementalLiraCore(lp = lp).use { core ->
             val x = core.addIntVariable()
             val y = core.addIntVariable()
             val z = core.addIntVariable()
-            val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(2))
-            assertIs<ComponentResult.Consistent>(session.initialize())
-            assertTrue(core.install())
+            val session = core.startSession(2)
 
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
-            assertTrue(core.atLevel(2))
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(
-                        listOf(
-                            SourceBoundTerm(SearchIntValue(x), BigFraction.ONE),
-                            SourceBoundTerm(SearchIntValue(y), BigFraction.ofLong(-2)),
-                        ),
-                        LinearOp.EQ,
-                        BigFraction.ZERO,
-                        strict = false,
-                    ),
+            core.decide(session, Lit.make(1, true))
+            core.assertRelation(
+                session,
+                Lit.make(0, true),
+                listOf(
+                    SourceBoundTerm(SearchIntValue(x), BigFraction.ONE),
+                    SourceBoundTerm(SearchIntValue(y), BigFraction.ofLong(-2)),
                 ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
-                1,
+                LinearOp.EQ,
+                BigFraction.ZERO,
             )
-            core.enqueueAssertion(
-                assertNotNull(
-                    core.normalizeRelation(
-                        listOf(
-                            SourceBoundTerm(SearchIntValue(x), BigFraction.ONE),
-                            SourceBoundTerm(SearchIntValue(z), BigFraction.ofLong(2)),
-                        ),
-                        LinearOp.EQ,
-                        BigFraction.ONE,
-                        strict = false,
-                    ),
+            core.assertRelation(
+                session,
+                Lit.make(1, true),
+                listOf(
+                    SourceBoundTerm(SearchIntValue(x), BigFraction.ONE),
+                    SourceBoundTerm(SearchIntValue(z), BigFraction.ofLong(2)),
                 ),
-                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(1, true))),
-                2,
+                LinearOp.EQ,
+                BigFraction.ONE,
             )
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
