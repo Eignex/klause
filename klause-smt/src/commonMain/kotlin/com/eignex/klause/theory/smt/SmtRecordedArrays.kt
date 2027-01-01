@@ -51,7 +51,7 @@ class SmtRecordedArrays {
 
     // What the declared arrays hold, and the arrays among [terms], and in turn those that serve as an index or an
     // element of one. [holds] tells the conditions of the model, and [valueOf] the value of any term but an array.
-    fun contents(
+    internal fun contents(
         terms: List<SmtTerm>,
         holds: (SmtTerm) -> Boolean,
         valueOf: (SmtTerm) -> Any,
@@ -203,5 +203,4 @@ class SmtArrayRead(val index: SmtTerm, val value: SmtTerm)
 
 // What an array holds in a model: the [reads] in the order they apply, and [elsewhere] at every other index. A null
 // [elsewhere] stands for the default element of the sort.
-@InternalKlauseApi
-class SmtArrayContent(val array: SmtTerm, val reads: List<SmtArrayRead>, val elsewhere: SmtTerm?)
+internal class SmtArrayContent(val array: SmtTerm, val reads: List<SmtArrayRead>, val elsewhere: SmtTerm?)

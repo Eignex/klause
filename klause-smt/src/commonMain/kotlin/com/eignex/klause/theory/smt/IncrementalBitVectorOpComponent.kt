@@ -51,26 +51,23 @@ import com.eignex.util.numbers.unaryMinus
  * size ([SmtTuning.LAZY_BV_BLAST_CLAUSES_PER_CONFLICT]).
  */
 @InternalKlauseApi
-class IncrementalBitVectorOpComponent(
+class IncrementalBitVectorOpComponent internal constructor(
     private val onBoolAllocated: BoolAllocationListener,
     private val unassignedBoolValue: UnassignedBoolValue? = null,
 ) : SearchComponent, NonAssertingComponent {
 
     // Notifies the session of a newly allocated dynamic Boolean literal without boxing.
-    @InternalKlauseApi
-    fun interface BoolAllocationListener {
+    internal fun interface BoolAllocationListener {
         operator fun invoke(literal: Int)
     }
 
     // Allocates one output bit literal without boxing across the callback boundary.
-    @InternalKlauseApi
-    fun interface LiteralAllocator {
+    internal fun interface LiteralAllocator {
         operator fun invoke(): Int
     }
 
     // Completed value of an unassigned Boolean variable not filled by this component.
-    @InternalKlauseApi
-    fun interface UnassignedBoolValue {
+    internal fun interface UnassignedBoolValue {
         operator fun invoke(variable: Int): Boolean
     }
 
@@ -102,7 +99,7 @@ class IncrementalBitVectorOpComponent(
 
     fun hasPendingClauses(): Boolean = pendingBlast != null || pendingClauses.isNotEmpty()
 
-    fun registerOp(
+    internal fun registerOp(
         kind: LazyBvOpKind,
         lhs: IntArray,
         rhs: IntArray = EMPTY_INT_ARRAY,
