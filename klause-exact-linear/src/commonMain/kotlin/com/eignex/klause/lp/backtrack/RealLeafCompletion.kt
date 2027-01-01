@@ -30,6 +30,7 @@ import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.work.WorkCursor
 import com.eignex.klause.util.work.WorkStep
+import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.numbers.BigFraction
 
 // Completes the real coordinates of a discrete leaf: the leaf LP first, then the exact searches for a leaf the LP
@@ -104,12 +105,17 @@ internal class RealLeafCompletion(
     // Whether a leaf's real optimization paused at a slice boundary and resumes with its leaf.
     override val optimizationPending: Boolean get() = pendingOptimization != null
 
-    // The leaf LP alone, run to its end.
+    // The leaf LP alone, run to its end or to the work limit, where it stays undecided.
     override fun complete(sample: Sample, cancellation: ExecutionControl, workLimit: Long): BacktrackLeafOutcome =
         toOutcome(completeRaw(sample, cancellation, workLimit))
 
     private fun completeRaw(sample: Sample, cancellation: ExecutionControl, workLimit: Long = 0L): LeafRealResult =
-        checked(sample, leafSolver().solve(sample, cancellation, toleranceCheck(), workLimit))
+        leafSolver().openSolve(sample, cancellation, toleranceCheck(), workLimit = workLimit).use { cursor ->
+            when (val step = cursor.advance(workLimit)) {
+                is WorkStep.Completed -> checked(sample, step.value)
+                WorkStep.Paused -> LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+            }
+        }
 
     // The leaf after its searches, or null when it paused at a slice boundary.
     override fun search(sample: Sample): BacktrackLeafOutcome? {

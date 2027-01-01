@@ -8,8 +8,10 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.authoritativeModel
+import com.eignex.klause.lp.engine.authorityWorkingModel
 import com.eignex.klause.lp.engine.solveAndCertify
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
@@ -43,8 +45,9 @@ class LpPreparationTemplatesBoundRowsTest {
                 reuseTemplateMetadata = true, omitBoundRows = true).build(RootDomains(problem))
             val fresh = CpToLpRelaxation(problem, cost, reuseSourceTemplates = false).build(RootDomains(problem))
 
-            val reused = solveAndCertify(assertNotNull(prepared.authoritativeWithTemplates(ExecutionControl.Never)))
-            val original = solveAndCertify(assertNotNull(fresh.model.authoritativeModel()))
+            val templates = assertNotNull(prepared.authoritativeWithTemplates(ExecutionControl.Never))
+            val reused = solveAndCertify(assertNotNull(LpExactState(templates).toWorkingModel()))
+            val original = solveAndCertify(fresh.model.authorityWorkingModel())
 
             assertEquals(0, prepared.model.m)
             assertEquals(LpVerdict.ATTAINED_OPTIMUM, reused.verdict)
@@ -69,8 +72,9 @@ class LpPreparationTemplatesBoundRowsTest {
 
             val prepared = consumer.build(RootDomains(problem))
             val fresh = CpToLpRelaxation(problem, cost, reuseSourceTemplates = false).build(RootDomains(problem))
-            val reused = solveAndCertify(assertNotNull(prepared.authoritativeWithTemplates(ExecutionControl.Never)))
-            val original = solveAndCertify(assertNotNull(fresh.model.authoritativeModel()))
+            val templates = assertNotNull(prepared.authoritativeWithTemplates(ExecutionControl.Never))
+            val reused = solveAndCertify(assertNotNull(LpExactState(templates).toWorkingModel()))
+            val original = solveAndCertify(fresh.model.authorityWorkingModel())
 
             assertEquals(1, prepared.model.m)
             assertEquals(LpVerdict.ATTAINED_OPTIMUM, reused.verdict)

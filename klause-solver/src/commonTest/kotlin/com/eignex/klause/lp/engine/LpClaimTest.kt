@@ -26,9 +26,9 @@ class LpClaimTest {
         val model = assertNotNull(lowerRowModel().authorityState().ownerWorkingModel())
 
         LpSolveSession().use { owner ->
-            assertNull(owner.solve(model, claim = LpClaim.BOUND).witness)
-            val optimum = owner.solve(model, claim = LpClaim.ATTAINED_OPTIMUM)
-            val bound = owner.solve(model, claim = LpClaim.BOUND)
+            assertNull(owner.openSolve(model, claim = LpClaim.BOUND).complete().witness)
+            val optimum = owner.openSolve(model, claim = LpClaim.ATTAINED_OPTIMUM).complete()
+            val bound = owner.openSolve(model, claim = LpClaim.BOUND).complete()
 
             assertEquals(LpVerdict.ATTAINED_OPTIMUM, optimum.verdict)
             assertFalse(optimum.certificationReused)

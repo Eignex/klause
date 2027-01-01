@@ -297,7 +297,7 @@ class LpSolveTest {
             ),
         )
 
-        val result = solveAndCertify(model)
+        val result = solveAndCertify(assertNotNull(LpExactState(model).toWorkingModel()))
 
         assertEquals(LpVerdict.ATTAINED_OPTIMUM, result.verdict)
         assertEquals(BigFraction.ofLong(10L) + third, assertNotNull(result.exactPrimal).single())
@@ -319,7 +319,7 @@ class LpSolveTest {
                 ExactLpObjective(listOf(zero, zero)),
             )
 
-            val result = solveAndCertify(model)
+            val result = solveAndCertify(assertNotNull(LpExactState(model).toWorkingModel()))
 
             if (rhs == tenth) {
                 assertEquals(LpVerdict.ATTAINED_OPTIMUM, result.verdict)

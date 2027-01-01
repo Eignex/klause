@@ -28,7 +28,6 @@ import com.eignex.klause.lp.engine.ComponentLpSolver
 import com.eignex.klause.lp.engine.DecoratedLpEngineFactory
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBuilder
-import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpExactState
@@ -309,8 +308,8 @@ class LpDeclineDisciplineTest {
         val component = object : SearchComponent {
             override fun check(context: SearchContext): ComponentCheck = when (
                 LeafRealSolver(finiteMpsProblem, null, context = harness.context).use {
-                    it.solve(Sample(booleanArrayOf(), longArrayOf())).verdict
-                }
+                    it.openSolve(Sample(booleanArrayOf(), longArrayOf())).complete()
+                }.verdict
             ) {
                 LpVerdict.ATTAINED_OPTIMUM,
                 LpVerdict.TOLERANCE_OPTIMUM,
@@ -328,17 +327,16 @@ class LpDeclineDisciplineTest {
             BacktrackParams(randomSeed = 0L, componentFactory = { listOf(component) }),
         )
         val accepted = LeafRealSolver(finiteMpsProblem, null).use {
-            it.solve(Sample(booleanArrayOf(), longArrayOf()))
+            it.openSolve(Sample(booleanArrayOf(), longArrayOf())).complete()
         }
 
         assertEquals(LpVerdict.ATTAINED_OPTIMUM, accepted.verdict)
         val result = assertIs<SolveResult.Unknown>(declined)
         assertEquals(TerminationReason.RepresentationDeclined, result.reason)
         assertTrue(harness.policy.observedSuccess(LpCertifier.EXACT_BASIS))
-        assertEquals(
-            harness.factory.calls.count { it == DeclineCall.PERSISTENT || it == DeclineCall.COMPONENT },
-            harness.factory.calls.count { it == DeclineCall.CLOSE },
-        )
+        val opened = harness.factory.calls.count { it == DeclineCall.PERSISTENT || it == DeclineCall.COMPONENT }
+        assertTrue(opened > 0)
+        assertEquals(opened, harness.factory.calls.count { it == DeclineCall.CLOSE })
     }
 
     @Test

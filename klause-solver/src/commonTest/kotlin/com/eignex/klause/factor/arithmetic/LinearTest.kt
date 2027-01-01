@@ -335,7 +335,9 @@ class LinearTest {
         val row = Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), LinearOp.EQ, value)
         val source = realProblem(row, intDomains = arrayOf(IntDomain(0, 1)))
 
-        val result = LeafRealSolver(source, null).use { it.solve(Sample(booleanArrayOf(), longArrayOf(0))) }
+        val result = LeafRealSolver(source, null).use {
+            it.openSolve(Sample(booleanArrayOf(), longArrayOf(0))).complete()
+        }
 
         assertEquals(LpVerdict.ATTAINED_OPTIMUM, result.verdict)
         assertEquals(listOf(value), result.exactReals)
@@ -493,8 +495,8 @@ class LinearTest {
                 realUpper = doubleArrayOf(0.0),
             )
             LeafRealSolver(source, null).use { completion ->
-                val enabled = completion.solve(Sample(booleanArrayOf(true), longArrayOf()))
-                val disabled = completion.solve(Sample(booleanArrayOf(false), longArrayOf()))
+                val enabled = completion.openSolve(Sample(booleanArrayOf(true), longArrayOf())).complete()
+                val disabled = completion.openSolve(Sample(booleanArrayOf(false), longArrayOf())).complete()
 
                 assertEquals(LpVerdict.INFEASIBLE, enabled.verdict)
                 assertEquals(LpVerdict.ATTAINED_OPTIMUM, disabled.verdict)

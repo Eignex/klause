@@ -57,9 +57,9 @@ class ContinuousProductEncoderTest {
                 null,
                 encodingProvider = baked.selectedFactorProjections().leafLinearEncodingProvider(),
             ).use { owner ->
-                val first = owner.solve(Sample(booleanArrayOf(true, false), longArrayOf()))
-                val second = owner.solve(Sample(booleanArrayOf(false, true), longArrayOf()))
-                val restored = owner.solve(Sample(booleanArrayOf(true, false), longArrayOf()))
+                val first = owner.openSolve(Sample(booleanArrayOf(true, false), longArrayOf())).complete()
+                val second = owner.openSolve(Sample(booleanArrayOf(false, true), longArrayOf())).complete()
+                val restored = owner.openSolve(Sample(booleanArrayOf(true, false), longArrayOf())).complete()
 
                 assertEquals(BigFraction.ofLong(16).reciprocal(), assertNotNull(first.exactReals)[2])
                 assertEquals(
@@ -81,7 +81,7 @@ class ContinuousProductEncoderTest {
                 source,
                 null,
                 encodingProvider = source.selectedFactorProjections().leafLinearEncodingProvider(),
-            ).use { it.solve(point) }
+            ).use { it.openSolve(point).complete() }
 
             assertEquals(LpVerdict.INFEASIBLE, result.verdict)
         }

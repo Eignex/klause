@@ -153,7 +153,7 @@ class StrictFeasibilityTest {
                 ),
             )
 
-            val result = solveAndCertify(model)
+            val result = solveAndCertify(assertNotNull(LpExactState(model).toWorkingModel()))
 
             val point = assertNotNull(result.exactPrimal).single()
             assertTrue(point > BigFraction.ZERO && point < upper)
@@ -203,7 +203,7 @@ class StrictFeasibilityTest {
                 ExactLpObjective(listOf(zero)),
             )
 
-            val result = solveAndCertify(source)
+            val result = solveAndCertify(assertNotNull(LpExactState(source).toWorkingModel()))
 
             assertEquals(LpVerdict.INFEASIBLE, result.verdict)
             val proof = assertNotNull(result.boundConflict)

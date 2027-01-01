@@ -37,7 +37,7 @@ class LeafRealSolverEncodingTest {
 
         for ((provider, expected) in cases) {
             LeafRealSolver(problem, null, encodingProvider = provider).use { solver ->
-                assertEquals(expected, solver.solve(sample).verdict)
+                assertEquals(expected, solver.openSolve(sample).complete().verdict)
             }
         }
     }

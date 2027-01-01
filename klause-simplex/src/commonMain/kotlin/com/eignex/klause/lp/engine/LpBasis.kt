@@ -143,29 +143,3 @@ fun Basis.extended(previous: ExactLpModel, next: ExactLpModel): Basis? {
         residualBackoff = residualBackoff,
     ).takeIf { it.validFor(next) }
 }
-
-// The heading order is part of the factor contract; this declaration does not establish nonsingularity.
-@InternalKlauseApi
-class ExactLpBasis(headings: List<Int>, statuses: List<VarStatus>) {
-    private val headings = headings.toList()
-    private val statuses = statuses.toList()
-
-    init {
-        require(this.headings.distinct().size == this.headings.size) { "basis headings must be unique" }
-        require(this.headings.all { it in this.statuses.indices }) { "basis heading outside columns" }
-        require(this.statuses.indices.all { (it in this.headings) == (this.statuses[it] == VarStatus.BASIC) }) {
-            "basis headings and basic statuses disagree"
-        }
-    }
-
-    fun heading(position: Int): Int = headings[position]
-    fun status(column: Int): VarStatus = statuses[column]
-
-    fun validFor(model: ExactLpModel): Boolean {
-        if (headings.size != model.m || statuses.size != model.numVars) return false
-        return statuses.indices.all { j ->
-            val bounds = model.column(j).bounds
-            bounds.consistent && statuses[j].fits(bounds)
-        }
-    }
-}
