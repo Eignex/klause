@@ -62,6 +62,8 @@ internal class SmtLibPolynomialEvaluator(
     override fun application(node: SExpr.SList) {
         val head = node.polynomialHead()
         val arguments = node.items.drop(1)
+        // A declared name hides the operator it shares its spelling with, also where it is applied to nothing.
+        lookup(head)?.let { return push(it) }
         visible(head)?.macro?.let { return call(it, arguments) }
         withOperands(arguments) { push(combine(head, it)) }
     }
