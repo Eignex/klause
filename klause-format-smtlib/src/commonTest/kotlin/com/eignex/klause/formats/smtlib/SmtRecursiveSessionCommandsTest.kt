@@ -5,7 +5,7 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class SmtRecursiveCommandsTest {
+class SmtRecursiveSessionCommandsTest {
     @Test
     fun `an undecidable interpretation should not keep the next one from being tried`() {
         val source = "(define-fun-rec f ((x Int)) Int (f x)) (assert (= (f 3) 1)) (check-sat)"

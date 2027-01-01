@@ -5,7 +5,6 @@ import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.Term
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -36,7 +35,6 @@ import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -317,13 +315,6 @@ class SmtSessionArmTest {
         completion: SourcePointCompletion,
         params: TheoryParams = TheoryParams(),
     ): SolveResult? = open(params, completion).runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L)
-
-    // The arms restricted to blocks of Boolean columns.
-    private fun SmtLibProblem.armsOf(vararg blocks: IntArray): List<SourceSolveArm?> =
-        source.solveArms.first().restrictedTo(
-            blocks.map { SourceColumns(it, IntArray(0), IntArray(0)) },
-            ExecutionControl.Never,
-        )
 
     private class ScriptedCompletion(outcomes: List<SourceCompletion>) : SourcePointCompletion {
         private val remaining = ArrayDeque(outcomes)

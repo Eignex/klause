@@ -15,13 +15,12 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":klause-core"))
-            implementation(project(":klause-smt"))
+            api(project(":klause-smt"))
             implementation(project(":klause-polynomial"))
             implementation(project(":klause-transcendental"))
         }
         commonTest.dependencies {
             implementation(project(":klause-cp"))
-            implementation(project(":klause-test-fixtures"))
         }
     }
 }

@@ -157,6 +157,7 @@ class SmtDatatypeExportTest {
     fun `a witness that breaks an assertion over a datatype should be rejected`() {
         val parsed = export("$LIST $CONS_Y (assert (= (head y) 5))")
         val assignment = parsed.satisfyingAssignment()
+        parsed.reconstructModel(assignment)
 
         assertFailsWith<IllegalArgumentException> {
             parsed.reconstructModel(

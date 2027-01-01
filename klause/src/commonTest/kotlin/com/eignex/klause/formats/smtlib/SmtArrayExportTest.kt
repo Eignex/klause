@@ -333,6 +333,7 @@ class SmtArrayExportTest {
     fun `a witness that breaks an assertion over an array should be rejected`() {
         val parsed = export("$INTEGERS (assert (= (select a 3) 5))")
         val assignment = parsed.satisfyingAssignment()
+        parsed.reconstructModel(assignment)
 
         assertFailsWith<IllegalArgumentException> {
             parsed.reconstructModel(

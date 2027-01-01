@@ -2,7 +2,6 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.util.ExecutionControl
@@ -114,6 +113,7 @@ class SmtCongruenceExportTest {
     fun `a witness that breaks an assertion over a function should be rejected`() {
         val parsed = export("(declare-const n Int) (declare-fun f (Int) Int) (assert (= n 3)) (assert (= (f n) 5))")
         val assignment = parsed.satisfyingAssignment()
+        parsed.reconstructModel(assignment)
 
         assertFailsWith<IllegalArgumentException> {
             parsed.reconstructModel(
