@@ -234,25 +234,8 @@ private inline fun collectBoundAntecedents(
     extraLit: Int,
     includeExtraLit: Boolean,
     cites: (j: Int, lower: Boolean) -> Boolean,
-): IntArray? {
-    val seen = IntHashSet(vars.size * 2)
-    val out = IntArrayList()
-    if (includeExtraLit) {
-        out.add(extraLit)
-        seen.add(extraLit)
-    }
-    val anyAboveRoot = anyAboveRoot(state, vars.size, excludeIdx) { state.intLevel[vars[it]] > 0 }
-    for (j in vars.indices) {
-        state.work++
-        if (j == excludeIdx) continue
-        val v = vars[j]
-        if (anyAboveRoot && state.intLevel[v] <= 0) continue
-        if (cites(j, true)) citeBound(state, v, lower = true, seen, out)
-        if (cites(j, false)) citeBound(state, v, lower = false, seen, out)
-    }
-    if (out.size == 0) return null
-    return out.toIntArray()
-}
+): IntArray? = LinearBoundReason(state, excludeIdx, 0L, extraLit, includeExtraLit)
+    .collect(state, vars, { state.work++ }, cites) { it }
 
 // `collectLinearDirAntecedents` with each bound weakened as far as the deduction allows. `slack` is how far the
 // driving side may loosen before the deduction stops following; it is spent latest level first, so one conflict
@@ -548,7 +531,7 @@ private class CompactScan(
     var next = 0
     var feasibility: OverflowActivity? = null
     var exclusion: WideExclusion? = null
-    var reason: ExclusionReason? = null
+    var reason: LinearBoundReason? = null
 
     fun visit(state: PropagationState) {
         if (interruptible && state.work >= state.workLimit) throw FinitePropagationInterrupted()
@@ -632,12 +615,8 @@ private class CompactScan(
     override fun collectAllBoundsReason(state: PropagationState, vars: IntArray): IntArray? {
         if (state.currentLevel == 0 && !state.undoLogging) return null
         if (!interruptible) return state.composeIntVarAtomAntecedents(vars)
-        val pending = reason ?: ExclusionReason(
-            index = -1, forbidden = 0L, extraLit = 0, includeExtraLit = false,
-        ).also { reason = it }
-        val premises = pending.collect(state, vars)
-        reason = null
-        return premises
+        val pending = reason ?: LinearBoundReason(state, -1, 0L, 0, false).also { reason = it }
+        return pending.collect(state, vars) { it }.also { reason = null }
     }
 }
 
@@ -1447,54 +1426,63 @@ private fun CompactScan.excludeLinearValue(
         val premises = collectLinearTightenAntecedents(state, vars, index, extraLit, includeExtraLit)
         return state.excludeIntValue(v, forbidden, premises)
     }
-    val pending = ExclusionReason(index, forbidden, extraLit, includeExtraLit)
+    val pending = LinearBoundReason(state, index, forbidden, extraLit, includeExtraLit)
     reason = pending
-    val ok = pending.exclude(state, vars)
-    reason = null
-    return ok
+    return pending.exclude(state, vars).also { reason = null }
 }
 
-// A disequality cites both endpoints of every other pinned term. Keep both passes resumable
-// so no exclusion reaches the trail with only a prefix of its premises.
-private class ExclusionReason(
+// A paused scan owns its buffers until both passes and the deduction finish. Atom creation can nest another scan.
+private class LinearBoundReason(
+    state: PropagationState,
     private val index: Int,
     private val forbidden: Long,
     extraLit: Int,
     includeExtraLit: Boolean,
 ) {
-    private val seen = IntHashSet()
-    private val out = IntArrayList()
+    private val scratch = state.linearCitationScratch ?: ReasonScratch()
+    private val out = scratch.literals
+    private val seen = scratch.resetSeen(out.size)
     private var checked = 0
     private var aboveRoot = false
     private var cited = 0
 
     init {
+        state.linearCitationScratch = null
+        out.clear()
         if (includeExtraLit) {
             seen.add(extraLit)
             out.add(extraLit)
         }
     }
 
-    fun collect(state: PropagationState, vars: IntArray): IntArray? {
+    inline fun <T> collect(
+        state: PropagationState,
+        vars: IntArray,
+        visit: () -> Unit = { state.checkFiniteWork() },
+        cites: (Int, Boolean) -> Boolean = { _, _ -> true },
+        apply: (IntArray?) -> T,
+    ): T {
         while (!aboveRoot && checked < vars.size) {
-            state.checkFiniteWork()
+            visit()
             val j = checked++
             aboveRoot = j != index && state.intLevel[vars[j]] > 0
         }
         while (cited < vars.size) {
-            state.checkFiniteWork()
+            visit()
             val j = cited++
             if (j == index) continue
             val v = vars[j]
             if (aboveRoot && state.intLevel[v] <= 0) continue
-            citeBound(state, v, lower = true, seen, out)
-            citeBound(state, v, lower = false, seen, out)
+            if (cites(j, true)) citeBound(state, v, lower = true, seen, out)
+            if (cites(j, false)) citeBound(state, v, lower = false, seen, out)
         }
-        return if (out.isEmpty()) null else out.toIntArray()
+        val result = apply(if (out.isEmpty()) null else out.toIntArray())
+        if (out.size <= RETAINED_REASON_TERMS) state.linearCitationScratch = scratch
+        return result
     }
 
     fun exclude(state: PropagationState, vars: IntArray): Boolean =
-        state.excludeIntValue(vars[index], forbidden, collect(state, vars))
+        collect(state, vars) { state.excludeIntValue(vars[index], forbidden, it) }
 }
 
 @Suppress("LongParameterList")
