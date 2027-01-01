@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.mps
 
 import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SourceMagnitudes
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
@@ -206,7 +207,9 @@ class MpsCompilerSourceTest {
     fun `the tolerance check should judge a row whose binary64 terms overflow by its exact activity`() {
         val source = assertNotNull(Mps.parse(
             "ROWS\n N COST\n L R\nCOLUMNS\n X COST 1 R 1e308\n Y COST 1 R -1e308\nRHS\n RHS R 0\nENDATA",
-        ).toLinearSourceProblem(SemanticOverrides(magnitudes = mpsLiteralMagnitudes)))
+        ).toLinearSourceProblem(SemanticOverrides(
+            magnitudes = SourceMagnitudes(requireNotNull(mpsSemantics.magnitudes).infiniteBound),
+        )))
 
         val points = listOf(
             doubleArrayOf(10.0, 9.0) to false,

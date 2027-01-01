@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourcePredicate
 import com.eignex.klause.ir.LinearSourceProblem
@@ -13,12 +14,14 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.rows.ToleranceRowScale
 import com.eignex.util.numbers.BigFraction
 
-internal class SourceCheckEnded(val verdict: LinearSourceCheck) : Exception()
+@InternalKlauseApi
+class SourceCheckEnded(val verdict: LinearSourceCheck) : Exception()
 
 // One walk over a source point: its lifted graph, declarations, rows and extensions. A subclass supplies the
 // arithmetic, orders the stages and reports the point. Every value a walk reads is a `V` of that one arithmetic, so a
 // check is exact or measured throughout.
-internal abstract class SourcePointCheck<V : Any>(
+@InternalKlauseApi
+abstract class SourcePointCheck<V : Any>(
     protected val source: LinearSourceProblem,
     // The original coordinates, followed by the lifted ones. The graph defines only those the caller leaves out.
     protected val coordinates: ArrayList<V>,
@@ -144,7 +147,8 @@ internal abstract class SourcePointCheck<V : Any>(
 }
 
 // The walk of an arithmetic that states a residual as one of its own values, which its misses and slacks share.
-internal abstract class ResidualPointCheck<V : Any>(
+@InternalKlauseApi
+abstract class ResidualPointCheck<V : Any>(
     source: LinearSourceProblem,
     coordinates: ArrayList<V>,
     stop: ExecutionControl,

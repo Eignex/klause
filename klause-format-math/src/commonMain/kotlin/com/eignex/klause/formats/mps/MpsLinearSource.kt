@@ -18,7 +18,7 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceMagnitudes
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness
-import com.eignex.klause.solver.validation.checkLinearSourceWitness
+import com.eignex.klause.solver.validation.checkAffineLinearSourceWitness
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.numeric.ceilingDouble
 import com.eignex.klause.util.numeric.floorDouble
@@ -55,7 +55,7 @@ fun LinearSourceProblem.checkMpsWitness(
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): LinearSourceWitness? {
     require(semantics.declared.format == SourceFormat.MPS) { "MPS witness checking requires an MPS source" }
-    return (checkLinearSourceWitness(this, values, cancellation) as? LinearSourceCheck.Accepted)?.witness
+    return (checkAffineLinearSourceWitness(this, values, cancellation) as? LinearSourceCheck.Accepted)?.witness
 }
 
 internal fun MpsModel.captureLinearSource(

@@ -23,12 +23,14 @@ import kotlin.test.assertTrue
 
 class MpsCompilerLoweringTest {
     private fun lower(vars: List<MpsVar>, row: MpsConstraint): LinearRow {
-        val compiled = mpsModel(vars, row).toProblem()
+        val compiled = MpsModel("m", ObjectiveSense.MINIMIZE, MpsObjective("", IntArray(0), DoubleArray(0), 0.0),
+            vars, listOf(row)).toProblem()
         return compiled.model.factors.flatMap { it.linearRows }.single { it.size == row.indices.size }
     }
 
     private fun boundsOf(v: MpsVar): Pair<Long, Long> {
-        val compiled = mpsModel(listOf(v)).toProblem()
+        val compiled = MpsModel("m", ObjectiveSense.MINIMIZE, MpsObjective("", IntArray(0), DoubleArray(0), 0.0),
+            listOf(v), emptyList()).toProblem()
         return compiled.model.intBounds.lower(0) to compiled.model.intBounds.upper(0)
     }
 
@@ -177,7 +179,8 @@ class MpsCompilerLoweringTest {
         )
 
         val compiled = source.toProblem()
-        val witness = source.acceptedWitness(listOf(BigFraction.ofLong(4)))
+        val witness = assertNotNull(assertNotNull(source.toLinearSourceProblem())
+            .checkMpsWitness(listOf(BigFraction.ofLong(4))))
 
         assertTrue(compiled.maximize)
         assertEquals(2L, compiled.model.intBounds.lower(0))

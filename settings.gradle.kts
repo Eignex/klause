@@ -33,4 +33,4 @@ plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
 
-include(":klause-core", ":klause-cp", ":klause-dsl", ":klause-format-discrete", ":klause-localsearch", ":klause-simplex", ":klause-simplex-exact", ":klause-lp", ":klause-numerical", ":klause-exact-linear", ":klause-polynomial", ":klause-transcendental", ":klause-smt", ":klause", ":klause-test-fixtures", ":klause-bench", ":klause-cli")
+include(":klause-core", ":klause-cp", ":klause-dsl", ":klause-format-discrete", ":klause-format-math", ":klause-localsearch", ":klause-simplex", ":klause-simplex-exact", ":klause-lp", ":klause-numerical", ":klause-exact-linear", ":klause-polynomial", ":klause-transcendental", ":klause-smt", ":klause", ":klause-test-fixtures", ":klause-bench", ":klause-cli")

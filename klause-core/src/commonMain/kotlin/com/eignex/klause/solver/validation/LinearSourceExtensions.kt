@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.validation
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.util.ExecutionControl
@@ -24,7 +25,8 @@ private class RayCheck(
 
 // The best one-member window leaves the second-largest magnitude outside. A two-member window leaves the
 // third-largest outside if it can contain the two largest together, and otherwise leaves at least the second.
-internal fun <T> LinearSourceExtension.OrderedSet.requiredZeroSlack(
+@InternalKlauseApi
+fun <T> LinearSourceExtension.OrderedSet.requiredZeroSlack(
     zero: T,
     order: Comparator<T>,
     magnitudeAt: (Int) -> T,
@@ -60,7 +62,8 @@ internal fun <T> LinearSourceExtension.OrderedSet.requiredZeroSlack(
     return if (adjacentPair && neighboring) third else second
 }
 
-internal fun LinearSourceProblem.extensionsPermitRecession(
+@InternalKlauseApi
+fun LinearSourceProblem.extensionsPermitRecession(
     base: List<BigFraction>,
     direction: List<BigFraction>,
     stop: ExecutionControl,
@@ -168,7 +171,8 @@ private fun LinearSourceExtension.AbsoluteSum.permitsRecession(ray: RayCheck): B
 }
 
 // Linear functions of the ray parameter are ordered by slope, then intercept, on the tail of the ray.
-internal class LinearRayValue(private val origin: BigFraction, private val slope: BigFraction) :
+@InternalKlauseApi
+class LinearRayValue(private val origin: BigFraction, private val slope: BigFraction) :
     Comparable<LinearRayValue> {
     override fun compareTo(other: LinearRayValue): Int = slope.compareTo(other.slope).takeIf { it != 0 }
         ?: origin.compareTo(other.origin)
