@@ -15,7 +15,7 @@ abstract class TrailedSlackRows(protected val state: PropagationState) : Trailed
     private val undoFrameStart = IntArrayList()
     protected val undoSize: Int get() = undo.size
 
-    protected fun logSlack(rowId: Int, oldSlack: Long) {
+    internal fun logSlack(rowId: Int, oldSlack: Long) {
         if (!state.undoLogging) return
         val value = if (oldSlack ushr (Int.SIZE_BITS - 1) == 0L) oldSlack else {
             wide.add(oldSlack)
@@ -24,7 +24,7 @@ abstract class TrailedSlackRows(protected val state: PropagationState) : Trailed
         undo.add((rowId.toLong() shl 32) or value)
     }
 
-    protected fun logPrefix(rowId: Int, oldPrefix: Int) {
+    internal fun logPrefix(rowId: Int, oldPrefix: Int) {
         if (!state.undoLogging) return
         undo.add((rowId.inv().toLong() shl 32) or oldPrefix.toLong())
     }
@@ -80,7 +80,7 @@ abstract class TrailedSlackRows(protected val state: PropagationState) : Trailed
         wide.truncateTo(wideSize)
     }
 
-    protected fun stopRequested(cancellation: ExecutionControl, count: Int, floor: Int): Boolean {
+    internal fun stopRequested(cancellation: ExecutionControl, count: Int, floor: Int): Boolean {
         if (cancellation === ExecutionControl.Never || count < floor) return false
         val due = cancellation.stopPolling?.due(1) ?: ((count and NATIVE_CANCEL_POLL_MASK) == 0)
         return due && cancellation()
