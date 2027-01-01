@@ -275,12 +275,10 @@ interface LpSolver : AutoCloseable {
 @InternalKlauseApi
 class LpComponentRefutation(val ray: LongArray, val columns: IntArray)
 
-// Component results certify without one monolithic exact problem. Factories return this capability explicitly so a
-// decorator around a component engine cannot hide the certification routes.
+// A component engine can refute its model from the failed block alone. Factories return this capability explicitly so a
+// decorator around a component engine cannot hide that route.
 @InternalKlauseApi
 interface ComponentLpSolverCapability : LpSolver {
-    val componentOwner: ComponentLpSolver? get() = null
-
     // The failed component's numerical refutation and its structural scope in parent coordinates.
     fun numericalFarkasRay(
         state: LpExactState,

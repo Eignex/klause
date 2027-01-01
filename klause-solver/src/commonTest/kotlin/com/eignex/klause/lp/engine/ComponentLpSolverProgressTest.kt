@@ -1,52 +1,23 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ComponentLpSolverProgressTest {
     @Test
-    fun `a completed logical child withholds a point on a strict boundary`() {
-        val integer = separateCovers(2, cost = 0L) { addRow(intArrayOf(), longArrayOf(), Relation.LE, 0L) }
-        integer.rowStrict[2] = true
-        integer.authorityState().componentOwner().use {
-            assertTrue(assertNotNull(it.solve()).optimal)
-
-            assertNull(it.exactWitness())
-        }
-    }
-
-    @Test
-    fun `completed children supply one exact aggregate without a full point`() {
-        val state = unevenComponents().authorityState()
-        state.componentOwner().use {
+    fun `a pivot stop should withhold the result and its tableaux`() {
+        unevenComponents().authorityState().componentOwner().use {
             val raw = it.resolveBounds(LpFloatAllowance(work = 0L, iterations = 2))
-            val bound = assertNotNull(it.exactBound())
 
             assertNull(raw)
             assertEquals(LpFloatTermination.PIVOTS, it.lastTermination)
-            assertEquals(BigFraction.ONE, bound.value)
-            assertSame(state, assertNotNull(bound.support).state)
-            assertNull(it.exactWitness())
             assertTrue(it.tableauCuts(TableauCutRequest(3, 0)).gomory.isEmpty())
-        }
-    }
-
-    @Test
-    fun `partial component bounds honor certificate refusal`() {
-        unevenComponents(blocks = 2).authorityState().componentOwner().use {
-            assertNull(it.resolveBounds(LpFloatAllowance(work = 0L, iterations = 1)))
-
-            val bound = it.exactBound(policy = LpCertificationPolicy { _, _ -> false })
-
-            assertNull(bound)
         }
     }
 
@@ -76,7 +47,6 @@ class ComponentLpSolverProgressTest {
 
         assertEquals(2, closed)
         assertNull(owner.solvedExactState)
-        assertNull(owner.exactBound())
         assertFailsWith<IllegalStateException> { owner.resolveBounds() }
         owner.close()
         assertEquals(2, closed)

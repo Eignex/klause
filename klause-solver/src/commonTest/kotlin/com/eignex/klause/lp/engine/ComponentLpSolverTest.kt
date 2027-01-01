@@ -160,7 +160,7 @@ class ComponentLpSolverTest {
 
             assertEquals(3, result.blocks)
             assertEquals(result.blocks - 1, it.lastMetrics.componentReuses)
-            assertEquals(BigFraction.ofLong(4L), assertNotNull(it.exactBound()).value)
+            assertEquals(4.0, result.objective, 1e-9)
         }
     }
 
@@ -259,12 +259,11 @@ class ComponentLpSolverTest {
     }
 
     @Test
-    fun `an isolated improving direction withholds complete component points and tableaux`() {
+    fun `an isolated improving direction withholds component tableaux`() {
         val state = separateCovers(2, coefficient = 2L) { addRealVar(0.0, null, cost = -1.0) }.authorityState()
         state.componentOwner().use {
             assertNull(it.solve())
 
-            assertNull(it.exactWitness())
             assertTrue(it.tableauCuts(TableauCutRequest(2, 0)).gomory.isEmpty())
         }
     }
@@ -320,48 +319,18 @@ class ComponentLpSolverTest {
     }
 
     @Test
-    fun `unchanged children should reuse checked bounds and charge no numerical work`() {
+    fun `unchanged children should charge no numerical work`() {
         val state = separateCovers(2, coefficient = 2L).authorityState()
         state.componentOwner().use {
-            assertNotNull(it.solve())
-            val expected = assertNotNull(it.exactBound()).value
-            var checks = 0
-            val observer = object : SilentCertificationObserver() {
-                override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
-                    checks++
-                }
-            }
+            val expected = assertNotNull(it.solve()).objective
             assertTrue(it.adopt(state))
 
             val raw = assertNotNull(it.resolveBounds())
-            val bound = assertNotNull(it.exactBound(observer))
 
-            assertEquals(expected, bound.value)
-            assertEquals(0, checks)
+            assertEquals(expected, raw.objective)
             assertEquals(0L, it.lastMetrics.workOps)
             assertEquals(0, raw.pivots)
             assertEquals(0, raw.refactorizations)
-        }
-    }
-
-    @Test
-    fun `a reused component bound should cite the current parent bound witness`() {
-        val trail = LpBoundTrail(assertNotNull(separateCovers(2).authoritativeModel()))
-        assertTrue(trail.push())
-        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L)), 7L))
-        trail.state.componentOwner().use {
-            assertNotNull(it.solve())
-            assertNotNull(it.exactBound())
-            assertTrue(trail.pop(0))
-            assertTrue(trail.push())
-            assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L)), 8L))
-            assertTrue(it.adopt(trail.state))
-            assertNotNull(it.resolveBounds())
-
-            val support = assertNotNull(assertNotNull(it.exactBound()).support)
-
-            assertSame(trail.state, support.state)
-            assertEquals(8L, support.sides.single { side -> side.column == 0 && !side.upper }.witness)
         }
     }
 
@@ -402,18 +371,6 @@ class ComponentLpSolverTest {
             assertEquals(0, live.metrics.factorizations)
             assertEquals(fresh.gomory.map { it.key() }, live.gomory.map { it.key() })
             assertEquals(fresh.mir.map { it.key() }, live.mir.map { it.key() })
-        }
-    }
-
-    @Test
-    fun `checked component bounds should not bypass a different acceptance policy`() {
-        separateCovers(2).authorityState().componentOwner().use {
-            assertNotNull(it.solve())
-            assertNotNull(it.exactBound())
-
-            val rejected = it.exactBound(policy = LpCertificationPolicy { _, _ -> false })
-
-            assertNull(rejected)
         }
     }
 
@@ -474,7 +431,8 @@ class ComponentLpSolverTest {
             assertTrue(trail.replaceObjective(ExactLpObjective(listOf(ExactLpNumber.of(-1L), zero, zero, zero))))
             assertTrue(it.adopt(trail.state))
             val raw = assertNotNull(it.resolveBounds())
-            assertEquals(BigFraction.ofLong(-5L), assertNotNull(it.exactBound()).value)
+            val changed = certifyLpResult(assertNotNull(trail.state.ownerWorkingModel()), it, raw)
+            assertEquals(BigFraction.ofLong(-5L), changed.lowerBound)
             assertEquals(0, raw.refactorizations)
             assertEquals(constructed, factory.calls.size)
         }
@@ -512,11 +470,7 @@ class ComponentLpSolverTest {
         val model = assertNotNull(state.ownerWorkingModel())
 
         val result = assertIs<ComponentLpSolver>(newLpSolver(model)).use { solver ->
-            val raw = assertNotNull(solver.solve())
-            val support = assertNotNull(assertNotNull(solver.exactBound()).support)
-            assertTrue(support.rows.none { it.first == 0 })
-            assertTrue(support.sides.none { it.column == model.n })
-            certifyLpResult(model, solver, raw)
+            certifyLpResult(model, solver, assertNotNull(solver.solve()))
         }
 
         assertEquals(LpVerdict.ATTAINED_OPTIMUM, result.verdict)
@@ -587,12 +541,14 @@ class ComponentLpSolverTest {
     }
 
     @Test
-    fun `component certificates should sum before rounding the objective`() {
+    fun `component duals should certify the summed objective before rounding`() {
         val model = separateRows(2, 2L, Relation.GE, 1L) { addVar(0L, 1L, cost = 1L) }
-        val solver = assertIs<ComponentLpSolver>(newLpSolver(model))
 
-        assertNotNull(solver.solve())
-        assertEquals(BigFraction.ONE, solver.exactBound()?.value)
+        val result = assertIs<ComponentLpSolver>(newLpSolver(model)).use {
+            certifyLpResult(model, it, assertNotNull(it.solve()))
+        }
+
+        assertEquals(BigFraction.ONE, result.lowerBound)
     }
 
     @Test
@@ -641,23 +597,11 @@ class ComponentLpSolverTest {
         for (column in model.n until model.numVars) model.cost[column] = -1L
 
         assertIs<ComponentLpSolver>(newLpSolver(model)).use { solver ->
-            assertNotNull(solver.solve())
-            assertEquals(BigFraction.ofLong(-4L), assertNotNull(solver.exactBound()).value)
+            val result = certifyLpResult(model, solver, assertNotNull(solver.solve()))
+
+            assertEquals(BigFraction.ofLong(-4L), result.lowerBound)
             val point = assertNotNull(checkedLpWitness(model, List(2) { BigFraction.ofLong(3L) }))
             assertEquals(BigFraction.ofLong(-4L), point.objective)
         }
-    }
-
-    @Test
-    fun `a component bound should lose authority when the shared objective changes`() {
-        val model = separateRows(2, 1L, Relation.GE, 1L) { addVar(0L, 3L, cost = 1L) }
-
-        assertIs<ComponentLpSolver>(newLpSolver(model)).use { solver ->
-            assertNotNull(solver.solve())
-            assertEquals(BigFraction.ofLong(2L), solver.exactBound()?.value)
-            model.cost[0] = -1L
-            assertEquals(null, solver.exactBound())
-        }
-        assertEquals(BigFraction.ofLong(-2L), solveAndCertify(model).lowerBound)
     }
 }

@@ -17,10 +17,7 @@ class LpSolverTest {
             override fun componentSolver(
                 create: () -> RetainedComponentLpSolverCapability,
             ): RetainedComponentLpSolverCapability {
-                val delegate = create()
-                return object : RetainedComponentLpSolverCapability, RetainedLpSolver by delegate {
-                    override val componentOwner: ComponentLpSolver? get() = delegate.componentOwner
-                }
+                return object : RetainedComponentLpSolverCapability, RetainedLpSolver by create() {}
             }
         }
 

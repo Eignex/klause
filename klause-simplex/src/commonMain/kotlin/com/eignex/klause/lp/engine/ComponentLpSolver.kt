@@ -26,31 +26,27 @@ class ComponentLpSolver(
     model: LpModel,
     parts: List<LpNeighborhood>,
     solvers: List<LpSolver>,
-    val isolated: IntArray,
+    private val isolated: IntArray,
     private val numericalDeductions: Boolean = false,
     private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
-    val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) : RetainedComponentLpSolverCapability,
     ResumableLpSolver,
     TableauCutSolver {
     var model: LpModel = model
         private set
-    var parts: List<LpNeighborhood> = parts
-        private set
-    var solvers: List<LpSolver> = solvers
-        private set
+    private var parts: List<LpNeighborhood> = parts
+    private var solvers: List<LpSolver> = solvers
     private var reusable = arrayOfNulls<FloatLpResult>(parts.size)
     val identity = Any()
     val rowOnlyRows: Int = parts.sumOf { if (it.cols.isEmpty()) it.rows.size else 0 }
-    override val componentOwner: ComponentLpSolver get() = this
     private var activeSolve: WorkCursor<FloatLpResult?>? = null
     private var activeChild: LpSolver? = null
     private var activeStaging: LpComponentStaging? = null
     private var solveStarted = false
     var queryAllowance: LpFloatAllowance? = null
     private val certificationKey = if (model.exactState == null) exactLpStateKey(model) else null
-    var blockResults: List<FloatLpResult?>? = null
-        private set
+    private var blockResults: List<FloatLpResult?>? = null
     private var solveOrder = smallestFirst(parts)
     private var metrics = LpSolveMetrics()
     override var lastDegenerateColumns: Int = 0
@@ -717,8 +713,6 @@ class ComponentLpSolver(
         return LpComponentRefutation(lifted, failed.part.cols)
     }
 
-    fun hasCurrentAuthority(): Boolean = currentAuthority()
-
     private fun currentAuthority(): Boolean = !isClosed && activeSolve == null && if (model.exactState != null) {
         solvedExactState === model.exactState
     } else {
@@ -763,7 +757,7 @@ class ComponentLpSolver(
         }
     }
 
-    fun isolatedValue(column: Int): BigFraction? {
+    private fun isolatedValue(column: Int): BigFraction? {
         val cost = model.exactCost(column)
         val bounds = model.exactBounds(column)
         if (!bounds.consistent) return null
