@@ -534,11 +534,11 @@ class IncrementalLiraComponent : SearchComponent,
         return ComponentResult.Consistent
     }
 
-    private fun enforce(decision: SearchDecision.Bool, bucket: List<GuardedRow>, context: SearchContext) {
+    private fun enforce(decision: SearchDecision.Bool, bucket: ArrayList<GuardedRow>, context: SearchContext) {
         clearLeafConflict()
         differences.assign(decision.literal, context.decisionLevel)
-        for (row in bucket) {
-            row.enforcedBy(decision.literal)?.let {
+        for (i in bucket.indices) {
+            bucket[i].enforcedBy(decision.literal)?.let {
                 core.enqueueAssertion(it, SearchAtomPremise.Asserted(decision), context.decisionLevel)
             }
         }
