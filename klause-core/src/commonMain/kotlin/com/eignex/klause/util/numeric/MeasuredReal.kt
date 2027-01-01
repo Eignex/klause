@@ -78,7 +78,7 @@ class MeasuredReal private constructor(val hi: Double, val lo: Double, val error
 
     operator fun plus(other: MeasuredReal): MeasuredReal = Sum().add(this).add(other).total()
 
-    operator fun minus(other: MeasuredReal): MeasuredReal = plus(-other)
+    operator fun minus(other: MeasuredReal): MeasuredReal = Sum().add(this).subtract(other).total()
 
     operator fun times(other: MeasuredReal): MeasuredReal = Sum().addProduct(this, other).total()
 
@@ -159,6 +159,7 @@ class MeasuredReal private constructor(val hi: Double, val lo: Double, val error
             private set
 
         fun add(term: MeasuredReal): Sum = add(term.hi, term.lo, term.error)
+        internal fun subtract(term: MeasuredReal): Sum = add(-term.hi, -term.lo, term.error)
 
         fun addProduct(left: MeasuredReal, right: MeasuredReal): Sum = product(left, right, false)
 
