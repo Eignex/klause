@@ -1,6 +1,5 @@
 package com.eignex.klause.config
 
-import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.DomainStorageSettings
 import com.eignex.klause.ir.ProblemSettings
 
@@ -71,13 +70,6 @@ data class KlauseConfig(
     companion object {
         /** Built-in defaults. */
         val DEFAULT: KlauseConfig = KlauseConfig()
-
-        @InternalKlauseApi
-        val propertyKeys: List<String> = listOf(
-            "klause.large.span.threshold",
-            "klause.lp.max.tableau.cells",
-            "klause.bitset.threshold",
-        )
 
         /**
          * Ambient configuration consulted by APIs that don't take an explicit [KlauseConfig]

@@ -1,6 +1,5 @@
 package com.eignex.klause.formats
 
-import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.EXACT_DECIMAL_POWERS_OF_TEN
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_DECIMAL_DIGITS
@@ -22,19 +21,15 @@ import com.eignex.util.numbers.unaryMinus
 
 // Largest decimal exponent whose power of ten fits within BigInt's 32-bit bit-length representation:
 // floor(646_456_992 * log2(10)) + 1 = 2_147_483_645 <= Int.MAX_VALUE.
-@InternalKlauseApi
-const val MAX_REPRESENTABLE_DECIMAL_SCALE = 646_456_992
+internal const val MAX_REPRESENTABLE_DECIMAL_SCALE = 646_456_992
 
-@InternalKlauseApi
-class SourceNumberInterrupted : RuntimeException("source decimal materialization interrupted")
+internal class SourceNumberInterrupted : RuntimeException("source decimal materialization interrupted")
 
-@InternalKlauseApi
-fun ExecutionControl.sourceNumberCheckpoint(): (Long) -> Unit = { units ->
+internal fun ExecutionControl.sourceNumberCheckpoint(): (Long) -> Unit = { units ->
     if (stoppedAfter(units)) throw SourceNumberInterrupted()
 }
 
-@InternalKlauseApi
-sealed interface SourceNumber {
+internal sealed interface SourceNumber {
     val isZero: Boolean
     val sign: Int
     val isInteger: Boolean
@@ -57,7 +52,6 @@ sealed interface SourceNumber {
         else -> Combined(this, other, subtract = true)
     }
 
-    @InternalKlauseApi
     data class Exact(val value: BigFraction) : SourceNumber {
         override val isZero: Boolean get() = value.isZero
         override val sign: Int get() = value.signum()
@@ -73,7 +67,6 @@ sealed interface SourceNumber {
         }
     }
 
-    @InternalKlauseApi
     data class Binary64(val value: Double) : SourceNumber {
         init {
             require(value.isFinite()) { "binary64 source number must be finite: $value" }
@@ -101,7 +94,6 @@ sealed interface SourceNumber {
     }
 
     // An exact model keeps one of these for every coefficient, so only a significand outside `Long` takes a `BigInt`.
-    @InternalKlauseApi
     data class Decimal(private val narrow: Long, private val wide: BigInt?, val scale: Int) : SourceNumber {
         val significand: BigInt get() = wide ?: bigIntOf(narrow)
         override val isZero: Boolean get() = sign == 0
@@ -145,7 +137,6 @@ sealed interface SourceNumber {
         }
     }
 
-    @InternalKlauseApi
     data class Halved(val inner: SourceNumber) : SourceNumber {
         override val isZero: Boolean get() = inner.isZero
         override val sign: Int get() = inner.sign
@@ -159,7 +150,6 @@ sealed interface SourceNumber {
         }
     }
 
-    @InternalKlauseApi
     class Combined(
         val left: SourceNumber,
         val right: SourceNumber,
@@ -200,7 +190,6 @@ sealed interface SourceNumber {
         }
     }
 
-    @InternalKlauseApi
     companion object {
         val ZERO: SourceNumber = Exact(BigFraction.ZERO)
         val ONE: SourceNumber = Exact(BigFraction.ONE)
@@ -225,8 +214,7 @@ private val BIG_LONG_MIN = bigIntOf(Long.MIN_VALUE)
 private val BIG_LONG_MAX = bigIntOf(Long.MAX_VALUE)
 
 // Exact comparison of two nonnegative integer SourceNumbers without expanding 10^scale.
-@InternalKlauseApi
-fun compareNonNegativeDecimalIntegers(left: SourceNumber, right: SourceNumber): Int {
+internal fun compareNonNegativeDecimalIntegers(left: SourceNumber, right: SourceNumber): Int {
     if (left.isZero && right.isZero) return 0
     if (left.isZero) return -1
     if (right.isZero) return 1
@@ -271,8 +259,7 @@ private fun scanMantissaEnd(text: CharSequence, start: Int, end: Int): Int {
 }
 
 // Scans the longest prefix at `start` matching `(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?`, or -1.
-@InternalKlauseApi
-fun scanUnsignedDecimalEnd(text: CharSequence, start: Int): Int {
+internal fun scanUnsignedDecimalEnd(text: CharSequence, start: Int): Int {
     val n = text.length
     val mantissaEnd = scanMantissaEnd(text, start, n)
     if (mantissaEnd < 0) return -1
@@ -290,9 +277,8 @@ fun scanUnsignedDecimalEnd(text: CharSequence, start: Int): Int {
 // Parses a signed decimal literal into its exact nearest binary64 value, or NaN if invalid (or non-finite when
 // `!allowInfinite`). Uses IEEE-754 single-rounding multiplication/division when both significand and power of ten
 // are exact in binary64, falling back to `String.toDoubleOrNull` for wider inputs.
-@InternalKlauseApi
 @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
-fun parseSignedDecimalDouble(
+internal fun parseSignedDecimalDouble(
     text: CharSequence,
     start: Int,
     end: Int,
@@ -387,8 +373,7 @@ private fun parseAsciiLongOrNull(text: CharSequence, start: Int, end: Int): Long
     start, end, charAt = { text[it] }, stoppedAt = { if (it != end) return null }, invalid = { return null },
 )
 
-@InternalKlauseApi
-fun parseUnsignedDecimal(token: String): SourceNumber? {
+internal fun parseUnsignedDecimal(token: String): SourceNumber? {
     val n = token.length
     val mantissaEnd = scanMantissaEnd(token, 0, n)
     if (mantissaEnd < 0) return null
@@ -419,8 +404,7 @@ fun parseUnsignedDecimal(token: String): SourceNumber? {
     }
 }
 
-@InternalKlauseApi
-fun decimalFraction(
+internal fun decimalFraction(
     significand: BigInt,
     scale: Int,
     checkpoint: (Long) -> Unit = {},
@@ -454,8 +438,7 @@ private fun decimalLongPower(exponent: Int): Long {
 private fun decimalPowerMaxBits(exponent: Int): Long =
     (exponent.toLong() * 3_321_928_095L + 999_999_999L) / 1_000_000_000L + 1L
 
-@InternalKlauseApi
-fun fitsRepresentableDecimalProduct(significand: BigInt, scale: Int): Boolean {
+internal fun fitsRepresentableDecimalProduct(significand: BigInt, scale: Int): Boolean {
     if (scale <= 0 || significand.isZero()) return true
     val powerBits = decimalPowerMaxBits(scale)
     val extraBits = if (significand == BIG_ONE ||
@@ -468,8 +451,7 @@ fun fitsRepresentableDecimalProduct(significand: BigInt, scale: Int): Boolean {
     return extraBits + powerBits <= Int.MAX_VALUE.toLong()
 }
 
-@InternalKlauseApi
-fun decimalPower(exponent: Int, checkpoint: (Long) -> Unit = {}): BigInt {
+internal fun decimalPower(exponent: Int, checkpoint: (Long) -> Unit = {}): BigInt {
     require(exponent >= 0) { "decimal power exponent must be nonnegative: $exponent" }
     if (exponent < smallDecimalPowers.size) return smallDecimalPowers[exponent]
     require(exponent <= MAX_REPRESENTABLE_DECIMAL_SCALE) {
