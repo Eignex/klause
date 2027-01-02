@@ -10,18 +10,13 @@ import com.eignex.util.collections.storage.PackedBits
 
 @InternalKlauseApi
 class ContiguousDomain(
-    override val min: Long,
-    override val max: Long,
+    min: Long,
+    max: Long,
     storage: DomainStorageSettings = defaultDomainStorageSettings,
-) :
-    AbstractIntDomain(storage),
+) : AbstractIntDomain(min, max, storage),
     IntSpan {
     override fun withStorage(settings: DomainStorageSettings): IntDomain =
         if (storage == settings) this else ContiguousDomain(min, max, settings)
-
-    init {
-        require(min <= max) { "Empty domain: $min..$max" }
-    }
 
     override fun spanOrNull(maxValues: Long): IntSpan? {
         val span = max - min
@@ -103,12 +98,6 @@ class ContiguousDomain(
 
     override fun includeInteriorValue(value: Long): IntDomain =
         error("includeInteriorValue($value) on a contiguous domain")
-
-    override fun includeInteriorValues(values: LongArray, count: Int): IntDomain {
-        require(count in 0..values.size)
-        if (count == 0) return this
-        error("includeInteriorValues on a contiguous domain")
-    }
 
     override fun forEach(action: IntConsumer) {
         var v = min

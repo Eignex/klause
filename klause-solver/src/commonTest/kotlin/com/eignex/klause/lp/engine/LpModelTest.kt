@@ -1,0 +1,372 @@
+package com.eignex.klause.lp.engine
+
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.CheckedLongOverflowException
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.shl
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class LpModelTest {
+    @Test
+    fun `compact builders decline greater than rows with unrepresentable orientation`() {
+        for ((coefficient, bound) in listOf(1L to Long.MIN_VALUE, Long.MIN_VALUE to 0L)) {
+            val builder = LpBuilder().apply {
+                val x = addVar(0L, 1L)
+                addRow(intArrayOf(x), longArrayOf(coefficient), Relation.GE, bound)
+            }
+
+            assertFailsWith<CheckedLongOverflowException> { builder.build(Sense.MINIMIZE) }
+        }
+    }
+
+    @Test
+    fun `floating builders preserve greater than rows outside the compact orientation range`() {
+        val builder = LpBuilder().apply {
+            val x = addVar(-1L, 1L)
+            addRealVar(0.0, 1.0)
+            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, Long.MIN_VALUE)
+            addRow(intArrayOf(x), longArrayOf(Long.MIN_VALUE), Relation.GE, 0L)
+        }
+
+        val model = builder.build(Sense.MINIMIZE)
+
+        assertEquals(
+            BigFraction.ofInteger(bigIntOf(Long.MAX_VALUE) + BIG_ONE),
+            assertNotNull(model.doubleView).exactRhs(0),
+        )
+        val column = ArrayList<Pair<Int, Double>>()
+        model.forEachInColumnD(0) { row, value -> column.add(row to value) }
+        assertEquals(listOf(0 to -1.0, 1 to -Long.MIN_VALUE.toDouble()), column)
+    }
+
+    @Test
+    fun `builder source bounds should preserve open sides and exact mixed endpoints`() {
+        val builder = LpBuilder().apply {
+            addVar(2L, 5L)
+            addFreeVar(null, 7L)
+            addFreeVar(-3L, null)
+            addRealVar(0.1, 0.3)
+            addRealVar(null, null)
+        }
+        val expectedLower = listOf(
+            BigFraction.ofLong(2L),
+            null,
+            BigFraction.ofLong(-3L),
+            BigFraction.ofDouble(0.1),
+            null,
+        )
+        val expectedUpper = listOf(
+            BigFraction.ofLong(5L),
+            BigFraction.ofLong(7L),
+            null,
+            BigFraction.ofDouble(0.3),
+            null,
+        )
+        val bounds = List(builder.varCount) { builder.sourceBounds(it) }
+        val model = builder.build(Sense.MINIMIZE)
+
+        for (column in bounds.indices) {
+            assertEquals(expectedLower[column], bounds[column].lower?.number?.value)
+            assertEquals(expectedUpper[column], bounds[column].upper?.number?.value)
+            val normalized = model.exactBounds(column)
+            assertEquals(expectedLower[column], normalized.lower?.number?.value)
+            assertEquals(expectedUpper[column], normalized.upper?.number?.value)
+        }
+    }
+
+    @Test
+    fun `mixed rows should preserve coalescing native bounds and maximizing costs`() {
+        val model = LpBuilder().apply {
+            val x = addVar(2L, 7L, cost = 3L)
+            val y = addRealVar(-1.0, 2.5, cost = -0.5)
+            addRealRow(intArrayOf(x, x, y), doubleArrayOf(2.0, -1.0, 0.5), Relation.GE, 4.0)
+            addRow(intArrayOf(x, x), longArrayOf(3L, -1L), Relation.EQ, 6L)
+        }.build(Sense.MAXIMIZE)
+
+        val view = assertNotNull(model.doubleView)
+
+        assertContentEquals(intArrayOf(0, 2, 3), view.colPtr)
+        assertContentEquals(intArrayOf(0, 1, 0), view.rowIdx)
+        assertContentEquals(doubleArrayOf(-1.0, 2.0, -0.5), view.colVal)
+        assertContentEquals(doubleArrayOf(-4.0, 6.0), view.rhs)
+        assertContentEquals(doubleArrayOf(-3.0, 0.5, 0.0, 0.0), view.cost)
+        assertContentEquals(doubleArrayOf(2.0, -1.0, 0.0, 0.0), view.lower)
+        assertContentEquals(doubleArrayOf(7.0, 2.5, 0.0, 0.0), view.upper)
+        assertEquals(0.0, view.objConstant)
+    }
+
+    @Test
+    fun `a ranged compact row should bound its logical slack by its width`() {
+        val builder = LpBuilder()
+        val x = builder.addVar(2L, 7L)
+        assertTrue(builder.addRange(intArrayOf(x), longArrayOf(1L), 3L, 5L))
+
+        val model = builder.build(Sense.MINIMIZE)
+
+        assertEquals(1, model.m)
+        assertEquals(5L, model.rhs.single())
+        assertEquals(BigFraction.ofLong(2L), model.exactBounds(model.slackCol(0)).upper?.number?.value)
+    }
+
+    @Test
+    fun `a numerical range should retain its lower endpoint when the boxed form rounds`() {
+        for ((origin, lower) in listOf(-2.0 to -1.0, -3.0 to 0.0)) {
+            val model = LpBuilder().apply {
+                val x = addRealVar(origin, 1e16, cost = 1.0)
+                addRealRange(intArrayOf(x), doubleArrayOf(1.0), lower, 1e16)
+            }.build(Sense.MINIMIZE)
+
+            val result = solveLp(model)
+
+            assertEquals(FloatLpStatus.OPTIMAL, result.status)
+            assertEquals(lower, result.primal(0), 1e-8)
+        }
+    }
+
+    @Test
+    fun `floating columns should retain row order across empty and cancelled entries`() {
+        val model = LpBuilder().apply {
+            val x = addRealVar(0.0, 2.0)
+            val empty = addRealVar(0.0, 2.0)
+            val z = addRealVar(0.0, 2.0)
+            addRealRow(intArrayOf(z, empty, x, empty, z), doubleArrayOf(0.25, 4.0, 1.5, -4.0, 0.5), Relation.GE, 0.0)
+            addRealRow(intArrayOf(), doubleArrayOf(), Relation.LE, 0.0)
+            addRealRow(intArrayOf(z, x, empty), doubleArrayOf(2.5, 3.5, -0.0), Relation.EQ, 0.0)
+        }.build(Sense.MINIMIZE)
+
+        val view = assertNotNull(model.doubleView)
+        assertContentEquals(intArrayOf(0, 2, 2, 4), view.colPtr)
+        assertContentEquals(intArrayOf(0, 2, 0, 2), view.rowIdx)
+        assertContentEquals(doubleArrayOf(-1.5, 3.5, -0.75, 2.5), view.colVal)
+        val rows = assertNotNull(view.rowMajor)
+        assertContentEquals(intArrayOf(0, 2, 2, 4), rows.index.rowPtr)
+        assertContentEquals(intArrayOf(0, 2, 0, 2), rows.index.colIdx)
+        assertContentEquals(doubleArrayOf(-1.5, -0.75, 3.5, 2.5), rows.values)
+        assertFalse(view.inexactCoefficients)
+    }
+
+    @Test
+    fun `a floating duplicate sum should retain rounding even when it cancels`() {
+        val model = LpBuilder().apply {
+            val x = addRealVar(0.0, 2.0)
+            val y = addRealVar(0.0, 2.0)
+            val large = 9_007_199_254_740_992.0
+            addRealRow(
+                intArrayOf(x, y, x, y, x, y),
+                doubleArrayOf(large, large, 1.0, -large, -large, 1.0),
+                Relation.LE,
+                0.0,
+            )
+        }.build(Sense.MINIMIZE)
+
+        val view = assertNotNull(model.doubleView)
+        assertContentEquals(intArrayOf(0, 0, 1), view.colPtr)
+        assertContentEquals(intArrayOf(0), view.rowIdx)
+        assertContentEquals(doubleArrayOf(1.0), view.colVal)
+        assertTrue(view.inexactCoefficients)
+    }
+
+    @Test
+    fun `installed cuts should retain exact unshifted right side in canonical column order`() {
+        val model = LpBuilder().apply {
+            val x = addRealVar(1.0, 2.0)
+            val y = addRealVar(1.0, 2.0)
+            val z = addRealVar(1.0, 2.0)
+            val large = 1L shl 53
+            addRow(Cut(intArrayOf(y, z, x), longArrayOf(large, 1L, -large), Relation.LE, 0L))
+        }.build(Sense.MINIMIZE)
+
+        assertEquals(0.0, assertNotNull(model.doubleView).rhs.single())
+    }
+
+    @Test
+    fun `installed cuts should coalesce duplicate integer coefficients before floating conversion`() {
+        val model = LpBuilder().apply {
+            val x = addRealVar(0.0, 2.0)
+            val y = addRealVar(0.0, 2.0)
+            val large = 1L shl 53
+            addRow(Cut(intArrayOf(x, y, x, x), longArrayOf(large, 2L, 1L, -large), Relation.LE, 0L))
+        }.build(Sense.MINIMIZE)
+
+        assertContentEquals(doubleArrayOf(1.0, 2.0), assertNotNull(model.doubleView).colVal)
+    }
+
+    @Test
+    fun `integer columns should retain row order through duplicate cancellation`() {
+        val model = LpBuilder().apply {
+            val x = addVar(0L, 2L)
+            val y = addVar(0L, 2L)
+            val z = addVar(0L, 2L)
+            addRow(intArrayOf(z, x, y, z, y, y), longArrayOf(4L, 2L, 3L, -4L, -3L, 1L), Relation.GE, 0L)
+            addRow(intArrayOf(y, x, z), longArrayOf(5L, 0L, -6L), Relation.EQ, 0L)
+        }.build(Sense.MINIMIZE)
+
+        assertContentEquals(intArrayOf(0, 1, 3, 4), model.csc.colPtr)
+        assertContentEquals(intArrayOf(0, 0, 1, 1), model.csc.rowIdx)
+        assertContentEquals(longArrayOf(-2L, -1L, 5L, -6L), model.csc.colVal)
+        val rows = assertNotNull(model.csc.rowMajor)
+        assertContentEquals(intArrayOf(0, 2, 4), rows.index.rowPtr)
+        assertContentEquals(intArrayOf(0, 1, 1, 2), rows.index.colIdx)
+        assertContentEquals(longArrayOf(-2L, -1L, 5L, -6L), rows.values)
+    }
+
+    @Test
+    fun `integer coalescing should reject an overflowing prefix before cancellation`() {
+        val builder = LpBuilder()
+        val column = builder.addVar(0L, 2L)
+
+        assertFailsWith<CheckedLongOverflowException> {
+            builder.addRow(IntArray(4) {
+                column
+            }, longArrayOf(Long.MAX_VALUE, 1L, -Long.MAX_VALUE, -1L), Relation.LE, 0L)
+        }
+    }
+
+    @Test
+    fun `fixed integer columns should leave the right hand side unchanged`() {
+        val builder = LpBuilder().apply {
+            val positive = addVar(1L, 1L)
+            val negative = addVar(-1L, -1L)
+            addRow(linkedMapOf(negative to 1L, positive to 1L), Relation.LE, Long.MAX_VALUE)
+        }
+
+        val model = builder.build(Sense.MINIMIZE)
+
+        assertEquals(Long.MAX_VALUE, model.rhs.single())
+    }
+
+    @Test
+    fun `nonintegral values in any numeric slot should retain exact authority through projection`() {
+        val zero = ExactLpNumber.of(0L)
+        val third = ExactLpNumber.of(BigFraction.of(BIG_ONE, bigIntOf(3)))
+        val huge = ExactLpNumber.of(BigFraction.ofInteger(BIG_ONE shl 80))
+        for (value in listOf(third, huge, ExactLpNumber.ofIeee(0.1))) {
+            for (slot in 0..4) {
+                val model = ExactLpModel(
+                    listOf(listOf(ExactLpEntry(0, if (slot == 0) value else ExactLpNumber.of(1L)))),
+                    listOf(if (slot == 1) value else zero),
+                    listOf(
+                        ExactLpColumn(
+                            ExactLpBounds(ExactLpSide(zero), ExactLpSide(if (slot == 2) value else zero)),
+                        ),
+                        exactColumn(0L),
+                    ),
+                    listOf(ExactLpRow()),
+                    ExactLpObjective(listOf(if (slot == 3) value else zero, zero), if (slot == 4) value else zero),
+                )
+
+                val state = LpExactState(model)
+                val working = assertNotNull(state.toWorkingModel(), "slot $slot")
+                assertTrue(working.exactState === state, "slot $slot")
+                assertTrue(model.sameAuthority(model.copy()))
+            }
+        }
+    }
+
+    @Test
+    fun `source metadata and objective units should participate in exact authority`() {
+        val zero = ExactLpNumber.of(0L)
+        val model = exactModel(listOf(exactColumn(), exactColumn()), rhs = longArrayOf(0L))
+        val variants = listOf(
+            model.copy(columns = listOf(model.column(0).copy(tag = 7), model.column(1))),
+            model.copy(columns = listOf(model.column(0).copy(integral = false), model.column(1))),
+            model.copy(rows = listOf(ExactLpRow(strict = true))),
+            model.copy(rows = listOf(ExactLpRow(global = false, premises = ExactLpPremises(emptyList(), listOf(7))))),
+            model.copy(objective = ExactLpObjective(listOf(zero, zero), scale = ExactLpNumber.of(2L))),
+            model.copy(objective = ExactLpObjective(listOf(zero, zero), externalConstant = ExactLpNumber.of(1L))),
+            model.copy(objective = ExactLpObjective(listOf(zero, zero), sense = Sense.MAXIMIZE)),
+        )
+
+        for (variant in variants) assertFalse(model.sameAuthority(variant))
+    }
+
+    @Test
+    fun `bounds sharing a double should not be exactly fixed`() {
+        val one = ExactLpNumber.of(1L)
+        val next = ExactLpNumber.of(BigFraction.ONE + BigFraction.of(BIG_ONE, BIG_ONE shl 54))
+        val bounds = ExactLpBounds(ExactLpSide(one), ExactLpSide(next))
+
+        assertEquals(one.value.toDouble(), next.value.toDouble())
+        assertTrue(bounds.consistent)
+        assertFalse(bounds.fixed)
+    }
+
+    @Test
+    fun `snapshots should own their lists`() {
+        val zero = ExactLpNumber.of(0L)
+        val entries = mutableListOf(ExactLpEntry(0, ExactLpNumber.of(2L)))
+        val rhs = mutableListOf(ExactLpNumber.of(8L))
+        val costs = mutableListOf(ExactLpNumber.of(3L), zero)
+        val premises = mutableListOf(ExactLpPremise(4, true, ExactLpNumber.of(9L)))
+        val model = ExactLpModel(
+            listOf(entries),
+            rhs,
+            listOf(exactColumn(0L, 4L), exactColumn(0L)),
+            listOf(ExactLpRow(global = false, premises = ExactLpPremises(premises))),
+            ExactLpObjective(costs),
+        )
+        val copy = model.copy()
+
+        entries.clear()
+        rhs[0] = zero
+        costs[0] = zero
+        premises.clear()
+
+        assertTrue(model.sameAuthority(copy))
+        assertEquals(ExactLpNumber.of(2L), model.entries(0).single().number)
+        assertEquals(ExactLpNumber.of(8L), model.rhs(0))
+        assertEquals(ExactLpNumber.of(3L), model.objective.cost(0))
+        assertEquals(ExactLpNumber.of(9L), model.row(0).premises?.boundEntries()?.single()?.threshold)
+    }
+
+    @Test
+    fun `a Farkas ray should be checked against the exact shift where binary64 rounds it`() {
+        // A + U + B + V >= 0 over B in [-4.2e18, -4e18]: shifting by B's lower bound puts 4.2e18 + 300 on the
+        // right-hand side, which binary64 rounds up by 212 — enough to make the feasible model look infeasible.
+        for ((vUpper, infeasible) in listOf(-100.0 to false, -250.0 to true)) {
+            val model = LpBuilder().apply {
+                val a = addRealVar(0.0, 4e18, cost = 1.0)
+                val u = addRealVar(0.0, 200.0)
+                val b = addRealVar(-4.2e18, -4e18)
+                val v = addRealVar(-300.0, vUpper)
+                addRealRow(intArrayOf(a, u, b, v), doubleArrayOf(1.0, 1.0, 1.0, 1.0), Relation.GE, 0.0)
+            }.build(Sense.MINIMIZE)
+
+            assertEquals(infeasible, sourceFarkasValid(model, longArrayOf(-1L)), "V <= $vUpper")
+        }
+    }
+
+    @Test
+    fun `native column bounds should solve free and open below columns without splitting`() {
+        val bounded = LpBuilder().apply {
+            val x = addFreeVar(null, -2L, cost = 1L)
+            val y = addRealVar(null, null, cost = 2.0)
+            addRealRow(intArrayOf(x, y), doubleArrayOf(1.0, 1.0), Relation.GE, -10.0)
+            addRealRow(intArrayOf(x, y), doubleArrayOf(-1.0, 1.0), Relation.GE, -4.0)
+        }.build(Sense.MINIMIZE)
+
+        assertEquals(2, bounded.n)
+        assertEquals(2, bounded.m)
+        val result = assertNotNull(RevisedSimplex(bounded).solve())
+        assertEquals(-3.0, result.primal[0], 1e-7)
+        assertEquals(-7.0, result.primal[1], 1e-7)
+        assertEquals(-17.0, result.objective, 1e-7)
+
+        val unbounded = singleRowLp(longArrayOf(1L), Relation.LE, 3L) { addFreeVar(null, 5L, cost = 1L) }
+        val solver = RevisedSimplex(unbounded)
+        assertNull(solver.solve())
+        assertEquals(LpFloatTermination.UNBOUNDED_CANDIDATE, solver.lastTermination)
+
+        val infeasible = singleRowLp(longArrayOf(1L), Relation.GE, -1L) { addFreeVar(null, -2L) }
+        assertNotNull(integerFarkasRay(infeasible, doubleArrayOf(-1.0)))
+    }
+}

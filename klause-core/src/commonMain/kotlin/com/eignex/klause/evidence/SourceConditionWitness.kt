@@ -4,41 +4,29 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.AlgebraicArithmeticSession
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.ArithmeticExecution
-import com.eignex.klause.util.ArithmeticInterrupted
-import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.ArithmeticExecution
+import com.eignex.klause.util.work.ArithmeticInterrupted
+import com.eignex.klause.util.work.ArithmeticResourceLimit
 import com.eignex.util.numbers.BigFraction
 
-@InternalKlauseApi
-const val ALGEBRAIC_UNAVAILABLE = "algebraic real arithmetic unavailable"
+internal const val ALGEBRAIC_UNAVAILABLE = "algebraic real arithmetic unavailable"
 
 private class EvidenceInterrupted : ArithmeticInterrupted()
 
-@InternalKlauseApi
-sealed interface ExactScalar {
-    @InternalKlauseApi
+internal sealed interface ExactScalar {
     data class Rational(val value: BigFraction) : ExactScalar
 
-    @InternalKlauseApi
     data class Algebraic(val value: AlgebraicReal) : ExactScalar
 
-    @InternalKlauseApi
     companion object {
         fun of(value: AlgebraicReal): ExactScalar = value.rational?.let(::Rational) ?: Algebraic(value)
-
-        fun of(value: SourceValue): ExactScalar? = when (value) {
-            is SourceValue.Rational -> Rational(value.value)
-            is SourceValue.Algebraic -> of(value.value)
-            is SourceValue.Extension -> null
-        }
     }
 }
 
 // Evaluates exact rational expressions directly with BigFraction and opens an algebraic-real session
 // lazily from the encountered AlgebraicReal's factory only when a non-rational algebraic value appears.
-@InternalKlauseApi
-class ExactScalarEvaluator(
+internal class ExactScalarEvaluator(
     private val cancellation: ExecutionControl,
     private var algebraic: AlgebraicArithmeticSession? = null,
 ) {
@@ -78,18 +66,6 @@ class ExactScalarEvaluator(
         return ExactScalar.Algebraic(active.add(accumulator.toAlgebraic(active), term))
     }
 
-    fun scaledDifference(sign: BigFraction, value: ExactScalar, offset: BigFraction): ExactScalar? {
-        if (value is ExactScalar.Rational) {
-            step()
-            return ExactScalar.Rational(sign * (value.value - offset))
-        }
-        val exact = (value as ExactScalar.Algebraic).value
-        val active = session(exact) ?: return null
-        return ExactScalar.Algebraic(
-            active.multiply(active.rational(sign), active.subtract(exact, active.rational(offset))),
-        )
-    }
-
     private fun ExactScalar.toAlgebraic(active: AlgebraicArithmeticSession): AlgebraicReal = when (this) {
         is ExactScalar.Rational -> active.rational(value)
         is ExactScalar.Algebraic -> value
@@ -102,8 +78,7 @@ fun SourceCondition.checkWitness(
 ): SourceEvidenceCheck = evidenceCheck(cancellation, "source invocation") { checkWitness(sample, it) }
 
 // Runs [action] under exact polling and maps arithmetic stops to unavailable verdicts.
-@InternalKlauseApi
-inline fun evidenceCheck(
+internal inline fun evidenceCheck(
     cancellation: ExecutionControl,
     subject: String,
     action: (ExactScalarEvaluator) -> SourceEvidenceCheck,
@@ -122,8 +97,7 @@ fun SourceCondition.checkWitness(
     sample: Sample, arithmetic: AlgebraicArithmeticSession,
 ): SourceEvidenceCheck = checkWitness(sample, ExactScalarEvaluator(ExecutionControl.Never, arithmetic))
 
-@InternalKlauseApi
-fun SourceCondition.checkWitness(
+internal fun SourceCondition.checkWitness(
     sample: Sample, evaluator: ExactScalarEvaluator,
 ): SourceEvidenceCheck {
     for ((id, value) in bools) {
@@ -155,8 +129,7 @@ private fun Sample.declares(coordinate: SourceCoordinate): Boolean = when (coord
     SourceCoordinate.Kind.Real -> coordinate.id in 0 until numRealVars
 }
 
-@InternalKlauseApi
-fun Sample.exactAt(coordinate: SourceCoordinate): ExactScalar? = when (coordinate.kind) {
+internal fun Sample.exactAt(coordinate: SourceCoordinate): ExactScalar? = when (coordinate.kind) {
     SourceCoordinate.Kind.Boolean -> ExactScalar.Rational(
         if (boolValue(coordinate.id)) BigFraction.ONE else BigFraction.ZERO,
     )

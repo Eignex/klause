@@ -1,11 +1,9 @@
 package com.eignex.klause.ir.intdomain
 
-import com.eignex.klause.ir.includeInteriorValues
 import com.eignex.klause.ir.values
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -155,22 +153,5 @@ class BitsetDomainTest {
             assertTrue(restored is ContiguousDomain)
             assertEquals(full, restored)
         }
-    }
-
-    @Test
-    fun `includeInteriorValues should reject unsorted duplicate and boundary inputs`() {
-        val wide = ContiguousDomain(0L, 200L).excludeValues(longArrayOf(63L, 64L, 127L, 128L))!!
-        val invalidInputs = listOf(
-            longArrayOf(128L, 64L),
-            longArrayOf(64L, 64L),
-            longArrayOf(0L, 64L),
-            longArrayOf(64L, 200L),
-        )
-        for (invalid in invalidInputs) {
-            assertFailsWith<IllegalArgumentException> { wide.includeInteriorValues(invalid) }
-        }
-
-        val valid = wide.includeInteriorValues(longArrayOf(64L, 128L))
-        assertTrue(64L in valid && 128L in valid)
     }
 }

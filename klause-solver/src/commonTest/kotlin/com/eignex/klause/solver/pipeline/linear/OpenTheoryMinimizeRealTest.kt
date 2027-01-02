@@ -1,0 +1,260 @@
+package com.eignex.klause.solver.pipeline.linear
+
+import com.eignex.klause.factor.arithmetic.ExactSearchRow
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.Xor
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.Candidate
+import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class OpenTheoryMinimizeRealTest {
+    // 129 real columns from 0 to 1.
+    private val wideBox = realProblem(realLower = DoubleArray(129), realUpper = DoubleArray(129) { 1.0 })
+    private val firstColumn = LinearObjective(realCoefficients = DoubleArray(129) { if (it == 0) 1.0 else 0.0 })
+
+    private fun descent(
+        source: Problem,
+        objective: LinearObjective,
+        params: TheoryParams = TheoryParams(),
+        externalBound: () -> BigFraction? = { null },
+    ) = OpenTheoryMinimizer(OpenTheoryRequest(source, objective, presolveConfig = PresolveConfig.NONE))
+        .descent(params, externalBound)
+
+    private fun OpenTheoryMinimizer.Descent.descend(
+        onIncumbent: (OpenTheoryAssignment, BigFraction) -> Unit = { _, _ -> },
+    ): OpenTheoryOptimum = use { assertNotNull(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1, onIncumbent)) }
+
+    private fun assertWitness(source: Problem, objective: LinearObjective, sample: Sample, value: Double) {
+        val candidate = Candidate(sample, value)
+        assertIs<Verification.Accepted<*, *>>(openWitnessVerifier(source, objective).verify(candidate))
+    }
+
+    @Test
+    fun `attained real optimum should require exclusion of strict improvements`() {
+        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(2.0))
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
+
+        val result = descent(source, objective).descend()
+
+        assertEquals(BigFraction.ofLong(-2), assertIs<OpenTheoryOptimum.Optimal>(result).value)
+    }
+
+    @Test
+    fun `a strict bound should end as an incumbent beside its proved limit`() {
+        val source = realProblem(realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true))
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+        val descent = descent(source, objective)
+
+        val result = descent.descend()
+
+        assertNotNull(assertIs<OpenTheoryOptimum.Bounded>(result).incumbent)
+        assertEquals(BigFraction.ZERO, descent.provedLimit)
+    }
+
+    @Test
+    fun `an optimum over the reals should keep the integers of its witness`() {
+        val source = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(2.0), LinearOp.GE, 1.0),
+            intDomains = arrayOf(IntDomain(0, 3)),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(5.0),
+        )
+        // At most one of the two directions is optimal at the first witness.
+        for ((cost, optimum) in listOf(1.0 to 0.0, -1.0 to -5.0)) {
+            val objective = LinearObjective(realCoefficients = doubleArrayOf(cost))
+
+            val optimal = assertIs<OpenTheoryOptimum.Optimal>(descent(source, objective).descend())
+
+            assertEquals(BigFraction.ofDouble(optimum), optimal.value)
+            assertWitness(source, objective, optimal.assignment.toSample(source), optimum)
+        }
+    }
+
+    @Test
+    fun `an optimum with no binary64 value should satisfy its original source`() {
+        val row = ExactSearchRow.of(
+            intArrayOf(Term.ofRealVar(0)),
+            listOf(BigFraction.ofLong(3)),
+            LinearOp.EQ,
+            BigFraction.ONE,
+        )
+        val source = realProblem(row)
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+
+        val optimal = assertIs<OpenTheoryOptimum.Optimal>(descent(source, objective).descend())
+
+        assertWitness(source, objective, optimal.assignment.toSample(source), optimal.value.toDouble())
+    }
+
+    @Test
+    fun `an objective over Booleans and integers should trade one against the other`() {
+        val source = realProblem(
+            Linear.reified(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(), doubleArrayOf(),
+                LinearOp.GE, 3.0),
+            numBoolVars = 1,
+            intDomains = arrayOf(IntDomain(0, 10)),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(1.0),
+        )
+        val objective = LinearObjective(boolWeights = longArrayOf(-5), intCoefficients = longArrayOf(1))
+
+        val optimal = assertIs<OpenTheoryOptimum.Optimal>(descent(source, objective).descend())
+
+        assertEquals(BigFraction.ofLong(-2), optimal.value)
+        assertWitness(source, objective, optimal.assignment.toSample(source), -2.0)
+    }
+
+    @Test
+    fun `descent should not renew containing work or checks`() {
+        for (params in listOf(TheoryParams(openWorkLimit = 1), TheoryParams(maxLeaves = 1))) {
+            val result = descent(wideBox, firstColumn, params).descend()
+
+            assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryOptimum.Bounded>(result).reason)
+            assertTrue(result.stats.openTheory.openWork <= params.openWorkLimit)
+            assertTrue(result.stats.openTheory.openTheoryChecks <= params.maxLeaves)
+        }
+    }
+
+    @Test
+    fun `descent should continue improving an external bound`() {
+        val values = ArrayList<BigFraction>()
+
+        descent(wideBox, firstColumn, TheoryParams(openWorkLimit = 8)) { BigFraction.ONE }
+            .descend { _, value -> values += value }
+
+        assertEquals(BigFraction.ZERO, values.last())
+    }
+
+    @Test
+    fun `descent should find a bounded integer witness within a short descent`() {
+        val source = realProblem(
+            ExactSearchRow.of(
+                intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
+                listOf(BigFraction.ONE, BigFraction.ONE),
+                LinearOp.GE,
+                BigFraction.ofLong(999_999) +
+                    BigFraction.ofLong(2).reciprocal(),
+            ),
+            intDomains = arrayOf(IntDomain(0, 1_000_000)),
+            realLower = DoubleArray(129),
+            realUpper = DoubleArray(129) { 1.0 },
+        )
+        var published: Pair<Sample, BigFraction>? = null
+
+        descent(source, firstColumn, TheoryParams(maxDecisions = 4, openWorkLimit = 32))
+            .descend { witness, value -> published = witness.toSample(source) to value }
+
+        val (sample, value) = assertNotNull(published)
+        assertWitness(source, firstColumn, sample, value.toDouble())
+    }
+
+    @Test
+    fun `exact continuous objective with xor and reified rows should prove unbounded`() {
+        val source = realProblem(
+            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                LinearOp.GE, 0.0),
+            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(-1.0, 1.0),
+                LinearOp.LE, 0.0),
+            Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, false)), targetParity = 0),
+            Clause(intArrayOf(Lit.make(2, true))),
+            numBoolVars = 3,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 1.0))
+        val request = OpenTheoryRequest(source, objective, maximize = true)
+
+        val execution = assertIs<OpenTheoryExecution.Optimize>(
+            OpenTheoryPipeline.execute(
+                request,
+                TheoryParams(maxLeaves = 64, openWorkLimit = 100_000),
+                FiniteEngine.FIXED,
+            ),
+        )
+
+        val unbounded = assertIs<OpenTheoryOptimum.Unbounded>(execution.result)
+        assertWitness(source, objective.negated(), unbounded.witness.toSample(source), unbounded.value.toDouble())
+    }
+
+    @Test
+    fun `exact bounded continuous objective with xor should prove optimal`() {
+        val source = realProblem(
+            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                LinearOp.GE, 2.0),
+            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                LinearOp.GE, 5.0),
+            Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true)), targetParity = 1),
+            numBoolVars = 2,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+        val request = OpenTheoryRequest(source, objective)
+
+        val execution = assertIs<OpenTheoryExecution.Optimize>(
+            OpenTheoryPipeline.execute(
+                request,
+                TheoryParams(maxLeaves = 64, openWorkLimit = 100_000),
+                FiniteEngine.FIXED,
+            ),
+        )
+
+        val optimal = assertIs<OpenTheoryOptimum.Optimal>(execution.result)
+        assertEquals(BigFraction.ofLong(2), optimal.value)
+        assertWitness(source, objective, optimal.assignment.toSample(source), optimal.value.toDouble())
+    }
+
+    @Test
+    fun `exact strict continuous objective with xor should report unattained limit`() {
+        val source = realProblem(
+            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                LinearOp.GE, 1.0, strict = true),
+            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                LinearOp.GE, 3.0, strict = true),
+            Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true)), targetParity = 1),
+            numBoolVars = 2,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+        val request = OpenTheoryRequest(source, objective)
+
+        val execution = assertIs<OpenTheoryExecution.Optimize>(
+            OpenTheoryPipeline.execute(
+                request,
+                TheoryParams(maxLeaves = 64, openWorkLimit = 100_000),
+                FiniteEngine.FIXED,
+            ),
+        )
+
+        val bounded = assertIs<OpenTheoryOptimum.Bounded>(execution.result)
+        assertEquals(BigFraction.ONE, execution.evidence.limitBound)
+        val value = assertNotNull(bounded.value)
+        assertTrue(value > BigFraction.ONE)
+        assertWitness(source, objective, assertNotNull(bounded.incumbent).toSample(source), value.toDouble())
+    }
+}

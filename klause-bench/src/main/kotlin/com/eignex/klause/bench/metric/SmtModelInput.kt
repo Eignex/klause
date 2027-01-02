@@ -1,6 +1,7 @@
 package com.eignex.klause.bench.metric
 
 import com.eignex.klause.bench.source.CorpusFiles
+import com.eignex.klause.bench.source.SmtScanner
 import com.eignex.klause.formats.smtlib.SExpr
 import com.eignex.klause.formats.smtlib.SExprReader
 import java.io.ByteArrayOutputStream
@@ -128,58 +129,43 @@ internal object SmtModelInput {
             source.substring(query.end) else prefix + source
     }
 
-    private fun commands(source: String, checkpoint: () -> Unit): List<Command> {
-        val commands = ArrayList<Command>()
-        var depth = 0
-        var start = 0
-        var quote = ' '
-        var comment = false
-        var index = 0
-        while (index < source.length) {
-            if (index % 1024 == 0) checkpoint()
-            val char = source[index]
-            when {
-                comment -> if (char == '\n' || char == '\r') comment = false
-                quote == '|' -> if (char == '|') quote = ' '
-                quote == '"' -> if (char == '"') {
-                    if (source.getOrNull(index + 1) == '"') index++ else quote = ' '
-                }
-                char == ';' -> comment = true
-                char == '|' || char == '"' -> {
-                    if (depth == 0) decline("model-request input has a non-command top-level token")
-                    quote = char
-                }
-                char == '(' -> if (depth++ == 0) start = index
-                char == ')' -> {
-                    if (--depth < 0) decline("model-request input has unmatched parentheses")
-                    if (depth == 0) commands += Command(index + 1, head(source, start + 1, checkpoint), start)
-                }
-                depth == 0 && !char.isWhitespace() -> decline("model-request input has a non-command top-level token")
-            }
-            index++
-        }
-        if (depth != 0 || quote != ' ') decline("model-request input has an incomplete command")
-        return commands
-    }
+    private fun commands(source: String, checkpoint: () -> Unit): List<Command> = buildList {
+        val scanner = object : SmtScanner() {
+            private var start = 0
+            private var head: String? = null
 
-    private fun head(source: String, offset: Int, checkpoint: () -> Unit): String {
-        var index = offset
-        while (index < source.length) {
-            if (index % 1024 == 0) checkpoint()
-            if (source[index].isWhitespace()) index++
-            else if (source[index] == ';') {
-                while (index < source.length && source[index] != '\n' && source[index] != '\r') {
-                    if (index % 1024 == 0) checkpoint()
-                    index++
+            override fun tokenLimit(first: Char): Int = if (depth <= 1 && head == null) commandLimit else 0
+
+            override fun openList() {
+                if (depth == 0) start = offset.toInt()
+                if (depth == 1 && head == null) head = ""
+            }
+
+            override fun closeList() {
+                if (depth == 0) decline("model-request input has unmatched parentheses")
+                if (depth == 1) {
+                    add(Command(offset.toInt() + 1, head.orEmpty(), start))
+                    head = null
                 }
-            } else break
+            }
+
+            override fun atom(text: String) {
+                if (depth == 0) decline("model-request input has a non-command top-level token")
+                if (depth == 1 && head == null) {
+                    // A quoted suffix is part of the raw command head for model-request eligibility.
+                    head = when (source.getOrNull(offset.toInt())) {
+                        '"', '|' -> ""
+                        else -> text
+                    }
+                }
+            }
         }
-        val start = index
-        while (index < source.length && !source[index].isWhitespace() && source[index] !in "();") {
+        for (index in source.indices) {
             if (index % 1024 == 0) checkpoint()
-            index++
+            scanner.feed(source[index])
         }
-        return source.substring(start, index)
+        scanner.finish()
+        if (scanner.depth != 0) decline("model-request input has an incomplete command")
     }
 
     private fun decline(reason: String): Nothing = throw Unavailable(reason)

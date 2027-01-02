@@ -1,7 +1,5 @@
 package com.eignex.klause.ir
 
-import com.eignex.klause.InternalKlauseApi
-
 /** Immutable storage policy retained by domains through narrowing and restoration. */
 data class DomainStorageSettings(
     /** Inclusive span threshold for bitset storage. */
@@ -18,5 +16,4 @@ data class ProblemSettings(
     val lpMaxTableauCells: Long = 1L shl 20,
 )
 
-@InternalKlauseApi
-val defaultDomainStorageSettings: DomainStorageSettings = DomainStorageSettings()
+internal val defaultDomainStorageSettings: DomainStorageSettings = DomainStorageSettings()

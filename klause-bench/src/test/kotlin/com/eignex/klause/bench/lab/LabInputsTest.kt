@@ -1,5 +1,6 @@
 package com.eignex.klause.bench.lab
 
+import com.eignex.klause.bench.catalog.ArchiveSuite
 import com.eignex.klause.bench.catalog.Catalog
 import com.eignex.klause.bench.catalog.Category
 import com.eignex.klause.bench.catalog.Expected
@@ -29,6 +30,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -187,8 +189,8 @@ class LabInputsTest {
         val workspace = Files.createDirectory(root.resolve("workspace"))
         val corpus = Files.createDirectory(root.resolve("corpus"))
         val suite = Catalog.dynamicSuites.first { it.id == "smtlib-qflra" }
-        val archive = requireNotNull(suite.sourceLayout)
-        val fixtureDir = corpus.resolve("${archive.collection.id}/${archive.layout.subDir}/fixture")
+        assertIs<ArchiveSuite>(suite)
+        val fixtureDir = corpus.resolve("${suite.collection.id}/${suite.layout.subDir}/fixture")
         Files.createDirectories(fixtureDir)
         val sources = mapOf(
             "a.smt2" to "(set-logic QF_LRA) (assert true) (check-sat)\n",
@@ -207,10 +209,10 @@ class LabInputsTest {
         val seedCache = CorpusCache(corpus.toFile(), capBytes = null, clock = { 1L }).apply {
             markUsed("idle")
             recordSize("idle")
-            recordSize(archive.collection.id)
+            recordSize(suite.collection.id)
         }
         val baseline = seedCache.collections().sumOf { it.bytes }
-        Files.write(corpus.resolve("${archive.collection.id}/untracked.bin"), ByteArray(10_000))
+        Files.write(corpus.resolve("${suite.collection.id}/untracked.bin"), ByteArray(10_000))
         val request = BenchRequest(parameters = mapOf("suite" to suite.id, "name" to "fixture/*", "per-family" to "10"))
 
         withSystemProperties(
@@ -222,7 +224,7 @@ class LabInputsTest {
             val cases = KlauseLabSuite.plan(request)
             assertEquals(3, cases.size)
             val unpackedBytes = sources.values.sumOf { it.encodeToByteArray().size.toLong() }
-            val pinned = mutableSetOf(archive.collection.id)
+            val pinned = mutableSetOf(suite.collection.id)
             val atCap = CorpusCache(corpus.toFile(), capBytes = baseline + unpackedBytes, inUse = pinned).enforce()
             assertTrue(atCap.evicted.isEmpty())
             assertTrue(idle.isFile)
@@ -242,8 +244,8 @@ class LabInputsTest {
         val workspace = Files.createDirectory(root.resolve("workspace"))
         val corpus = Files.createDirectory(root.resolve("corpus"))
         val suite = Catalog.dynamicSuites.first { it.id == "smtlib-qflra" }
-        val archive = requireNotNull(suite.sourceLayout)
-        val fixtureDir = corpus.resolve("${archive.collection.id}/${archive.layout.subDir}/fixture")
+        assertIs<ArchiveSuite>(suite)
+        val fixtureDir = corpus.resolve("${suite.collection.id}/${suite.layout.subDir}/fixture")
         Files.createDirectories(fixtureDir)
         val sources = mapOf(
             "case:1.smt2" to "(set-logic QF_LRA) (assert true) (check-sat)\n",
@@ -265,7 +267,7 @@ class LabInputsTest {
         val seedCache = CorpusCache(corpus.toFile(), capBytes = null, clock = { 1L }).apply {
             markUsed("idle")
             recordSize("idle")
-            recordSize(archive.collection.id)
+            recordSize(suite.collection.id)
             recordSize(LabInputs.PORTABLE_CORPUS_DIR)
         }
         val baseline = seedCache.collections().sumOf { it.bytes }
@@ -288,7 +290,7 @@ class LabInputsTest {
                 val packed = corpus.resolve("${case.inputs.single().path}.zst")
                 Files.size(plain) + Files.size(packed)
             }
-            val pinned = mutableSetOf(archive.collection.id, LabInputs.PORTABLE_CORPUS_DIR)
+            val pinned = mutableSetOf(suite.collection.id, LabInputs.PORTABLE_CORPUS_DIR)
             val atCap = CorpusCache(corpus.toFile(), capBytes = baseline + stagedBytes, inUse = pinned).enforce()
             assertTrue(atCap.evicted.isEmpty())
             ZstdOutputStreamNoFinalizer(Files.newOutputStream(fixtureDir.resolve("case:3.smt2.zst")), 1).use {

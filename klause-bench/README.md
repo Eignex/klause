@@ -84,11 +84,11 @@ reuses verified file checksums through its workspace cache.
 
 ## LP capture and replay
 
-Capture traces through the lab. Inspect the [basis corpus](../klause/src/jvmTest/resources/basis-corpus/README.md)
+Capture traces through the lab. Inspect the [basis corpus](../klause-solver/src/jvmTest/resources/basis-corpus/README.md)
 or replay a trace from the repository root.
 
 ```sh
-./gradlew :klause:basisTrace --args="list"
-./gradlew :klause:basisTrace --args="verify"
-./gradlew :klause:basisTrace --args="replay trace=/absolute/path/to/trace.kbtrace"
+./gradlew :klause-solver:basisTrace --args="list"
+./gradlew :klause-solver:basisTrace --args="verify"
+./gradlew :klause-solver:basisTrace --args="replay trace=/absolute/path/to/trace.kbtrace"
 ```

@@ -3,7 +3,6 @@ import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.driver.sourceSolvable
-import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
@@ -37,7 +36,7 @@ class SolveCoreCancellationTest {
         val solvable = sourceSolvable(model, objective, false, context, { "" }, { it.smtRealValue(0) })
         val expected = CancellationException("linear consumer cancelled")
         val values = mutableListOf<BigFraction>()
-        val output = object : RecordingOutput(SmtLibOutput()) {
+        val output = object : RecordingOutput() {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean {
                 assertNull(verdictContext)
                 assertTrue("(/ 1.0 3.0)" in rendered, rendered)

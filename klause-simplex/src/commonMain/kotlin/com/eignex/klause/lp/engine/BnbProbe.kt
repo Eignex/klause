@@ -1,0 +1,74 @@
+package com.eignex.klause.lp.engine
+
+import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.util.ExecutionControl
+
+@InternalKlauseApi
+data class LpProbeSide(
+    val objective: Double?,
+    val infeasible: Boolean,
+    val iterations: Int,
+)
+
+@InternalKlauseApi
+data class LpProbeResult(
+    val down: LpProbeSide,
+    val up: LpProbeSide,
+) {
+    val totalIterations: Int get() = down.iterations + up.iterations
+}
+
+// Strong-branching probe of `x[column] <= floorValue` and `x[column] >= floorValue + 1` in source units, each side a
+// float dual simplex from `warmBasis` in its own scope, capped at `iterationLimit` iterations and never certified.
+// Returns null when either side could not be tried. `warmBasis` sees the model with the side's bound asserted, and
+// `workAllowance` is read before each side's solve: 0 leaves its work uncapped, null abandons the probe. `onSolved`
+// receives the metrics of each solve for the caller to charge.
+@Suppress("LongParameterList")
+@InternalKlauseApi
+fun LpScopedSolver.probeColumn(
+    column: Int,
+    floorValue: Long,
+    iterationLimit: Int,
+    stop: ExecutionControl,
+    nextWitness: () -> Long,
+    warmBasis: (ExactLpModel) -> Basis?,
+    workAllowance: () -> Long?,
+    restartLimit: Int = 0,
+    onSolved: (LpSolveMetrics) -> Unit,
+): LpProbeResult? {
+    val savedDepth = state.depth
+
+    fun probeSide(upper: Boolean, endpoint: Long): LpProbeSide? {
+        if (!push(stop)) return null
+        return try {
+            val side = ExactLpSide(ExactLpNumber.of(endpoint))
+            if (!assertBound(column, upper, side, nextWitness(), stop)) return null
+            if (state.conflict != null) return LpProbeSide(objective = null, infeasible = true, iterations = 0)
+            val warm = warmBasis(state.model)
+            val work = workAllowance() ?: return null
+            val attempt = solveRefinementFloat(warm, stop, LpFloatAllowance(work, iterationLimit, restartLimit))
+            val metrics = lastMetrics
+            onSolved(metrics)
+            when (lastFloatTermination) {
+                LpFloatTermination.INFEASIBLE_CANDIDATE -> LpProbeSide(
+                    objective = null,
+                    infeasible = true,
+                    iterations = metrics.pivots,
+                )
+                // The dual simplex objective at an iteration or work stop is still a lower bound estimate.
+                LpFloatTermination.OPTIMAL_CANDIDATE, LpFloatTermination.PIVOTS, LpFloatTermination.WORK -> {
+                    val objective = attempt?.second?.objective?.takeIf { it.isFinite() }
+                    LpProbeSide(objective, infeasible = false, iterations = metrics.pivots)
+                }
+                else -> LpProbeSide(objective = null, infeasible = false, iterations = metrics.pivots)
+            }
+        } finally {
+            pop(savedDepth, ExecutionControl.Never)
+        }
+    }
+
+    val down = probeSide(upper = true, floorValue) ?: return null
+    if (stop()) return null
+    val up = probeSide(upper = false, floorValue + 1L) ?: return null
+    return LpProbeResult(down, up)
+}

@@ -1,0 +1,432 @@
+package com.eignex.klause.lp.engine
+
+import com.eignex.klause.simplex.basis.BasisArithmeticException
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.WorkStep
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class RevisedSimplexTest {
+
+    @Test
+    fun `a cold start retains a recession direction for an improving upper open column`() {
+        val builder = LpBuilder()
+        val x = builder.addFreeVar(0, null, cost = -1)
+        val y = builder.addFreeVar(0, null)
+        builder.addRow(intArrayOf(x, y), longArrayOf(1, -1), Relation.LE, 1)
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(model).use { solver ->
+            repeat(2) {
+                val result = solver.resolveBounds()
+
+                assertNull(result)
+                assertEquals(LpFloatTermination.UNBOUNDED_CANDIDATE, solver.lastTermination)
+                val direction = assertNotNull(solver.floatRecession).direction
+                assertTrue(direction[x] > 0.0 && direction[y] >= direction[x])
+            }
+        }
+    }
+
+    @Test
+    fun `a cold start refutes contradictory rows over an improving upper open column`() {
+        val builder = LpBuilder()
+        val x = builder.addFreeVar(0, null, cost = -1)
+        builder.addRow(intArrayOf(x), longArrayOf(1), Relation.GE, 14)
+        builder.addRow(intArrayOf(x), longArrayOf(1), Relation.LE, 13)
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(model).use { solver ->
+            val result = solver.solve()
+
+            assertNull(result)
+            assertEquals(LpFloatTermination.INFEASIBLE_CANDIDATE, solver.lastTermination)
+            assertNotNull(floatFarkasRay(model, assertNotNull(solver.infeasibleRay)))
+        }
+    }
+
+    @Test
+    fun `a cold start accounts for a costed logical in its reduced costs`() {
+        val builder = LpBuilder()
+        val x = builder.addFreeVar(0, null)
+        builder.addRow(intArrayOf(x), longArrayOf(1), Relation.LE, 13)
+        val authority = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val objective = authority.objective.withCosts(listOf(ExactLpNumber.of(0L), ExactLpNumber.of(1L)))
+        val model = assertNotNull(LpExactState(authority.withObjective(objective)).toWorkingModel())
+
+        val result = assertNotNull(RevisedSimplex(model).use { it.solve() })
+
+        assertTrue(result.optimal)
+        assertEquals(13.0, result.primal[x], 1e-9)
+        assertEquals(0.0, result.objective, 1e-9)
+    }
+
+    @Test
+    fun `a cold start repairs feasibility through an upper open column with a small phase one price`() {
+        val builder = LpBuilder()
+        val x = builder.addFreeVar(0, null, cost = -1)
+        val y = builder.addFreeVar(0, null)
+        builder.addRow(intArrayOf(x), longArrayOf(1), Relation.GE, 2)
+        builder.addRow(intArrayOf(x, y), longArrayOf(20_000_000, -1), Relation.LE, 20_000_000)
+        builder.addRow(intArrayOf(x), longArrayOf(1), Relation.LE, 3)
+        val model = builder.build(Sense.MINIMIZE)
+
+        val result = assertNotNull(RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use {
+            it.solve()
+        })
+
+        assertTrue(result.optimal)
+        assertEquals(-3.0, result.objective, 1e-9)
+        assertEquals(3.0, result.primal[x], 1e-9)
+        assertTrue(result.primal[y] >= 40_000_000.0)
+    }
+
+    @Test
+    fun `a cold start withholds the objective bound when feasibility repair exhausts the pivot budget`() {
+        val builder = LpBuilder()
+        val x = builder.addFreeVar(0, null, cost = -1)
+        builder.addRow(intArrayOf(x), longArrayOf(1), Relation.GE, 1)
+        builder.addRow(intArrayOf(x), longArrayOf(1), Relation.LE, 13)
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(model, iterationLimit = 1).use { solver ->
+            val result = solver.solve()
+
+            assertNull(result)
+            assertEquals(LpFloatTermination.PIVOTS, solver.lastTermination)
+        }
+    }
+
+    @Test
+    fun `a cold start declines a refutation with a small eligible feasibility pivot`() {
+        val builder = LpBuilder()
+        val x = builder.addFreeVar(0, null, cost = -1)
+        val y = builder.addFreeVar(0, null)
+        builder.addRow(intArrayOf(x, y), longArrayOf(1, -1), Relation.GE, 2)
+        builder.addRealRow(intArrayOf(x, y), doubleArrayOf(2.0, -2.00000005), Relation.LE, 2.0)
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+            val result = solver.solve()
+
+            assertNull(result)
+            assertEquals(LpFloatTermination.NUMERICAL, solver.lastTermination)
+            assertNull(solver.infeasibleRay)
+        }
+    }
+
+    @Test
+    fun `a cold start declines a recession direction that violates a nearly parallel row`() {
+        val builder = LpBuilder()
+        val x = builder.addFreeVar(0, null, cost = -1)
+        val y = builder.addFreeVar(0, null)
+        builder.addRow(intArrayOf(x, y), longArrayOf(1, -1), Relation.LE, 0)
+        builder.addRealRow(intArrayOf(x, y), doubleArrayOf(-0.99999995, 1.0), Relation.LE, 1.0)
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+            val result = solver.solve()
+
+            assertNull(result)
+            assertEquals(LpFloatTermination.NUMERICAL, solver.lastTermination)
+            assertNull(solver.floatRecession)
+        }
+    }
+
+    @Test
+    fun `sliced solves should preserve the numerical path and certified result`() {
+        for (original in listOf(coverModel(), infeasibleModel(), halfIntegralModel())) {
+            val model = assertNotNull(original.authorityState().ownerWorkingModel())
+            RevisedSimplex(model).use { cold ->
+                val expected = cold.solve()
+                val expectedMetrics = cold.lastMetrics
+                val proof = certifyLpResult(model, cold, expected)
+                RevisedSimplex(model).use { sliced ->
+                    sliced.openSolve().use { cursor ->
+                        var step = cursor.advance(1L)
+                        var pauses = 0
+                        while (step is WorkStep.Paused && pauses < 64) {
+                            pauses++
+                            assertNull(sliced.solvedExactState)
+                            step = cursor.advance(1L)
+                        }
+                        val result = assertIs<WorkStep.Completed<FloatLpResult?>>(step).value
+
+                        assertTrue(pauses > 0)
+                        assertEquals(expected?.objective, result?.objective)
+                        assertEquals(expected?.primal?.toList(), result?.primal?.toList())
+                        assertEquals(expectedMetrics.pivots, sliced.lastMetrics.pivots)
+                        assertEquals(expectedMetrics.workOps, sliced.lastMetrics.workOps)
+                        assertEquals(
+                            expectedMetrics.initialRefactorizations,
+                            sliced.lastMetrics.initialRefactorizations,
+                        )
+                        assertEquals(
+                            expectedMetrics.updateLimitRefactorizations,
+                            sliced.lastMetrics.updateLimitRefactorizations,
+                        )
+                        assertEquals(proof.verdict, certifyLpResult(model, sliced, result).verdict)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `resuming a cursor should preserve the invocation work limit`() {
+        val model = halfIntegralModel()
+        val limit = RevisedSimplex(model).use { owner ->
+            owner.openSolve().use { cursor ->
+                assertIs<WorkStep.Paused>(cursor.advance(shouldPause = { true }))
+                owner.currentWork
+            }
+        }
+        assertTrue(limit > 0L)
+        RevisedSimplex(model, workLimit = limit).use { uninterrupted ->
+            val expected = uninterrupted.solve()
+            RevisedSimplex(model, workLimit = limit).use { sliced ->
+                sliced.openSolve().use { cursor ->
+                    assertIs<WorkStep.Paused>(cursor.advance(shouldPause = { true }))
+
+                    val result = assertIs<WorkStep.Completed<FloatLpResult?>>(cursor.advance()).value
+
+                    assertEquals(expected?.objective, result?.objective)
+                    assertEquals(expected?.primal?.toList(), result?.primal?.toList())
+                    assertEquals(LpFloatTermination.WORK, sliced.lastTermination)
+                    assertEquals(uninterrupted.lastMetrics.workOps, sliced.lastMetrics.workOps)
+                    assertEquals(uninterrupted.lastMetrics.pivots, sliced.lastMetrics.pivots)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `closing an unopened cursor should release the solve exclusion`() {
+        RevisedSimplex(halfIntegralModel()).use { solver ->
+            val cursor = solver.openSolve()
+
+            cursor.close()
+            val result = assertNotNull(solver.solve())
+
+            assertEquals(1.5, result.primal.single(), 1e-9)
+        }
+    }
+
+    @Test
+    fun `cancellation during a pause should publish no numerical result`() {
+        var cancelled = false
+        RevisedSimplex(halfIntegralModel(), cancellation = ExecutionControl { cancelled }).use { solver ->
+            solver.openSolve().use { cursor ->
+                assertIs<WorkStep.Paused>(cursor.advance(shouldPause = { true }))
+
+                cancelled = true
+                val step = assertIs<WorkStep.Completed<FloatLpResult?>>(cursor.advance())
+
+                assertNull(step.value)
+                assertEquals(LpFloatTermination.CANCELLED, solver.lastTermination)
+                assertNull(solver.solvedExactState)
+            }
+        }
+    }
+
+    @Test
+    fun `gated resolve should match a fresh solve of the enforced submodel`() {
+        val uppers = longArrayOf(7, 7, 7)
+        val rowCoeffs = arrayOf(
+            longArrayOf(1, 1, 0),
+            longArrayOf(-1, 0, 0),
+            longArrayOf(1, 0, 0),
+            longArrayOf(0, -1, -1),
+        )
+        val rowRhs = longArrayOf(4, -3, 1, -9)
+        val persistent = RevisedSimplex(zeroCostModel(uppers, rowCoeffs, rowRhs, BooleanArray(4) { true }))
+        val masks = listOf(
+            booleanArrayOf(true, true, true, true),
+            booleanArrayOf(true, true, false, true),
+            booleanArrayOf(true, false, false, true),
+            booleanArrayOf(false, true, true, false),
+            booleanArrayOf(false, false, false, false),
+            booleanArrayOf(true, true, false, false),
+        )
+
+        val outcomes = masks.map { mask ->
+            val gated = persistent.resolveGated(mask.copyOf()) != null
+            val fresh = RevisedSimplex(zeroCostModel(uppers, rowCoeffs, rowRhs, mask)).solve() != null
+            gated to fresh
+        }
+
+        assertEquals(listOf(false, false, true, false, true, true).map { it to it }, outcomes)
+    }
+
+    @Test
+    fun `failing live factors should fall back to a fresh factorization of the optimum`() {
+        val model = halfIntegralModel()
+        var failTranspose = false
+        val simplex = RevisedSimplex(model, basisSolverFactory = hookedBasisSolvers(onBtran = { solve ->
+            if (failTranspose) throw BasisArithmeticException("stale factors")
+            solve()
+        }))
+        val result = assertNotNull(simplex.solve())
+        val request = TableauCutRequest(8, 8)
+        val fresh = integerTableauCuts(model, result.basis, result.primal, request)
+        failTranspose = true
+
+        val cuts = simplex.tableauCuts(request)
+
+        assertTrue(cuts.gomory.isNotEmpty())
+        assertEquals(fresh.gomory.map { it.key() }, cuts.gomory.map { it.key() })
+        assertEquals(fresh.mir.map { it.key() }, cuts.mir.map { it.key() })
+    }
+
+    @Test
+    fun `a primal solve should clear the prior infeasibility artifacts`() {
+        val simplex = RevisedSimplex(infeasibleModel())
+        assertNull(simplex.solve())
+        assertNotNull(simplex.infeasibleRay)
+
+        simplex.solvePrimal()
+
+        assertNull(simplex.infeasibleRay)
+        assertNull(simplex.infeasibleBasis)
+        assertEquals(-1, simplex.infeasibleRow)
+    }
+
+    @Test
+    fun `triangular crash should reach the certified cold optimum with fewer pivots`() {
+        val builder = LpBuilder()
+        repeat(8) {
+            val column = builder.addVar(0L, 10L)
+            builder.addRow(intArrayOf(column), longArrayOf(1L), Relation.GE, 1L)
+        }
+        val objective = builder.addVar(0L, 4L, cost = 1L)
+        val model = builder.build(Sense.MINIMIZE)
+        val crash = assertNotNull(triangularCrashBasis(model).basis)
+
+        val cold = assertNotNull(RevisedSimplex(model).solve())
+        val crashed = assertNotNull(RevisedSimplex(model).solve(crash))
+
+        assertEquals(cold.objective, crashed.objective, 1e-9)
+        assertEquals(0.0, crashed.primal[objective], 1e-9)
+        assertTrue(crashed.pivots < cold.pivots, "crash ${crashed.pivots}, cold ${cold.pivots}")
+        assertTrue(crashed.warmStarted)
+    }
+
+    @Test
+    fun `singular and malformed hints should fall back to a valid cold basis`() {
+        val builder = LpBuilder()
+        val x = builder.addVar(0L, 3L, cost = 1L)
+        val y = builder.addVar(0L, 3L)
+        builder.addRow(intArrayOf(x, y), longArrayOf(1L, 1L), Relation.GE, 1L)
+        builder.addRow(intArrayOf(x, y), longArrayOf(2L, 2L), Relation.GE, 2L)
+        val model = builder.build(Sense.MINIMIZE)
+        val statuses = Array(model.numVars) { VarStatus.AT_LOWER }
+        statuses[x] = VarStatus.BASIC
+        statuses[y] = VarStatus.BASIC
+
+        val result = assertNotNull(RevisedSimplex(model).solve(Basis(intArrayOf(x, y), statuses)))
+
+        val cold = assertNotNull(RevisedSimplex(model).solve())
+        assertEquals(cold.objective, result.objective, 1e-9)
+        assertTrue(result.warmStarted)
+    }
+
+    @Test
+    fun `recession check accepts scaled ray with binary64 ftran noise on coupled row`() {
+        val builder = LpBuilder()
+        val x = builder.addRealVar(-2.0, Double.POSITIVE_INFINITY)
+        val y = builder.addRealVar(Double.NEGATIVE_INFINITY, -1.0, cost = 1.0)
+        val r = builder.addRealVar(-1.0, Double.POSITIVE_INFINITY)
+        val s = builder.addRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)
+        val p52 = (1L shl 52).toDouble()
+        val p51 = (1L shl 51).toDouble()
+        builder.addRealRow(intArrayOf(x, r), doubleArrayOf(p52, 1.7 * p52), Relation.EQ, 0.0)
+        builder.addRealRow(intArrayOf(y, x), doubleArrayOf(1.0, -35.0), Relation.LE, 0.0)
+        builder.addRealRow(intArrayOf(x, y, s), doubleArrayOf(-1.0, 1.0, 1.0), Relation.GE, -1.0)
+        builder.addRealRow(intArrayOf(y, r, s), doubleArrayOf(p51, p51, -1.8 * p51), Relation.LE, 0.0)
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(model).use { solver ->
+            assertNull(solver.solve())
+            assertEquals(LpFloatTermination.UNBOUNDED_CANDIDATE, solver.lastTermination)
+            assertNotNull(solver.floatRecession)
+            assertTrue(solver.scalingApplied)
+        }
+    }
+
+    @Test
+    fun `unscaled solve declines false optimum on denominator cleared unbounded row`() {
+        val builder = LpBuilder()
+        val v0 = builder.addRealVar(0.0, Double.POSITIVE_INFINITY)
+        val v1 = builder.addRealVar(0.0, 2.0)
+        val v2 = builder.addRealVar(0.0, Double.POSITIVE_INFINITY, cost = -1.0)
+        val p52 = (1L shl 52).toDouble()
+        builder.addRealRow(intArrayOf(v2, v0, v1), doubleArrayOf(1.0, -1.0, -19.0), Relation.LE, 0.0)
+        builder.addRealRow(intArrayOf(v2), doubleArrayOf(-1.0), Relation.LE, -4.0)
+        builder.addRealRow(intArrayOf(v0, v1), doubleArrayOf(p52, -1.2 * p52), Relation.GE, 0.0)
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+            assertNull(solver.solve())
+            assertTrue(solver.lastTermination != LpFloatTermination.OPTIMAL_CANDIDATE)
+        }
+    }
+
+    @Test
+    fun `recession cleanup preserves genuine small rate alongside large scaled rate`() {
+        val builder = LpBuilder()
+        val t = builder.addRealVar(0.0, Double.POSITIVE_INFINITY, cost = -1.0)
+        val x = builder.addRealVar(0.0, Double.POSITIVE_INFINITY)
+        val y = builder.addRealVar(0.0, Double.POSITIVE_INFINITY)
+        builder.addRealRow(intArrayOf(x, t), doubleArrayOf(1.0, -1e16), Relation.EQ, 0.0)
+        builder.addRealRow(intArrayOf(y, t), doubleArrayOf(1.0, -1.0), Relation.EQ, 0.0)
+        val model = builder.build(Sense.MINIMIZE)
+        val warm = Basis(
+            intArrayOf(x, y),
+            arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC, VarStatus.BASIC, VarStatus.FIXED, VarStatus.FIXED),
+        )
+
+        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+            assertNull(solver.solve(warm))
+            assertEquals(LpFloatTermination.UNBOUNDED_CANDIDATE, solver.lastTermination)
+            val direction = assertNotNull(solver.floatRecession).direction
+            assertEquals(1.0, direction[t], 1e-12)
+            assertEquals(1.0, direction[y], 1e-12)
+            assertEquals(1e16, direction[x], 1e4)
+        }
+    }
+
+    private fun halfIntegralModel(): LpModel {
+        val b = LpBuilder()
+        val x = b.addVar(0, 5, cost = 1)
+        b.addRow(mapOf(x to 2L), Relation.LE, 3)
+        return b.build(Sense.MAXIMIZE)
+    }
+
+    private fun infeasibleModel(): LpModel {
+        val b = LpBuilder()
+        val x = b.addVar(0L, 5L, cost = 1L)
+        val y = b.addVar(0L, 5L, cost = 1L)
+        b.addRow(intArrayOf(x, y), longArrayOf(1L, 1L), Relation.GE, 8L)
+        b.addRow(intArrayOf(x, y), longArrayOf(1L, 1L), Relation.LE, 7L)
+        return b.build(Sense.MINIMIZE)
+    }
+
+    private fun zeroCostModel(
+        uppers: LongArray,
+        rowCoeffs: Array<LongArray>,
+        rowRhs: LongArray,
+        keep: BooleanArray,
+    ): LpModel {
+        val b = LpBuilder()
+        for (u in uppers) b.addVar(0L, u)
+        val cols = IntArray(uppers.size) { it }
+        for (i in rowCoeffs.indices) {
+            if (keep[i]) b.addRow(cols, rowCoeffs[i], Relation.LE, rowRhs[i])
+        }
+        return b.build(Sense.MINIMIZE)
+    }
+}

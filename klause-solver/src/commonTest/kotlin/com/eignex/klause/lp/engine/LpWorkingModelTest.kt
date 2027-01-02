@@ -1,0 +1,188 @@
+package com.eignex.klause.lp.engine
+
+import com.eignex.klause.simplex.exact.ContinuationDecline
+import com.eignex.klause.simplex.exact.ExactContinuationLimits
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+
+class LpWorkingModelTest {
+    @Test
+    fun `an objective override should solve its own objective without disturbing the source optimum`() {
+        val source = boxedSource()
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        LpScopedSolver(source).use { owner ->
+            val original = assertNotNull(owner.solve())
+            val sourceSolver = assertNotNull(owner.solveFloat()).first
+            val objective = ExactLpObjective(listOf(zero, one), scale = ExactLpNumber.of(2L), externalConstant = one)
+            val auxiliary = LpWorkingModel(source, source.model.copy(objective = objective))
+            owner.withWorkingModel(auxiliary) { scope ->
+                val result = assertNotNull(scope.solve())
+
+                assertEquals(listOf(BigFraction.ofLong(3L)), result.exactPrimal)
+                assertEquals(BigFraction.ONE, result.lowerBound)
+                val sourceModel = assertNotNull(source.toWorkingModel())
+                assertEquals(LpVerdict.INDETERMINATE, certifyLpResult(sourceModel, sourceSolver, result.float).verdict)
+            }
+
+            assertSame(source, owner.state)
+            assertEquals(original.exactPrimal, assertNotNull(owner.solve()).exactPrimal)
+        }
+    }
+
+    @Test
+    fun `the owner and an escaped scope should reject solves outside the scope lifetime`() {
+        val source = boxedSource()
+        LpScopedSolver(source).use { owner ->
+            var escaped: LpWorkingScope? = null
+            owner.withWorkingModel(LpWorkingModel(source, source.model)) { scope ->
+                escaped = scope
+                assertFailsWith<IllegalStateException> { owner.solve() }
+            }
+
+            assertFailsWith<IllegalStateException> { assertNotNull(escaped).solve() }
+        }
+    }
+
+    @Test
+    fun `nested bound and rhs overrides should solve inside a working scope`() {
+        val source = boxedSource()
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        LpScopedSolver(source).use { owner ->
+            owner.withWorkingModel(LpWorkingModel(source, source.model)) { scope ->
+                val revised = scope.state.model.copy(
+                    objective = ExactLpObjective(listOf(one, zero)),
+                    columns = listOf(exactColumn(1L, 3L), exactColumn(0L)),
+                    rhs = listOf(ExactLpNumber.of(2L)),
+                )
+                val nested = LpWorkingModel(scope.state, revised)
+                scope.withWorkingModel(nested) { inner ->
+                    assertFailsWith<IllegalStateException> { scope.solve() }
+                    val point = assertNotNull(inner.solve())
+
+                    assertEquals(listOf(BigFraction.ONE), point.exactPrimal)
+                    assertEquals(BigFraction.ONE, point.lowerBound)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `an auxiliary row should not become source infeasibility or spoil the original factors`() {
+        val source = LpExactState(
+            exactModel(
+                List(2) { exactColumn(0L, 1L) },
+                matrix = listOf(exactEntries(1L)),
+                rhs = longArrayOf(1L),
+                costs = longArrayOf(1L, 0L),
+            ),
+        )
+        LpScopedSolver(source).use { owner ->
+            val (solver, result) = assertNotNull(owner.solveFloat())
+            val basis = assertNotNull(result).basis
+            val model = assertNotNull(source.toWorkingModel())
+            val cache = assertNotNull(solver.exactBasisCache)
+            assertNotNull(verifyExactBasis(model, basis, cache = cache).bound)
+            val auxiliary = LpWorkingModel(
+                source,
+                source.model.appendScopedRows(
+                    emptyList(),
+                    listOf(scopedRow(1L, 0 to 1L, rhs = 2L, logical = exactColumn(0L, 0L), metadata = guardedRow(7))),
+                ),
+            )
+            owner.withWorkingModel(auxiliary) { scope ->
+                val conflict = assertNotNull(scope.solve())
+                assertEquals(LpVerdict.INFEASIBLE, conflict.verdict)
+                assertSame(scope.state, assertNotNull(conflict.conflictSupport).state)
+            }
+            val checked = verifyExactBasis(model, basis, cache = cache)
+            assertEquals(0, checked.metrics.factoryCalls)
+            assertEquals(BigFraction.ZERO, assertNotNull(checked.bound).value)
+            assertEquals(LpVerdict.ATTAINED_OPTIMUM, assertNotNull(owner.solve()).verdict)
+        }
+    }
+
+    @Test
+    fun `failed working preparation and solve should preserve cleanup errors and restore the parent`() {
+        val source = LpExactState(
+            exactModel(listOf(exactColumn(0L, 1L)), costs = longArrayOf(1L)),
+        )
+        for (preparation in listOf(true, false)) {
+            val primary = IllegalStateException("operation")
+            val cleanup = IllegalStateException("cleanup")
+            var created = 0
+            val factory = persistentEngineFactory { request ->
+                val working = ++created == 2
+                val delegate = RevisedSimplex(request.model, request.cancellation, pricing = request.pricing)
+                object : PersistentLpSolver by delegate {
+                    override fun prepareLogicals(token: ExecutionControl): Basis? {
+                        if (working && preparation) throw primary
+                        return delegate.prepareLogicals(token)
+                    }
+                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
+                        if (working && !preparation) throw primary
+                        return delegate.resolveBounds(allowance)
+                    }
+                    override fun close() {
+                        delegate.close()
+                        if (working) throw cleanup
+                    }
+                }
+            }
+            LpScopedSolver(source, context = LpSolveContext(engineFactory = factory)).use { owner ->
+                assertNotNull(owner.solve())
+                val failure = assertFailsWith<IllegalStateException> {
+                    owner.withWorkingModel(LpWorkingModel(source, source.model)) { it.solve() }
+                }
+                assertSame(primary, failure)
+                assertSame(cleanup, failure.suppressedExceptions.single())
+                assertEquals(BigFraction.ZERO, assertNotNull(owner.solve()).lowerBound)
+            }
+        }
+    }
+
+    @Test
+    fun `working scopes should not replenish source continuation work`() {
+        val source = LpExactState(
+            exactModel(listOf(exactColumn(0L, 2L))),
+        )
+        val factory = persistentEngineFactory { request ->
+            val delegate = RevisedSimplex(request.model, request.cancellation, pricing = request.pricing)
+            object : PersistentLpSolver by delegate {
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = null
+                override fun continuationBasis(model: LpModel) = Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
+            }
+        }
+        LpScopedSolver(source, context = LpSolveContext(engineFactory = factory)).use { owner ->
+            val limits = ExactContinuationLimits(maxWork = 10_000L)
+            var result = assertNotNull(owner.solve(continuationLimits = limits))
+            repeat(64) {
+                if (result.continuation?.decline != ContinuationDecline.WORK) {
+                    result = assertNotNull(owner.solve(continuationLimits = limits))
+                }
+            }
+            assertEquals(ContinuationDecline.WORK, result.continuation?.decline)
+            owner.withWorkingModel(LpWorkingModel(source, source.model)) { assertNotNull(it.solve()) }
+            val exhausted = assertNotNull(owner.solve(continuationLimits = limits))
+            assertEquals(ContinuationDecline.WORK, exhausted.continuation?.decline)
+            assertEquals(0, exhausted.continuation?.builds)
+            assertNull(exhausted.witness)
+        }
+    }
+
+    private fun boxedSource() = LpExactState(
+        exactModel(
+            List(2) { exactColumn(0L, 3L) },
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(3L),
+            costs = longArrayOf(1L, 0L),
+        ),
+    )
+}

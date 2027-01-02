@@ -1,12 +1,10 @@
 package com.eignex.klause.solver.resources
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.earlierDeadline
-import com.eignex.klause.util.lifetimeCancellation
+import com.eignex.klause.util.withBoundedPolling
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.milliseconds
@@ -35,8 +33,7 @@ class SliceBudget(
     var workBounded: Boolean = false
         private set
 
-    @PublishedApi
-    internal var clockHeld = false
+    var clockHeld = false
 
     // Relative counters avoid overflowing an absolute node end for a large offered allowance.
     private var nodeStart = 0L
@@ -168,11 +165,6 @@ class SliceBudget(
     }
 }
 
-// Decision work; inprocessing scans and probes enter the propagation-work ledger.
-@InternalKlauseApi
-val SearchStatsSink.searchWork: Long
-    get() = nodeCount
-
 // Dual-token stop control for a slice-pausable search: separates the run-ending global token from the per-slice
 // budget and pause boundary, keeping deadlines, work-scheduling, stop-polling and optional accounting coherent.
 @Suppress("LongParameterList")
@@ -285,7 +277,7 @@ class SliceControl(
 
     private fun bindGlobal(token: ExecutionControl) {
         val joined = lifetime or token
-        global = if (bindGlobal) joined.bindStopControl() else joined
+        global = if (bindGlobal) joined.withBoundedPolling() else joined
     }
 
     private fun control(includeSlice: Boolean): ExecutionControl = object : ExecutionControl() {

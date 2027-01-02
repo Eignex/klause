@@ -2,6 +2,7 @@ package com.eignex.klause.ir
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.rows.ToleranceRowScale
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.Bits
 
@@ -93,7 +94,7 @@ open class Problem @InternalKlauseApi constructor(
     @InternalKlauseApi
     open val isBakedFiniteProjection: Boolean get() = false
 
-    // Attached projection selection carried by a baked view, read by the projection layer without importing it.
+    // Retains the public getter override on baked models. Solver code reads the typed selection directly.
     @InternalKlauseApi
     open val attachedProjections: Any? get() = null
 
@@ -176,17 +177,8 @@ open class Problem @InternalKlauseApi constructor(
         settings: ProblemSettings = ProblemSettings(),
         semantics: EffectiveSourceSemantics = defaultIrSemantics,
     ) : this(
-        numBoolVars = numBoolVars,
-        numIntVars = intBounds.size,
-        declaredIntDomains = SourceIntDomains.ofBounds(intBounds),
-        factors = factors,
-        impliedFactorMask = impliedFactorMask,
-        hasSymmetryBreaking = hasSymmetryBreaking,
-        numRealVars = numRealVars,
-        realLower = realLower,
-        realUpper = realUpper,
-        settings = settings,
-        semantics = semantics,
+        numBoolVars, intBounds.size, SourceIntDomains.ofBounds(intBounds), factors, impliedFactorMask,
+        hasSymmetryBreaking, numRealVars, realLower, realUpper, settings, semantics,
     )
 
     // The open marks flag sides whose endpoint was invented to close an open declaration, so model-level
@@ -211,25 +203,13 @@ open class Problem @InternalKlauseApi constructor(
         semantics: EffectiveSourceSemantics = defaultIrSemantics,
         skipFactorValidation: Boolean = false,
     ) : this(
-        numBoolVars = numBoolVars,
-        numIntVars = numIntVars,
-        declaredIntDomains = SourceIntDomains.ofDomains(
-            domains = intDomains,
-            openLo = openIntLo,
-            openHi = openIntHi,
-            packedOpenLo = packedOpenIntLo,
-            packedOpenHi = packedOpenIntHi,
-            modelBounds = modelBounds,
+        numBoolVars, numIntVars,
+        SourceIntDomains.ofDomains(
+            intDomains, openLo = openIntLo, openHi = openIntHi,
+            packedOpenLo = packedOpenIntLo, packedOpenHi = packedOpenIntHi, modelBounds = modelBounds,
         ),
-        factors = factors,
-        impliedFactorMask = impliedFactorMask,
-        hasSymmetryBreaking = hasSymmetryBreaking,
-        numRealVars = numRealVars,
-        realLower = realLower,
-        realUpper = realUpper,
-        settings = settings,
-        semantics = semantics,
-        skipFactorValidation = skipFactorValidation,
+        factors, impliedFactorMask, hasSymmetryBreaking, numRealVars, realLower, realUpper,
+        settings, semantics, skipFactorValidation,
     )
 
     @InternalKlauseApi
@@ -251,22 +231,9 @@ open class Problem @InternalKlauseApi constructor(
         settings: ProblemSettings = ProblemSettings(),
         semantics: EffectiveSourceSemantics = defaultIrSemantics,
     ) : this(
-        numBoolVars = numBoolVars,
-        numIntVars = numIntVars,
-        intDomains = intDomains,
-        factors = Array(factors.size) { factors[it] },
-        impliedFactorMask = impliedFactorMask,
-        hasSymmetryBreaking = hasSymmetryBreaking,
-        numRealVars = numRealVars,
-        realLower = realLower,
-        realUpper = realUpper,
-        settings = settings,
-        semantics = semantics,
-        openIntLo = openIntLo,
-        openIntHi = openIntHi,
-        packedOpenIntLo = packedOpenIntLo,
-        packedOpenIntHi = packedOpenIntHi,
-        modelBounds = modelBounds,
+        numBoolVars, numIntVars, intDomains, factors.toTypedArray(), impliedFactorMask, hasSymmetryBreaking,
+        numRealVars, realLower, realUpper, openIntLo, openIntHi, packedOpenIntLo, packedOpenIntHi, modelBounds,
+        settings, semantics,
     )
 
     // Shares every array not passed; a passed one is adopted.
@@ -388,18 +355,9 @@ open class Problem @InternalKlauseApi constructor(
             realUpper: DoubleArray = emptyDoubleArray(),
             settings: ProblemSettings = ProblemSettings(),
             semantics: EffectiveSourceSemantics = defaultIrSemantics,
-        ): Problem = Problem(
-            numBoolVars = numBoolVars,
-            numIntVars = numIntVars,
-            declaredIntDomains = declaredIntDomains,
-            factors = factors.copyOf(),
-            impliedFactorMask = impliedFactorMask?.copyOf(),
-            hasSymmetryBreaking = hasSymmetryBreaking,
-            numRealVars = numRealVars,
-            realLower = realLower.copyOf(),
-            realUpper = realUpper.copyOf(),
-            settings = settings,
-            semantics = semantics,
+        ): Problem = capture(
+            numBoolVars, numIntVars, declaredIntDomains, factors.copyOf(), impliedFactorMask,
+            hasSymmetryBreaking, numRealVars, realLower, realUpper, settings, semantics,
         )
 
         /**
@@ -418,17 +376,9 @@ open class Problem @InternalKlauseApi constructor(
             realUpper: DoubleArray = emptyDoubleArray(),
             settings: ProblemSettings = ProblemSettings(),
             semantics: EffectiveSourceSemantics = defaultIrSemantics,
-        ): Problem = Problem(
-            numBoolVars = numBoolVars,
-            intBounds = intBounds,
-            factors = factors.copyOf(),
-            impliedFactorMask = impliedFactorMask?.copyOf(),
-            hasSymmetryBreaking = hasSymmetryBreaking,
-            numRealVars = numRealVars,
-            realLower = realLower.copyOf(),
-            realUpper = realUpper.copyOf(),
-            settings = settings,
-            semantics = semantics,
+        ): Problem = of(
+            numBoolVars, intBounds.size, SourceIntDomains.ofBounds(intBounds), factors, impliedFactorMask,
+            hasSymmetryBreaking, numRealVars, realLower, realUpper, settings, semantics,
         )
 
         /**
@@ -450,20 +400,10 @@ open class Problem @InternalKlauseApi constructor(
             openIntHi: BooleanArray? = null,
             settings: ProblemSettings = ProblemSettings(),
             semantics: EffectiveSourceSemantics = defaultIrSemantics,
-        ): Problem = Problem(
-            numBoolVars = numBoolVars,
-            numIntVars = numIntVars,
-            intDomains = intDomains,
-            factors = factors.toTypedArray(),
-            impliedFactorMask = impliedFactorMask?.copyOf(),
-            hasSymmetryBreaking = hasSymmetryBreaking,
-            numRealVars = numRealVars,
-            realLower = realLower.copyOf(),
-            realUpper = realUpper.copyOf(),
-            openIntLo = openIntLo,
-            openIntHi = openIntHi,
-            settings = settings,
-            semantics = semantics,
+        ): Problem = capture(
+            numBoolVars, numIntVars, SourceIntDomains.ofDomains(intDomains, openLo = openIntLo, openHi = openIntHi),
+            factors.toTypedArray(), impliedFactorMask, hasSymmetryBreaking, numRealVars, realLower, realUpper,
+            settings, semantics,
         )
 
         /** The value-set [of] over a factor array, copied like every other argument. */
@@ -482,8 +422,26 @@ open class Problem @InternalKlauseApi constructor(
             settings: ProblemSettings = ProblemSettings(),
             semantics: EffectiveSourceSemantics = defaultIrSemantics,
         ): Problem = of(
-            numBoolVars, numIntVars, intDomains, factors.asList(), impliedFactorMask, hasSymmetryBreaking,
-            numRealVars, realLower, realUpper, openIntLo, openIntHi, settings, semantics,
+            numBoolVars, numIntVars, SourceIntDomains.ofDomains(intDomains, openLo = openIntLo, openHi = openIntHi),
+            factors, impliedFactorMask, hasSymmetryBreaking, numRealVars, realLower, realUpper, settings, semantics,
+        )
+
+        // Each overload has already captured its declarations and factor container.
+        private fun capture(
+            numBoolVars: Int,
+            numIntVars: Int,
+            domains: SourceIntDomains,
+            factors: Array<Factor>,
+            impliedFactorMask: BooleanArray?,
+            hasSymmetryBreaking: Boolean,
+            numRealVars: Int,
+            realLower: DoubleArray,
+            realUpper: DoubleArray,
+            settings: ProblemSettings,
+            semantics: EffectiveSourceSemantics,
+        ): Problem = Problem(
+            numBoolVars, numIntVars, domains, factors, impliedFactorMask?.copyOf(), hasSymmetryBreaking,
+            numRealVars, realLower.copyOf(), realUpper.copyOf(), settings, semantics,
         )
     }
 }

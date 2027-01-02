@@ -54,16 +54,13 @@ internal object ExternalCollections {
     val satlibUf20 =
         satlibArchive("uf20-91", "RND3SAT/uf20-91.tar.gz", "1000-instance set; fetched rather than vendored wholesale")
 
-    private fun xcspAggregate(track: String, count: Int) = ExternalCollection(
+    fun xcspAggregate(track: String, count: Int) = ExternalCollection(
         id = "xcsp3-${track.lowercase()}-22to25",
         url = "https://www.cril.univ-artois.fr/~lecoutre/compets/${track}22to25.zip",
         license = "XCSP3 competition (academic benchmarks)",
         reason = "$count main-track $track instances (2022–2025 aggregate); fetched rather than vendored",
         fetch = FetchMethod.Zip,
     )
-
-    val xcsp3Cop = xcspAggregate("COP", 1000)
-    val xcsp3Csp = xcspAggregate("CSP", 800)
 
     val smtlibArithmetic = listOf("QF_LIA", "QF_LRA", "QF_NRA", "QF_IDL", "QF_RDL", "QF_LIRA")
     val smtlibOther = listOf(
@@ -111,19 +108,14 @@ internal object ExternalCollections {
         satlibClassic("ais", "AIS/ais.tar.gz") to Category.SAT,
     )
 
-    val pbComp2024 = ExternalCollection(
-        id = "pb-comp-2024",
-        url = "https://www.cril.univ-artois.fr/PB24/benchs/selected-PB24.tar",
-        license = "Pseudo-Boolean Competition (academic benchmarks)",
-        reason = "255MB PB'24 selected-benchmark set; fetched rather than vendored",
-        fetch = FetchMethod.Tar,
-    )
+    val pbComp2024 = pbCompetition("24", 255)
+    val pbComp2025 = pbCompetition("25", 357)
 
-    val pbComp2025 = ExternalCollection(
-        id = "pb-comp-2025",
-        url = "https://www.cril.univ-artois.fr/PB25/benchs/selected-PB25.tar",
+    private fun pbCompetition(year: String, sizeMb: Int) = ExternalCollection(
+        id = "pb-comp-20$year",
+        url = "https://www.cril.univ-artois.fr/PB$year/benchs/selected-PB$year.tar",
         license = "Pseudo-Boolean Competition (academic benchmarks)",
-        reason = "357MB PB'25 selected-benchmark set; fetched rather than vendored",
+        reason = "${sizeMb}MB PB'$year selected-benchmark set; fetched rather than vendored",
         fetch = FetchMethod.Tar,
     )
 
@@ -135,19 +127,16 @@ internal object ExternalCollections {
         reason = "31MB PB'07 native pseudo-Boolean set (487 crafted instances); fetched rather than vendored",
         fetch = FetchMethod.Tar,
     )
-    val maxsatExactUnweighted = ExternalCollection(
-        id = "mse24-exact-unweighted",
-        url = "https://www.cs.helsinki.fi/group/coreo/MSE2024-instances/mse24-exact-unweighted.zip",
+
+    val maxsatExactUnweighted = maxsatExact("unweighted", "1.9GB")
+    val maxsatExactWeighted = maxsatExact("weighted", "4.4GB")
+
+    private fun maxsatExact(track: String, size: String) = ExternalCollection(
+        id = "mse24-exact-$track",
+        url = "https://www.cs.helsinki.fi/group/coreo/MSE2024-instances/mse24-exact-$track.zip",
         license = "MaxSAT Evaluation (academic benchmarks)",
-        reason = "1.9GB MSE'24 exact unweighted track (flat `*.wcnf.xz`); fetched rather than vendored",
-        fetch = FetchMethod.SelectiveZip("wcnf"),
-    )
-    val maxsatExactWeighted = ExternalCollection(
-        id = "mse24-exact-weighted",
-        url = "https://www.cs.helsinki.fi/group/coreo/MSE2024-instances/mse24-exact-weighted.zip",
-        license = "MaxSAT Evaluation (academic benchmarks)",
-        reason = "4.4GB MSE'24 exact weighted track (flat `*.wcnf.xz`); fetched rather than vendored",
-        fetch = FetchMethod.SelectiveZip("wcnf"),
+        reason = "$size MSE'24 exact $track track (flat `*.wcnf.xz`); fetched rather than vendored",
+        fetch = FetchMethod.SelectiveZip(Format.WCNF.ext),
     )
 
     val maxsatLibMaxcut = ExternalCollection(
@@ -199,9 +188,10 @@ internal object ExternalCollections {
             "scp",
             "set covering",
             OrLibrary::setCovering,
-            (41..49) + 410 + (51..59) + 510 + (61..65),
-            listOf("a", "b", "c", "d", "e", "nre", "nrf", "nrg", "nrh"),
-            listOf("scpclr10", "scpclr11", "scpclr12", "scpclr13") +
+            files = ((41..49) + 410 + (51..59) + 510 + (61..65)).map { "scp$it" } +
+                listOf("a", "b", "c", "d", "e", "nre", "nrf", "nrg", "nrh").flatMap { set ->
+                    (1..5).map { "scp$set$it" }
+                } + listOf("scpclr10", "scpclr11", "scpclr12", "scpclr13") +
                 (6..11).map { "scpcyc" + it.toString().padStart(2, '0') },
         ),
         orLibrary(
@@ -230,16 +220,9 @@ internal object ExternalCollections {
         orLibrary("airland", "aircraft landing", OrLibrary::aircraftLanding, files = (1..13).map { "airland$it" }),
     )
 
-    val orlibBqp = ExternalCollection(
-        id = "orlib-bqp",
-        url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files",
-        license = "OR-Library (J.E. Beasley; freely available for research)",
-        reason = "85 classic compact unconstrained binary quadratic (QUBO/MIQP) instances converted to LP",
-        fetch = FetchMethod.Files(
-            listOf("bqp50.txt", "bqp100.txt", "bqp250.txt", "bqp500.txt", "bqpgka.txt"),
-            "lp",
-            OrLibrary::binaryQuadratic,
-        ),
+    val orlibBqp = orLibrary(
+        "bqp", "85 classic compact unconstrained binary quadratic (QUBO/MIQP) instances converted to LP",
+        OrLibrary::binaryQuadratic, files = listOf("bqp50", "bqp100", "bqp250", "bqp500", "bqpgka"), format = Format.LP,
     )
 
     val orlibPmedcap = orLibrary(
@@ -260,90 +243,28 @@ internal object ExternalCollections {
         id: String,
         what: String,
         convert: (String, String) -> List<Pair<String, String>>,
-        scp: List<Int> = emptyList(),
-        scpSets: List<String> = emptyList(),
-        files: List<String> = emptyList(),
+        files: List<String>,
+        format: Format = Format.MPS,
     ) = ExternalCollection(
         id = "orlib-$id",
         url = "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/files",
         license = "OR-Library (J.E. Beasley; freely available for research)",
-        reason = "OR-Library $what, read from its own text format and written as MPS",
-        fetch = FetchMethod.Files(
-            (scp.map { "scp$it" } + scpSets.flatMap { set -> (1..5).map { "scp$set$it" } } + files).map { "$it.txt" },
-            "mps",
-            convert,
-        ),
-    )
-
-    val satlib: List<Pair<ExternalCollection, Category>> get() =
-        dimacsClassic + (satlibUf20 to Category.SAT) +
-            satlibLadder.map { (name, col) -> col to if (name.startsWith("uf")) Category.SAT else Category.UNSAT }
-
-    // Ordered by variable count.
-    val satlibLadder: Map<String, ExternalCollection> = listOf(
-        "uf50-218", "uf75-325", "uf100-430", "uf125-538", "uf150-645",
-        "uf175-753", "uf200-860", "uf225-960", "uf250-1065",
-        "uuf50-218", "uuf75-325", "uuf100-430", "uuf125-538", "uuf150-645",
-        "uuf175-753", "uuf200-860", "uuf225-960", "uuf250-1065",
-    ).associateWith { satlibRnd(it) }
-
-    private val gzippedMpc = FetchMethod.HttpMps(emps = true) { "$it.gz" }
-
-    val netlibLp = ExternalCollection(
-        id = "netlib-lp",
-        url = "https://www.netlib.org/lp/data",
-        license = "Netlib LP test set (public academic benchmarks; David M. Gay)",
-        reason = "93 classic feasible Netlib LP instances in MPC format; fetched rather than vendored",
-        fetch = FetchMethod.HttpMps(emps = true) { it },
-    )
-
-    val netlibInfeas = ExternalCollection(
-        id = "netlib-infeas",
-        url = "https://old.sztaki.hu/~meszaros/public_ftp/lptestset/infeas",
-        license = "Netlib / Meszaros infeasible LP test set (academic; J.W. Chinneck & C. Meszaros)",
-        reason = "34 infeasible LP instances in gzipped MPC format; fetched rather than vendored",
-        fetch = gzippedMpc,
-    )
-
-    val kenningtonLp = ExternalCollection(
-        id = "kennington-lp",
-        url = "https://www.netlib.org/lp/data/kennington",
-        license = "Netlib Kennington LP collection (public academic benchmarks; Carolan et al. 1990)",
-        reason = "16 medium-to-large network-dominated LPs in gzipped MPC format; fetched rather than vendored",
-        fetch = gzippedMpc,
-    )
-
-    val meszarosProblematic = ExternalCollection(
-        id = "meszaros-problematic",
-        url = "https://old.sztaki.hu/~meszaros/public_ftp/lptestset/problematic",
-        license = "Meszaros LP test set (academic; Csaba Meszaros, MTA SZTAKI)",
-        reason = "9 numerically ill-conditioned LP instances in gzipped MPC format; fetched rather than vendored",
-        fetch = gzippedMpc,
-    )
-
-    val meszarosMisc = ExternalCollection(
-        id = "meszaros-misc",
-        url = "https://old.sztaki.hu/~meszaros/public_ftp/lptestset",
-        license = "Meszaros LP test set (academic; Csaba Meszaros, MTA SZTAKI)",
-        reason = "244 diverse LP instances from Meszaros misc/ and New/ (gzipped MPC); " +
-            "fetched rather than vendored",
-        fetch = FetchMethod.HttpMps(emps = true) { name ->
-            val dir = when (name) {
-                "karted", "tp-6", "ts-palko" -> "New"
-                else -> "misc"
-            }
-            "$dir/$name.gz"
+        reason = if (format == Format.LP) {
+            what
+        } else {
+            "OR-Library $what, read from its own text format and written as MPS"
         },
+        fetch = FetchMethod.Files(files.map { "$it.txt" }, format.ext, convert),
     )
 
-    val meszarosStochlp = ExternalCollection(
-        id = "meszaros-stochlp",
-        url = "https://old.sztaki.hu/~meszaros/public_ftp/lptestset/stochlp",
-        license = "Meszaros LP test set (academic; Csaba Meszaros, MTA SZTAKI)",
-        reason = "119 two-stage stochastic LP instances (gzipped MPC); " +
-            "fetched rather than vendored",
-        fetch = gzippedMpc,
-    )
+    // Each random family has a satisfiable and an unsatisfiable set, in variable-count order.
+    val satlib: List<Pair<ExternalCollection, Category>> = dimacsClassic + (satlibUf20 to Category.SAT) +
+        listOf("uf" to Category.SAT, "uuf" to Category.UNSAT).flatMap { (prefix, category) ->
+            listOf(
+                "50-218", "75-325", "100-430", "125-538", "150-645",
+                "175-753", "200-860", "225-960", "250-1065",
+            ).map { satlibRnd(prefix + it) to category }
+        }
 
     val marosMeszaros = ExternalCollection(
         id = "maros-meszaros",

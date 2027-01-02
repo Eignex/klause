@@ -1,4 +1,5 @@
 import com.eignex.kbuild.EignexBuildExtension
+import com.eignex.kbuild.EignexCliExtension
 import com.eignex.kbuild.EignexLintExtension
 import com.eignex.kbuild.EignexPublishExtension
 import io.github.sgtsilvio.gradle.mavencentral.publishing.MavenCentralUploadTask
@@ -11,9 +12,13 @@ import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.gradle.api.tasks.testing.logging.TestLogEvent
 import org.gradle.kotlin.dsl.support.serviceOf
 import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
+import org.jetbrains.dokka.gradle.tasks.DokkaGenerateTask
 import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
+import org.jetbrains.kotlin.gradle.plugin.mpp.Executable
+import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
+import org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType
 import org.jetbrains.kotlin.konan.target.HostManager
 import org.jetbrains.kotlin.konan.target.KonanTarget
 
@@ -27,14 +32,68 @@ plugins {
 // Published com.eignex:klause-* library modules, in dependency order.
 val publishedLibraryModules = listOf(
     ":klause-core",
+    ":klause-cp",
+    ":klause-presolve",
+    ":klause-dsl",
+    ":klause-format-discrete",
+    ":klause-format-math",
+    ":klause-localsearch",
+    ":klause-simplex",
+    ":klause-simplex-exact",
+    ":klause-lp",
+    ":klause-numerical",
+    ":klause-exact-linear",
+    ":klause-polynomial",
+    ":klause-format-flatzinc",
+    ":klause-transcendental",
+    ":klause-smt",
+    ":klause-format-smtlib",
+    ":klause-solver",
     ":klause",
 )
 
+val baseCliVersion = "0.0.1"
+val utilPin = "0.0.1-ci.53177013478.1-20270101.180016-1"
+val kumulantPin = "0.3.4-ci.50669543317.1-20261220.192743-1"
+val skemaPin = "0.4.1-ci.50741204791.1-20261221.061428-1"
+
+extra.set("baseCliVersion", baseCliVersion)
+extra.set("utilPin", utilPin)
+extra.set("kumulantPin", kumulantPin)
+extra.set("skemaPin", skemaPin)
+
 val internalKlauseApiAnnotation = "com.eignex.klause.InternalKlauseApi"
 
-// Every KMP module (published libraries and CLIs) ships the same targets. Local builds include Linux x64 and the
-// supported host, while releases opt into every compute target with -Ptargets.full.
 subprojects {
+    pluginManager.withPlugin("com.eignex.lint") {
+        extensions.configure<EignexBuildExtension> { jvmToolchain.set(25) }
+        // The JVM test job passes -Plint=false because the lint job owns detekt and KDoc checks.
+        extensions.configure<EignexLintExtension> {
+            enabled.set(providers.gradleProperty("lint").map(String::toBoolean).orElse(true))
+        }
+    }
+    pluginManager.withPlugin("com.eignex.kmp") {
+        extensions.configure<KotlinMultiplatformExtension> { applyDefaultHierarchyTemplate() }
+    }
+    pluginManager.withPlugin("com.eignex.cli") {
+        extensions.configure<EignexCliExtension> {
+            version.set(providers.gradleProperty("ciVersion").orElse(baseCliVersion))
+        }
+        extensions.configure<KotlinMultiplatformExtension> {
+            sourceSets.commonMain.dependencies {
+                implementation("com.eignex:util:$utilPin")
+            }
+            targets.withType<KotlinNativeTarget>().configureEach {
+                binaries.withType<Executable>().configureEach {
+                    if (target.konanTarget == KonanTarget.LINUX_X64 && buildType == NativeBuildType.RELEASE) {
+                        // Kotlin's suggested threshold cut median wall time by 5% on solves lasting at least 100 ms.
+                        binaryOption("preCodegenInlineThreshold", "40")
+                    }
+                }
+            }
+        }
+    }
+    // Local builds include Linux x64 and the supported host. Releases opt into every target with -Ptargets.full.
     pluginManager.withPlugin("org.jetbrains.kotlin.multiplatform") {
         val full = providers.gradleProperty("targets.full").isPresent
         val host = HostManager.hostOrNull
@@ -57,54 +116,66 @@ subprojects {
     }
 }
 
+// Internal support modules and the benchmark harness ship neither public API nor documentation.
+configure(listOf(project(":klause-cli-core"), project(":klause-test-fixtures"), project(":klause-bench"))) {
+    pluginManager.withPlugin("com.eignex.publish") {
+        extensions.configure<EignexPublishExtension> { publish.set(false) }
+        tasks.withType<DokkaGenerateTask>().configureEach { enabled = false }
+    }
+    pluginManager.withPlugin("com.eignex.kmp") {
+        tasks.matching { it.name == "checkKotlinAbi" || it.name == "updateKotlinAbi" }.configureEach {
+            enabled = false
+        }
+    }
+}
+
 // Shared conventions for published KMP library modules.
 configure(publishedLibraryModules.map(::project)) {
-    pluginManager.withPlugin("com.eignex.kmp") {
-        extensions.configure<EignexBuildExtension> {
-            jvmToolchain.set(25)
-        }
-        // The JVM test job passes -Plint=false because the lint job owns detekt and KDoc checks.
-        extensions.configure<EignexLintExtension> {
-            enabled.set(providers.gradleProperty("lint").map(String::toBoolean).orElse(true))
-        }
-        extensions.configure<EignexPublishExtension> {
-            githubRepo.set("Eignex/klause")
-            dokkaSourceLinkRef.set("main")
-        }
-        extensions.configure<KotlinMultiplatformExtension> {
-            applyDefaultHierarchyTemplate()
-            @OptIn(ExperimentalAbiValidation::class)
-            abiValidation {
-                filters {
-                    exclude {
-                        annotatedWith.add(internalKlauseApiAnnotation)
-                    }
+    pluginManager.apply("com.eignex.kmp")
+    extensions.configure<EignexPublishExtension> {
+        githubRepo.set("Eignex/klause")
+        dokkaSourceLinkRef.set("main")
+    }
+    extensions.configure<KotlinMultiplatformExtension> {
+        @OptIn(ExperimentalAbiValidation::class)
+        abiValidation {
+            filters {
+                exclude {
+                    annotatedWith.add(internalKlauseApiAnnotation)
                 }
             }
         }
-        tasks.withType<AbstractTestTask>().configureEach {
-            testLogging.events = testLogging.events + TestLogEvent.STARTED
-            testLogging.info.events = testLogging.info.events + TestLogEvent.STARTED
-            testLogging.showStandardStreams = true
-            testLogging.exceptionFormat = TestExceptionFormat.FULL
+    }
+    tasks.withType<AbstractTestTask>().configureEach {
+        testLogging.events = testLogging.events + TestLogEvent.STARTED
+        testLogging.info.events = testLogging.info.events + TestLogEvent.STARTED
+        testLogging.showStandardStreams = true
+        testLogging.exceptionFormat = TestExceptionFormat.FULL
+    }
+    // Coverage belongs to this solver; instrumenting dependencies adds startup work unrelated to its report.
+    tasks.withType<Test>().configureEach {
+        extensions.configure<JacocoTaskExtension> {
+            includes = listOf("com.eignex.klause.*")
         }
-        // Coverage belongs to this solver; instrumenting dependencies adds startup work unrelated to its report.
-        tasks.withType<Test>().configureEach {
-            extensions.configure<JacocoTaskExtension> {
-                includes = listOf("com.eignex.klause.*")
+    }
+}
+
+project(":klause") {
+    extensions.configure<KotlinMultiplatformExtension> {
+        sourceSets.commonMain.dependencies {
+            for (module in publishedLibraryModules) {
+                if (module != ":klause") api(project(module))
             }
         }
     }
 }
 
-val skemaPins = listOf("skema", "skema-jvm", "skema-linuxx64", "skema-linuxarm64", "skema-macosarm64")
-    .associateWith { "0.4.1-ci.50741204791.1-20261221.061428-1" }
+fun platformPins(module: String, pin: String) =
+    listOf("", "-jvm", "-linuxx64", "-linuxarm64", "-macosarm64").associate { suffix -> "$module$suffix" to pin }
 
-val kumulantPins = listOf("kumulant", "kumulant-jvm", "kumulant-linuxx64", "kumulant-linuxarm64", "kumulant-macosarm64")
-    .associateWith { "0.3.4-ci.50669543317.1-20261220.192743-1" }
-
-val utilPins = listOf("util", "util-jvm", "util-linuxx64", "util-linuxarm64", "util-macosarm64")
-    .associateWith { "0.0.1-ci.52926816227.1-20261231.075410-1" }
+val skemaPins = platformPins("skema", skemaPin)
+val kumulantPins = platformPins("kumulant", kumulantPin)
+val utilPins = platformPins("util", utilPin)
 
 if (providers.environmentVariable("LAB_SOURCE_COMMIT").isPresent) {
     // Lab builds retain complete distributions; each fresh tree discards its incremental indexes.
@@ -191,7 +262,7 @@ tasks.register("linuxX64TestAll") {
     description = "Runs Linux x64 native tests for all published library modules."
     dependsOn(
         publishedLibraryModules.map { path ->
-            if (path == ":klause") ":klause:linuxX64TestParallel" else "$path:linuxX64Test"
+            if (path == ":klause-solver") ":klause-solver:linuxX64TestParallel" else "$path:linuxX64Test"
         },
     )
 }

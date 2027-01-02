@@ -4,18 +4,6 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.ExactRealFunction
 
 @InternalKlauseApi
-enum class TranscendentalFunction(val exactFunction: ExactRealFunction) {
-    EXP(ExactRealFunction.EXP),
-    LOG(ExactRealFunction.LOG),
-    SIN(ExactRealFunction.SIN),
-    COS(ExactRealFunction.COS),
-    ATAN(ExactRealFunction.ATAN),
-    ASIN(ExactRealFunction.ASIN),
-    ACOS(ExactRealFunction.ACOS),
-    LOGISTIC(ExactRealFunction.LOGISTIC),
-}
-
-@InternalKlauseApi
 sealed interface TranscendentalExpression {
     @InternalKlauseApi
     data class ExactValue(val value: com.eignex.klause.util.ExactRealValue) : TranscendentalExpression
@@ -31,7 +19,7 @@ sealed interface TranscendentalExpression {
 
     @InternalKlauseApi
     data class Function(
-        val function: TranscendentalFunction,
+        val function: ExactRealFunction,
         val argument: TranscendentalExpression,
     ) : TranscendentalExpression
 
@@ -98,4 +86,14 @@ sealed interface TranscendentalFormula {
         private val captured = operands.toList()
         val operands: List<TranscendentalFormula> get() = captured.toList()
     }
+}
+
+@InternalKlauseApi
+class TranscendentalDistinct(operands: List<TranscendentalExpression>) : TranscendentalFormula {
+    private val values = operands.toTypedArray()
+    val operands: List<TranscendentalExpression> get() = values.toList()
+    private val hash = 31 * values.contentHashCode() + 7
+    override fun hashCode(): Int = hash
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is TranscendentalDistinct && hash == other.hash && values.contentEquals(other.values))
 }

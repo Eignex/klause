@@ -1,7 +1,6 @@
 package com.eignex.klause.result
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.evidence.SourceResultEvidence
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.SolveStats
@@ -115,9 +114,6 @@ sealed interface MinimizeResult {
      *  otherwise, including on streamed intermediate incumbents. */
     val stats: SolveStats
 
-    /** Optional original-source claims and derivations; null when capture was not requested. */
-    val evidence: SourceResultEvidence?
-
     /** Objective value at the [assignment] if any, else `null`. */
     val objectiveValue: Double?
 
@@ -140,7 +136,6 @@ sealed interface MinimizeResult {
         override val sample: Sample,
         override val objective: Double,
         override val stats: SolveStats = SolveStats.EMPTY,
-        override val evidence: SourceResultEvidence? = null,
         override val semantics: EffectiveSourceSemantics? = sample.semantics,
         /** Proved objective bound that closes the optimality gap, or null for an exact optimum. */
         val gapBound: Double? = null,
@@ -153,7 +148,6 @@ sealed interface MinimizeResult {
         /** Why the search stopped before proving optimality. */
         val reason: TerminationReason,
         override val stats: SolveStats = SolveStats.EMPTY,
-        override val evidence: SourceResultEvidence? = null,
         override val semantics: EffectiveSourceSemantics? = sample.semantics,
     ) : WithSample
 
@@ -170,7 +164,6 @@ sealed interface MinimizeResult {
         /** Exact recession ray of the continuous variables through [sample]. */
         val direction: List<BigFraction>,
         override val stats: SolveStats = SolveStats.EMPTY,
-        override val evidence: SourceResultEvidence? = null,
         override val semantics: EffectiveSourceSemantics? = sample.semantics,
     ) : WithSample
 
@@ -179,7 +172,6 @@ sealed interface MinimizeResult {
         /** Optional jointly infeasible source factor subset. */
         val core: UnsatCore? = null,
         override val stats: SolveStats = SolveStats.EMPTY,
-        override val evidence: SourceResultEvidence? = null,
         override val semantics: EffectiveSourceSemantics? = null,
     ) : MinimizeResult {
         override val assignment: Sample? = null
@@ -191,7 +183,6 @@ sealed interface MinimizeResult {
         /** Why optimisation ended without a definitive answer. */
         val reason: TerminationReason,
         override val stats: SolveStats = SolveStats.EMPTY,
-        override val evidence: SourceResultEvidence? = null,
         override val semantics: EffectiveSourceSemantics? = null,
     ) : MinimizeResult {
         override val assignment: Sample? = null

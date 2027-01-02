@@ -96,14 +96,6 @@ class SourceCondition(
         for ((coordinate, value) in upperEntries) visit(coordinate, value, true)
     }
 
-    @InternalKlauseApi
-    fun booleanValue(id: Int): Boolean? = capturedBools[id]
-
-    @InternalKlauseApi
-    fun usesDeclaredCoordinates(contains: (SourceCoordinate) -> Boolean): Boolean =
-        capturedBools.keys.all { contains(SourceCoordinate(SourceCoordinate.Kind.Boolean, it)) } &&
-            capturedLower.keys.all(contains) && capturedUpper.keys.all(contains)
-
     init {
         require(capturedBools.keys.all { it >= 0 })
         require(capturedLower.keys.none { it.kind == SourceCoordinate.Kind.Boolean } &&
@@ -120,24 +112,9 @@ class SourceCondition(
                 other.capturedUpper.all { (id, value) -> capturedUpper[id]?.let { it <= value } == true })
 
     @InternalKlauseApi
-    fun sameBooleanPins(other: SourceCondition): Boolean = capturedBools == other.capturedBools
-
-    @InternalKlauseApi
     fun pin(id: Int, value: Boolean): SourceCondition {
         require(id >= 0)
         return sharing(bools = capturedBools + (id to value))
-    }
-
-    @InternalKlauseApi
-    fun pinAll(sizeHint: Int, populate: ((Int, Boolean) -> Unit) -> Unit): SourceCondition {
-        if (sizeHint == 0) return this
-        val next = LinkedHashMap<Int, Boolean>(capturedBools.size + sizeHint)
-        next.putAll(capturedBools)
-        populate { id, value ->
-            require(id >= 0)
-            next[id] = value
-        }
-        return sharing(bools = next)
     }
 
     @InternalKlauseApi

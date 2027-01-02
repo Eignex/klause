@@ -105,10 +105,6 @@ class DeducedRestrictions @InternalKlauseApi constructor(
         intHoleVarIds, intHoleValues, intSetKeys, intSetOffsets, intSetValues,
     )
 
-    /** Drop any bound tightening on [id], which an exact pin subsumes, keeping holes and set-restrictions. */
-    fun withoutBounds(id: Int): DeducedRestrictions =
-        withoutBoundsAt(intMinKeys.binarySearchInt(id), intMaxKeys.binarySearchInt(id))
-
     // Drop only bounds that `value` satisfies; bounds violated by `value` stay so the contradiction is enforced.
     @InternalKlauseApi
     fun withoutBoundsSubsumedBy(id: Int, value: Long): DeducedRestrictions {

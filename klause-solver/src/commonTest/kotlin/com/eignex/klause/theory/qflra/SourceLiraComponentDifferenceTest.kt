@@ -1,0 +1,361 @@
+package com.eignex.klause.theory.qflra
+
+import com.eignex.klause.factor.arithmetic.ExactSearchRow
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intProblem
+import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.RealConstants
+import com.eignex.klause.ir.RealConsts
+import com.eignex.klause.ir.TaggedLinearRow
+import com.eignex.klause.ir.Term
+import com.eignex.klause.openBounds
+import com.eignex.klause.propagation.startedSession
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.reifiedRealRow
+import com.eignex.klause.solver.search.ClauseSearchComponent
+import com.eignex.klause.solver.search.ComponentCheck
+import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.SearchAtomRegistry
+import com.eignex.klause.solver.search.SearchComponent
+import com.eignex.klause.solver.search.SearchContext
+import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchResult
+import com.eignex.klause.solver.search.SearchSession
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class SourceLiraComponentDifferenceTest {
+    @Test
+    fun `a peer integer bound should conflict before the remaining Boolean is decided`() {
+        val model = intProblem(openBounds(1), Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0), numBoolVars = 2)
+        val trigger = SearchDecision.Bool(Lit.make(0, true))
+        val peer = object : SearchComponent {
+            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
+                if (decision == trigger) context.publish(SearchDecision.IntAtLeast(0, 1))
+                else ComponentResult.Consistent
+        }
+        sourceComponent(model).use { component ->
+            val session = startedSession(2, peer, component)
+
+            val result = session.push(trigger)
+
+            assertIs<ComponentResult.Conflict>(result)
+            assertNull(session.boolValue(1))
+        }
+    }
+
+    @Test
+    fun `retained source points should repair strict guard changes across siblings`() {
+        val model = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0),
+            numBoolVars = 3,
+            intBounds = openBounds(0),
+        )
+        sourceComponent(model).use { component ->
+            val session = startedSession(3, component)
+            for (truth in listOf(true, false, true)) {
+                session.popTo(0)
+                assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, truth))))
+                assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, truth))))
+
+                assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, false))))
+
+                assertIs<ComponentCheck.Feasible>(component.check(session))
+                val point = assertNotNull(session.model().valueOf(component.assignmentKey)).reals.single()
+                assertTrue(if (truth) point <= BigFraction.ZERO else point > BigFraction.ONE)
+            }
+        }
+    }
+
+    @Test
+    fun `a large strict chain should complete through its retained margin LP`() {
+        val chain = Array<Factor>(129) { column ->
+            realRow(intArrayOf(column, column + 1), doubleArrayOf(1.0, -1.0), LinearOp.LE, 0.0)
+        }
+        val model = Problem(
+            numBoolVars = 1,
+            intBounds = openBounds(0),
+            numRealVars = 130,
+            realLower = DoubleArray(130) { 0.0 },
+            realUpper = DoubleArray(130) { 1.0 },
+            factors = chain + arrayOf(
+                realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, true),
+                realRow(intArrayOf(129), doubleArrayOf(1.0), LinearOp.LE, 1.0, true),
+                reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.5),
+            ),
+        )
+        sourceComponent(model).use { component ->
+            val session = startedSession(1, component)
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
+
+            assertIs<ComponentCheck.Feasible>(component.check(session))
+            val point = assertNotNull(session.model().valueOf(component.assignmentKey)).reals
+            assertTrue(point.first() > BigFraction.ofLong(2).reciprocal())
+            assertTrue(point.last() < BigFraction.ONE)
+            assertTrue(point.zipWithNext().all { (left, right) -> left <= right })
+        }
+    }
+
+    @Test
+    fun `fractional difference completion should check exact source rows through the LP owner`() {
+        val model = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.GE, 1.0),
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(2.0), LinearOp.LE, 1.0),
+            numBoolVars = 2,
+            intBounds = openBounds(0),
+        )
+
+        assertCompletedWithin(
+            model, BigFraction.of(bigIntOf(1), bigIntOf(3)), BigFraction.of(bigIntOf(1), bigIntOf(2)),
+        )
+    }
+
+    @Test
+    fun `late source validation fallback should drop guarded rows in its sibling scope`() {
+        val model = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+            Clause(intArrayOf(Lit.make(1, true))),
+            numBoolVars = 2,
+            intBounds = openBounds(0),
+        )
+        sourceComponent(model).use { component ->
+            val session = startedSession(2, component)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, false))))
+            session.popTo(0)
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, false))))
+            session.popTo(1)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+
+            assertIs<ComponentCheck.Feasible>(component.check(session))
+            val witness = assertNotNull(session.model().valueOf(component.assignmentKey))
+            assertTrue(witness.reals.single() > BigFraction.ZERO)
+            assertEquals(true, witness.bools[1])
+        }
+    }
+
+    @Test
+    fun `guarded rows should support conflicts after deeper scope rollback`() {
+        val model = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(1), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+            reifiedRealRow(Lit.make(2, true), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.GE, 1.0),
+            numBoolVars = 4,
+            intBounds = openBounds(0),
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+        )
+        sourceComponent(model).use { component ->
+            val session = startedSession(4, component)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertEquals(false, session.boolValue(2))
+            assertEquals(setOf(1, 3, 5), assertNotNull(session.reasonFor(2)).literals.toSet())
+            session.popTo(1)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, false))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+
+            val result = assertIs<SearchResult.Satisfied>(session.solve(4))
+
+            val witness = assertNotNull(result.model.valueOf(component.assignmentKey))
+            assertTrue(witness.reals[0] <= BigFraction.ZERO)
+            assertTrue(witness.reals[1] > BigFraction.ZERO)
+            assertTrue(witness.reals[0] + witness.reals[1] >= BigFraction.ONE)
+        }
+    }
+
+    @Test
+    fun `a guarded Boolean coefficient should be resolved again in its sibling scope`() {
+        val declaration = reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0)
+            .withRows(
+                TaggedLinearRow(
+                    intArrayOf(Term.ofLit(Lit.make(1, true)), Term.ofRealVar(0)),
+                    RealConstants(RealConsts(doubleArrayOf(1.0)), RealConsts(doubleArrayOf(1.0)), 0.0, false),
+                    LinearOp.LE,
+                    activator = 0,
+                ),
+            )
+        val model = realProblem(
+            declaration,
+            reifiedRealRow(Lit.make(2, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+            numBoolVars = 4,
+            intBounds = openBounds(0),
+        )
+        sourceComponent(model).use { component ->
+            val session = startedSession(4, component)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, false))))
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+            session.popTo(1)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, false))))
+
+            val result = assertIs<SearchResult.Satisfied>(session.solve(4))
+
+            val witness = assertNotNull(result.model.valueOf(component.assignmentKey))
+            assertEquals(true, witness.bools[1])
+            assertTrue(witness.reals.single() <= BigFraction.ONE.negated())
+        }
+    }
+
+    @Test
+    fun `a guarded strict witness should satisfy its source interval`() {
+        val model = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+            numBoolVars = 1,
+            intBounds = openBounds(0),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(1.0),
+        )
+        for (atRoot in listOf(false, true)) {
+            sourceComponent(model).use { component ->
+                val decision = SearchDecision.Bool(Lit.make(0, false))
+                val clauses = if (atRoot) {
+                    listOf(ClauseSearchComponent(listOf(Clause(intArrayOf(decision.literal)))))
+                } else {
+                    emptyList()
+                }
+                val session = SearchSession(clauses + component, atoms = SearchAtomRegistry(1))
+                assertIs<ComponentResult.Consistent>(session.initialize())
+                if (atRoot) {
+                    assertEquals(0, session.decisionLevel)
+                } else {
+                    assertIs<ComponentResult.Consistent>(session.push(decision))
+                }
+
+                val result = assertIs<SearchResult.Satisfied>(session.solve(1))
+
+                val witness = assertNotNull(result.model.valueOf(component.assignmentKey))
+                assertEquals(false, witness.bools.single())
+                assertTrue(witness.reals.single() > BigFraction.ZERO)
+                assertTrue(witness.reals.single() < BigFraction.ONE)
+            }
+        }
+    }
+
+    @Test
+    fun `guarded real conflicts should survive a feasible sibling`() {
+        val model = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+            numBoolVars = 2,
+            intBounds = openBounds(0),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(1.0),
+        )
+        sourceComponent(model).use { component ->
+            val session = startedSession(2, component)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            session.popTo(0)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, false))))
+            assertIs<ComponentCheck.Feasible>(component.check(session))
+            session.popTo(0)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+
+            val result = session.push(SearchDecision.Bool(Lit.make(1, true)))
+
+            assertIs<ComponentResult.Conflict>(result)
+        }
+    }
+
+    @Test
+    fun `a root guard should imply its duplicate and leave a witness`() {
+        val model = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+            numBoolVars = 2,
+            intBounds = openBounds(0),
+        )
+        sourceComponent(model).use { component ->
+            val rootClause = ClauseSearchComponent(listOf(Clause(intArrayOf(Lit.make(0, false)))))
+            val session = SearchSession(listOf(rootClause, component))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertEquals(false, session.boolValue(0))
+            assertEquals(false, session.boolValue(1))
+
+            val result = assertIs<SearchResult.Satisfied>(session.solve(2))
+
+            val witness = assertNotNull(result.model.valueOf(component.assignmentKey))
+            assertEquals(false, witness.bools[0])
+            assertEquals(false, witness.bools[1])
+            assertTrue(witness.reals.single() > BigFraction.ZERO)
+        }
+    }
+
+    // The Boolean has one possible value at the root, and a row of that value contradicts the model.
+    @Test
+    fun `a deduced Boolean should enforce the rows of its remaining value`() {
+        val guard = Term.ofLit(Lit.make(0, true))
+        val one = BigFraction.ONE
+        val split = Problem(
+            numBoolVars = 1,
+            intBounds = openBounds(),
+            factors = arrayOf(
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7),
+                ExactSearchRow.of(intArrayOf(guard, Term.ofIntVar(0)), listOf(one, one.negated()), LinearOp.LE,
+                    BigFraction.ofLong(-8)),
+            ),
+        )
+        val weighted = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.LE, 1.0),
+            ExactSearchRow.of(intArrayOf(guard, Term.ofRealVar(0), Term.ofRealVar(1)),
+                listOf(one.negated(), BigFraction.ofLong(2), BigFraction.ofLong(3)), LinearOp.GE,
+                BigFraction.ofLong(5)),
+            numBoolVars = 1,
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(1.0, 1.0),
+        )
+        val shared = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 3.0),
+            reifiedRealRow(Lit.make(0, true), intArrayOf(1), doubleArrayOf(1.0), LinearOp.LE, 2.0),
+            numBoolVars = 1,
+            realLower = doubleArrayOf(5.0, Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 1.0),
+        )
+        val models = mapOf("split" to split, "weighted" to weighted, "shared" to shared)
+
+        val unrefuted = models.filterValues { model ->
+            sourceComponent(model).use { component ->
+                val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
+                session.initialize()
+                session.solve(1) !is SearchResult.Exhausted
+            }
+        }
+
+        assertEquals(emptySet(), unrefuted.keys)
+    }
+
+    // The check waits for the unrelated second Boolean and then finds the only real of `model` in the given range.
+    private fun assertCompletedWithin(model: Problem, lower: BigFraction, upper: BigFraction) {
+        sourceComponent(model).use { component ->
+            val session = startedSession(2, component)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertIs<ComponentCheck.Indeterminate>(component.check(session))
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, false))))
+
+            assertIs<ComponentCheck.Feasible>(component.check(session))
+            val witness = assertNotNull(session.model().valueOf(component.assignmentKey))
+            assertTrue(witness.reals.single() >= lower)
+            assertTrue(witness.reals.single() <= upper)
+        }
+    }
+}

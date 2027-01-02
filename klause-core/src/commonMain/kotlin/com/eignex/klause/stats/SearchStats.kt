@@ -121,7 +121,6 @@ class SearchStatsSink {
     var propagationNanos: () -> Long = { 0L }
     var rootPropagationNanos: () -> Long = { 0L }
 
-    val nodes: CountStat = CountStat()
     val fails: CountStat = CountStat()
     val restarts: CountStat = CountStat()
     val propagations: SumStat = SumStat()
@@ -147,7 +146,6 @@ class SearchStatsSink {
 
     fun observeNode(depth: Int) {
         nodeCount++
-        nodes.update(1.0, timestampNanos = 0L)
         peakDepth.update(depth.toDouble(), timestampNanos = 0L)
     }
     fun observeFail() = fails.update(1.0, timestampNanos = 0L)
@@ -174,10 +172,8 @@ class SearchStatsSink {
 
     private val nativeCounts = LinkedHashMap<String, Long>()
 
-    @InternalKlauseApi
     fun noteInprocessing(metric: String, count: Long) = noteNativeCount(metric, count)
 
-    @InternalKlauseApi
     fun noteNativeCount(metric: String, count: Long) {
         nativeCounts[metric] = (nativeCounts[metric] ?: 0L) + count
     }
@@ -185,7 +181,7 @@ class SearchStatsSink {
     fun snapshot(): SearchStats = SearchStats(
         valueOrdering = valueOrdering(),
         learning = learning() + nativeCounts,
-        nodes = nodes.read(),
+        nodes = SumResult(nodeCount.toDouble()),
         fails = fails.read(),
         restarts = restarts.read(),
         propagations = propagations.read(),

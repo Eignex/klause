@@ -234,58 +234,48 @@ exhausted. If it is still undecided, the search cannot claim to have covered the
 space. In numerical mode the answer may then be `UNKNOWN`. It does not trigger an exact
 computation.
 
-## The best-bound frontier
+## Following the relaxation
 
-Conflict-driven search is depth-first and trusts learning to keep it from returning to old
-mistakes. That works well when conflicts are frequent and explain a lot. In a purely
-linear model the typical bottleneck is a fractional relaxation or a branch that is
-feasible but too expensive. What matters there is a strong global bound and LP-guided
-branching.
+Conflict-driven search trusts learning to keep it from returning to old mistakes. That
+works well when conflicts are frequent and explain a lot. In a purely linear model the
+typical bottleneck is a fractional relaxation or a branch that is feasible but too
+expensive. What matters there is a strong bound and LP-guided branching.
 
-Branch and bound keeps unexplored nodes explicitly. At each node a theory can refute the
-remaining choices or supply a bound, a candidate and a split. These can coexist. A
-feasible point costing 12 improves the incumbent, but a lower bound of 9 leaves room for
-improvement. The engine keeps the split open until it can rule out that improvement.
-
-On closed linear models the worker solves an LP and splits on variables that came out
-fractional. Optimization favors the node with the lowest bound, since the lowest bound
-among all open nodes is a bound for the whole problem. Feasibility search breaks ties
-depth-first so a first solution turns up quickly. The worker estimates how much each split
-will raise the cost from earlier splits on the same variable, and tests candidates by
-brief trial solves while that experience is thin.
+On closed linear models one worker therefore runs the same search with different habits.
+It solves an LP at every node, splits on variables that came out fractional, and never
+restarts, so it finishes one tree instead of beginning many. It estimates how much each
+split will raise the cost from earlier splits on the same variable, and tests candidates by
+brief trial solves while that experience is thin. Cuts tighten the root before the first
+split, and [LP heuristics](09-linear-programming.md) such as rounding, diving and a
+feasibility pump supply early solutions.
 
 On the pumps, the root LP costs 19.8 with `x = 10`, `y = 2`, `a = 1` and `b = 0.2`. The
 only fractional choice is `b`. With `b = 0` the demand cannot be met, and with `b = 1` the
 LP gives 23 with every choice whole. One split settles the problem.
 
+Because it is the same search, it learns from the same dead ends. An infeasible or too
+expensive LP becomes a clause like any other conflict, and clauses, cuts, variable bounds
+and incumbents are shared with the other workers. A model with scheduling or other
+combinatorial constraints uses LP bounds and the same heuristics too, but there the LP has
+to earn its place at the nodes.
+
+## The best-bound frontier
+
+Models with open integers or [nonlinear terms](11-nonlinear-arithmetic.md) are split
+differently. Their domains may have no end, so a depth-first descent could follow one side
+forever. Branch and bound keeps unexplored nodes explicitly. At each node a theory can
+refute the remaining choices or supply a bound, a candidate and a split. These can coexist.
+A feasible point costing 12 improves the incumbent, but a lower bound of 9 leaves room for
+improvement. The engine keeps the split open until it can rule out that improvement.
+
+Optimization favors the node with the lowest bound, since the lowest bound among all open
+nodes is a bound for the whole problem. Feasibility search breaks ties depth-first so a
+first solution turns up quickly. The price of the design is memory for the open nodes.
+
 Moving to a different open node changes only the part of the path below the last
-common ancestor. Propagation and the LP both undo the old suffix and replay the new
-decisions in order. Each keeps its own place on the path. If propagation finishes a
-step but the LP pauses while adding a row, the LP can resume from its last completed
-step without repeating the propagation or taking a row into a sibling branch.
-
-The engine still learns from dead ends. Both LP infeasibility proofs and propagation
-conflicts produce learned clauses that are flushed at the root and shared with peer
-workers alongside cuts, variable bounds and incumbents, while keeping cutoff-relative
-deductions isolated. An in-root restart returns the active plunge to the pool of open
-nodes without losing the global bound, then re-runs root-level propagation, bounded
-probing, and additional cut rounds using clauses and bounds discovered during early
-search; open nodes contradicted by the tightened root bounds are pruned and the remaining
-frontier lifts its dual bound. Shared LP primal heuristics — directed rounding, diving,
-crossover, restricted sub-LP neighborhoods around the incumbent and a root feasibility
-pump — supply early solutions.
-
-When multiple cores run compatible LP workers, they cooperate on one open-node frontier
-instead of duplicating the top of the tree: each worker plunges locally for warm-started
-simplex solves while idle workers steal unexplored best-bound nodes and share pseudocosts,
-incumbents, root bounds and global cuts. A continuous linear model without discrete choices
-has just the root. Repeating the same LP strategy there gives the root a single owner.
-The price of the design is memory for the open
-nodes. A conditional row joins the LP once its Boolean is fixed, and an integer
-disequality is split into its two sides. Variants of the engine handle open integers and
-numerical [nonlinear problems](11-nonlinear-arithmetic.md). A model with scheduling or
-other combinatorial constraints stays with the conflict-driven search, which can still use
-LP bounds and the same primal heuristics at its nodes.
+common ancestor. The LP undoes the old suffix and replays the new decisions in order. If it
+pauses while adding a row, it can resume from its last completed step without taking that
+row into a sibling branch.
 
 ## What exhaustion proves
 

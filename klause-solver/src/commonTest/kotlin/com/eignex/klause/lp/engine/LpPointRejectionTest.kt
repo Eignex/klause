@@ -1,0 +1,47 @@
+package com.eignex.klause.lp.engine
+
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.shl
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+class LpPointRejectionTest {
+    @Test
+    fun `the first coordinate rejection should distinguish strict endpoints from ordinary violations`() {
+        for ((value, lowerStrict, expected) in listOf(
+            Triple(0L, true, LpPointRejection.STRICT_COLUMN_ENDPOINT),
+            Triple(-1L, true, LpPointRejection.COLUMN_BOUND),
+            Triple(2L, false, LpPointRejection.COLUMN_BOUND),
+        )) {
+            val zero = ExactLpNumber.of(0L)
+            val one = ExactLpNumber.of(1L)
+            val source = exactModel(
+                listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero, lowerStrict), ExactLpSide(one)))),
+            )
+            val model = assertNotNull(LpExactState(source).toWorkingModel())
+
+            val result = verifyRationalCertificate(model, sourcePrimal = listOf(BigFraction.ofLong(value)))
+
+            assertNull(result.witness)
+            assertEquals(expected, result.pointRejection)
+        }
+    }
+
+    @Test
+    fun `wide verification should report the completed lane rejection`() {
+        val huge = BigFraction.ofInteger(BIG_ONE shl 140)
+        val zero = ExactLpNumber.of(0L)
+        val source = exactModel(
+            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(ExactLpNumber.of(huge), strict = true)))),
+        )
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+
+        val result = verifyRationalCertificate(model, sourcePrimal = listOf(huge))
+
+        assertNull(result.witness)
+        assertEquals(LpPointRejection.STRICT_COLUMN_ENDPOINT, result.pointRejection)
+    }
+}

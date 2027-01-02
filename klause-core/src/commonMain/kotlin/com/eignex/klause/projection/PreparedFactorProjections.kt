@@ -19,7 +19,7 @@ class PreparedFactorProjections @InternalKlauseApi constructor(
     private val roleTables: Map<ProjectionRoleKey<*>, ProjectionTable<Any?>> =
         providers.roles.mapValues { (_, binding) ->
             ProjectionTable.capture(problem.numFactors, compact = binding.isBuiltIn) {
-                binding.selectValue(problem.factors[it])
+                binding.selectValue(problem.factors[it], providers)
             }
         },
     private val keyedRoleTables: Map<ProjectionKeyedRoleKey<*, *>, Map<Any, ProjectionTable<Any?>>> =
@@ -88,6 +88,15 @@ class PreparedFactorProjections @InternalKlauseApi constructor(
     @InternalKlauseApi
     fun <D : Any> roleDescriptor(key: ProjectionRoleKey<D>, factorId: Int): D? =
         roleTables[key]?.get(factorId) as D?
+
+    @InternalKlauseApi
+    val hasKeyedRoleRequirements: Boolean
+        get() = keyedRoleTables.any { (key, tables) ->
+            val binding = providers.keyedRoles[key]
+            binding?.hasRequirements != null && tables.values.any { table ->
+                !table.all { !binding.hasRequirementsValue(it) }
+            }
+        }
 
     @Suppress("UNCHECKED_CAST")
     @InternalKlauseApi
@@ -165,16 +174,12 @@ class PreparedFactorProjections @InternalKlauseApi constructor(
             problem = view,
             providers = providers,
             roleTables = roleTables.mapValues { (_, table) ->
-                table.projectUniformOrReselect(factorIndices.size, { it }) { table[factorIndices[it]] }
+                table.projected(factorIndices) { it }
             },
             keyedRoleTables = keyedRoleTables.mapValues { (key, tables) ->
                 val binding = providers.keyedRoles[key]
                 tables.mapValues { (_, table) ->
-                    table.projectUniformOrReselect(
-                        factorIndices.size,
-                        { if (remap == null || binding == null) it else binding.remapValue(it, remap) },
-                    ) {
-                        val descriptor = table[factorIndices[it]]
+                    table.projected(factorIndices) { descriptor ->
                         if (remap == null || binding == null) descriptor else binding.remapValue(descriptor, remap)
                     }
                 }
@@ -222,7 +227,7 @@ class PreparedFactorProjections @InternalKlauseApi constructor(
         providers = providers,
         roleTables = roleTables.mapValues { (key, table) ->
             val binding = checkNotNull(providers.roles[key])
-            table.keepingPrefix(kept, view.numFactors) { binding.selectValue(view.factors[it]) }
+            table.keepingPrefix(kept, view.numFactors) { binding.selectValue(view.factors[it], providers) }
         },
         keyedRoleTables = keyedRoleTables.mapValues { (key, tables) ->
             val binding = checkNotNull(providers.keyedRoles[key])
@@ -286,7 +291,7 @@ class PreparedFactorProjections @InternalKlauseApi constructor(
                 problem = problem,
                 providers = providers,
                 roleTables = providers.roles.mapValues { (_, binding) ->
-                    ProjectionTable.uniform(count, compact = true, binding.selectValue(sample))
+                    ProjectionTable.uniform(count, compact = true, binding.selectValue(sample, providers))
                 },
                 keyedRoleTables = providers.keyedRoles.mapValues { (_, binding) ->
                     binding.keys.associateWith { subKey ->
@@ -299,7 +304,3 @@ class PreparedFactorProjections @InternalKlauseApi constructor(
         }
     }
 }
-
-@InternalKlauseApi
-fun Problem.attachedFactorProjections(): PreparedFactorProjections? =
-    attachedProjections as? PreparedFactorProjections

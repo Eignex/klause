@@ -63,11 +63,14 @@ class ProjectionRoleBinding<D : Any>(
     val contributeCapabilities: ((D?, FactorCapabilityBuilder) -> Unit)? = null,
     val uniformFastPath: UniformFactorFastPath? = null,
     val createPreparationState: (() -> RolePreparationState)? = null,
+    val support: Any? = null,
+    val selectWithProviders: ((Factor, FactorProjectionProviders) -> D?)? = null,
 ) {
-    fun selectValue(factor: Factor): Any? = select(factor)
+    internal fun selectValue(factor: Factor, providers: FactorProjectionProviders): Any? =
+        selectWithProviders?.invoke(factor, providers) ?: select(factor)
 
     @Suppress("UNCHECKED_CAST")
-    fun contribute(descriptor: Any?, builder: FactorCapabilityBuilder) {
+    internal fun contribute(descriptor: Any?, builder: FactorCapabilityBuilder) {
         contributeCapabilities?.invoke(descriptor as D?, builder)
     }
 }
@@ -81,22 +84,26 @@ class ProjectionKeyedRoleBinding<K : Any, D : Any>(
     val select: (Factor, K) -> D,
     val remap: ((D, VarRemap) -> D)? = null,
     val uniformFastPath: UniformFactorFastPath? = null,
+    val hasRequirements: ((D) -> Boolean)? = null,
 ) {
     @Suppress("UNCHECKED_CAST")
-    fun selectValue(factor: Factor, subKey: Any): Any = select(factor, subKey as K)
+    internal fun selectValue(factor: Factor, subKey: Any): Any = select(factor, subKey as K)
 
     @Suppress("UNCHECKED_CAST")
-    fun remapValue(descriptor: Any?, mapping: VarRemap): Any? {
+    internal fun remapValue(descriptor: Any?, mapping: VarRemap): Any? {
         val mapper = remap ?: return descriptor
         return mapper(descriptor as D, mapping)
     }
+
+    @Suppress("UNCHECKED_CAST")
+    internal fun hasRequirementsValue(descriptor: Any?): Boolean =
+        hasRequirements?.invoke(descriptor as D) == true
 }
 
 @InternalKlauseApi
 class ProjectionSlotKey<T>(val name: String)
 
-@InternalKlauseApi
-class ProjectionSlotMap {
+internal class ProjectionSlotMap {
     private val entries = AtomicReference<Array<SlotEntry>>(emptyArray())
 
     @Suppress("UNCHECKED_CAST")

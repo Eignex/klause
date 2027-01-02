@@ -1,6 +1,9 @@
 package com.eignex.klause.util
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.util.real.RationalInterval
+import com.eignex.klause.util.real.RationalPolynomial
+import com.eignex.klause.util.real.rootString
 import com.eignex.util.numbers.BigFraction
 
 @InternalKlauseApi
@@ -47,26 +50,6 @@ class AlgebraicReal @InternalKlauseApi constructor(
 
     /** Exact upper isolating bound, excluded for a nonpoint interval. */
     val upperBound: BigFraction get() = interval.upper
-
-    // How the isolating interval stands against binary64 rounding; see `roundToBinary64`.
-    @InternalKlauseApi
-    fun binaryRounding(): BinaryRounding = roundToBinary64(interval)
-
-    // The binary64 value nearest this root, or null while the isolating interval spans more than one rounding cell.
-    @InternalKlauseApi
-    val nearestDouble: Double? get() = (binaryRounding() as? BinaryRounding.Determined)?.value
-
-    // A cheap guide for search: the rational's conversion, or the mean of the converted interval endpoints.
-    @InternalKlauseApi
-    val guideDouble: Double
-        get() = rational?.toDouble() ?: (interval.lower.toDouble() / 2 + interval.upper.toDouble() / 2)
-
-    // `nearestDouble` when the interval settles it, otherwise the rounding of the interval's midpoint.
-    @InternalKlauseApi
-    val approximateDouble: Double get() = when (val rounding = binaryRounding()) {
-        is BinaryRounding.Determined -> rounding.value
-        is BinaryRounding.Split -> rounding.approximate
-    }
 }
 
 @InternalKlauseApi

@@ -1,0 +1,12 @@
+// Klib ABI Dump
+// Targets: [linuxX64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <com.eignex:klause-transcendental>
+final fun (com.eignex.klause.util/AlgebraicReal).com.eignex.klause.arithmetic.real/toExactRealValue(): com.eignex.klause.util/ExactRealValue // com.eignex.klause.arithmetic.real/toExactRealValue|toExactRealValue@com.eignex.klause.util.AlgebraicReal(){}[0]
+final fun (com.eignex.klause.util/ExactRealValue).com.eignex.klause.arithmetic.real/approximate(com.eignex.klause.util/ExecutionControl = ...): kotlin/Double // com.eignex.klause.arithmetic.real/approximate|approximate@com.eignex.klause.util.ExactRealValue(com.eignex.klause.util.ExecutionControl){}[0]
+final fun (com.eignex.klause.util/ExactRealValue).com.eignex.klause.arithmetic.real/compareExactly(com.eignex.klause.util/ExactRealValue, com.eignex.klause.util/ExecutionControl = ...): kotlin/Int? // com.eignex.klause.arithmetic.real/compareExactly|compareExactly@com.eignex.klause.util.ExactRealValue(com.eignex.klause.util.ExactRealValue;com.eignex.klause.util.ExecutionControl){}[0]
+final fun (com.eignex.util.numbers/BigFraction).com.eignex.klause.arithmetic.real/toExactRealValue(): com.eignex.klause.util/ExactRealValue // com.eignex.klause.arithmetic.real/toExactRealValue|toExactRealValue@com.eignex.util.numbers.BigFraction(){}[0]

@@ -1,0 +1,1213 @@
+package com.eignex.klause.solver.pipeline.integer
+
+import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
+import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
+import com.eignex.klause.arithmetic.polynomial.PolynomialResource
+import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
+import com.eignex.klause.arithmetic.polynomial.ceilInteger
+import com.eignex.klause.arithmetic.polynomial.exactInteger
+import com.eignex.klause.bnb.BnbBranch
+import com.eignex.klause.bnb.BnbBranchChild
+import com.eignex.klause.bnb.BnbBranchColumns
+import com.eignex.klause.bnb.BnbBranchSource
+import com.eignex.klause.bnb.BnbColumnKind
+import com.eignex.klause.bnb.BnbConfig
+import com.eignex.klause.bnb.BnbIncumbentCheck
+import com.eignex.klause.bnb.BnbNode
+import com.eignex.klause.bnb.BnbNodeEvaluation
+import com.eignex.klause.bnb.BnbNodePoint
+import com.eignex.klause.bnb.BnbPropagationOutcome
+import com.eignex.klause.bnb.BnbStats
+import com.eignex.klause.bnb.BnbTerminal
+import com.eignex.klause.bnb.BnbTheoryAdapter
+import com.eignex.klause.bnb.BnbWorkers
+import com.eignex.klause.bnb.BranchSelection
+import com.eignex.klause.bnb.integerBranchChildren
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.ir.NonlinearIntegerProblem
+import com.eignex.klause.ir.requireVariableCounts
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryResource
+import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
+import com.eignex.klause.solver.pipeline.polynomial.theoryResource
+import com.eignex.klause.solver.resources.NodeAllowance
+import com.eignex.klause.solver.resources.SliceBudget
+import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.stats.SolveStats
+import com.eignex.klause.theory.qfnia.CONGRUENCE_INITIAL_QUANTUM
+import com.eignex.klause.theory.qfnia.CONGRUENCE_WORK_SHARE_DIVISOR
+import com.eignex.klause.theory.qfnia.INTEGER_INTERVAL_INITIAL_QUANTUM
+import com.eignex.klause.theory.qfnia.INTEGER_INTERVAL_WORK_SHARE_DIVISOR
+import com.eignex.klause.theory.qfnia.IntegerRefuter
+import com.eignex.klause.theory.qfnia.NonlinearIntegerRefutation
+import com.eignex.klause.theory.qfnia.NonlinearIntegerRefuter
+import com.eignex.klause.theory.qfnia.checkNonlinearSource
+import com.eignex.klause.theory.qfnia.integerBounds
+import com.eignex.klause.theory.qfnia.prepareFormulaCongruenceSimplification
+import com.eignex.klause.theory.qfnia.prepareIntegerCongruenceRefutation
+import com.eignex.klause.theory.qfnia.refuteFastNonlinearIntegerRegion
+import com.eignex.klause.theory.qfnra.ExactPolynomialTighteningCursor
+import com.eignex.klause.theory.qfnra.MAX_SHARED_SUBRESULTANT_ENTRIES
+import com.eignex.klause.theory.qfnra.PolynomialAtom
+import com.eignex.klause.theory.qfnra.PolynomialCondition
+import com.eignex.klause.theory.qfnra.PolynomialFormula
+import com.eignex.klause.theory.qfnra.PolynomialLearnedClauseStore
+import com.eignex.klause.theory.qfnra.PreparedPolynomialRoot
+import com.eignex.klause.theory.qfnra.ProjectionSubresultantCache
+import com.eignex.klause.theory.qfnra.QfNraAssignment
+import com.eignex.klause.theory.qfnra.QfNraParams
+import com.eignex.klause.theory.qfnra.QfNraQuery
+import com.eignex.klause.theory.qfnra.QfNraReason
+import com.eignex.klause.theory.qfnra.QfNraResult
+import com.eignex.klause.theory.qfnra.QfNraStats
+import com.eignex.klause.theory.qfnra.QfNraWork
+import com.eignex.klause.theory.qfnra.followedBy
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
+import com.eignex.klause.util.numeric.guideDouble
+import com.eignex.klause.util.work.ArithmeticBudget
+import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.concurrent.ExecutionScope
+import com.eignex.util.concurrent.Mutex
+import com.eignex.util.concurrent.guarded
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_TWO
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.div
+import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.saturatedMul
+import com.eignex.util.numbers.signum
+import com.eignex.util.numbers.toLongExact
+
+internal data class VerifiedNonlinearWitness(
+    val assignment: QfNraAssignment,
+    val exactIntegers: List<BigInt>,
+)
+
+@Suppress("LongParameterList")
+internal class NonlinearIntegerBnbSearch(
+    private val source: NonlinearIntegerProblem,
+    private val pins: PolynomialCondition,
+    private val polynomial: PolynomialTheoryParams,
+    private val maxNodes: Long,
+    private val external: ExecutionControl,
+    private val nodeAllowance: NodeAllowance?,
+    private val buildSample: (QfNraAssignment, List<BigInt>) -> Sample,
+    private val onProgress: (QfNraStats, PolynomialTheoryResource?, SolveStats) -> Unit,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
+    private val initialCadWorkBudget: Long = NONLINEAR_NODE_CAD_INITIAL_WORK,
+    private val initialCadProjectionBudget: Long = NONLINEAR_NODE_CAD_INITIAL_PROJECTIONS,
+    private val scope: ExecutionScope? = null,
+    // Pauses the search as the end of its own slice does, for a caller that runs it inside a slice.
+    private val containingSlice: ExecutionControl = ExecutionControl.Never,
+) : ResumableSolve {
+    private var activeGlobal: ExecutionControl = ExecutionControl.Never
+    private val funding = if (scope != null && polynomial.maximumWork != null) {
+        QuadraticNativeScope(polynomial).polynomial
+    } else external
+    private val lifetime: ExecutionControl = object : ExecutionControl() {
+        override fun isCancelled(): Boolean = funding() || activeGlobal() || frontier.stopped
+        override fun deadline() = external.deadline() ?: activeGlobal.deadline()
+        override val accounting get() = funding.accounting
+        override val admission get() = admissionFrom(funding)
+    }
+
+    private val config = BnbConfig(
+        rootCutRounds = false,
+        boundPruningTolerance = 0.0,
+        preemptOnSliceDeadline = false,
+        tuning = tuning.bnb,
+    )
+    private val admission = Mutex(scope != null)
+    private var startedNodes = 0L
+
+    private fun startNode(): Boolean = admission.guarded {
+        if (startedNodes >= maxNodes || nodeAllowance?.exhausted() == true) return false
+        startedNodes++
+        nodeAllowance?.spend()
+        true
+    }
+
+    private val frontier: BnbWorkers<NonlinearIntegerBnbAdapter> = BnbWorkers(config, scope) { _, root ->
+        NonlinearIntegerBnbAdapter(
+            source, pins, lifetime, if (scope == null) polynomial.maximumWork else null,
+            polynomial.polynomialLimits,
+            ::startNode, ::stopReason, tuning,
+            CadBudget(initialCadWorkBudget, initialCadProjectionBudget),
+            root?.rootForPeer(),
+        )
+    }
+    private val lanes get() = frontier.lanes
+    private var retainedNodes = 0L
+    private var retainedWork = 0L
+    private var retainedNative = QfNraStats(0, 0, 0)
+    private var retainedResource: PolynomialTheoryResource? = null
+    private var closed = false
+    private var result: SolveResult? = null
+    private var searchStats: SolveStats = SolveStats.EMPTY
+
+    private val slice = SliceBudget(
+        nodeCount = { retainedNodes + lanes.sumOf { it.adapter.completedNodes } },
+        lpWork = { lanes.fold(retainedWork) { total, lane -> saturatedAdd(total, lane.adapter.workSpent) } },
+        propagationWork = { 0L },
+    )
+    private val sliceExpired: () -> Boolean = if (containingSlice === ExecutionControl.Never) slice::expired
+    else ({ slice.expired() || containingSlice() })
+
+    override val isDone: Boolean get() = result != null
+    override val stats: SolveStats get() = searchStats
+    override val work: Long get() = slice.spent()
+    val nativeStats: QfNraStats get() = lanes.fold(retainedNative) { total, lane ->
+        total.followedBy(lane.adapter.snapshotStats())
+    }
+    val declinedResource: PolynomialTheoryResource? get() =
+        lanes.firstNotNullOfOrNull { it.adapter.resource } ?: retainedResource
+
+    @Suppress("ReturnCount")
+    override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
+        result?.let { return it }
+        check(!closed) { "nonlinear integer branch-and-bound search is closed" }
+        activeGlobal = global
+        try {
+            if (external() || global()) {
+                return finish(SolveResult.Unknown(stopReason(), buildStats()))
+            }
+            if (maxNodes == 0L || polynomial.maximumWork == 0L ||
+                (lanes.isEmpty() && nodeAllowance?.exhausted() == true)
+            ) {
+                return finish(SolveResult.Unknown(TerminationReason.BudgetExhausted, buildStats()))
+            }
+            if (!slice.begin(sliceMillis, sliceNodes)) return null
+
+            val terminal = if (scope == null) {
+                val lane = lanes.singleOrNull() ?: frontier.openLane()
+                lane.adapter.sliceExpired = sliceExpired
+                lane.engine.runSlice(lifetime, sliceMillis, slice.remainingNodes(), workExpired = sliceExpired)
+            } else {
+                frontier.advance(lifetime, sliceExpired) { adapter, index, width ->
+                    val start = adapter.workSpent
+                    val allowance = slice.remainingLpWork()?.let { it / width + if (index < it % width) 1 else 0 }
+                    adapter.sliceExpired = {
+                        containingSlice() ||
+                            slice.deadline?.hasPassedNow() == true ||
+                            (allowance != null && adapter.workSpent - start >= allowance)
+                    }
+                }
+            }
+            slice.noteOverspend()
+            publishProgress()
+
+            if (terminal == null) {
+                if (lifetime()) return finish(SolveResult.Unknown(stopReason(), buildStats()))
+                return null
+            }
+
+            return finish(convertTerminal(terminal))
+        } finally {
+            for (lane in lanes) lane.adapter.sliceExpired = { false }
+            activeGlobal = ExecutionControl.Never
+        }
+    }
+
+    private fun convertTerminal(terminal: BnbTerminal): SolveResult {
+        val snapshot = buildStats()
+        return when (terminal) {
+            is BnbTerminal.Optimal -> {
+                val verified = terminal.witness as VerifiedNonlinearWitness
+                SolveResult.Sat(buildSample(verified.assignment, verified.exactIntegers), snapshot)
+            }
+            BnbTerminal.Infeasible -> SolveResult.Unsat(stats = snapshot)
+            is BnbTerminal.Stopped -> {
+                val reason = when (terminal.reason) {
+                    TerminationReason.Cancelled -> stopReason()
+                    else -> terminal.reason
+                }
+                SolveResult.Unknown(reason, snapshot)
+            }
+            is BnbTerminal.ExhaustedByCutoff, is BnbTerminal.Unbounded ->
+                SolveResult.Unknown(TerminationReason.Unsupported, snapshot)
+        }
+    }
+
+    private fun finish(verdict: SolveResult): SolveResult {
+        result = verdict
+        publishProgress()
+        closeResources()
+        return verdict
+    }
+
+    private fun publishProgress() {
+        searchStats = buildStats()
+        onProgress(nativeStats, declinedResource, searchStats)
+    }
+
+    private fun buildStats(): SolveStats {
+        if (lanes.isEmpty()) return searchStats
+        val s = BnbStats()
+        for (lane in lanes) s.addFrom(lane.engine.stats)
+        return SolveStats(search = s.toSearchStats())
+    }
+
+    private fun stopReason(): TerminationReason = when {
+        polynomial.timeout() -> TerminationReason.Timeout
+        polynomial.cancellation() || activeGlobal() -> TerminationReason.Cancelled
+        scope == null && declinedResource != null -> TerminationReason.RepresentationDeclined
+        else -> TerminationReason.BudgetExhausted
+    }
+
+    private fun closeResources() {
+        if (lanes.isEmpty()) return
+        retainedNodes = lanes.sumOf { it.adapter.completedNodes }
+        retainedNative = nativeStats
+        retainedWork = retainedNative.workSpent
+        retainedResource = declinedResource
+        frontier.close()
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        closeResources()
+        onProgress(retainedNative, retainedResource, searchStats)
+    }
+}
+
+// Complete search one node may spend before it branches, and the cutoffs already taken above it.
+private class CadBudget(val work: Long, val projections: Long, val cutoffs: Int = 0) {
+    fun next(grow: (Long) -> Long) = CadBudget(grow(work), grow(projections), cutoffs + 1)
+}
+
+// One refuter of a node. It runs to its quantum before the node query opens, and what is left of it then earns one
+// unit of work for every `divisor` units the query spends.
+private class RefuterStage(
+    val quantum: Long,
+    val divisor: Long,
+    val prepare: (List<PolynomialAtom>, Set<Int>, PolynomialCondition, PolynomialArithmetic) -> IntegerRefuter,
+) {
+    var refuter: IntegerRefuter? = null
+    var done: Boolean = false
+    var yielded: Boolean = false
+    var startWork: Long = -1L
+    var interleavedSpent: Long = 0L
+
+    fun finish() {
+        refuter = null
+        done = true
+    }
+
+    fun reopen() {
+        refuter = null
+        done = false
+        yielded = false
+        startWork = -1L
+        interleavedSpent = 0L
+    }
+}
+
+private class NonlinearBnbNode(var condition: PolynomialCondition, val cadBudget: CadBudget) {
+    var started: Boolean = false
+    var integerBoundsDone: Boolean = false
+    val intervals = RefuterStage(
+        INTEGER_INTERVAL_INITIAL_QUANTUM, INTEGER_INTERVAL_WORK_SHARE_DIVISOR,
+        NonlinearIntegerRefuter.Companion::prepare,
+    )
+    val congruence = RefuterStage(
+        CONGRUENCE_INITIAL_QUANTUM, CONGRUENCE_WORK_SHARE_DIVISOR,
+    ) { atoms, integers, condition, arithmetic ->
+        IntegerRefuter(prepareIntegerCongruenceRefutation(atoms, integers, condition, arithmetic)::next)
+    }
+    var pendingEnvelope: ExactPolynomialTighteningCursor? = null
+    var envelopeDone: Boolean = false
+    var pendingQuery: QfNraQuery? = null
+    var cadWorkSpent: Long = 0L
+    var cadCutoffDisabled: Boolean = false
+    var cachedForcedCondition: PolynomialCondition? = null
+    var cachedForcedAtoms: List<PolynomialAtom>? = null
+    var cachedForcedInfeasible: Boolean = false
+}
+
+// An integer column a node has not fixed. `score` counts the nonlinear terms it occurs in.
+private class CutoffColumn(val column: Int, val lower: BigInt?, val upper: BigInt?, val score: Int) {
+    val span: BigInt? = if (lower != null && upper != null) upper - lower else null
+    val includesZero: Boolean = (lower == null || lower.signum() <= 0) && (upper == null || upper.signum() >= 0)
+}
+
+private val NARROWEST_NONLINEAR = Comparator<CutoffColumn> { a, b ->
+    val byKind = (b.score > 0).compareTo(a.score > 0)
+    val bySpan = if (byKind != 0) byKind else requireNotNull(a.span).compareTo(requireNotNull(b.span))
+    if (bySpan != 0) bySpan else b.score.compareTo(a.score)
+}
+
+private class CadCutoffPoint(private val branch: BnbBranch) : BnbNodePoint {
+    override val objective get() = 0.0
+    override val certifiedBound get() = 0.0
+    override fun check(node: BnbNode, stop: ExecutionControl): BnbIncumbentCheck =
+        BnbIncumbentCheck.NeedsBranching(branch)
+    override fun fallback(node: BnbNode, stop: ExecutionControl): BnbBranch = branch
+}
+
+@Suppress("LongParameterList", "TooManyFunctions")
+private class NonlinearIntegerBnbAdapter(
+    private val source: NonlinearIntegerProblem,
+    private val pins: PolynomialCondition,
+    private val lifetime: ExecutionControl,
+    private val maximumWork: Long?,
+    private val limits: PolynomialLimits,
+    private val startNode: () -> Boolean,
+    private val stopReason: () -> TerminationReason,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
+    private val initialCadBudget: CadBudget,
+    root: PreparedPolynomialRoot? = null,
+) : BnbTheoryAdapter, BnbBranchColumns, AutoCloseable {
+    private val work = ArithmeticBudget(lifetime, maximumWork)
+    private val arithmetic = PolynomialArithmetic(work, limits).also { work.execution = it.execution }
+    private val algebraic = AlgebraicArithmetic(arithmetic)
+    private val integerSet = source.integerCoordinates.toSet()
+    private val sharedSubresultantCache = ProjectionSubresultantCache(MAX_SHARED_SUBRESULTANT_ENTRIES)
+    private val sharedLearnedClauses = PolynomialLearnedClauseStore(integerSet)
+
+    private var rootState: NonlinearBnbNode? = null
+    private var rootSimplifying: Iterator<PolynomialFormula?>? = null
+    private var rootNormalized: PolynomialFormula? = root?.normalized
+
+    // Every node step runs behind the root normalization.
+    private val normalizedRoot: PolynomialFormula get() = checkNotNull(rootNormalized)
+    private var rootCondition: PolynomialCondition = root?.rootCondition ?: pins
+    private var preparedRoot: PreparedPolynomialRoot? = root
+
+    // A worker records new reductions privately. Only copy the root between joined batches.
+    fun rootForPeer(): PreparedPolynomialRoot = checkNotNull(preparedRoot).let {
+        PreparedPolynomialRoot(it.normalized, it.reduction, it.rootCondition)
+    }
+
+    private var activeCondition: PolynomialCondition = pins
+    private var completedStats = QfNraStats(0, 0, 0)
+    private val openNodes = LinkedHashSet<NonlinearBnbNode>()
+    private val queryParams = QfNraParams(
+        cancellation = work, maximumWork = null, polynomialLimits = limits,
+        bnbTuning = tuning.bnb, lpEngineTuning = tuning.lpEngine,
+    )
+    private var closed = false
+
+    var sliceExpired: () -> Boolean = { false }
+    var resource: PolynomialTheoryResource? = null
+        private set
+    var completedNodes: Long = 0L
+        private set
+
+    val workSpent: Long get() = work.spent
+
+    override val numColumns: Int get() = source.integerCoordinates.size
+    override val integralObjective: Boolean get() = false
+    override fun isSatisfactionComplete(): Boolean = true
+    override fun columnKind(column: Int): BnbColumnKind = BnbColumnKind.INTEGER
+
+    override fun columnLower(column: Int): Double {
+        val coord = source.integerCoordinates[column]
+        return activeCondition.lower[coord]?.toDouble() ?: Double.NEGATIVE_INFINITY
+    }
+
+    override fun columnUpper(column: Int): Double {
+        val coord = source.integerCoordinates[column]
+        return activeCondition.upper[coord]?.toDouble() ?: Double.POSITIVE_INFINITY
+    }
+
+    fun snapshotStats(): QfNraStats {
+        var total = completedStats
+        for (state in openNodes) {
+            state.pendingEnvelope?.let { total = total.followedBy(it.stats) }
+            state.pendingQuery?.let { total = total.followedBy(it.stats) }
+        }
+        return total.copy(workSpent = work.spent)
+    }
+
+    private fun stateOf(node: BnbNode): NonlinearBnbNode {
+        (node.adapterState as? NonlinearBnbNode)?.let { return it }
+        return rootState ?: NonlinearBnbNode(pins, initialCadBudget).also { rootState = it }
+    }
+
+    @Suppress("ReturnCount")
+    override fun syncToNode(node: BnbNode, stop: ExecutionControl): BnbPropagationOutcome {
+        if (work()) return BnbPropagationOutcome.Indeterminate(workStopReason())
+        val state = stateOf(node)
+        if (!state.started) {
+            if (!startNode()) {
+                return BnbPropagationOutcome.Indeterminate(TerminationReason.BudgetExhausted)
+            }
+            state.started = true
+        }
+
+        val tightenOutcome = tightenNode(node, state)
+        if (tightenOutcome != null) return tightenOutcome
+
+        activeCondition = state.condition
+        if (state.condition.hasEmptyIntegerWindow(source.integerCoordinates)) {
+            return BnbPropagationOutcome.Infeasible()
+        }
+        return BnbPropagationOutcome.Consistent()
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+    private fun tightenNode(node: BnbNode, state: NonlinearBnbNode): BnbPropagationOutcome? {
+        try {
+            if (!state.integerBoundsDone) {
+                arithmetic.step()
+                state.condition = if (node.depth == 0) {
+                    source.integerBounds(state.condition, arithmetic)
+                } else {
+                    state.condition.let {
+                        it.tightenedToIntegers(source.integerCoordinates, it.lower, it.upper, arithmetic::step)
+                    }
+                }
+                state.integerBoundsDone = true
+                if (state.condition.hasEmptyIntegerWindow(source.integerCoordinates)) {
+                    return BnbPropagationOutcome.Infeasible()
+                }
+                if (sliceExpired() && !work()) return BnbPropagationOutcome.Paused
+            }
+            if (rootNormalized == null) {
+                prepareRootNormalized(state)?.let { return it }
+            }
+            // The bounds of the envelope reopen both refuters.
+            while (true) {
+                advanceRefuter(node, state, state.intervals)?.let { return it }
+                advanceRefuter(node, state, state.congruence)?.let { return it }
+                if (state.envelopeDone) break
+                advanceEnvelope(node, state)?.let { return it }
+            }
+            if (node.depth == 0 && preparedRoot == null) {
+                preparedRoot = PreparedPolynomialRoot(
+                    normalized = normalizedRoot,
+                    reduction = null,
+                    rootCondition = rootCondition,
+                )
+            }
+            return null
+        } catch (_: PolynomialInterrupted) {
+            finishEnvelope(state)
+            return if (work()) BnbPropagationOutcome.Indeterminate(workStopReason())
+            else BnbPropagationOutcome.Paused
+        } catch (limit: PolynomialResourceLimit) {
+            finishEnvelope(state)
+            recordResource(limit.resource)
+            return BnbPropagationOutcome.Indeterminate(TerminationReason.RepresentationDeclined)
+        }
+    }
+
+    @Suppress("ReturnCount")
+    private fun prepareRootNormalized(state: NonlinearBnbNode): BnbPropagationOutcome? {
+        val simplifying = rootSimplifying ?: run {
+            arithmetic.step()
+            val fixed = fixedVariables(state.condition)
+            val conditioned = state.condition.apply(
+                source.formula, source.boolCount, source.numericCount, arithmetic::step,
+            )
+            conditioned.requireVariableCounts(source.boolCount, source.numericCount, arithmetic::step)
+            val normalized = PolynomialFormula.normalize(conditioned, arithmetic, fixed)
+            // Root-valid single-atom modular simplifications hold across every descendant node.
+            prepareFormulaCongruenceSimplification(
+                normalized, integerSet, state.condition, arithmetic,
+            ).also { rootSimplifying = it }
+        }
+        while (true) {
+            val simplified = simplifying.next()
+            if (simplified != null) {
+                rootSimplifying = null
+                rootNormalized = simplified
+                rootCondition = state.condition
+                return if (simplified.isConstantFalse) BnbPropagationOutcome.Infeasible() else null
+            }
+            if (sliceExpired() && !work()) return BnbPropagationOutcome.Paused
+        }
+    }
+
+    private fun fixedVariables(condition: PolynomialCondition): Map<Int, BigFraction> =
+        condition.lower.filter { (id, value) ->
+            arithmetic.step()
+            condition.upper[id] == value
+        }
+
+    private fun unfixedIntegerCoords(condition: PolynomialCondition): Set<Int> {
+        val unfixed = LinkedHashSet<Int>(source.integerCoordinates.size)
+        for (id in source.integerCoordinates) {
+            arithmetic.step()
+            val lo = condition.lower[id]
+            if (lo == null || condition.upper[id] != lo) unfixed.add(id)
+        }
+        return unfixed
+    }
+
+    @Suppress("ReturnCount")
+    private fun collectNodeForcedAtoms(state: NonlinearBnbNode): List<PolynomialAtom>? {
+        if (state.cachedForcedCondition === state.condition) {
+            return if (state.cachedForcedInfeasible) null else state.cachedForcedAtoms
+        }
+        val delta = state.condition.deltaFrom(rootCondition, arithmetic::step)
+        val fixed = fixedVariables(state.condition)
+        val nodeNormalized = normalizedRoot.under(delta, source.boolCount, source.numericCount, arithmetic, fixed)
+        val baseForced = nodeNormalized.forcedAtoms(arithmetic)
+        if (baseForced == null) {
+            state.cachedForcedCondition = state.condition
+            state.cachedForcedAtoms = null
+            state.cachedForcedInfeasible = true
+            return null
+        }
+        val combined = ArrayList(baseForced)
+        val rootReduction = preparedRoot?.reduction
+        if (rootReduction != null && rootReduction.eliminatedCount > 0) {
+            val eliminated = rootReduction.eliminatedVariables
+            val filteredFixed = fixed.filterKeys { it !in eliminated }
+            val nodeReduced =
+                rootReduction.under(delta, source.boolCount, source.numericCount, arithmetic, filteredFixed)
+            if (nodeReduced != null) {
+                val reducedForced = nodeReduced.forcedAtoms(arithmetic)
+                if (reducedForced == null) {
+                    state.cachedForcedCondition = state.condition
+                    state.cachedForcedAtoms = null
+                    state.cachedForcedInfeasible = true
+                    return null
+                }
+                combined.addAll(reducedForced)
+            }
+        }
+        state.cachedForcedCondition = state.condition
+        state.cachedForcedAtoms = combined
+        state.cachedForcedInfeasible = false
+        return combined
+    }
+
+    // Null when the atoms forced at the node already contradict each other.
+    private fun openRefuter(state: NonlinearBnbNode, stage: RefuterStage): IntegerRefuter? {
+        val forced = collectNodeForcedAtoms(state) ?: return null
+        return stage.prepare(forced, integerSet, state.condition, arithmetic).also { stage.refuter = it }
+    }
+
+    @Suppress("ReturnCount")
+    private fun advanceRefuter(
+        node: BnbNode,
+        state: NonlinearBnbNode,
+        stage: RefuterStage,
+    ): BnbPropagationOutcome? {
+        if (stage.done || stage.yielded) return null
+        val refuter = stage.refuter ?: openRefuter(state, stage) ?: return BnbPropagationOutcome.Infeasible()
+        if (stage.startWork < 0L) stage.startWork = work.spent
+        while (true) {
+            val verdict = refuter.step()
+            val paused = verdict == null && sliceExpired() && !work()
+            if (verdict == null && !paused && work.spent - stage.startWork < stage.quantum) continue
+            if (verdict != null) stage.finish() else if (!paused) stage.yielded = true
+            if (verdict == true) return BnbPropagationOutcome.Infeasible()
+            return applyRefuterBounds(node, state, refuter.drainTightened())
+                ?: BnbPropagationOutcome.Paused.takeIf { paused }
+        }
+    }
+
+    @Suppress("ReturnCount")
+    private fun applyRefuterBounds(
+        node: BnbNode,
+        state: NonlinearBnbNode,
+        proved: NonlinearIntegerRefutation,
+    ): BnbPropagationOutcome? {
+        if (proved.infeasible) return BnbPropagationOutcome.Infeasible()
+        val next = state.condition.tightened(proved.lower, proved.upper, arithmetic::step)
+        if (next === state.condition) return null
+        if (!adoptBounds(node, state, next)) return BnbPropagationOutcome.Infeasible()
+        state.congruence.reopen()
+        return null
+    }
+
+    // Moves the node, and the root formula when this is the root, to tighter bounds. False when nothing is left.
+    private fun adoptBounds(node: BnbNode, state: NonlinearBnbNode, condition: PolynomialCondition): Boolean {
+        state.condition = condition
+        if (state.condition.hasEmptyIntegerWindow(source.integerCoordinates)) return false
+        if (node.depth != 0) return true
+        val delta = state.condition.deltaFrom(rootCondition, arithmetic::step)
+        val updated = normalizedRoot.conjoinCondition(
+            delta, source.boolCount, source.numericCount, arithmetic, fixedVariables(state.condition),
+        )
+        rootNormalized = updated
+        rootCondition = state.condition
+        return !updated.isConstantFalse
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
+    private fun advanceEnvelope(node: BnbNode, state: NonlinearBnbNode): BnbPropagationOutcome? {
+        val cursor = state.pendingEnvelope ?: run {
+            val isRoot = node.depth == 0
+            val maxProbeWork = if (isRoot) {
+                maximumWork?.let { (it - work.spent).coerceAtLeast(0L) / 4 }
+            } else null
+            val tightenWork = QfNraWork(queryParams)
+            val tightenArith = PolynomialArithmetic(tightenWork, limits).also { tightenWork.execution = it.execution }
+            val cachedAtoms = if (state.cachedForcedCondition === state.condition && !state.cachedForcedInfeasible) {
+                state.cachedForcedAtoms
+            } else null
+            val root = normalizedRoot
+            val delta = if (cachedAtoms != null) null else state.condition.deltaFrom(rootCondition, arithmetic::step)
+            ExactPolynomialTighteningCursor(
+                forcedAtoms = {
+                    cachedAtoms ?: root.under(
+                        checkNotNull(delta), source.boolCount, source.numericCount, tightenArith,
+                    ).forcedAtoms(tightenArith)
+                },
+                variables = source.numericCount,
+                queryVars = unfixedIntegerCoords(state.condition),
+                integerColumns = integerSet,
+                probeLpBounds = isRoot,
+                requireProducts = false,
+                arithmetic = tightenArith,
+                work = tightenWork,
+                maxProbeWork = maxProbeWork,
+                bnbTuning = tuning.bnb,
+                lpEngineTuning = tuning.lpEngine,
+            ).also {
+                state.pendingEnvelope = it
+                openNodes.add(state)
+            }
+        }
+        while (true) {
+            val bounds = arithmetic.execution.handoff { cursor.next() }
+            if (bounds != null) {
+                finishEnvelope(state)
+                state.envelopeDone = true
+                if (bounds.infeasible) return BnbPropagationOutcome.Infeasible()
+                val next = state.condition.tightenedToIntegers(
+                    source.integerCoordinates, bounds.lower, bounds.upper, arithmetic::step,
+                )
+                if (next !== state.condition) {
+                    if (!adoptBounds(node, state, next)) return BnbPropagationOutcome.Infeasible()
+                    state.intervals.reopen()
+                    state.congruence.reopen()
+                }
+                return null
+            }
+            if (work()) return BnbPropagationOutcome.Indeterminate(workStopReason())
+            if (sliceExpired()) return BnbPropagationOutcome.Paused
+        }
+    }
+
+    private fun finishEnvelope(state: NonlinearBnbNode) {
+        val cursor = state.pendingEnvelope ?: return
+        completedStats = completedStats.followedBy(cursor.stats)
+        state.pendingEnvelope = null
+        openNodes.remove(state)
+        cursor.close()
+    }
+
+    private fun openNodeQuery(state: NonlinearBnbNode): QfNraQuery = QfNraQuery(
+        source.formula,
+        source.boolCount,
+        source.numericCount,
+        queryParams,
+        state.condition,
+        sharedSubresultantCache = sharedSubresultantCache,
+        preparedRoot = preparedRoot,
+        integerCoordinates = integerSet,
+        regionIntegerRefuter = { atoms, arith ->
+            refuteFastNonlinearIntegerRegion(atoms, integerSet, state.condition, arith)
+        },
+        sharedClauses = sharedLearnedClauses,
+    ).also {
+        state.pendingQuery = it
+        openNodes.add(state)
+    }
+
+    override fun evaluateNode(
+        node: BnbNode,
+        stop: ExecutionControl,
+        shouldPause: (() -> Boolean)?,
+    ): BnbNodeEvaluation {
+        val state = stateOf(node)
+        return try {
+            searchNode(node, state) { stop() || sliceExpired() || shouldPause?.invoke() == true }
+        } catch (_: PolynomialInterrupted) {
+            finishQuery(state)
+            BnbNodeEvaluation.Stopped(workStopReason())
+        } catch (limit: PolynomialResourceLimit) {
+            finishQuery(state)
+            recordResource(limit.resource)
+            BnbNodeEvaluation.Stopped(TerminationReason.RepresentationDeclined)
+        }
+    }
+
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
+    private fun searchNode(node: BnbNode, state: NonlinearBnbNode, pausing: () -> Boolean): BnbNodeEvaluation {
+        activeCondition = state.condition
+        while (true) {
+            val query = state.pendingQuery ?: openNodeQuery(state)
+            val beforeCad = work.spent
+            // Keep slice pauses out of the query's own stop token so yield(null) preserves its continuation.
+            val step = arithmetic.execution.handoff { query.next() }
+            state.cadWorkSpent += (work.spent - beforeCad).coerceAtLeast(0L)
+            if (step != null) {
+                finishQuery(state, step.stats)
+                return classifyRelaxation(step)
+            }
+            if (interleaveRefuter(node, state, state.intervals, pausing) ||
+                interleaveRefuter(node, state, state.congruence, pausing)
+            ) {
+                finishQuery(state)
+                return BnbNodeEvaluation.Refuted()
+            }
+            if (work()) continue
+            val budget = state.cadBudget
+            val cutoffExceeded = !state.cadCutoffDisabled && (state.cadWorkSpent >= budget.work ||
+                checkNotNull(state.pendingQuery).stats.projectedPolynomials >= budget.projections)
+            if (cutoffExceeded || state.cadWorkSpent >= NONLINEAR_NODE_CAD_FRACTIONAL_WORK) {
+                checkNotNull(state.pendingQuery).fallbackWitness?.let { fallback ->
+                    finishQuery(state)
+                    return algebraicPoint(fallback)
+                }
+            }
+            if (cutoffExceeded) {
+                when (val cutoff = tryCadCutoffBranch(state)) {
+                    CutoffOutcome.Infeasible -> {
+                        finishQuery(state)
+                        return BnbNodeEvaluation.Refuted()
+                    }
+                    CutoffOutcome.NoSplit -> state.cadCutoffDisabled = true
+                    is CutoffOutcome.Split -> {
+                        finishQuery(state)
+                        return CadCutoffPoint(cutoff.branch)
+                    }
+                }
+            }
+            if (pausing()) return BnbNodeEvaluation.Paused()
+        }
+    }
+
+    // Spends what the refuter has earned. True when it empties the node; tighter bounds reopen the query.
+    @Suppress("ReturnCount")
+    private fun interleaveRefuter(
+        node: BnbNode,
+        state: NonlinearBnbNode,
+        stage: RefuterStage,
+        pausing: () -> Boolean,
+    ): Boolean {
+        val refuter = stage.refuter
+        if (refuter == null || work()) return false
+        val earned = state.cadWorkSpent / stage.divisor - stage.interleavedSpent
+        if (earned <= 0L) return false
+        val before = work.spent
+        val previous = state.condition
+        try {
+            var verdict: Boolean? = null
+            while (work.spent - before < earned) {
+                verdict = refuter.step()
+                if (verdict != null || pausing()) break
+            }
+            if (verdict != null) stage.finish()
+            if (verdict == true || applyRefuterBounds(node, state, refuter.drainTightened()) != null) return true
+            if (state.condition !== previous) {
+                activeCondition = state.condition
+                openRefuter(state, state.congruence) ?: return true
+                finishQuery(state)
+                openNodeQuery(state)
+            }
+            return false
+        } finally {
+            stage.interleavedSpent += (work.spent - before).coerceAtLeast(0L)
+        }
+    }
+
+    private sealed interface CutoffOutcome {
+        data object Infeasible : CutoffOutcome
+        data object NoSplit : CutoffOutcome
+        class Split(val branch: BnbBranch) : CutoffOutcome
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+    private fun tryCadCutoffBranch(state: NonlinearBnbNode): CutoffOutcome {
+        val delta = state.condition.deltaFrom(rootCondition, arithmetic::step)
+        val fixed = fixedVariables(state.condition)
+        val nodeNormalized = normalizedRoot.under(delta, source.boolCount, source.numericCount, arithmetic, fixed)
+        val nonlinearCounts = MutableIntIntMap()
+        for (atom in nodeNormalized.atoms) {
+            arithmetic.step()
+            for (term in atom.polynomial.terms) {
+                val m = term.monomial
+                var degree = 0
+                for (k in 0 until m.variableCount) degree += m.degreeAt(k)
+                if (degree < 2) continue
+                for (k in 0 until m.variableCount) {
+                    val v = m.variableAt(k)
+                    if (v in integerSet) nonlinearCounts.put(v, nonlinearCounts.getOrDefault(v, 0) + 1)
+                }
+            }
+        }
+        val unfixed = ArrayList<CutoffColumn>()
+        for (col in 0 until numColumns) {
+            arithmetic.step()
+            val coord = source.integerCoordinates[col]
+            val lo = state.condition.lower[coord]?.ceilInteger()
+            val hi = state.condition.upper[coord]?.floorInteger()
+            if (lo == null || hi == null || lo < hi) {
+                unfixed.add(CutoffColumn(col, lo, hi, nonlinearCounts.getOrDefault(coord, 0)))
+            }
+        }
+        val finiteBudget = state.cadBudget.next {
+            saturatedAdd(it, (it ushr NONLINEAR_NODE_CAD_FINITE_GROWTH_SHIFT).coerceAtLeast(1L))
+        }
+        val openBudget = state.cadBudget.next { saturatedMul(it, NONLINEAR_NODE_CAD_WORK_GROWTH) }
+
+        // Finite-domain unfixed integers: prefer nonlinear variables with narrowest width.
+        val finite = unfixed.filter { it.span != null }.minWithOrNull(NARROWEST_NONLINEAR)
+
+        // 1. Small-span nonlinear integers (`span <= 2`, e.g. `{0, 1}` or `{-1, 0, 1}`): fixing every value
+        //    linearizes bilinear products across all children immediately.
+        if (finite != null && finite.score > 0 &&
+            requireNotNull(finite.span) <= bigIntOf(NONLINEAR_NODE_CAD_SMALL_SPAN)
+        ) return CutoffOutcome.Split(smallSpanEnumeration(state, finite, finiteBudget))
+
+        // 2. Unassigned Boolean variables unlock unit propagation and richer forced atoms.
+        when (val boolId = nodeNormalized.unassignedBooleanDecision(arithmetic)) {
+            PolynomialFormula.BOOLEAN_DECISION_CONFLICT -> return CutoffOutcome.Infeasible
+            PolynomialFormula.NO_BOOLEAN_DECISION -> Unit
+            else -> {
+                val children = listOf(
+                    cutoffChild(state.condition.withBool(boolId, false), finiteBudget, preferred = true),
+                    cutoffChild(state.condition.withBool(boolId, true), finiteBudget),
+                )
+                return CutoffOutcome.Split(BnbBranch(children, BnbBranchSource.ADAPTER))
+            }
+        }
+
+        // 3. The narrowest finite domain splits at its middle.
+        if (finite != null) {
+            val mid = requireNotNull(finite.lower) + requireNotNull(finite.span) / BIG_TWO
+            return CutoffOutcome.Split(cutoffIntegerSplit(state, finite.column, mid, finiteBudget))
+        }
+
+        // 4. Sign-ambiguous integers: exact sign partition (`x = 0`, `x >= 1`, `x <= -1`) fixes signs.
+        unfixed.filter { it.includesZero }.maxByOrNull { it.score }?.let {
+            return CutoffOutcome.Split(signPartition(state, it, openBudget))
+        }
+
+        // 5. Half-bounded strictly-signed integers: cycle across candidates so no single variable peels forever.
+        val halfBounded = unfixed.filter { it.lower != null || it.upper != null }
+        val pool = halfBounded.filter { it.score > 0 }.ifEmpty { halfBounded }
+        if (pool.isNotEmpty()) {
+            val picked = pool[state.cadBudget.cutoffs % pool.size]
+            val splitPoint = picked.lower ?: (requireNotNull(picked.upper) - BIG_ONE)
+            return CutoffOutcome.Split(
+                cutoffIntegerSplit(state, picked.column, splitPoint, openBudget, preferUpper = picked.lower == null),
+            )
+        }
+
+        return CutoffOutcome.NoSplit
+    }
+
+    private fun cutoffIntegerSplit(
+        state: NonlinearBnbNode,
+        column: Int,
+        exactFloor: BigInt,
+        budget: CadBudget,
+        preferUpper: Boolean = false,
+    ) = BnbBranch(
+        integerChildren(state, column, exactFloor, budget, fraction = 0.5, preferUpper), BnbBranchSource.ADAPTER,
+        column,
+    )
+
+    private fun cutoffChild(
+        condition: PolynomialCondition, budget: CadBudget, preferred: Boolean = false, column: Int = -1,
+    ) = BnbBranchChild(
+        adapterState = NonlinearBnbNode(condition, budget), preferred = preferred, branchColumn = column,
+    )
+
+    private fun smallSpanEnumeration(state: NonlinearBnbNode, candidate: CutoffColumn, budget: CadBudget): BnbBranch {
+        val lo = requireNotNull(candidate.lower)
+        if (candidate.span == BIG_ONE) return cutoffIntegerSplit(state, candidate.column, lo, budget)
+        val coord = source.integerCoordinates[candidate.column]
+        val span = requireNotNull(candidate.span).toLongExact().toInt()
+        val values = ArrayList<BigInt>(span + 1)
+        if (candidate.includesZero) values.add(bigIntOf(0L))
+        for (offset in 0..span) {
+            val v = lo + bigIntOf(offset.toLong())
+            if (!candidate.includesZero || v.signum() != 0) values.add(v)
+        }
+        val children = values.mapIndexed { index, value ->
+            val fixed = state.condition.fixed(coord, BigFraction.ofInteger(value))
+            cutoffChild(fixed, budget, preferred = index == 0, candidate.column)
+        }
+        return BnbBranch(children, BnbBranchSource.ADAPTER, candidate.column)
+    }
+
+    private fun signPartition(state: NonlinearBnbNode, candidate: CutoffColumn, budget: CadBudget): BnbBranch {
+        val column = candidate.column
+        val coord = source.integerCoordinates[column]
+        val children = ArrayList<BnbBranchChild>(3)
+        // Prefer `x = 0` first because zeroing a nonlinear variable immediately linearizes its products.
+        val zero = state.condition.fixed(coord, BigFraction.ZERO)
+        children.add(cutoffChild(zero, budget, preferred = true, column))
+        if (candidate.upper == null || candidate.upper.signum() > 0) {
+            val positive = state.condition.bounded(coord, BigFraction.ONE, upper = false)
+            children.add(cutoffChild(positive, budget, column = column))
+        }
+        if (candidate.lower == null || candidate.lower.signum() < 0) {
+            val negative = state.condition.bounded(coord, BigFraction.MINUS_ONE, upper = true)
+            children.add(cutoffChild(negative, budget, column = column))
+        }
+        return BnbBranch(children, BnbBranchSource.ADAPTER, column)
+    }
+
+    private fun finishQuery(state: NonlinearBnbNode, finalStats: QfNraStats? = null) {
+        val query = state.pendingQuery ?: return
+        completedStats = completedStats.followedBy(finalStats ?: query.stats)
+        state.pendingQuery = null
+        openNodes.remove(state)
+        query.close()
+    }
+
+    private fun classifyRelaxation(result: QfNraResult): BnbNodeEvaluation = when (result) {
+        is QfNraResult.Unsatisfiable -> BnbNodeEvaluation.Refuted()
+        is QfNraResult.Unknown -> {
+            result.resource?.let(::recordResource)
+            val reason = when (result.reason) {
+                QfNraReason.ResourceLimit -> TerminationReason.RepresentationDeclined
+                QfNraReason.WorkLimit -> TerminationReason.BudgetExhausted
+                QfNraReason.Interrupted -> workStopReason()
+            }
+            BnbNodeEvaluation.Stopped(reason)
+        }
+        is QfNraResult.Satisfiable -> algebraicPoint(result.assignment)
+    }
+
+    private fun algebraicPoint(assignment: QfNraAssignment): BnbNodeEvaluation {
+        val exactInts = arrayOfNulls<BigInt>(numColumns)
+        val fractionalFloors = arrayOfNulls<BigInt>(numColumns)
+        var firstFractional = -1
+        for (col in 0 until numColumns) {
+            val realVal = assignment.realValue(source.integerCoordinates[col])
+            val exact = algebraic.exactInteger(realVal)
+            if (exact != null) {
+                exactInts[col] = exact
+            } else {
+                fractionalFloors[col] = algebraic.ceilInteger(realVal) - BIG_ONE
+                if (firstFractional < 0) firstFractional = col
+            }
+        }
+        return AlgebraicPoint(assignment, exactInts, fractionalFloors, firstFractional)
+    }
+
+    private inner class AlgebraicPoint(
+        val assignment: QfNraAssignment,
+        val exactInts: Array<BigInt?>,
+        val fractionalFloors: Array<BigInt?>,
+        val firstFractional: Int,
+    ) : BnbNodePoint {
+        // Feasibility has a constant objective. Only the exact coordinates determine a split.
+        override val objective get() = 0.0
+        override val certifiedBound get() = 0.0
+        override val guideSize get() = numColumns
+
+        override fun guideValue(column: Int): Double {
+            val lower = fractionalFloors[column] ?: return Double.NaN
+            val guide = assignment.realValue(source.integerCoordinates[column]).guideDouble
+            return fractionalDouble(guide, lower)
+        }
+
+        override fun check(node: BnbNode, stop: ExecutionControl) = checkPoint(this)
+
+        override fun split(node: BnbNode, selection: BranchSelection.Split): List<BnbBranchChild> = integerChildren(
+            stateOf(node), selection.column, requireNotNull(fractionalFloors[selection.column]), initialCadBudget,
+            selection.fraction, preferUpper = selection.upGain < selection.downGain,
+        )
+
+        override fun fallback(node: BnbNode, stop: ExecutionControl): BnbBranch? {
+            val column = firstFractional
+            if (column < 0) return null
+            val lower = requireNotNull(fractionalFloors[column])
+            return BnbBranch(
+                integerChildren(stateOf(node), column, lower, initialCadBudget, fraction = 0.5, preferUpper = false),
+                BnbBranchSource.ADAPTER, column,
+            )
+        }
+    }
+
+    private fun accept(witness: VerifiedNonlinearWitness): BnbIncumbentCheck {
+        completedNodes++
+        return BnbIncumbentCheck.Feasible(
+            objective = 0.0, exactObjective = BigFraction.ZERO, witness = witness, canCloseLeaf = true,
+        )
+    }
+
+    private fun checkPoint(payload: AlgebraicPoint): BnbIncumbentCheck {
+        if (payload.firstFractional < 0) {
+            return try {
+                if (checkNonlinearSource(source.formula, payload.assignment, arithmetic)) {
+                    val ints = List(numColumns) { requireNotNull(payload.exactInts[it]) }
+                    accept(VerifiedNonlinearWitness(payload.assignment, ints))
+                } else {
+                    BnbIncumbentCheck.Indeterminate(TerminationReason.RepresentationDeclined)
+                }
+            } catch (_: PolynomialInterrupted) {
+                BnbIncumbentCheck.Indeterminate(workStopReason())
+            } catch (limit: PolynomialResourceLimit) {
+                recordResource(limit.resource)
+                BnbIncumbentCheck.Indeterminate(TerminationReason.RepresentationDeclined)
+            }
+        }
+
+        // Cheap primal check of rounded integer points; rejected candidates never refute the node.
+        when (val rounded = tryRoundedWitnesses(payload)) {
+            is RoundedOutcome.Found -> return accept(rounded.witness)
+            is RoundedOutcome.Stopped -> return BnbIncumbentCheck.Indeterminate(rounded.reason)
+            RoundedOutcome.None -> Unit
+        }
+
+        return BnbIncumbentCheck.NeedsBranching()
+    }
+
+    private sealed interface RoundedOutcome {
+        data object None : RoundedOutcome
+        class Found(val witness: VerifiedNonlinearWitness) : RoundedOutcome
+        class Stopped(val reason: TerminationReason) : RoundedOutcome
+    }
+
+    @Suppress("ReturnCount")
+    private fun tryRoundedWitnesses(payload: AlgebraicPoint): RoundedOutcome {
+        val candidates = LinkedHashSet<List<BigInt>>(3)
+        fun roundedList(pickUpper: (Int, BigInt) -> Boolean): List<BigInt> = List(numColumns) { col ->
+            payload.exactInts[col] ?: run {
+                val floorVal = requireNotNull(payload.fractionalFloors[col])
+                if (pickUpper(col, floorVal)) floorVal + BIG_ONE else floorVal
+            }
+        }
+        candidates += roundedList { _, _ -> false }
+        candidates += roundedList { _, _ -> true }
+        candidates += roundedList { col, floorVal ->
+            val guide = payload.assignment.realValue(source.integerCoordinates[col]).guideDouble
+            guide.isFinite() && floorVal.fitsLong() && guide - floorVal.toLongExact().toDouble() >= 0.5
+        }
+
+        val baseReals = payload.assignment.reals
+        val baseBools = payload.assignment.bools
+        for (ints in candidates) {
+            if (work()) return RoundedOutcome.Stopped(workStopReason())
+            try {
+                val satisfiesPins = ints.indices.all { col ->
+                    val coord = source.integerCoordinates[col]
+                    val fraction = BigFraction.ofInteger(ints[col])
+                    pins.lower[coord]?.let { fraction >= it } != false &&
+                        pins.upper[coord]?.let { fraction <= it } != false
+                }
+                if (!satisfiesPins) continue
+                val reals = baseReals.toMutableList()
+                for (col in ints.indices) {
+                    reals[source.integerCoordinates[col]] = algebraic.rational(BigFraction.ofInteger(ints[col]))
+                }
+                val candidate = QfNraAssignment(baseBools, reals)
+                if (checkNonlinearSource(source.formula, candidate, arithmetic)) {
+                    return RoundedOutcome.Found(VerifiedNonlinearWitness(candidate, ints))
+                }
+            } catch (_: PolynomialInterrupted) {
+                return RoundedOutcome.Stopped(workStopReason())
+            } catch (_: PolynomialResourceLimit) {
+                return RoundedOutcome.None
+            }
+        }
+        return RoundedOutcome.None
+    }
+
+    private fun integerChildren(
+        state: NonlinearBnbNode,
+        column: Int,
+        exactFloor: BigInt,
+        budget: CadBudget,
+        fraction: Double,
+        preferUpper: Boolean,
+    ): List<BnbBranchChild> {
+        val coord = source.integerCoordinates[column]
+        val fits = exactFloor.fitsLong() && exactFloor.toLongExact() < Long.MAX_VALUE
+        val down = state.condition.bounded(coord, BigFraction.ofInteger(exactFloor), upper = true)
+        val up = state.condition.bounded(coord, BigFraction.ofInteger(exactFloor + BIG_ONE), upper = false)
+        return integerBranchChildren(
+            column = column,
+            floorValue = if (fits) exactFloor.toLongExact() else null,
+            fraction = fraction,
+            preferUpper = preferUpper,
+            downState = NonlinearBnbNode(down, budget),
+            upState = NonlinearBnbNode(up, budget),
+        )
+    }
+
+    private fun workStopReason(): TerminationReason = when {
+        work.limitReached -> TerminationReason.BudgetExhausted
+        else -> stopReason()
+    }
+
+    private fun recordResource(declined: PolynomialResource) {
+        if (resource == null) resource = declined.theoryResource
+    }
+
+    override fun onNodeClosed(node: BnbNode, prunedByBound: Boolean, exactEvidence: Any?) {
+        releaseNodeResources(node)
+        completedNodes++
+    }
+
+    override fun onNodeSplit(node: BnbNode, branch: BnbBranch, children: List<BnbNode>) {
+        releaseNodeResources(node)
+        completedNodes++
+    }
+
+    private fun releaseNodeResources(node: BnbNode) {
+        val state = node.adapterState as? NonlinearBnbNode ?: rootState.takeIf { node.depth == 0 } ?: return
+        finishEnvelope(state)
+        state.intervals.refuter = null
+        state.congruence.refuter = null
+        state.cachedForcedCondition = null
+        state.cachedForcedAtoms = null
+        finishQuery(state)
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        for (state in openNodes.toList()) {
+            finishEnvelope(state)
+            finishQuery(state)
+        }
+        sharedSubresultantCache.clear()
+        sharedLearnedClauses.clear()
+        preparedRoot = null
+        rootNormalized = null
+        rootSimplifying = null
+    }
+}
+
+private fun fractionalDouble(guide: Double, exactFloor: BigInt): Double {
+    if (!exactFloor.fitsLong()) return Double.NaN
+    val fl = exactFloor.toLongExact()
+    if (fl <= -INTEGRAL_DOUBLE_LIMIT.toLong() || fl >= INTEGRAL_DOUBLE_LIMIT.toLong()) return Double.NaN
+    val flDouble = fl.toDouble()
+    return if (guide.isFinite() && guide > flDouble + 1e-5 && guide < flDouble + 1.0 - 1e-5) {
+        guide
+    } else {
+        flDouble + 0.5
+    }
+}
+
+private fun PolynomialCondition.withBool(boolId: Int, value: Boolean): PolynomialCondition {
+    if (bools[boolId] == value) return this
+    val updated = bools.toMutableMap()
+    updated[boolId] = value
+    return PolynomialCondition(updated, lower, upper)
+}
+
+private fun PolynomialCondition.hasEmptyIntegerWindow(integerCoordinates: List<Int>): Boolean =
+    integerCoordinates.any { id ->
+        val lo = lower[id]
+        val hi = upper[id]
+        lo != null && hi != null && lo > hi
+    }

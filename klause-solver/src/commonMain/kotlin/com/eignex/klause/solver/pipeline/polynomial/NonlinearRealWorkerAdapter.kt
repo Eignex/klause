@@ -1,0 +1,621 @@
+package com.eignex.klause.solver.pipeline.polynomial
+
+import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.PreparingSatisfaction
+import com.eignex.klause.backtrack.SearchOutcome
+import com.eignex.klause.backtrack.selector.SolutionGuided
+import com.eignex.klause.engine.InstructionSlicedSearch
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.ir.randomValue
+import com.eignex.klause.localsearch.LocalSearchModel
+import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.localsearch.localSearchSupports
+import com.eignex.klause.lp.relaxation.LpContinuousLocalSupport
+import com.eignex.klause.meta.alns.NeighborhoodAllowance
+import com.eignex.klause.meta.alns.NeighborhoodAlns
+import com.eignex.klause.meta.alns.NeighborhoodCondition
+import com.eignex.klause.meta.alns.NeighborhoodResult
+import com.eignex.klause.meta.alns.alnsNativeInstructions
+import com.eignex.klause.portfolio.LocalSearchArm
+import com.eignex.klause.portfolio.LocalSearchCatalog
+import com.eignex.klause.portfolio.PortfolioWorker
+import com.eignex.klause.portfolio.PortfolioWorkerSlot
+import com.eignex.klause.portfolio.StrategyArmSpec
+import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.finitePins
+import com.eignex.klause.solver.incumbent.CompletedEnginePublication
+import com.eignex.klause.solver.incumbent.EngineInvocation
+import com.eignex.klause.solver.incumbent.EvidenceCertificate
+import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.incumbent.witnessCertificate
+import com.eignex.klause.solver.objective.quadraticBoxBound
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryRequest
+import com.eignex.klause.solver.plan.ExecutionStrategy
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.plan.SharedPolynomialModel
+import com.eignex.klause.solver.resources.lpWorkToMoves
+import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.search.CandidateCompletion
+import com.eignex.klause.solver.search.Completion
+import com.eignex.klause.solver.search.FiniteFactorEnforcement
+import com.eignex.klause.solver.search.FiniteFactorEnforcer
+import com.eignex.klause.solver.search.SearchCandidateHints
+import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.source.SourcePoint
+import com.eignex.klause.solver.validation.finite.FinitePointCheck
+import com.eignex.klause.theory.qfnra.PolynomialCondition
+import com.eignex.klause.theory.qfnra.PolynomialSearchComponent
+import com.eignex.klause.theory.qfnra.PolynomialTheoryInvocation
+import com.eignex.klause.theory.qfnra.QfNraReason
+import com.eignex.klause.theory.qfnra.QfNraResult
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.numbers.BigFraction
+
+/**
+ * Worker lanes for nonlinear real theories (quadratic objectives and exact polynomials), sharing finite baking and
+ * heuristic downgrading.
+ */
+internal object NonlinearRealWorkerAdapter {
+    fun bakeFinite(plan: PreparedSourcePlan, finite: Problem, stop: ExecutionControl): BakedProblem =
+        plan.finiteFactorProjections?.let { selected ->
+            finite.bake(selected.forEngineView(finite), stop)
+        } ?: finite.bake(stop)
+
+    fun downgradeHeuristic(result: SolveResult): SolveResult = when (result) {
+        is SolveResult.Unsat -> SolveResult.Unknown(TerminationReason.BudgetExhausted, result.stats)
+        else -> result
+    }
+
+    /** Exact quadratic-objective nonlinear real worker lane. */
+    @Suppress("TooManyFunctions")
+    class Quadratic(
+        private val request: PolynomialTheoryRequest,
+        private val model: SharedPolynomialModel,
+        objective: QuadraticObjectiveSpec,
+        sense: ObjectiveSense,
+        private val params: PolynomialTheoryParams,
+        native: QuadraticNativeScope,
+        engine: FiniteEngine,
+        private val tuning: EngineTuning = EngineTuning.DEFAULT,
+    ) : QuadraticWorker(
+        "exact-quadratic", "quadratic", request.preparedPlan, objective, sense, limitSense = sense,
+        gapTolerance = request.gapTolerance, params, native, engine,
+    ) {
+        private val completion = QuadraticBranchCompletion(
+            request, model, objective, sense, params, native, tuning,
+        )
+        private val finite = bakeFinite(request.preparedPlan, model.finite, native.polynomial)
+        private val sourceBoolCount = request.problem.sourceBoolCount
+        private val sourceRealCount = request.problem.sourceRealCount
+        private var incomplete = false
+        private var rootPrepared = false
+        override var traversal: QuadraticTraversalCursor? = null
+        private var preparationWork = 0L
+        override val algebraic: AlgebraicArithmetic get() = completion.algebraic
+
+        private fun prepare() {
+            if (rootPrepared) return
+            val before = native.work
+            try {
+                quadraticBoxBound(model.source, objective, assumptions, sense,
+                    completion.algebraic.arithmetic::step)?.let {
+                    val value = completion.algebraic.rational(it)
+                    if (!native.stopped) ledger.boundRoot(value, false)
+                }
+                rootPrepared = true
+            } finally {
+                preparationWork += minOf((native.work - before).coerceAtLeast(0), Long.MAX_VALUE - preparationWork)
+            }
+        }
+
+        override fun ready(): Boolean {
+            if (scope == null) return false
+            prepare()
+            return true
+        }
+
+        override fun countedWork(): Long =
+            preparationWork + minOf(traversal?.work ?: 0L, Long.MAX_VALUE - preparationWork)
+
+        override fun complete(): QuadraticOptimizationResult {
+            while (terminal == null && !native.stopped) advanceComplete(ExecutionControl.Never, Long.MAX_VALUE, -1)
+            return terminal ?: partial()
+        }
+
+        override fun advanceComplete(global: ExecutionControl, millis: Long, work: Long) {
+            if (scope == null || native.stopped) {
+                terminal = partial()
+                return
+            }
+            prepare()
+            readIncumbent()?.let { ledger.accept(it) }
+            val stop = params.strategy.backtrack.cancellation.withAccounting(native.polynomial) or native
+                .polynomial or global
+            if (ledger.closeGap(stop)) return
+            val cursor = traversal ?: QuadraticTraversalCursor(
+                finite,
+                params.strategy.backtrack.copy(
+                    assumptions = assumptions,
+                    cancellation = params.strategy.backtrack.cancellation
+                        .withAccounting(native.polynomial) or native.polynomial,
+                    minHammingDistance = 0,
+                    recentWindow = 0,
+                ),
+                sink,
+                { native.work },
+                complete = { sample, cancellation ->
+                    completion.prepare(
+                        sample, condition(sample), cancellation,
+                        onFeasible = { incumbent -> ledger.accept(incumbent) },
+                    )
+                },
+                tuning = tuning,
+            ).also { traversal = it }
+            val event = cursor.advance(global, millis, work) { result ->
+                when (result) {
+                    is QuadraticBranchResult.Optimal -> {
+                        ledger.accept(result.incumbent)
+                        ledger.record(result.limit, true)
+                    }
+                    is QuadraticBranchResult.Limit -> {
+                        ledger.accept(result.incumbent)
+                        ledger.record(result.limit, false)
+                    }
+                    is QuadraticBranchResult.Unbounded -> {
+                        ledger.accept(result.incumbent)
+                        if (!stop()) terminal = ledger.unbounded()
+                    }
+                    QuadraticBranchResult.Infeasible -> Unit
+                    QuadraticBranchResult.Unknown -> incomplete = true
+                }
+                if (terminal == null) ledger.closeGap(stop)
+                terminal == null
+            }
+            if (terminal != null) return
+            if (event is SearchOutcome.Exhausted && !event.indeterminate && !incomplete && !stop()) {
+                terminal = ledger.completed(stop)
+            } else if (event != null || stop()) terminal = partial()
+        }
+
+        private fun condition(
+            sample: Sample,
+            lower: Map<Int, BigFraction> = emptyMap(),
+            upper: Map<Int, BigFraction> = emptyMap(),
+        ): PolynomialCondition {
+            val pins = model.integerColumns.map { (id, column) ->
+                column to BigFraction.ofLong(sample.intValue(id))
+            }.toMap()
+            return PolynomialCondition(
+                (0 until model.source.numBoolVars).associateWith(sample::boolValue), lower + pins, upper + pins,
+            )
+        }
+
+        override fun openLocalSearch(lsArm: LocalSearchArm?): InstructionSlicedSearch {
+            prepare()
+            val controls = params.strategy.localSearch
+            val stop = neighborhoodStop()
+            val sourceModel = request.preparedPlan.factorProjections?.forEngineView(model.source)?.let {
+                LocalSearchModel.open(model.source, it)
+            } ?: LocalSearchModel.open(model.source)
+            val usesSource = localSearchSupports(sourceModel, completes = true)
+            val searchModel = if (usesSource) sourceModel else LocalSearchModel.of(finite)
+            val recipe = lsArm?.let(LocalSearchCatalog::recipe) ?: LocalSearchCatalog.leadRecipe(
+                searchModel.problem,
+                optimizing = true,
+                preferNonlinear = true,
+                linearObjective = false,
+            )
+            val candidateCompletion = CandidateCompletion { candidate, cancellation ->
+                readIncumbent()?.let { ledger.accept(it, heuristic = true) }
+                val before = native.work
+                val checked = completion.prepare(
+                    candidate, condition(candidate), cancellation,
+                    onFeasible = { incumbent -> ledger.accept(incumbent, heuristic = true) },
+                ).finish()
+                val work = alnsNativeInstructions((native.work - before).coerceAtLeast(0L)).coerceAtLeast(1L)
+                val point = when (checked) {
+                    is QuadraticBranchResult.Optimal -> checked.incumbent
+                    is QuadraticBranchResult.Limit -> checked.incumbent
+                    is QuadraticBranchResult.Unbounded -> checked.incumbent
+                    is QuadraticBranchResult.Infeasible -> return@CandidateCompletion Completion.Refuted(work = work)
+                    QuadraticBranchResult.Unknown -> return@CandidateCompletion Completion.Undecided(work = work)
+                }
+                ledger.accept(point, heuristic = true)
+                val witness = if (usesSource) {
+                    point.sample
+                } else {
+                    candidate.copy().also { it.completedSourceWitness = point.sample }
+                }
+                Completion.Witness(witness, work)
+            }
+            val lsEngine = recipe.engine(
+                searchModel, candidateCompletion, tuning.localSearch, LpContinuousLocalSupport,
+            )
+            val lsParams = controls.copy(
+                assumptions = assumptions,
+                cancellation = stop,
+                onEvent = null,
+                nodeBudget = controls.nodeBudget ?: params.strategy.backtrack.nodeBudget,
+            ).withLifetimeCancellation(stop)
+            return lsEngine.resumable(objective.localSearchObjective(sense), lsParams)
+        }
+
+        override fun openNeighborhood(): NeighborhoodAlns {
+            prepare()
+            val controls = params.strategy.localSearch
+            val stop = neighborhoodStop()
+            val centers = completion.pointFixings.under(emptyMap(), completion.algebraic.arithmetic::step)
+            val maximum = params.strategy.alnsIterations.toLong()
+            val allowance = NeighborhoodAllowance(maximum, controls.moveLimit, controls.nodeBudget?.allowance)
+            val total = sourceBoolCount + model.source.numIntVars + sourceRealCount
+            return repairingNeighborhood(
+                seed = controls.randomSeed ?: 0L,
+                allowance = allowance,
+                coordinateCount = total,
+                releaseProposal = { released, radius, random ->
+                    readIncumbent()?.let { ledger.accept(it, heuristic = true) }
+                    val current = ledger.incumbent?.sample
+                    val pins = mutableMapOf<Int, Boolean>()
+                    val lower = mutableMapOf<Int, BigFraction>()
+                    val upper = mutableMapOf<Int, BigFraction>()
+                    for (id in 0 until sourceBoolCount) {
+                        if (id !in released) {
+                            pins[id] = assumptions.boolValueOrNull(id) ?: current?.boolValue(id) ?: random.nextBoolean()
+                        }
+                    }
+                    for (id in 0 until model.source.numIntVars) {
+                        if (sourceBoolCount + id !in released) {
+                            val point = assumptions.intValueOrNull(id) ?: current?.intValue(id)
+                                ?: model.source.finiteIntDomain(id).randomValue(random)
+                            val value = BigFraction.ofLong(point)
+                            lower[id] = value
+                            upper[id] = value
+                        }
+                    }
+                    val realStart = sourceBoolCount + model.source.numIntVars
+                    val scopedCenters = completion.pointFixings.under(pins + assumptions.bools) {
+                        if (stop()) throw PolynomialInterrupted()
+                        completion.algebraic.arithmetic.step()
+                    }
+                    for (id in 0 until sourceRealCount) {
+                        if (current != null && released.any { it < realStart }) continue
+                        val value = current?.algebraicReals?.get(id)
+                        val center = scopedCenters[id] ?: centers[id]
+                            ?: BigFraction.ofDouble(model.source.realLower[id])?.takeIf { it > BigFraction.ZERO }
+                            ?: BigFraction.ofDouble(model.source.realUpper[id])?.takeIf { it < BigFraction.ZERO }
+                            ?: BigFraction.ZERO
+                        val spread = if (current == null || realStart + id in released) radius else BigFraction.ZERO
+                        lower[model.source.numIntVars + id] = (value?.lowerBound ?: center) - spread
+                        upper[model.source.numIntVars + id] = (value?.upperBound ?: center) + spread
+                    }
+                    NeighborhoodCondition(pins, lower, upper)
+                },
+            )
+        }
+
+        override fun neighborhoodStop(): ExecutionControl =
+            params.strategy.localSearch.cancellation.withAccounting(native.polynomial) or native.polynomial
+
+        override fun openRepair(neighborhood: NeighborhoodCondition, stop: ExecutionControl): QuadraticRepair? {
+            var pins = assumptions
+            for ((id, value) in neighborhood.bools) {
+                if (assumptions.boolValueOrNull(id)?.let { it != value } == true) return null
+                pins = pins.withBool(id, value)
+            }
+            for (id in 0 until model.source.numIntVars) {
+                val value = neighborhood.lower[id]
+                if (value != null && value == neighborhood.upper[id]) {
+                    val finiteVal = checkNotNull(value.toLongExactOrNull())
+                    if (assumptions.intValueOrNull(id)?.let { it != finiteVal } == true) return null
+                    pins = pins.withInt(id, finiteVal)
+                }
+            }
+            val lower = neighborhood.lower.filterKeys { it >= model.source.numIntVars }
+                .mapKeys { it.key - model.source.numIntVars }
+            val upper = neighborhood.upper.filterKeys { it >= model.source.numIntVars }
+                .mapKeys { it.key - model.source.numIntVars }
+            val controls = params.strategy.backtrack.copy(
+                assumptions = pins, cancellation = stop, minHammingDistance = 0, recentWindow = 0,
+                nodeBudget = params.strategy.localSearch.nodeBudget ?: params.strategy.backtrack.nodeBudget,
+            )
+            return TraversalRepair(QuadraticTraversalCursor(
+                finite, controls, sink, { native.work }, tuning = tuning, repair = true,
+            ) { sample, cancellation ->
+                completion.prepare(sample, condition(sample, lower, upper), cancellation, feasibilityOnly = true)
+            })
+        }
+
+        private inner class TraversalRepair(private val cursor: QuadraticTraversalCursor) : QuadraticRepair {
+            private var undecided = false
+
+            override fun advance(turn: ExecutionControl, work: Long): NeighborhoodResult {
+                val end = cursor.advance(ExecutionControl.Never, Long.MAX_VALUE, work, turn, ::observe)
+                return when {
+                    undecided -> NeighborhoodResult.Undecided
+                    end == null -> {
+                        // The rest of the repair may take many turns, and a stop drops what it found by then.
+                        repairPoint?.let { ledger.accept(it, heuristic = true) }
+                        NeighborhoodResult.Paused
+                    }
+                    end is SearchOutcome.Exhausted -> repairPoint?.let { NeighborhoodResult.Witness(it.sample) }
+                        ?: if (end.indeterminate) NeighborhoodResult.Undecided else NeighborhoodResult.Refuted
+                    else -> NeighborhoodResult.Undecided
+                }
+            }
+
+            // Whether the traversal goes on after the completion of one finite assignment.
+            private fun observe(result: QuadraticBranchResult): Boolean {
+                val point = when (result) {
+                    is QuadraticBranchResult.Optimal -> result.incumbent
+                    is QuadraticBranchResult.Limit -> result.incumbent
+                    is QuadraticBranchResult.Unbounded -> result.incumbent
+                    is QuadraticBranchResult.Infeasible -> return true
+                    QuadraticBranchResult.Unknown -> {
+                        undecided = true
+                        return false
+                    }
+                }
+                if (repairPoint?.let { ledger.better(point.value, it.value) } != false) repairPoint = point
+                return true
+            }
+
+            override fun close() = cursor.close()
+        }
+    }
+
+    /** Exact polynomial-real satisfaction worker lane. */
+    @Suppress("TooManyFunctions")
+    class Polynomial(
+        private val model: SharedPolynomialModel,
+        private val invocation: PolynomialTheoryInvocation,
+        private val params: PolynomialStrategyParams,
+        private val binding: EngineInvocation,
+        cancellation: ExecutionControl,
+        private val tuning: EngineTuning = EngineTuning.DEFAULT,
+    ) {
+        private val cancellation = cancellation or ExecutionControl {
+            invocation.workExhausted || invocation.lastUnknown?.reason == QfNraReason.ResourceLimit
+        }
+        private val finite: BakedProblem = bakeFinite(binding.preparedPlan, model.finite, this.cancellation)
+
+        private val enforcingFactors = model.finiteEnforcingFactors
+        private val pointCheck = FinitePointCheck(finite, enforcingFactors)
+
+        private fun certified(sample: Sample): Sample = sample.also {
+            it.witnessCertificate = EvidenceCertificate.published(CompletedEnginePublication.Witness(binding, it, null))
+        }
+
+        // Searches with the real columns of [fixed] held at their values.
+        private fun backtrackParams(
+            fixed: Map<Int, BigFraction> = emptyMap(),
+        ): BacktrackParams = params.backtrack.withAssumptions(params.assumptions).copy(
+            cancellation = params.backtrack.cancellation.withAccounting(cancellation) or cancellation,
+            valueSelector = params.backtrack.valueSelector.let { values ->
+                if (values is SolutionGuided) values else PolynomialWitnessValues(
+                    values,
+                    SearchCandidateHints { variable ->
+                        invocation.preferredBool(
+                            variable,
+                            params.backtrack.cancellation.withAccounting(cancellation) or cancellation,
+                        )
+                    },
+                )
+            },
+            componentFactory = {
+                params.backtrack.componentFactory?.invoke().orEmpty() + PolynomialSearchComponent(
+                    model.service, invocation, model.integerColumns, fixed,
+                ) { assignment, context ->
+                    certified(model.capture(
+                        assignment,
+                        BooleanArray(model.source.numBoolVars) { requireNotNull(context.boolValue(it)) },
+                        LongArray(model.source.numIntVars) { id ->
+                            val value = requireNotNull(context.intLowerBound(id))
+                            check(value == context.intUpperBound(id))
+                            value
+                        },
+                    ))
+                }.also { it.useFiniteEnforcement(model.finite, enforcingFactors) }
+            },
+        )
+
+        // A complete search for a model that keeps the values of [point], or null where this model holds none of its
+        // columns. Presolve may have bounded a real column otherwise than the point did, and then its bounds hold.
+        fun extending(point: SourcePoint, slice: ExecutionControl): ResumableSolve? {
+            val pins = point.finitePins(finite)
+            val reals = point.reals.filter { (id, value) -> model.source.admitsReal(id, value) }
+            if (pins.isEmpty && reals.isEmpty()) return null
+            return PreparingSatisfaction(
+                search.backtrack(), backtrackParams(reals).copy(assumptions = pins, nativeSat = false),
+                containingSlice = slice,
+            )
+        }
+
+        private fun localParams(): LocalSearchParams = params.localSearch.withAssumptions(params.assumptions).copy(
+            cancellation = params.localSearch.cancellation.withAccounting(cancellation) or cancellation,
+        )
+
+        private val refutedCores = ArrayDeque<RefutedDiscreteCore>()
+        private val refutedConditions = LinkedHashSet<PolynomialCondition>()
+
+        private val candidateCompletion = CandidateCompletion { candidate, stop ->
+            pointCheck.settled(candidate, cancellation or stop, params.assumptions)
+                ?.let { return@CandidateCompletion it }
+            val pins = model.integerColumns.map { (id, column) -> column to BigFraction.ofLong(candidate.intValue(id)) }
+                .toMap()
+            val condition = PolynomialCondition(
+                (0 until model.source.numBoolVars).associateWith(candidate::boolValue), pins, pins,
+            )
+            if (!stop() && (condition in refutedConditions || refutedCores.any { it.matches(condition) })) {
+                return@CandidateCompletion Completion.Refuted(emptyIntArray(), work = 1L)
+            }
+            val workBefore = invocation.stats.workSpent
+            val query = invocation.check(condition, stop, collectConflictCore = true)
+            val spent = (invocation.stats.workSpent - workBefore).coerceAtLeast(0L)
+            val work = lpWorkToMoves(spent.toDouble())
+            when (query) {
+                is QfNraResult.Satisfiable -> Completion.Witness(
+                    certified(model.capture(query.assignment, candidate.bools, candidate.ints)), work = work,
+                )
+                is QfNraResult.Unsatisfiable -> {
+                    val core = query.conflictCore
+                    if (core != null) {
+                        recordBoundedCore(refutedCores, RefutedDiscreteCore.of(condition, core))
+                    } else {
+                        if (refutedConditions.size >= SYMBOLIC_LS_REFUTED_CACHE_CAPACITY) {
+                            refutedConditions.remove(refutedConditions.first())
+                        }
+                        refutedConditions.add(condition)
+                    }
+                    val factors = conflictCoreFactors(finite, model.integerColumns, core, includeReals = false)
+                    Completion.Refuted(factors, work = work)
+                }
+                is QfNraResult.Unknown -> Completion.Undecided(work = work)
+            }
+        }
+
+        private val finiteEnforcement = FiniteFactorEnforcement(model.finite, enforcingFactors)
+        private val completion = object : CandidateCompletion, FiniteFactorEnforcer by finiteEnforcement {
+            override fun complete(candidate: Sample, cancellation: ExecutionControl): Completion =
+                candidateCompletion.complete(candidate, cancellation)
+        }
+
+        private val search = FiniteCompletionSearch(finite, completion, tuning, ::localParams) { local ->
+            backtrackParams().copy(
+                cancellation = params.backtrack.cancellation.withAccounting(local.cancellation) or local.cancellation,
+                nodeBudget = local.nodeBudget ?: params.backtrack.nodeBudget,
+            )
+        }
+        private val hasDiscreteVars: Boolean = finite.numBoolVars > 0 || finite.numIntVars > 0
+        private val realLsModel: SymbolicLocalSearchModel? by lazy {
+            buildPolynomialRealLocalSearchModel(model, localParams().assumptions)
+        }
+        private val usesRealLocalSearch: Boolean get() = realLsModel != null
+
+        private fun realLocalSearch(
+            stop: ExecutionControl = ExecutionControl.Never,
+            instructions: Long? = null,
+            lsArm: LocalSearchArm? = null,
+        ): SymbolicSatisfaction {
+            val built = checkNotNull(realLsModel)
+            val effectiveParams = localParams()
+            val realCompletion = polynomialRealCompletion(
+                model,
+                invocation,
+                pointCheck,
+                effectiveParams.assumptions,
+                enforcingFactors,
+                cancellation or stop,
+                lsProblem = built.model.problem,
+                certified = ::certified,
+            )
+            val engine = built.searchEngine(realCompletion, tuning.localSearch, optimizing = false, arm = lsArm)
+            val runParams = built.searchParams(
+                effectiveParams.withinInstructions(instructions),
+                effectiveParams.assumptions,
+                effectiveParams.cancellation or stop,
+                effectiveParams.nodeBudget,
+            )
+            return SymbolicSatisfaction(engine, runParams)
+        }
+
+        fun solve(engine: FiniteEngine): SolveResult = when (engine) {
+            FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> search.backtrack().solve(backtrackParams())
+            FiniteEngine.LOCAL_SEARCH -> downgradeHeuristic(
+                if (usesRealLocalSearch) realLocalSearch().solve() else search.localSearch().solve(localParams()),
+            )
+            FiniteEngine.ALNS -> alns(cancellation)
+            FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
+        }
+
+        private fun alns(stop: ExecutionControl, instructions: Long? = null): SolveResult {
+            if (!hasDiscreteVars) {
+                return downgradeHeuristic(
+                    if (usesRealLocalSearch) {
+                        realLocalSearch(stop, instructions).open().runToEnd(stop, cancellation) {
+                            TerminationReason.BudgetExhausted
+                        }
+                    } else {
+                        search.localSearch().solve(search.slice(stop, instructions))
+                    },
+                )
+            }
+            return search.witness(stop, instructions)
+        }
+
+        fun worker(spec: StrategyArmSpec, slot: PortfolioWorkerSlot): PortfolioWorker = when (spec.strategy) {
+            ExecutionStrategy.COMPLETE -> PortfolioWorker.of(
+                spec.label,
+                spec.armId,
+                search.backtrack().session(),
+                backtrackParams(),
+            )
+                .bindEvidence(ModelIdentity.of(model.source))
+            ExecutionStrategy.LOCAL_SEARCH -> if (usesRealLocalSearch) {
+                PortfolioWorker.ofSolve(
+                    spec.label,
+                    spec.armId,
+                    countsInstructions = true,
+                    resumable = { realLocalSearch(lsArm = spec.lsArm).open() },
+                ) { global, budget ->
+                    realLocalSearch(global, budget, lsArm = spec.lsArm).open().runToEnd(global, cancellation) {
+                        TerminationReason.BudgetExhausted
+                    }
+                }.bindEvidence(ModelIdentity.of(model.source), provesResults = false)
+            } else {
+                PortfolioWorker.of(
+                    spec.label, spec.armId, search.localSearch(spec.lsArm).session(),
+                    localParams(),
+                    withInstructionBudget = { p, units -> p.withinInstructions(units) })
+                    .bindEvidence(ModelIdentity.of(model.source), provesResults = false)
+            }
+            ExecutionStrategy.ALNS -> PortfolioWorker.ofSolve(
+                spec.label, spec.armId, countsInstructions = true, resumable = openAlns(slot),
+            ) { stop, instructions ->
+                alns(stop, instructions)
+            }.bindEvidence(ModelIdentity.of(model.source), provesResults = false)
+            ExecutionStrategy.MIXED -> error("admission supplies participating arms")
+        }
+
+        private fun openAlns(slot: PortfolioWorkerSlot): () -> ResumableSolve {
+            if (hasDiscreteVars) return search.openWitness(slot)
+            if (usesRealLocalSearch) return { realLocalSearch().open() }
+            val session = slot.own(search.localSearch().session())
+            val local = localParams()
+            return { session.resumableSolve(local) }
+        }
+    }
+}
+
+private fun Problem.admitsReal(id: Int, value: BigFraction): Boolean {
+    val lower = BigFraction.ofDouble(realLower[id])
+    val upper = BigFraction.ofDouble(realUpper[id])
+    return (lower == null || lower <= value) && (upper == null || value <= upper)
+}
+
+internal fun LocalSearchParams.withinInstructions(instructions: Long?): LocalSearchParams =
+    if (instructions == null) this else copy(maxInstructions = minOf(instructions, maxInstructions ?: instructions))
+
+internal fun quadraticAssumptions(params: PolynomialTheoryParams, engine: FiniteEngine): Assumptions {
+    val cp = params.strategy.backtrack.assumptions.mergedWith(params.strategy.assumptions)
+    val ls = params.strategy.localSearch.assumptions.mergedWith(params.strategy.assumptions)
+    if (engine == FiniteEngine.MIXED) {
+        require(cp == ls) {
+            "quadratic mixed workers require the same invocation assumptions"
+        }
+    }
+    return (if (engine.isWitnessOnly) ls else cp).snapshot()
+}

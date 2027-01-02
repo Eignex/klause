@@ -1,6 +1,8 @@
 package com.eignex.klause.util
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.util.real.RationalPolynomial
+import com.eignex.klause.util.real.rootString
 import com.eignex.util.graph.postOrder
 import com.eignex.util.numbers.BigFraction
 

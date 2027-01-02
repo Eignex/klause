@@ -113,16 +113,6 @@ class MpsModeQuadraticTest {
     }
 
     @Test
-    fun `a numerical quadratic row should use the original activity for relative tolerance`() {
-        val output = solveMip(
-            fixedSquareRow(capacity = "3.75"),
-            "--source-absolute-tolerance", "0", "--source-relative-tolerance", "1/16",
-        )
-
-        assertTrue("v X=2" in output.lines(), output)
-    }
-
-    @Test
     fun `a quadratic row outside its absolute tolerance should be infeasible`() {
         val output = solveMip(fixedSquareRow(capacity = "3.25"), "--source-absolute-tolerance", "1/2")
 

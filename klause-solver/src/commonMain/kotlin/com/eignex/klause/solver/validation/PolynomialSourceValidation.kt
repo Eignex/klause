@@ -1,0 +1,126 @@
+package com.eignex.klause.solver.validation
+
+import com.eignex.klause.arithmetic.nonlinear.RationalEnclosure
+import com.eignex.klause.ir.SourcePolynomialFunction
+import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.FloatInterval
+import com.eignex.klause.util.numeric.outwardInterval
+import com.eignex.klause.util.numeric.outwardProduct
+import com.eignex.klause.util.numeric.outwardSum
+import com.eignex.klause.util.real.RationalInterval
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.isZero
+
+internal fun SourcePolynomialFunction.valueBounds(
+    values: List<BigFraction>,
+    stop: ExecutionControl,
+    decided: ((RationalInterval) -> Boolean)? = null,
+): RationalInterval? {
+    val argument = input?.let(values::get) ?: BigFraction.ZERO
+    val binary = if (decided != null) {
+        evaluateBinary(argument, stop)?.also { if (decided(it)) return it }
+    } else null
+    if (stop()) return null
+    val exact = evaluateExact(argument, stop)
+    if (exact != null) return RationalInterval(exact, exact)
+    if (stop()) return null
+    if (decided == null) return evaluateBinary(argument, stop)
+    return refineBounds(stop, SOURCE_ENCLOSURE_INITIAL_TERMS, decided = decided) { arithmetic, terms ->
+        evaluate(
+            RationalEnclosure.point(argument),
+            RationalEnclosure.point(BigFraction.ZERO),
+            RationalEnclosure.point(BigFraction.ONE),
+            stop,
+            scalar = { RationalEnclosure.point(it) },
+            add = { a, b -> arithmetic.add(a, b).roundedOutward(terms, arithmetic) },
+            multiply = { a, b -> arithmetic.multiply(a, b).roundedOutward(terms, arithmetic) },
+        ) ?: return binary
+    } ?: binary
+}
+
+internal fun exactWitnessPower(base: BigFraction, degree: BigInt, stop: ExecutionControl): BigFraction? {
+    if (degree.isZero()) return BigFraction.ONE
+    if (base.isZero || base == BigFraction.ONE) return base
+    // Both sides of a reduced fraction stay coprime under powers; skip degrees whose exact result cannot fit Int bits.
+    val minimumBits = base.maxBitLength() - 1
+    if (minimumBits > 0 && degree > bigIntOf((Int.MAX_VALUE.toLong() - 1L) / minimumBits)) return null
+    return bigIntPower(base, degree, BigFraction.ONE, { stop.stoppedAfter() }) { left, right ->
+        if (boundedWitnessOperands(left, right, stop)) left * right else null
+    }
+}
+
+internal fun SourcePolynomialFunction.permitsRecession(
+    values: List<BigFraction>,
+    direction: List<BigFraction>,
+    tolerance: SourceTolerance?,
+    stop: ExecutionControl,
+): Boolean {
+    if (stop.stoppedAfter(coefficients.size.toLong())) return false
+    val base = input
+    val baseStep = if (base == null) BigFraction.ZERO else direction[base]
+    if (!baseStep.isZero && coefficients.any { (degree, coefficient) ->
+            degree != BIG_ZERO && degree != BIG_ONE && !coefficient.isZero
+        }
+    ) return false
+    val argument = base?.let(values::get) ?: BigFraction.ZERO
+    val expected = evaluateExact(argument, stop) ?: return false
+    val expectedStep = (coefficients[BIG_ONE] ?: BigFraction.ZERO) * baseStep
+    val absolute = tolerance?.absolute?.fraction() ?: BigFraction.ZERO
+    val relative = tolerance?.relative?.fraction() ?: BigFraction.ZERO
+    return LinearRayValue(values[result], direction[result])
+        .withinValueBand(LinearRayValue(expected, expectedStep), absolute, relative)
+}
+
+private fun SourcePolynomialFunction.evaluateExact(argument: BigFraction, stop: ExecutionControl): BigFraction? {
+    var sum = BigFraction.ZERO
+    for ((degree, coefficient) in coefficients) {
+        if (stop.stoppedAfter()) return null
+        if (coefficient.isZero) continue
+        val powered = exactWitnessPower(argument, degree, stop) ?: return null
+        if (!boundedWitnessOperands(coefficient, powered, stop)) return null
+        val term = coefficient * powered
+        if (!boundedWitnessOperands(sum, term, stop)) return null
+        sum += term
+    }
+    return sum
+}
+
+private fun SourcePolynomialFunction.evaluateBinary(
+    argument: BigFraction,
+    stop: ExecutionControl,
+): RationalInterval? {
+    val binary = evaluate(argument.outwardInterval() ?: return null, FLOAT_ZERO, FLOAT_ONE, stop,
+        BigFraction::outwardInterval, FloatInterval::outwardSum, FloatInterval::outwardProduct) ?: return null
+    return RationalInterval(requireNotNull(BigFraction.ofDouble(binary.lo)),
+        requireNotNull(BigFraction.ofDouble(binary.hi)))
+}
+
+private inline fun <T> SourcePolynomialFunction.evaluate(
+    base: T,
+    zero: T,
+    one: T,
+    stop: ExecutionControl,
+    scalar: (BigFraction) -> T?,
+    add: (T, T) -> T?,
+    multiply: (T, T) -> T?,
+): T? {
+    var sum = zero
+    for ((degree, coefficient) in coefficients) {
+        if (stop.stoppedAfter()) return null
+        if (coefficient.isZero) continue
+        val scale = scalar(coefficient) ?: return null
+        val power = bigIntPower(base, degree, one, { stop.stoppedAfter() }, multiply) ?: return null
+        val term = multiply(scale, power) ?: return null
+        sum = add(sum, term) ?: return null
+    }
+    return sum
+}
+
+private val FLOAT_ZERO = FloatInterval(0.0, 0.0)
+private val FLOAT_ONE = FloatInterval(1.0, 1.0)

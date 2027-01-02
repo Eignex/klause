@@ -1,0 +1,289 @@
+package com.eignex.klause.solver.pipeline.linear
+
+import com.eignex.klause.formats.smtlib.SmtLibProblem
+import com.eignex.klause.formats.smtlib.admitSmt
+import com.eignex.klause.ir.OptimalityTolerance
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.SourceSemantics
+import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class OpenTheoryMinimizeTest {
+    @Test
+    fun `integral descent should apply a gap mapped to its working objective units`() {
+        val parsed = stepped()
+        val source = parsed.model.withSourceSemantics(SourceSemantics(SourceFormat.IR,
+            feasibilityTolerance = SourceTolerance(SemanticRational.ONE),
+            optimalityTolerance = OptimalityTolerance(SemanticRational.ONE)).resolve())
+        val objective = parsed.weighting("x", 1L)
+
+        val result = OpenTheoryMinimizer(OpenTheoryRequest(
+            source, objective, gapToleranceOverride = OptimalityTolerance(SemanticRational.of(bigIntOf(100))),
+        )).minimize()
+
+        val optimum = assertIs<OpenTheoryOptimum.Optimal>(result)
+        assertEquals(BigFraction.ofLong(100), optimum.value - assertNotNull(optimum.gapBound))
+    }
+
+    @Test
+    fun `integral descent should retain the refuted objective floor under a positive gap`() {
+        val parsed = stepped()
+        val source = parsed.model.withSourceSemantics(SourceSemantics(SourceFormat.IR,
+            feasibilityTolerance = SourceTolerance(SemanticRational.ONE),
+            optimalityTolerance = OptimalityTolerance(SemanticRational.of(bigIntOf(100)))).resolve())
+        val objective = parsed.weighting("x", 1L)
+
+        val result = OpenTheoryMinimizer(OpenTheoryRequest(source, objective)).minimize()
+
+        val optimum = assertIs<OpenTheoryOptimum.Optimal>(result)
+        assertEquals(BigFraction.ofLong(100), optimum.value - assertNotNull(optimum.gapBound))
+    }
+
+    private fun SmtLibProblem.weighting(name: String, weight: Long) =
+        LinearObjective(intCoefficients = LongArray(model.numIntVars).also { it[intVarNames.getValue(name)] = weight })
+
+    private fun SmtLibProblem.minimize(objective: LinearObjective, params: TheoryParams = TheoryParams()) =
+        OpenTheoryMinimizer(OpenTheoryRequest(model, objective)).minimize(params)
+
+    private fun modelOf(body: String) = admitSmt(
+        """
+            (set-logic QF_LIA)
+            $body
+            (check-sat)
+        """.trimIndent(),
+    )
+
+    private fun stepped() = modelOf(
+        """
+            (declare-const x Int)
+            (declare-const y Int)
+            (declare-const z Int)
+            (assert (or (= y 0) (= y 20)))
+            (assert (or (= z 0) (= z 7)))
+            (assert (= x (+ y z)))
+        """.trimIndent(),
+    )
+
+    private fun atLeastThree() = modelOf(
+        """
+            (declare-const x Int)
+            (assert (>= x 3))
+        """.trimIndent(),
+    )
+
+    @Test
+    fun `minimizing an unbounded model above 128 factors should report unbounded`() {
+        val count = 135
+        val body = buildString {
+            for (i in 0 until count) {
+                appendLine("(declare-const x$i Int)")
+                appendLine("(assert (<= x$i 0))")
+            }
+        }
+        val parsed = modelOf(body)
+
+        val result = parsed.minimize(
+            parsed.weighting("x0", 1L),
+            TheoryParams(maxLeaves = 10),
+        )
+
+        assertIs<OpenTheoryOptimum.Unbounded>(result)
+    }
+
+    @Test
+    fun `a sliced descent should reach the optimum an unsliced one proves`() {
+        val parsed = stepped()
+        val objective = parsed.weighting("x", -1L)
+        val minimizer = OpenTheoryMinimizer(OpenTheoryRequest(parsed.model, objective))
+        val unsliced = assertIs<OpenTheoryOptimum.Optimal>(minimizer.minimize())
+
+        val sliced = minimizer.descent(TheoryParams()).use { descent ->
+            var verdict: OpenTheoryOptimum? = null
+            while (verdict == null) verdict = descent.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L) { _, _ -> }
+            verdict
+        }
+
+        assertEquals(unsliced.value, assertIs<OpenTheoryOptimum.Optimal>(sliced).value)
+    }
+
+    @Test
+    fun `a preparation limit reached after the first witness should not end the descent`() {
+        val parsed = stepped()
+        val objective = parsed.weighting("x", 1L)
+        val expected = assertIs<OpenTheoryOptimum.Optimal>(parsed.minimize(objective))
+        var preparationSpent = false
+        val minimizer = OpenTheoryMinimizer(OpenTheoryRequest(
+            parsed.model, objective, presolveCancellation = ExecutionControl { preparationSpent },
+        ))
+
+        val result = minimizer.descent(TheoryParams()).use { descent ->
+            descent.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) { _, _ -> preparationSpent = true }
+        }
+
+        assertEquals(expected.value, assertIs<OpenTheoryOptimum.Optimal>(result).value)
+    }
+
+    @Test
+    fun `a round refuting another arm bound should leave the optimum to that arm`() {
+        val parsed = stepped()
+        val objective = parsed.weighting("x", 1L)
+        val minimizer = OpenTheoryMinimizer(OpenTheoryRequest(parsed.model, objective))
+
+        val result = minimizer.descent(TheoryParams()) { BigFraction.ZERO }.use { descent ->
+            descent.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceWork = -1L) { _, _ -> }
+        }
+
+        val bounded = assertIs<OpenTheoryOptimum.Bounded>(result)
+        assertEquals(TerminationReason.SearchExhausted, bounded.reason)
+        assertNull(bounded.incumbent)
+    }
+
+    @Test
+    fun `a model with no feasible assignment should be infeasible rather than unbounded`() {
+        val parsed = modelOf(
+            """
+                (declare-const x Int)
+                (assert (>= x 3))
+                (assert (<= x 1))
+            """.trimIndent(),
+        )
+
+        assertIs<OpenTheoryOptimum.Infeasible>(parsed.minimize(parsed.weighting("x", 1L)))
+    }
+
+    @Test
+    fun `a budget spent before the first witness should bound the optimum by nothing`() {
+        val parsed = atLeastThree()
+
+        val stopped = TheoryParams(cancellation = ExecutionControl { true })
+        val result = parsed.minimize(parsed.weighting("x", 1L), stopped)
+
+        assertIs<OpenTheoryOptimum.Bounded>(result)
+        assertNull(result.incumbent)
+        assertNull(result.value)
+    }
+
+    @Test
+    fun `a budget spent mid descent should bound the optimum by the standing incumbent`() {
+        val values = listOf(2L, 4L).map { decisions ->
+            val parsed = stepped()
+            val x = parsed.intVarNames.getValue("x")
+            val objective = parsed.weighting("x", -1L)
+
+            val minimizer = OpenTheoryMinimizer(
+                OpenTheoryRequest(parsed.model, objective, presolveConfig = PresolveConfig.NONE),
+            )
+            val result = assertIs<OpenTheoryOptimum.Bounded>(
+                minimizer.minimize(TheoryParams(maxDecisions = decisions)),
+            )
+
+            assertEquals(com.eignex.klause.result.TerminationReason.BudgetExhausted, result.reason)
+            val incumbent = assertNotNull(result.incumbent)
+            val value = assertNotNull(result.value)
+            val yValue = incumbent.intValue(parsed.intVarNames.getValue("y")).toInt()
+            val zValue = incumbent.intValue(parsed.intVarNames.getValue("z")).toInt()
+            assertEquals((yValue + zValue).toString(), incumbent.intValue(x))
+            assertEquals((-yValue - zValue).toString(), value.toString())
+            value
+        }
+        assertTrue(values[1] < values[0])
+    }
+
+    @Test
+    fun `default integer point guidance should attain a source optimum within two decisions`() {
+        val parsed = stepped()
+        val objective = parsed.weighting("x", 1L)
+        val minimizer = OpenTheoryMinimizer(
+            OpenTheoryRequest(parsed.model, objective, presolveConfig = PresolveConfig.NONE),
+        )
+
+        val result = assertIs<OpenTheoryOptimum.Optimal>(minimizer.minimize(TheoryParams(maxDecisions = 2)))
+
+        assertEquals("0", result.value.toString())
+        for (variable in listOf("x", "y", "z")) {
+            assertEquals("0", result.assignment.intValue(parsed.intVarNames.getValue(variable)))
+        }
+    }
+
+    @Test
+    fun `an objective no row bounds below should be unbounded`() {
+        val parsed = modelOf("(declare-const x Int)")
+        val x = parsed.intVarNames.getValue("x")
+
+        val result = assertIs<OpenTheoryOptimum.Unbounded>(parsed.minimize(parsed.weighting("x", 1L)))
+
+        assertEquals(result.value.toString(), result.witness.intValue(x))
+    }
+
+    @Test
+    fun `an objective unbounded inside one disjunct should be unbounded`() {
+        val parsed = modelOf(
+            """
+                (declare-const x Int)
+                (declare-const y Int)
+                (assert (or (<= x 0) (>= x 10)))
+                (assert (= y 4))
+            """.trimIndent(),
+        )
+
+        assertIs<OpenTheoryOptimum.Unbounded>(parsed.minimize(parsed.weighting("x", 1L)))
+    }
+
+    @Test
+    fun `an optimum above the 64 bit range should be reached rather than refuted`() {
+        val parsed = modelOf(
+            """
+                (declare-const x Int)
+                (assert (>= x 170141183460469231731687303715884105728))
+            """.trimIndent(),
+        )
+        val x = parsed.intVarNames.getValue("x")
+
+        val result = assertIs<OpenTheoryOptimum.Optimal>(parsed.minimize(parsed.weighting("x", 1L)))
+
+        assertEquals("170141183460469231731687303715884105728", result.value.toString())
+        assertEquals("170141183460469231731687303715884105728", result.assignment.intValue(x))
+    }
+
+    @Test
+    fun `an objective weighting no column should be optimal at its constant`() {
+        val parsed = atLeastThree()
+        val objective = LinearObjective(intCoefficients = LongArray(parsed.model.numIntVars), constant = 4L)
+
+        val result = parsed.minimize(objective)
+
+        assertEquals("4", assertIs<OpenTheoryOptimum.Optimal>(result).value.toString())
+    }
+
+    @Test
+    fun `multi-round integral descent proves exact optimum while reusing opening bounds`() {
+        val parsed = stepped()
+        val objective = parsed.weighting("x", -1L)
+
+        val result = assertIs<OpenTheoryOptimum.Optimal>(
+            OpenTheoryMinimizer(
+                OpenTheoryRequest(parsed.model, objective, presolveConfig = PresolveConfig.NONE),
+            ).minimize(),
+        )
+
+        assertEquals("-27", result.value.toString())
+        assertEquals("27", result.assignment.intValue(parsed.intVarNames.getValue("x")))
+        assertEquals("20", result.assignment.intValue(parsed.intVarNames.getValue("y")))
+        assertEquals("7", result.assignment.intValue(parsed.intVarNames.getValue("z")))
+    }
+}

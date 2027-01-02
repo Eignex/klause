@@ -1,0 +1,19 @@
+package com.eignex.klause.formats.flatzinc
+
+internal enum class BoolCmpOp { EQ, NE, LE, LT }
+
+// (strictly_)(in|de)creasing_{int,bool}.
+internal enum class MonotoneOp(val ascending: Boolean, val strict: Boolean) {
+    INCREASING(ascending = true, strict = false),
+    DECREASING(ascending = false, strict = false),
+    STRICTLY_INCREASING(ascending = true, strict = true),
+    STRICTLY_DECREASING(ascending = false, strict = true),
+}
+
+// global_cardinality*.
+internal enum class GccVariant(val lowUp: Boolean, val closed: Boolean) {
+    STANDARD(lowUp = false, closed = false),
+    CLOSED(lowUp = false, closed = true),
+    LOW_UP(lowUp = true, closed = false),
+    LOW_UP_CLOSED(lowUp = true, closed = true),
+}

@@ -17,17 +17,17 @@ fun interface RunPredicate {
 }
 
 @InternalKlauseApi
-abstract class AbstractIntDomain(val storage: DomainStorageSettings) : IntDomain {
+abstract class AbstractIntDomain(
+    final override val min: Long,
+    final override val max: Long,
+    val storage: DomainStorageSettings,
+) : IntDomain {
+    init {
+        require(min <= max) { "Empty domain: $min..$max" }
+    }
 
-    abstract fun withStorage(settings: DomainStorageSettings): IntDomain
-
-    @InternalKlauseApi
-    abstract fun includeInteriorValues(values: LongArray, count: Int = values.size): IntDomain
-
-    @InternalKlauseApi
     abstract fun forEachRunWhile(action: RunPredicate): Boolean
 
-    @InternalKlauseApi
     fun forEachRun(action: RunConsumer) {
         forEachRunWhile { lo, hi ->
             action.accept(lo, hi)
@@ -43,6 +43,13 @@ abstract class AbstractIntDomain(val storage: DomainStorageSettings) : IntDomain
             val holes = (max - min).toULong() - (present - 1uL)
             return holes.coerceAtMost(Long.MAX_VALUE.toULong()).toLong()
         }
+
+    protected fun interiorValueAt(values: LongArray, index: Int): Long {
+        val value = values[index]
+        require(value > min && value < max) { "includeInteriorValues($value) outside ($min, $max)" }
+        require(index == 0 || value > values[index - 1]) { "includeInteriorValues must be strictly sorted" }
+        return value
+    }
 
     override fun excludeValues(values: LongArray): IntDomain? {
         if (values.isEmpty()) return this

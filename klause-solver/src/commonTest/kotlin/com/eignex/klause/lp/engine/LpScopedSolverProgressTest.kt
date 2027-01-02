@@ -1,0 +1,257 @@
+package com.eignex.klause.lp.engine
+
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class LpScopedSolverProgressTest {
+    @Test
+    fun `an unavailable component preparation preserves a larger ordinary grant`() {
+        val source = assertNotNull(separateCovers(2).authoritativeModel())
+        for ((ordinaryBudget, inspectAdmitted) in listOf(0L to false, 100_000L to true)) {
+            val admission = object : LpComponentAdmission {
+                override fun inspect(columns: Int, rows: Int, entries: Int): Boolean = inspectAdmitted
+                override fun accepts(shape: LpComponentShape): Boolean = false
+            }
+            LpScopedSolver(LpExactState(source), workLimit = 16L, componentSplit = true,
+                componentAdmission = admission, monolithicPreparationWork = ordinaryBudget).use { owner ->
+
+                val result = assertNotNull(owner.solve())
+
+                assertEquals(BigFraction.ofLong(2L), result.lowerBound)
+            }
+        }
+    }
+
+    @Test
+    fun `query replay records the admitted numerical owner rather than a declined split request`() {
+        val source = assertNotNull(separateCovers(2, coefficient = 2L).authoritativeModel())
+        for (admitted in listOf(false, true)) {
+            val observed = ArrayList<Boolean>()
+            val entries = ArrayList<Long>()
+            val context = LpSolveContext(onQuery = {
+                observed += it.componentSplit
+                entries += it.pricing.basisEntryLimit
+            })
+            val admission = object : LpComponentAdmission {
+                override fun accepts(shape: LpComponentShape): Boolean = admitted
+                override val basisEntryLimit = 32L
+            }
+            LpScopedSolver(LpExactState(source), context = context,
+                componentSplit = true, componentAdmission = admission).use { owner ->
+
+                val solved = assertNotNull(owner.solveFloat())
+
+                assertEquals(admitted, solved.first is ComponentLpSolverCapability)
+                assertEquals(listOf(admitted), observed)
+                assertEquals(listOf(if (admitted) 32L else Long.MAX_VALUE), entries)
+            }
+        }
+    }
+
+    @Test
+    fun `paused row multipliers admit exact checking without completing the query`() {
+        LpScopedSolver(separateCovers(3, coefficient = 2L).authorityState()).use { owner ->
+            val first = owner.advanceToDualProposal()
+            val paid = owner.lastMetrics
+
+            val checked = certifyLpBoundOnly(assertNotNull(owner.state.ownerWorkingModel()), first,
+                ReconstructionLimits())
+
+            val bound = assertNotNull(checked.bound)
+            assertTrue(bound.value > BigFraction.ZERO)
+            assertTrue(bound.value <= BigFraction.ofLong(3L) * BigFraction.ofLong(2L).reciprocal())
+            assertEquals(paid, owner.lastMetrics)
+            assertTrue(owner.floatPaused)
+            assertNull(owner.lastResult)
+        }
+    }
+
+    @Test
+    fun `changed bounds retire paused dual proposals`() {
+        LpScopedSolver(separateCovers(3, coefficient = 2L).authorityState()).use { owner ->
+            owner.advanceToDualProposal()
+
+            assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(1L)), 7L))
+
+            assertNull(owner.pausedDualProposal(ExecutionControl.Never))
+            assertFalse(owner.floatPaused)
+        }
+    }
+
+    @Test
+    fun `cancelled paused dual reads withhold copied values`() {
+        LpScopedSolver(separateCovers(3, coefficient = 2L).authorityState()).use { owner ->
+            owner.advanceToDualProposal()
+            for (stopAt in listOf(1, 4)) {
+                var polls = 0
+
+                val declined = owner.pausedDualProposal(ExecutionControl { ++polls >= stopAt })
+
+                assertNull(declined)
+            }
+        }
+    }
+
+    @Test
+    fun `fresh consultations resume the same cursor after the earlier query token expires`() {
+        val state = LpExactState(scopedLowerBoundModel())
+        val expected = LpScopedSolver(state).use { owner ->
+            assertNotNull(owner.solveFloat()).second to owner.lastMetrics
+        }
+        var expired = false
+        LpScopedSolver(state).use { owner ->
+            val allowance = LpFloatAllowance(100_000L, 100)
+            assertNull(owner.advanceFloat(1L, allowance, ExecutionControl { expired }))
+            var work = owner.lastMetrics
+            assertTrue(owner.floatPaused)
+            expired = true
+            var result: FloatLpResult? = null
+            var attempts = 0
+
+            while (result == null && attempts++ < 64) {
+                result = owner.advanceFloat(1L, allowance, ExecutionControl.Never)?.second
+                work += owner.lastMetrics
+            }
+
+            assertEquals(assertNotNull(expected.first).objective, assertNotNull(result).objective)
+            assertEquals(expected.second.workOps, work.workOps)
+            assertFalse(owner.floatPaused)
+        }
+    }
+
+    @Test
+    fun `changed bounds should discard paused progress before solving the new authority`() {
+        LpScopedSolver(LpExactState(scopedLowerBoundModel())).use { owner ->
+            assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
+
+            assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L)), 1L))
+
+            assertFalse(owner.floatPaused)
+            assertEquals(BigFraction.ofLong(3L), assertNotNull(owner.solve()).lowerBound)
+        }
+    }
+
+    @Test
+    fun `changed objectives and rows should discard paused progress before numerical adoption`() {
+        for (objectiveEdit in listOf(false, true)) {
+            LpScopedSolver(LpExactState(scopedLowerBoundModel())).use { owner ->
+                assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
+
+                if (objectiveEdit) {
+                    assertTrue(owner.replaceObjective(
+                        ExactLpObjective(listOf(ExactLpNumber.of(2L), ExactLpNumber.of(0L))),
+                    ))
+                } else {
+                    assertTrue(owner.append(LpScopedRow(1L, listOf(0 to ExactLpNumber.of(-1L)),
+                        ExactLpNumber.of(-2L), exactColumn(0L)), false))
+                }
+
+                assertFalse(owner.floatPaused)
+                assertEquals(BigFraction.ofLong(2L), assertNotNull(owner.solve()).lowerBound)
+            }
+        }
+    }
+
+    @Test
+    fun `global cancellation should retire a paused owner without a result`() {
+        var cancelled = false
+        var closes = 0
+        LpScopedSolver(LpExactState(scopedLowerBoundModel()), ExecutionControl { cancelled },
+            onFactorClose { closes++ }).use { owner ->
+            assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
+            cancelled = true
+
+            assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
+
+            assertFalse(owner.floatPaused)
+            assertNull(owner.lastResult)
+            assertEquals(1, closes)
+        }
+    }
+
+    @Test
+    fun `cancellation while preparing an advance should retire the paused owner`() {
+        var closes = 0
+        LpScopedSolver(LpExactState(scopedLowerBoundModel()), context = onFactorClose { closes++ }).use { owner ->
+            assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
+            var polls = 0
+            val token = ExecutionControl { ++polls >= 2 }
+
+            assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100), token))
+
+            assertFalse(owner.floatPaused)
+            assertEquals(1, closes)
+        }
+    }
+
+    @Test
+    fun `retraction should discard a paused scoped solve`() {
+        for (reset in listOf(false, true)) {
+            LpScopedSolver(LpExactState(scopedLowerBoundModel())).use { owner ->
+                assertTrue(owner.push())
+                assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L)), 1L))
+                assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
+
+                assertTrue(if (reset) owner.resetRoot() else owner.pop(0))
+                val result = owner.solve()
+
+                assertFalse(owner.floatPaused)
+                assertEquals(BigFraction.ONE, assertNotNull(result).lowerBound)
+            }
+        }
+    }
+
+    @Test
+    fun `checkpoint advances should preserve the cumulative numerical work limit`() {
+        LpScopedSolver(LpExactState(scopedLowerBoundModel())).use { owner ->
+            val allowance = LpFloatAllowance(1L, 100)
+            var attempts = 0
+
+            do {
+                owner.advanceFloat(1L, allowance)
+            } while (owner.floatPaused && attempts++ < 8)
+
+            assertFalse(owner.floatPaused)
+            assertEquals(LpFloatTermination.WORK, owner.lastFloatTermination)
+            assertNull(owner.lastResult)
+        }
+    }
+
+    @Test
+    fun `closing a paused owner should release its numerical factors`() {
+        var closes = 0
+        val owner = LpScopedSolver(LpExactState(scopedLowerBoundModel()), context = onFactorClose { closes++ })
+        assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
+
+        owner.close()
+
+        assertFalse(owner.floatPaused)
+        assertEquals(1, closes)
+    }
+
+    private fun onFactorClose(record: () -> Unit) = LpSolveContext(persistentEngineFactory { request ->
+        RevisedSimplex(request.model, request.cancellation, pricing = request.pricing,
+            basisSolverFactory = hookedBasisSolvers(onClose = { close ->
+                record()
+                close()
+            }))
+    })
+
+    // Advances the paused solve by single work units until it offers the multipliers of its rows.
+    private fun LpScopedSolver.advanceToDualProposal(): DoubleArray {
+        var proposal: DoubleArray? = null
+        repeat(8) {
+            if (proposal == null) {
+                assertNull(advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
+                proposal = pausedDualProposal(ExecutionControl.Never)
+            }
+        }
+        return assertNotNull(proposal)
+    }
+}

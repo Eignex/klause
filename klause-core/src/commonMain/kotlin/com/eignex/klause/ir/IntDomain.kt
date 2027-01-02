@@ -1,7 +1,6 @@
 package com.eignex.klause.ir
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.ir.intdomain.AbstractIntDomain
 import com.eignex.klause.ir.intdomain.BitsetDomain
 import com.eignex.klause.ir.intdomain.ContiguousDomain
 import com.eignex.klause.ir.intdomain.RunsDomain
@@ -155,6 +154,49 @@ interface IntDomain {
         return if (count == values.size) max else values.valueAt(count)
     }
 
+    @InternalKlauseApi
+    fun ceilingOrNull(value: Long): Long? = when {
+        value <= min -> min
+        value > max -> null
+        value in this -> value
+        else -> higher(value)
+    }
+
+    @InternalKlauseApi
+    fun floorOrNull(value: Long): Long? = when {
+        value >= max -> max
+        value < min -> null
+        value in this -> value
+        else -> lower(value)
+    }
+
+    @InternalKlauseApi
+    fun clampExact(value: BigInt): Long = when {
+        value.magnitudeBitLength() < Long.SIZE_BITS -> clamp(value.toLong())
+        value.signum() > 0 -> max
+        else -> min
+    }
+
+    @InternalKlauseApi
+    fun overlapsRange(lo: Long, hi: Long): Boolean {
+        if (lo > hi || hi < min || lo > max) return false
+        if (holeCount == 0L || lo <= min || hi >= max) return true
+        val first = ceilingOrNull(lo) ?: return false
+        return first <= hi
+    }
+
+    @InternalKlauseApi
+    fun withStorage(settings: DomainStorageSettings): IntDomain = this
+
+    // Batched form of `includeInteriorValue` for sorted, distinct interior holes in `values[0 until count]`.
+    @InternalKlauseApi
+    fun includeInteriorValues(values: LongArray, count: Int = values.size): IntDomain {
+        require(count in 0..values.size)
+        var domain = this
+        for (i in 0 until count) domain = domain.includeInteriorValue(values[i])
+        return domain
+    }
+
     /** Factory for `IntDomain`. */
     companion object {
         /** Construct the contiguous domain `(min..max)`. */
@@ -168,37 +210,6 @@ interface IntDomain {
 
 /** The values of an enumerable domain; fails on one too wide to walk. Callers that can decline use `spanOrNull`. */
 val IntDomain.values: IntSpan get() = span()
-
-@InternalKlauseApi
-fun IntDomain.ceilingOrNull(value: Long): Long? = when {
-    value <= min -> min
-    value > max -> null
-    value in this -> value
-    else -> higher(value)
-}
-
-@InternalKlauseApi
-fun IntDomain.floorOrNull(value: Long): Long? = when {
-    value >= max -> max
-    value < min -> null
-    value in this -> value
-    else -> lower(value)
-}
-
-@InternalKlauseApi
-fun IntDomain.clampExact(value: BigInt): Long = when {
-    value.magnitudeBitLength() < Long.SIZE_BITS -> clamp(value.toLong())
-    value.signum() > 0 -> max
-    else -> min
-}
-
-@InternalKlauseApi
-fun IntDomain.overlapsRange(lo: Long, hi: Long): Boolean {
-    if (lo > hi || hi < min || lo > max) return false
-    if (holeCount == 0L || lo <= min || hi >= max) return true
-    val first = ceilingOrNull(lo) ?: return false
-    return first <= hi
-}
 
 /**
  * A uniformly random value of the domain, never a hole.
@@ -291,18 +302,4 @@ inline fun IntDomain.forEachRemovedValue(narrower: IntDomain, visit: (Long) -> B
         }
     }
     return missing == removedCount
-}
-
-@InternalKlauseApi
-fun IntDomain.withStorage(settings: DomainStorageSettings): IntDomain =
-    (this as? AbstractIntDomain)?.withStorage(settings) ?: this
-
-// Batched form of `includeInteriorValue` for sorted, distinct interior holes in `values[0 until count]`.
-@InternalKlauseApi
-fun IntDomain.includeInteriorValues(values: LongArray, count: Int = values.size): IntDomain {
-    if (this is AbstractIntDomain) return includeInteriorValues(values, count)
-    require(count in 0..values.size)
-    var domain = this
-    for (i in 0 until count) domain = domain.includeInteriorValue(values[i])
-    return domain
 }

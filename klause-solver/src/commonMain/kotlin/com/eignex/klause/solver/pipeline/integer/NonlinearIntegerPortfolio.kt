@@ -1,0 +1,120 @@
+package com.eignex.klause.solver.pipeline.integer
+
+import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.portfolio.LocalSearchCatalog
+import com.eignex.klause.portfolio.PortfolioInvocationControls
+import com.eignex.klause.portfolio.PortfolioWorkerSlot
+import com.eignex.klause.portfolio.expandStrategyArms
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.openResult
+import com.eignex.klause.solver.execution.sourceArmFactories
+import com.eignex.klause.solver.incumbent.EngineInvocation
+import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
+import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.PolynomialTheoryExecution
+import com.eignex.klause.solver.open.PolynomialTheoryStats
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
+import com.eignex.klause.solver.pipeline.polynomial.forSlot
+import com.eignex.klause.solver.pipeline.polynomial.polynomialPortfolio
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.plan.engine
+import com.eignex.klause.solver.plan.portfolioArms
+import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.source.SourceSolveArm
+import com.eignex.klause.stats.SolveStats
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.concurrent.ExecutionScope
+
+internal class NonlinearIntegerPortfolio(
+    private val request: NonlinearIntegerTheoryRequest,
+    private val params: NonlinearIntegerTheoryParams,
+    private val cores: Int,
+    private val engine: FiniteEngine = FiniteEngine.MIXED,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
+    private val sourceArms: List<SourceSolveArm> = emptyList(),
+) {
+    fun execute(execution: ExecutionScope? = null): PolynomialTheoryExecution {
+        val plan = request.preparedPlan
+        if (!plan.capabilities.admission(engine).runnable) return PolynomialTheoryExecution(
+            OpenTheoryResult.Unknown(TerminationReason.Unsupported, SolveStats.EMPTY), PolynomialTheoryStats())
+        val polynomial = params.polynomial
+        val lifetime = if (execution == null) polynomial else polynomial.copy(
+            cancellation = polynomial.cancellation or ExecutionControl { execution.isCancelled },
+        )
+        val scope = QuadraticNativeScope(lifetime, concurrent = cores > 1)
+        val identity = ModelIdentity.of(request.problem)
+        val binding = EngineInvocation(plan, identity, sourceAssumptions = polynomial.strategy.assumptions)
+        val workers = ArrayList<NonlinearIntegerInvocation>()
+        fun quota(slot: PortfolioWorkerSlot): QuadraticNativeScope =
+            scope.worker(slot.index, polynomial.maximumWork?.let(slot::nativeAllowance))
+        fun opened(
+            slot: PortfolioWorkerSlot,
+            engine: FiniteEngine,
+            lanes: ExecutionScope?,
+        ): NonlinearIntegerInvocation {
+            val native = quota(slot)
+            val controls = params.forWorker(slot, native)
+            return NonlinearIntegerInvocation(request, controls, engine, binding, tuning, lanes).also { worker ->
+                slot.own(AutoCloseable { native.observe(worker.nativeStats) })
+            }
+        }
+        // Local search finds witnesses that branching over the real relaxation reaches late or never.
+        val armSpecs = expandStrategyArms(
+            plan.capabilities.admission(engine).portfolioArms(engine),
+            cores,
+            "exact-nia",
+            LocalSearchCatalog.nonlinearArms(Kind.CSP),
+        )
+        val engines = armSpecs.map { spec ->
+            spec.factory(binding) { slot ->
+                val worker = opened(slot, spec.strategy.engine, execution)
+                workers += worker
+                worker.worker(spec, slot)
+            }
+        }
+        // Behind the engines, whose seeds follow their places.
+        val sources = sourceArmFactories(sourceArms, engines.maxOf { it.armId } + 1, binding, params = { slot ->
+            TheoryParams(
+                maxDecisions = slot.nativeAllowance(
+                    minOf(params.maximumCandidates, polynomial.strategy.backtrack.decisionLimit)),
+                nodeBudget = slot.nodeBudget,
+                randomSeed = slot.seed,
+                cancellation = quota(slot).polynomial or slot.cancellation,
+            )
+        }) { slot, _ -> opened(slot, FiniteEngine.BACKTRACK, lanes = null).pointCompletion() }
+        val factories = engines + sources
+        val strategy = polynomial.strategy
+        val seed = if (engine == FiniteEngine.BACKTRACK) strategy.backtrack.randomSeed
+        else strategy.localSearch.randomSeed
+        val budget = params.nodeBudget ?: strategy.nodeBudget(engine)
+        val invocation = binding.polynomialPortfolio(factories,
+            // The complete arm splits its own frontier. Extra seats would repeat its root.
+            PortfolioInvocationControls(
+                parallelism = if (execution == null) cores else minOf(cores, factories.size),
+                executionScope = execution,
+                seed = seed ?: 1L, cancellation = scope.polynomial,
+                nodeBudget = budget, reseedStaleThreshold = 0),
+        )
+        val result = invocation.use { it.solve(scope.polynomial) }
+        val published = result.openResult(::nonlinearIntegerAssignment) { reason ->
+            if (polynomial.timeout()) TerminationReason.Timeout
+            else if (polynomial.cancellation()) TerminationReason.Cancelled else reason
+        }
+        return PolynomialTheoryExecution(published, scope.polynomialStats, workers.firstNotNullOfOrNull { it.resource })
+    }
+}
+
+internal fun NonlinearIntegerTheoryParams.forWorker(
+    slot: PortfolioWorkerSlot,
+    scope: QuadraticNativeScope,
+): NonlinearIntegerTheoryParams = copy(
+    polynomial = polynomial.copy(cancellation = scope.polynomial, maximumWork = null,
+        strategy = polynomial.strategy.forSlot(slot)),
+    maximumCandidates = slot.nativeAllowance(maximumCandidates),
+    maximumMoves = slot.heuristicAllowance(maximumMoves),
+    nodeBudget = slot.nodeBudget,
+)

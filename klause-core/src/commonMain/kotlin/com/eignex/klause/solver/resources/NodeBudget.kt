@@ -1,8 +1,6 @@
 package com.eignex.klause.solver.resources
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.util.ExecutionControl
 
 /**
  * A solve-wide decision and local-search allowance, retained across resumes, reseeds and repairs.
@@ -42,12 +40,4 @@ class NodeBudget private constructor(@InternalKlauseApi val allowance: NodeAllow
 
     @InternalKlauseApi
     fun trackedChild(limit: Long = Long.MAX_VALUE): NodeBudget = NodeBudget(allowance.trackedChild(limit))
-}
-
-@InternalKlauseApi
-fun NodeBudget?.stopReason(stop: ExecutionControl): TerminationReason = when {
-    stop.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
-    this?.exhausted() == true -> TerminationReason.BudgetExhausted
-    stop() -> TerminationReason.Cancelled
-    else -> TerminationReason.BudgetExhausted
 }

@@ -169,6 +169,64 @@ class SmtLibModeRoutingTest {
     }
 
     @Test
+    fun `a numerical run should accept a real gap within the default tolerance`() {
+        val script = "(declare-const x Real) (declare-const y Real) (assert (>= (+ x y) 1.0)) " +
+            "(assert (<= (+ x y) 0.99999995)) (check-sat)"
+
+        for ((args, verdict) in listOf(emptyArray<String>() to "unsat", arrayOf("--numerical") to "sat")) {
+            val replies = solveSource(".smt2", script, *args).trim().lines().filterNot { it.startsWith(";") }
+
+            assertEquals(listOf(verdict), replies)
+        }
+    }
+
+    @Test
+    fun `a numerical run should keep the tolerance of a real equality that fixes a factor`() {
+        val script = "(declare-const x Real) (assert (= x 0.0)) (assert (= (* 100000000.0 x) 1.0)) (check-sat)"
+
+        val replies = solveSource(".smt2", script, "--numerical").trim().lines().filterNot { it.startsWith(";") }
+
+        assertEquals(listOf("sat"), replies)
+    }
+
+    @Test
+    fun `a numerical run should not judge a real relation that its tolerance leaves open`() {
+        val answers = mapOf(
+            "(= (- x x) 0.00000001)" to null,
+            "(or false (not (= (- x x) 0.0000005)))" to null,
+            "(< (- x x) 0.00000095)" to null,
+            "(distinct (- x x) 0.0000005)" to null,
+            "(or false (distinct x (+ x 1.0) (+ x 0.0000005)))" to null,
+            "(= (to_real n) 0.00000001)" to null,
+            "(= (to_real n) 0.5)" to "unsat",
+            "(< (- x x) 0.5)" to "sat",
+            "(= (- x x) 0.5)" to "unsat",
+        )
+
+        for ((formula, answer) in answers) {
+            val script = "(declare-const x Real) (declare-const n Int) (assert $formula) (check-sat)"
+            val replies = solveSource(".smt2", script, "--numerical").trim().lines()
+
+            assertEquals(answer, replies.find { it == "sat" || it == "unsat" }, formula)
+        }
+    }
+
+    @Test
+    fun `a numerical run should decline reals beside theories that need them exact`() {
+        val scripts = listOf(
+            "(declare-const x Real) (declare-const y Real) (declare-fun f (Real) Bool) " +
+                "(assert (= x y)) (assert (f x)) (assert (not (f y))) (check-sat)",
+            "(declare-const x Real) (declare-const b (_ BitVec 1)) (assert (= b #b1)) (assert (= x 1.0)) (check-sat)",
+        )
+
+        for (script in scripts) {
+            val replies = solveSource(".smt2", script, "--numerical").trim().lines()
+
+            assertTrue(replies.none { it == "sat" || it == "unsat" }, "$replies")
+        }
+    }
+
+    @Test
     fun `the portfolio should decide a single query that its session cannot`() {
         // The root is irrational and a session has rational models only, so it proves nothing.
         val output = solveSource(

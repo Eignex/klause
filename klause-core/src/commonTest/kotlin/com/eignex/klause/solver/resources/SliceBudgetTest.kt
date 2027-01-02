@@ -4,7 +4,6 @@ import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.withLifetime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -130,7 +129,7 @@ class SliceBudgetTest {
     @Test
     fun `a work-bounded slice should also end at its time`() {
         val search = SearchStatsSink()
-        val slice = SliceBudget({ search.searchWork }, { 0L })
+        val slice = SliceBudget({ search.nodeCount }, { 0L })
 
         slice.begin(sliceMillis = 0L, sliceNodes = 10L)
 

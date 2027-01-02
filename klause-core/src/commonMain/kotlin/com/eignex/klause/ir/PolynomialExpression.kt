@@ -6,41 +6,41 @@ import com.eignex.util.graph.graphsEqual
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
-import com.eignex.util.numbers.isZero
-import com.eignex.util.numbers.signum
-import com.eignex.util.numbers.unaryMinus
 
 /** Immutable engine-neutral polynomial syntax over the coordinate scope supplied by its owner. */
 sealed interface PolynomialExpression {
+    @InternalKlauseApi
+    fun children(): List<PolynomialExpression> = when (this) {
+        is Sum -> operands
+        is Product -> operands
+        is Power -> listOf(base)
+        is Constant, is Variable -> emptyList()
+    }
+
     /** Reduced rational coefficient with a positive denominator. */
-    class Constant private constructor(
+    class Constant private constructor(private val value: BigFraction) : PolynomialExpression {
         /** Exact numerator. */
-        val numerator: BigInt,
+        val numerator: BigInt get() = value.num
+
         /** Exact positive denominator. */
-        val denominator: BigInt,
-    ) : PolynomialExpression {
+        val denominator: BigInt get() = value.den
+
         override fun equals(other: Any?): Boolean =
-            this === other || (other is Constant && numerator == other.numerator && denominator == other.denominator)
+            this === other || (other is Constant && value == other.value)
 
         override fun hashCode(): Int = 31 * numerator.hashCode() + denominator.hashCode()
 
         @InternalKlauseApi
-        fun fraction(): BigFraction = BigFraction.of(numerator, denominator)
+        fun fraction(): BigFraction = value
 
         /** Exact coefficient construction. */
         companion object {
             /** Normalize a rational coefficient without floating conversion. */
-            fun of(numerator: BigInt, denominator: BigInt = BIG_ONE): Constant {
-                require(!denominator.isZero()) { "zero polynomial coefficient denominator" }
-                val divisor = numerator.gcd(denominator)
-                val sign = if (denominator.signum() < 0) -divisor else divisor
-                return Constant(numerator / sign, denominator / sign)
-            }
+            fun of(numerator: BigInt, denominator: BigInt = BIG_ONE): Constant =
+                Constant(BigFraction.of(numerator, denominator))
 
             @InternalKlauseApi
-            fun of(value: BigFraction): Constant = Constant(value.num, value.den)
+            fun of(value: BigFraction): Constant = Constant(value)
         }
     }
 
@@ -92,14 +92,6 @@ sealed interface PolynomialExpression {
 }
 
 @InternalKlauseApi
-fun PolynomialExpression.children(): List<PolynomialExpression> = when (this) {
-    is PolynomialExpression.Sum -> operands
-    is PolynomialExpression.Product -> operands
-    is PolynomialExpression.Power -> listOf(base)
-    is PolynomialExpression.Constant, is PolynomialExpression.Variable -> emptyList()
-}
-
-@InternalKlauseApi
 fun PolynomialExpression.remap(remap: VarRemap): PolynomialExpression =
     foldGraph(this, {}, { it.children() }) { node, operands ->
         when (node) {
@@ -113,14 +105,10 @@ fun PolynomialExpression.remap(remap: VarRemap): PolynomialExpression =
         }
     }
 
-private fun polynomialExpressionsEqual(left: PolynomialExpression, right: PolynomialExpression): Boolean =
-    polynomialExpressionsEqual(left, right, onTraverse = null)
-
-@InternalKlauseApi
-fun polynomialExpressionsEqual(
+internal fun polynomialExpressionsEqual(
     left: PolynomialExpression,
     right: PolynomialExpression,
-    onTraverse: (() -> Unit)?,
+    onTraverse: (() -> Unit)? = null,
 ): Boolean = left === right || (
     left.hashCode() == right.hashCode() &&
         graphsEqual(left, right, { it.children() }) { first, second ->

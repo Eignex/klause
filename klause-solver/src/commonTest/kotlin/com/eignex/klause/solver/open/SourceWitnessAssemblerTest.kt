@@ -1,0 +1,235 @@
+package com.eignex.klause.solver.open
+
+import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.boundsUpTo
+import com.eignex.klause.intProblem
+import com.eignex.klause.ir.IntBounds
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceIntId
+import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.presolve.RebuildStep
+import com.eignex.klause.presolve.SourceMapping
+import com.eignex.klause.presolve.SourceRebuilds
+import com.eignex.klause.presolve.TransformationGuarantees
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.pipeline.linear.exactWitness
+import com.eignex.klause.solver.search.AssembledSearchModel
+import com.eignex.klause.solver.search.SearchBoolValue
+import com.eignex.klause.solver.search.SearchComponent
+import com.eignex.klause.solver.search.SearchContext
+import com.eignex.klause.solver.search.SearchExactAlgebraicRealValue
+import com.eignex.klause.solver.search.SearchExactIntValue
+import com.eignex.klause.solver.search.SearchExactRealExpressionValue
+import com.eignex.klause.solver.search.SearchExactRealValue
+import com.eignex.klause.solver.search.SearchModel
+import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.solver.search.TypedSearchValueKey
+import com.eignex.klause.util.ExactRealExpression
+import com.eignex.klause.util.ExactRealValue
+import com.eignex.klause.util.real.RationalPolynomial
+import com.eignex.util.collections.Bits
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.parseBigInt
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+class SourceWitnessAssemblerTest {
+    private fun boundedReal(upper: Double) = realProblem(
+        intBounds = boundsUpTo(), realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(upper),
+    )
+
+    private fun assemble(
+        target: Problem,
+        model: AssembledSearchModel,
+        rebuild: SourceRebuilds = SourceRebuilds.NONE,
+        original: Problem = target,
+    ): OpenTheoryAssignment? = SourceWitnessAssembler(target).assemble(
+        model, SourceMapping(original, target, TransformationGuarantees.IDENTITY, rebuild),
+    )
+
+    private fun piWitness() = SourceCoordinateWitness(
+        booleanArrayOf(), emptyArray(), listOf(SourceRealCoordinate.Expression(ExactRealValue(ExactRealExpression.Pi))),
+    )
+
+    @Test
+    fun `missing source coordinates should withhold a witness`() {
+        val source = realProblem(
+            numBoolVars = 1,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(1.0),
+        )
+        val values: Map<TypedSearchValueKey<*>, Any> = mapOf(
+            SearchBoolValue(0) to true,
+            SearchExactIntValue(SourceIntId(0)) to parseBigInt("1"),
+            SearchExactRealValue(SourceRealId(0)) to BigFraction.ONE,
+        )
+
+        for (missing in values.keys) {
+            assertNull(assemble(source, AssembledSearchModel(values - missing)))
+        }
+    }
+
+    @Test
+    fun `two exact representations of one real coordinate should withhold a witness`() {
+        val values = AssembledSearchModel(
+            mapOf(
+                SearchExactRealValue(SourceRealId(0)) to BigFraction.ONE,
+                SearchExactRealExpressionValue(SourceRealId(0)) to ExactRealValue(ExactRealExpression.Pi),
+            ),
+        )
+
+        assertNull(assemble(boundedReal(1.0), values))
+    }
+
+    @Test
+    fun `foreign original sources should not relabel a reduced witness`() {
+        val source = intProblem(boundsUpTo())
+        val foreign = intProblem(boundsUpTo())
+
+        assertNull(assemble(source, AssembledSearchModel(emptyMap()), original = foreign))
+    }
+
+    @Test
+    fun `unmapped exact coordinates should withhold a witness`() {
+        val model = AssembledSearchModel(mapOf(SearchExactIntValue(SourceIntId(0)) to parseBigInt("1")))
+
+        assertNull(assemble(intProblem(boundsUpTo()), model))
+    }
+
+    @Test
+    fun `typed contributions should survive producer closure without a native assignment key`() {
+        val source = Problem(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(
+                longArrayOf(0),
+                longArrayOf(0),
+                null,
+                Bits(1).also { it.set(0) },
+            ),
+            factors = emptyArray(),
+        )
+        var value = parseBigInt("9223372036854775808")
+        val component = object : SearchComponent, AutoCloseable {
+            override fun contributeModel(model: SearchModel, context: SearchContext) {
+                model.contribute(SearchExactIntValue(SourceIntId(0)), value)
+            }
+
+            override fun close() {
+                value = parseBigInt("0")
+            }
+        }
+        val session = SearchSession(listOf(component))
+        val result = assertNotNull(assemble(source, session.model()))
+
+        component.close()
+
+        assertEquals("9223372036854775808", result.intValue(0))
+    }
+
+    @Test
+    fun `rational coordinates should keep their exact fraction`() {
+        val third = BigFraction.ofLong(3).reciprocal()
+        val model = AssembledSearchModel(mapOf(SearchExactRealValue(SourceRealId(0)) to third))
+
+        val result = assertNotNull(assemble(boundedReal(1.0), model))
+
+        assertEquals("1/3", result.realValue(0))
+    }
+
+    @Test
+    fun `algebraic contributions should keep the selected conjugate root`() {
+        val arithmetic = AlgebraicArithmetic(PolynomialArithmetic())
+        val root = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
+        val model = AssembledSearchModel(mapOf(SearchExactAlgebraicRealValue(SourceRealId(0)) to root))
+
+        val witness = assertNotNull(assemble(boundedReal(2.0), model))
+
+        assertEquals("root(2;[-2,0,1])", witness.realValue(0))
+        assertEquals(0, arithmetic.compare(root, assertNotNull(witness.algebraicRealValue(0))))
+    }
+
+    @Test
+    fun `symbolic contributions should keep authoritative expression text`() {
+        val witness = piWitness()
+
+        assertEquals("pi", witness.realValue(0))
+        assertEquals(ExactRealExpression.Pi, assertNotNull(witness.symbolicRealValue(0)).expression)
+    }
+
+    @Test
+    fun `symbolic real contributions should decline rational ray conversion`() {
+        val point = piWitness().exactWitness(1)
+
+        assertNull(point)
+    }
+
+    @Test
+    fun `approximate compatibility coordinates should decline rational ray conversion`() {
+        val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
+
+        assertNull(OpenTheoryAssignment.Sampled(sample).exactWitness(1))
+    }
+
+    @Test
+    fun `integer-only snapshots should need no real payload for ray conversion`() {
+        val assignment = OpenTheoryAssignment.Sampled(Sample(booleanArrayOf(), longArrayOf(3)))
+
+        val point = assertNotNull(assignment.exactWitness(0))
+
+        assertEquals(BigFraction.ofLong(3), point.at(0))
+    }
+
+    @Test
+    fun `rational ray conversion should preserve exact wide integer coordinates`() {
+        val witness = SourceCoordinateWitness(
+            booleanArrayOf(),
+            arrayOf(parseBigInt("9223372036854775808")),
+            listOf(SourceRealCoordinate.Rational(BigFraction.ofLong(3).reciprocal())),
+        )
+
+        val point = assertNotNull(witness.exactWitness(1))
+
+        assertEquals(BigFraction.ofLong(3).reciprocal(), point.at(0))
+        assertEquals("9223372036854775808", point.at(1).toString())
+    }
+
+    @Test
+    fun `integer reconstruction should keep arbitrary precision through affine steps`() {
+        val open = Bits(2).also {
+            it.set(0)
+            it.set(1)
+        }
+        val source = Problem(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(0, 0), null, open),
+            factors = emptyArray(),
+        )
+        val rebuild = SourceRebuilds(listOf(RebuildStep.AffineValue(0, 1, intArrayOf(1), longArrayOf(2), 1)))
+        val model = AssembledSearchModel(
+            mapOf(
+                SearchExactIntValue(SourceIntId(0)) to parseBigInt("0"),
+                SearchExactIntValue(SourceIntId(1)) to parseBigInt("9223372036854775808"),
+            ),
+        )
+
+        val result = assertNotNull(assemble(source, model, rebuild))
+
+        assertEquals("18446744073709551617", result.intValue(0))
+    }
+
+    @Test
+    fun `source reconstruction should use the existing Boolean rebuild steps`() {
+        val rebuild = SourceRebuilds(listOf(RebuildStep.CopyLiteral(0, Lit.make(1, true))))
+        val model = AssembledSearchModel(mapOf(SearchBoolValue(0) to false, SearchBoolValue(1) to true))
+
+        val result = assertNotNull(assemble(intProblem(boundsUpTo(), numBoolVars = 2), model, rebuild))
+
+        assertEquals(true, result.boolValue(0))
+    }
+}

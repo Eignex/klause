@@ -5,7 +5,7 @@ import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.MiniZincMode
-import com.eignex.klause.cli.output.ForwardingOutput
+import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
@@ -98,7 +98,7 @@ class MiniZincModeTest(private val direction: String) {
             val context = RunContext(CliOptions(engine = engine, parallel = 1))
             val session = MiniZincMode.newSession()
             val solvable = session.load(source.absolutePath, context)
-            val invocation = assertNotNull(solvable.sourceInvocation)
+            val invocation = solvable.invocation
             assertTrue(ExecutionStrategy.COMPLETE in assertNotNull(invocation.admission).arms)
             val output = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
             assertTrue("x = 0.25;" in output, output)
@@ -123,7 +123,7 @@ class MiniZincModeTest(private val direction: String) {
         )
         val session = MiniZincMode.newSession()
         val solvable = session.load(source.absolutePath, context)
-        val invocation = assertNotNull(solvable.sourceInvocation)
+        val invocation = solvable.invocation
         assertEquals(FloatSemantics.Continuous, invocation.source.semantics.effective.floats)
         val text = captureStdout { SolveCore.solve(solvable, context, session.output(context)) }
 
@@ -162,10 +162,10 @@ class MiniZincModeTest(private val direction: String) {
         val session = MiniZincMode.newSession()
         val protocol = session.output(context)
         var terminalResult: QuadraticOptimizationResult? = null
-        val output = object : ForwardingOutput(protocol) {
-            override fun onQuadraticResult(rendered: String?, result: QuadraticOptimizationResult) {
+        val output = object : OutputProtocol by protocol {
+            override fun onQuadraticResult(result: QuadraticOptimizationResult) {
                 terminalResult = result
-                super.onQuadraticResult(rendered, result)
+                protocol.onQuadraticResult(result)
             }
         }
         val solvable = session.load(source.absolutePath, context)

@@ -3,13 +3,13 @@ import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.MpsMode
-import com.eignex.klause.cli.mode.SmtLibOutput
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -51,7 +51,7 @@ class LinearSourceSolvingTest(private val engine: String) {
             ),
         )
         val solvable = MpsMode.newSession().load(source.absolutePath, context)
-        val output = RecordingOutput(SmtLibOutput())
+        val output = RecordingOutput()
 
         SolveCore.solve(solvable, context, output)
 
@@ -62,7 +62,8 @@ class LinearSourceSolvingTest(private val engine: String) {
         } else {
             assertTrue(output.verdict == Verdict.OPTIMAL || output.verdict == Verdict.BEST_FOUND)
         }
-        assertSame(solvable.sourceInvocation?.source?.originalSource, output.sourceResult?.linearSource?.source)
-        assertSame(solvable.sourceInvocation, output.sourceResult?.invocation)
+        val result = assertNotNull(output.sourceResult)
+        assertSame(solvable.invocation, result.invocation)
+        assertSame(solvable.invocation.source.originalSource, assertNotNull(result.linearSource).source)
     }
 }

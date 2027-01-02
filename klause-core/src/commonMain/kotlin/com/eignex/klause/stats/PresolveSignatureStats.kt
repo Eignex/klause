@@ -1,10 +1,8 @@
 package com.eignex.klause.stats
 
-import com.eignex.klause.InternalKlauseApi
 import com.eignex.util.hash.Sha256
 
-@InternalKlauseApi
-fun presolveComponentSignatures(stats: PresolveStats): Map<String, String> {
+internal fun presolveComponentSignatures(stats: PresolveStats): Map<String, String> {
     val effort = stats.effort
     if (stats.modelSignature == null && effort == null && stats.passes.isEmpty() &&
         stats.constraintsRemoved == 0 && !stats.infeasible && !stats.componentProofRefuted &&

@@ -55,7 +55,7 @@ import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.result.QuadraticClaim
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.ExecutionOptions
-import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.skema.SchemaDef
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -348,7 +348,7 @@ class SourceStrategyTest {
 
         for (strategy in strategies) {
             val witness = assertIs<OpenTheoryResult.Sat>(strategy.solve(seededEngines)).assignment
-            val exact = assertNotNull(witness.algebraicRealValue(compiled.realVarIdByName.getValue("x")))
+            val exact = assertNotNull(witness.algebraicRealValue(assertNotNull(compiled.sourceRealId(x)).index))
 
             assertEquals(0, AlgebraicArithmetic().signAt(RationalPolynomial.of(-2, 0, 1), exact))
         }

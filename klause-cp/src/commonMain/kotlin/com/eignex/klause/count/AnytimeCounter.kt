@@ -1,0 +1,261 @@
+package com.eignex.klause.count
+
+import com.eignex.klause.backtrack.BacktrackPresets
+import com.eignex.klause.backtrack.BacktrackRelaxationProvider
+import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Assumptions
+import com.eignex.util.collections.LongArrayList
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_TWO
+import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.isZero
+import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.times
+import com.eignex.util.numbers.toLongExact
+import com.eignex.util.numbers.toLongSaturated
+import com.eignex.util.numbers.unaryMinus
+
+// Anytime exact projected counting. Independent Boolean clause components multiply their intervals; other models
+// use depth-first feasibility search over the whole projection.
+//
+// Each stack frame iterates one projection variable's domain lazily, descending into each feasible child before
+// checking its siblings so stack storage stays O(depth). A feasible full assignment adds one to lower, an
+// infeasible prefix is pruned from upper, and an undecided one stays in upper, so the result cannot claim
+// exactness. Only the suffix tail whose product fits in Long is materialized; deeper subtrees above Long.MAX_VALUE
+// are tracked by subtree count so exactness recovers if they are all pruned.
+internal object AnytimeCounter {
+
+    internal val ABOVE_LONG_MAX: BigInt = bigIntOf(Long.MAX_VALUE) + BIG_ONE
+
+    private class Frame(
+        val depth: Int,
+        val varId: Int,
+        val domain: IntDomain?,
+        val assumptions: Assumptions,
+    ) {
+        val isBool: Boolean get() = domain == null
+        var hasNext: Boolean = true
+        var nextValue: Long = domain?.min ?: 0L
+
+        fun consumeNext(): Long {
+            val value = nextValue
+            val dom = domain
+            if (dom == null) {
+                if (value == 0L) nextValue = 1L else hasNext = false
+            } else {
+                if (value == dom.max) hasNext = false else nextValue = dom.higher(value)
+            }
+            return value
+        }
+    }
+
+    // The mass already counted, and that of the subtrees which are still open or stayed undecided.
+    private class MassTracker(
+        private val exactFromDepth: Int,
+        private val suffixTail: LongArray,
+    ) {
+        var lower: BigInt = BIG_ZERO
+        private var exactMass: BigInt = BIG_ZERO
+        private var overflowCount: BigInt = BIG_ZERO
+
+        fun addSubtrees(subtreeDepth: Int, count: BigInt) {
+            if (subtreeDepth < exactFromDepth) {
+                overflowCount += count
+            } else {
+                exactMass += count * bigIntOf(suffixTail[subtreeDepth - exactFromDepth])
+            }
+        }
+
+        fun snapshot(): ExactCountInterval {
+            val upper = if (overflowCount.isZero()) lower + exactMass else ABOVE_LONG_MAX
+            return ExactCountInterval(lower, upper)
+        }
+    }
+
+    fun run(
+        problem: BakedProblem,
+        config: ExactCountConfig,
+        relaxation: BacktrackRelaxationProvider? = null,
+    ): Sequence<Count> = sequence {
+        val budget = CountCheckBudget(config.maxChecks)
+        val intervals = if (config.cancellation()) {
+            traverse(problem, config, budget, relaxation)
+        } else {
+            val components = BooleanCountComponents.partition(problem, config)
+            components?.run(config, budget, relaxation) ?: traverse(problem, config, budget, relaxation)
+        }
+        for (interval in intervals) yield(interval.snapshot(problem))
+    }
+
+    internal fun traverse(
+        problem: BakedProblem,
+        config: ExactCountConfig,
+        budget: CountCheckBudget,
+        relaxation: BacktrackRelaxationProvider? = null,
+    ): Sequence<ExactCountInterval> = sequence {
+        val (boolVars, intVars) = problem.countedVars(config.samplingSet, config.intSamplingSet)
+        val depth = boolVars.size + intVars.size
+        val (exactFromDepth, suffixTail) = buildSuffixTail(problem, boolVars, intVars, depth)
+
+        val cancellation = config.cancellation
+        if (cancellation.stoppedAfter() || !budget.take()) {
+            val totalUpper = if (exactFromDepth > 0) ABOVE_LONG_MAX else bigIntOf(suffixTail[0])
+            yield(ExactCountInterval(BIG_ZERO, totalUpper))
+            return@sequence
+        }
+
+        val solver = BacktrackSolver(problem, relaxation = relaxation)
+        val mass = MassTracker(exactFromDepth, suffixTail)
+        val stack = ArrayDeque<Frame>()
+
+        fun newFrame(d: Int, assumptions: Assumptions): Frame {
+            val isBool = d < boolVars.size
+            val varId = if (isBool) boolVars[d] else intVars[d - boolVars.size]
+            val dom = if (isBool) null else problem.rootIntDomain(varId)
+            return Frame(d, varId, dom, assumptions)
+        }
+
+        // Root feasibility (and the trivial empty-projection case).
+        when (solver.solve(checkParams(config, Assumptions.None))) {
+            is SolveResult.Sat -> if (depth == 0) {
+                mass.lower = BIG_ONE
+            } else {
+                mass.addSubtrees(subtreeDepth = 1, count = domainSize(problem, boolVars, intVars, 0))
+                stack.addLast(newFrame(0, Assumptions.None))
+            }
+
+            is SolveResult.Unsat -> { /* count 0 */ }
+
+            is SolveResult.Unknown -> mass.addSubtrees(subtreeDepth = 0, count = BIG_ONE)
+        }
+
+        yield(mass.snapshot())
+
+        var sinceReport = 0L
+        var cancelled = false
+        while (stack.isNotEmpty() && budget.available && !cancelled) {
+            val frame = stack.last()
+            if (!frame.hasNext) {
+                stack.removeLast()
+                continue
+            }
+            if (cancellation.stoppedAfter()) {
+                cancelled = true
+                break
+            }
+            if (!budget.take()) break
+
+            val raw = frame.consumeNext()
+            val childAssumptions = if (frame.isBool) {
+                frame.assumptions.withBool(frame.varId, raw == 1L)
+            } else {
+                frame.assumptions.withInt(frame.varId, raw)
+            }
+            sinceReport++
+            val res = solver.solve(checkParams(config, childAssumptions))
+            val childDepth = frame.depth + 1
+            // A check replaces only this child's share; unchecked siblings retain their mass.
+            mass.addSubtrees(childDepth, -BIG_ONE)
+            when (res) {
+                is SolveResult.Sat -> if (childDepth == depth) {
+                    mass.lower += BIG_ONE
+                } else {
+                    mass.addSubtrees(
+                        subtreeDepth = childDepth + 1,
+                        count = domainSize(problem, boolVars, intVars, childDepth),
+                    )
+                    stack.addLast(newFrame(childDepth, childAssumptions))
+                }
+
+                is SolveResult.Unsat -> { /* pruned: this value contributes nothing */ }
+
+                is SolveResult.Unknown -> mass.addSubtrees(childDepth, BIG_ONE)
+            }
+
+            if (sinceReport >= config.reportEvery) {
+                sinceReport = 0
+                yield(mass.snapshot())
+            }
+        }
+        yield(mass.snapshot())
+    }
+
+    // Compute only the suffix tail whose product fits in Long: for N free Booleans this scans at most
+    // 63 trailing coordinates instead of storing N dense big integers.
+    private fun buildSuffixTail(
+        problem: BakedProblem,
+        boolVars: IntArray,
+        intVars: IntArray,
+        depth: Int,
+    ): Pair<Int, LongArray> {
+        var exactFromDepth = depth
+        var tailProduct = 1L
+        val reversedTail = LongArrayList()
+        reversedTail.add(1L)
+        for (d in depth - 1 downTo 0) {
+            val size = domainSize(problem, boolVars, intVars, d)
+            if (!size.fitsLong()) break
+            val sizeLong = size.toLongExact()
+            if (sizeLong > 1L && tailProduct > Long.MAX_VALUE / sizeLong) break
+            tailProduct *= sizeLong
+            reversedTail.add(tailProduct)
+            exactFromDepth = d
+        }
+        val suffixTail = LongArray(reversedTail.size) { reversedTail[reversedTail.size - 1 - it] }
+        return exactFromDepth to suffixTail
+    }
+
+    private fun domainSize(
+        problem: BakedProblem,
+        boolVars: IntArray,
+        intVars: IntArray,
+        d: Int,
+    ): BigInt {
+        if (d < boolVars.size) return BIG_TWO
+        val domain = problem.rootIntDomain(intVars[d - boolVars.size])
+        return domain.spanOrNull()?.let { bigIntOf(it.size) }
+            ?: (bigIntOf(domain.max) - bigIntOf(domain.min) + BIG_ONE - bigIntOf(domain.holeCount))
+    }
+
+    private fun checkParams(config: ExactCountConfig, assumptions: Assumptions) = BacktrackPresets.satOptimized(
+        cancellation = config.cancellation,
+    ).copy(
+        assumptions = assumptions,
+        maxDecisions = config.maxDecisionsPerCheck,
+    )
+}
+
+internal class CountCheckBudget(private val limit: Long) {
+    private var used = 0L
+    val available: Boolean get() = used < limit
+
+    fun take(): Boolean {
+        if (!available) return false
+        used++
+        return true
+    }
+}
+
+internal data class ExactCountInterval(val lower: BigInt, val upper: BigInt) {
+    operator fun times(other: ExactCountInterval) = ExactCountInterval(lower * other.lower, upper * other.upper)
+
+    fun snapshot(problem: BakedProblem): Count {
+        val lo = lower.toLongSaturated()
+        val hi = upper.toLongSaturated()
+        return Count(
+            estimate = lo + (hi - lo) / 2,
+            lower = lo,
+            upper = hi,
+            exact = lower == upper && lower.fitsLong(),
+            confidence = 1.0,
+            semantics = problem.semantics,
+        )
+    }
+}

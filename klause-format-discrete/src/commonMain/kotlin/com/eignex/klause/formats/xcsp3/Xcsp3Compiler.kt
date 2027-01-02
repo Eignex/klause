@@ -1,0 +1,927 @@
+package com.eignex.klause.formats.xcsp3
+
+import com.eignex.klause.config.KlauseConfig
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.formats.splitWhitespace
+import com.eignex.klause.ir.DefinitionHint
+import com.eignex.klause.ir.EffectiveSourceSemantics
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearObjectiveSpec
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.intdomain.intDomainFromRuns
+import com.eignex.klause.lowering.Automaton
+import com.eignex.klause.lowering.DivModRelationIndex
+import com.eignex.klause.lowering.IntComb
+import com.eignex.klause.lowering.LinRelation
+import com.eignex.klause.lowering.ProblemBuilder
+import com.eignex.klause.lowering.absBounds
+import com.eignex.klause.lowering.constProduct
+import com.eignex.klause.lowering.exactLinearBounds
+import com.eignex.klause.lowering.intAbs
+import com.eignex.klause.lowering.intVariableTerm
+import com.eignex.klause.lowering.linearDomain
+import com.eignex.klause.lowering.namedComparison
+import com.eignex.klause.lowering.newBooleanInt
+import com.eignex.klause.lowering.newIntExpression
+import com.eignex.klause.lowering.newIntExtreme
+import com.eignex.klause.lowering.newIntProductTerm
+import com.eignex.klause.lowering.newWideIntAbs
+import com.eignex.klause.lowering.scaleByConst
+import com.eignex.klause.lowering.scaleIntComb
+import com.eignex.klause.lowering.selectionBounds
+import com.eignex.klause.lowering.sumIntCombs
+import com.eignex.klause.lowering.trueLit
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.MutableLongIntMap
+import com.eignex.util.collections.mergeIntervals
+import com.eignex.util.numbers.addExactOrNull
+import com.eignex.util.numbers.maxOf
+import com.eignex.util.numbers.signum
+import com.eignex.util.numbers.unaryMinus
+
+private fun bracketInts(s: String): IntArray {
+    val out = IntArrayList()
+    var start = s.indexOf('[')
+    while (start >= 0) {
+        val end = s.indexOf(']', start + 1)
+        require(end >= 0) { "unterminated bracket index in '$s'" }
+        require(end > start + 1) { "empty bracket index in '$s'" }
+        out.add(s.substring(start + 1, end).toInt())
+        start = s.indexOf('[', end + 1)
+    }
+    return out.toIntArray()
+}
+
+// XCSP3 run-length shorthand `vxn` as `(v, n)`.
+internal fun parseRle(tok: String): Pair<Int, Int>? {
+    val xi = tok.indexOf('x')
+    if (xi <= 0 || xi == tok.length - 1) return null
+    val v = tok.substring(0, xi).toIntOrNull() ?: return null
+    val n = tok.substring(xi + 1).toIntOrNull() ?: return null
+    return if (n < 0) null else v to n
+}
+
+// The operand may itself hold commas, as in `(in, {set})`.
+internal fun splitCondition(text: String): Pair<String, String> {
+    val t = text.trim()
+    require(t.length >= 2 && t.first() == '(' && t.last() == ')') { "condition '$text'" }
+    val inner = t.substring(1, t.length - 1)
+    val comma = inner.indexOf(',')
+    require(comma >= 0) { "condition '$text'" }
+    return inner.substring(0, comma).trim() to inner.substring(comma + 1).trim()
+}
+
+internal data class ElementSelectionKey(
+    val idx: Int,
+    val arrIsVars: Boolean,
+    val indexOffset: Int,
+    val arr: List<Int>,
+)
+
+internal class ArrayShape(val dims: IntArray, val startIndex: Int) {
+    val axes = dims.map { if (it == 0) IntRange.EMPTY else startIndex..startIndex + (it - 1) }
+    var uniform: IntDomain? = null
+    var sparse: List<Cell>? = null
+
+    class Cell(val name: String, val indices: IntArray = bracketInts(name))
+
+    fun cellCount(id: String): Int {
+        if (0 in dims) return 0
+        var count = 1L
+        for (size in dims) {
+            count *= size
+            if (count > Int.MAX_VALUE) throw UnsupportedXcsp3Exception("array '$id' of $count cells")
+        }
+        return count.toInt()
+    }
+
+    fun axis(i: Int, range: IntRange?, what: String): IntRange {
+        val axis = axes[i]
+        if (range == null) return axis
+        if (range.isEmpty() || range.first !in axis || range.last !in axis) {
+            throw UnsupportedXcsp3Exception("$what index out of range")
+        }
+        return range
+    }
+
+    fun select(specs: List<IntRange?>, what: String): List<IntRange> =
+        specs.mapIndexed { i, spec -> axis(i, spec, what) }
+}
+
+internal object Compiler {
+    internal class Builder(
+        settings: ProblemSettings = KlauseConfig.current.problemSettings(),
+        semantics: EffectiveSourceSemantics = xcsp3Semantics.resolve(),
+    ) : ProblemBuilder(settings, semantics) {
+        internal val varIds get() = intVarIdByName // resolved name (incl. array cells) -> int var id
+        internal val arrayShapes = HashMap<String, ArrayShape>() // array id -> declared dimension sizes and start index
+        internal val domains get() = intDomains
+        private val divModOperands = HashMap<FExpr, Int>()
+        private val divModRelations = DivModRelationIndex(this) { newInt(it.min, it.max) }
+        internal val elementSelections = HashMap<ElementSelectionKey, ElementSelection>()
+        internal val classes = Xcsp3ConstraintClasses(factors)
+        internal var objective: LinearObjectiveSpec? = null
+        internal var objectiveMaximize = false
+
+        // Sound `defines_var` hints for local search: the factor IR alone cannot tell an equality's output apart.
+        internal val definedVars = IntArrayList()
+
+        // Typed orientations carry the defining relation itself, so local search maintains outputs such as
+        // binPacking loads and extremum results whose rows the bare-reference guards decline to orient.
+        internal val definitionHints = ArrayList<DefinitionHint>()
+
+        // One 0/1 indicator per `(variable, value)`: binPacking rows and `eq` terms over the same pair read
+        // one channel, so a value change moves one literal instead of one per occurrence.
+        internal val valueIndicators = HashMap<Int, MutableLongIntMap>()
+
+        internal fun defineLinear(output: Int, coefficients: LongArray, vars: IntArray, bound: Long) {
+            definitionHints.add(DefinitionHint.Linear(output, coefficients.copyOf(), operands(vars), bound))
+        }
+
+        internal fun defineExtreme(output: Int, vars: IntArray, max: Boolean) {
+            definitionHints.add(DefinitionHint.Extreme(output, operands(vars), max))
+        }
+
+        private fun operands(vars: IntArray): Array<DefinitionHint.Operand> =
+            Array(vars.size) { DefinitionHint.Operand.Variable(vars[it]) }
+
+        internal val automata = GroupCache<Automaton>()
+        internal val mddResults = GroupCache<MddResult>()
+
+        // Rows share the parsed tuple arrays read-only; an identical high-arity table per row can exhaust the heap.
+        internal val rowTemplates = GroupCache<ShortRows>()
+
+        fun declareVar(e: XmlElement) {
+            when (e.tag) {
+                "var" -> addVar(e.attr("id"), domainFor(e))
+                "array" -> declareArray(e)
+                else -> throw UnsupportedXcsp3Exception("variable kind '${e.tag}'")
+            }
+        }
+
+        private fun declareArray(e: XmlElement) {
+            val id = e.attr("id")
+            val dims = arrayDimensions(e)
+            val startIndex = arrayStartIndex(e, id)
+            validateArrayShape(id, dims, startIndex)
+            val shape = ArrayShape(dims, startIndex)
+            if (e.children.isNotEmpty()) {
+                validateDomainChildren(e, id)
+                arrayShapes[id] = shape
+                declareDomainCells(e, id, shape)
+                return
+            }
+            val alias = e.attr("as")
+            val source = arrayShapes[alias]
+            val text = e.textContent.trim()
+            val uniform = if (text.isNotEmpty()) parseDomain(text) else aliasDomain(alias)
+            arrayShapes[id] = shape
+            if (uniform != null) {
+                shape.uniform = uniform
+                generateCells(id, shape.axes) { addVar(it, uniform) }
+                return
+            }
+            if (source == null) throw UnsupportedXcsp3Exception("unknown domain alias '$alias'")
+            if (!source.dims.contentEquals(dims) || source.startIndex != startIndex) {
+                throw UnsupportedXcsp3Exception("array '$id' shape does not match aliased array '$alias'")
+            }
+            val sparse = source.sparse
+            if (sparse == null) {
+                generateCells("", shape.axes) { addVar(id + it, domains[varIds.getValue(alias + it)]) }
+            } else {
+                shape.sparse = sparse.map { cell ->
+                    val name = id + cell.name.substring(alias.length)
+                    addVar(name, domains[varIds.getValue(cell.name)])
+                    ArrayShape.Cell(name, cell.indices)
+                }
+            }
+        }
+
+        private fun arrayDimensions(e: XmlElement): IntArray = bracketInts(e.attr("size")).also {
+            if (it.isEmpty()) throw UnsupportedXcsp3Exception("array size '${e.attr("size")}'")
+        }
+
+        private fun arrayStartIndex(e: XmlElement, id: String): Int {
+            val raw = e.attr("startIndex").trim()
+            if (raw.isEmpty()) return 0
+            return raw.toIntOrNull() ?: throw UnsupportedXcsp3Exception("array '$id': invalid startIndex '$raw'")
+        }
+
+        private fun validateDomainChildren(e: XmlElement, id: String) {
+            e.children.firstOrNull { it.tag != "domain" }?.let {
+                throw UnsupportedXcsp3Exception("array child '${it.tag}'")
+            }
+            if (e.attr("as").isNotBlank()) {
+                throw UnsupportedXcsp3Exception("array '$id' combines 'as' with <domain> children")
+            }
+        }
+
+        private fun validateArrayShape(id: String, dims: IntArray, startIndex: Int) {
+            for (d in dims) {
+                if (d < 0) throw UnsupportedXcsp3Exception("array '$id': negative dimension $d")
+                if (d > 0 && startIndex.toLong() + d - 1L > Int.MAX_VALUE) {
+                    throw UnsupportedXcsp3Exception("array '$id': index exceeds 32-bit range")
+                }
+            }
+        }
+
+        // Only a declaration with `others` needs a dense array. A sparse shape can exceed a flat index.
+        private fun declareDomainCells(e: XmlElement, id: String, shape: ArrayShape) {
+            val dense = e.children.any { "others" in it.attr("for").splitWhitespace() }
+            val cells = if (dense) arrayOfNulls<IntDomain>(shape.cellCount(id)) else null
+            val selected = HashMap<String, IntDomain>()
+            var others: IntDomain? = null
+            for (part in e.children) {
+                val domain = domainFor(part)
+                for (token in part.attr("for").splitWhitespace()) {
+                    if (token == "others") {
+                        others = domain
+                        continue
+                    }
+                    val specs = if (token.startsWith("$id[")) parseBracketSpecs(token, id.length) else null
+                    if (specs == null || specs.size != shape.dims.size) {
+                        throw UnsupportedXcsp3Exception("domain target '$token' of array '$id'")
+                    }
+                    if (cells != null) {
+                        assignCells(shape, specs, cells, domain)
+                    } else {
+                        val axes = shape.select(specs, "domain target")
+                        if (!fitsCellCount(axes, Int.MAX_VALUE)) {
+                            throw UnsupportedXcsp3Exception("array '$id' selection exceeds variable id range")
+                        }
+                        generateCells(id, axes) { selected[it] = domain }
+                    }
+                }
+            }
+            if (cells != null) {
+                val fallback = checkNotNull(others)
+                var flat = 0
+                generateCells(id, shape.axes) { addVar(it, cells[flat++] ?: fallback) }
+                val first = cells.firstOrNull() ?: fallback
+                if (cells.isNotEmpty() && cells.all { (it ?: fallback) == first }) shape.uniform = first
+            } else {
+                val indexed = selected.keys.map { ArrayShape.Cell(it) }
+                    .sortedWith { a, b -> compareCoordinates(a.indices, b.indices) }
+                shape.sparse = indexed
+                for (cell in indexed) addVar(cell.name, selected.getValue(cell.name))
+                val first = selected.values.firstOrNull()
+                if (first != null && fitsCellCount(shape.axes, selected.size) && selected.values.all { it == first }) {
+                    shape.uniform = first
+                }
+            }
+        }
+
+        private fun compareCoordinates(a: IntArray, b: IntArray): Int {
+            for (i in a.indices) if (a[i] != b[i]) return a[i].compareTo(b[i])
+            return 0
+        }
+
+        private fun assignCells(
+            shape: ArrayShape,
+            specs: List<IntRange?>,
+            cells: Array<IntDomain?>,
+            domain: IntDomain,
+        ) {
+            fun assign(dim: Int, flat: Int) {
+                if (dim == specs.size) {
+                    cells[flat] = domain
+                    return
+                }
+                for (i in shape.axis(dim, specs[dim], "domain target")) {
+                    assign(dim + 1, flat * shape.dims[dim] + (i - shape.startIndex))
+                }
+            }
+            assign(0, 0)
+        }
+
+        internal fun addVar(name: String, dom: IntDomain) {
+            newInt(dom, name)
+        }
+
+        private fun aliasDomain(alias: String): IntDomain? {
+            if (alias.isBlank()) throw UnsupportedXcsp3Exception("empty domain")
+            return varIds[alias]?.let { domains[it] } ?: arrayShapes[alias]?.uniform
+        }
+
+        // An empty domain with `as="ref"` reuses a previously declared variable's or uniform array's domain.
+        internal fun domainFor(e: XmlElement): IntDomain {
+            val text = e.textContent.trim()
+            if (text.isNotEmpty()) return parseDomain(text)
+            val alias = e.attr("as")
+            aliasDomain(alias)?.let { return it }
+            val reason = if (alias in arrayShapes) {
+                "cannot alias mixed array '$alias' as a single domain"
+            } else {
+                "unknown domain alias '$alias'"
+            }
+            throw UnsupportedXcsp3Exception(reason)
+        }
+
+        internal fun parseDomain(text: String): IntDomain {
+            val lo = LongArrayList()
+            val hi = LongArrayList()
+            for (tok in text.splitWhitespace()) {
+                val separator = tok.indexOf("..")
+                val a: Long
+                val b: Long
+                if (separator < 0) {
+                    a = tok.toLong()
+                    b = a
+                } else {
+                    require(tok.indexOf("..", separator + 2) < 0) { "invalid domain range '$tok'" }
+                    a = tok.substring(0, separator).toLong()
+                    b = tok.substring(separator + 2).toLong()
+                }
+                require(a <= b) { "invalid domain range '$tok'" }
+                lo.add(a)
+                hi.add(b)
+            }
+            if (lo.isEmpty()) throw UnsupportedXcsp3Exception("empty domain")
+            val union = mergeIntervals(lo, hi)
+            val runs = LongArrayList(union.lo.size * 2)
+            for (i in 0 until union.lo.size) {
+                runs.add(union.lo[i])
+                runs.add(union.hi[i])
+            }
+            return intDomainFromRuns(runs, settings.storage)
+        }
+
+        fun constraint(e: XmlElement) {
+            requireSupportedTree(e)
+            classes.within(e.attr("class")) { dispatch(e) }
+        }
+
+        private fun dispatch(e: XmlElement) {
+            when (e.tag) {
+                "allDifferent" -> allDifferent(e)
+                "sum" -> sum(e)
+                "extension" -> extension(e)
+                "intension" -> intension(e.textContent.trim())
+                "count" -> count(e)
+                "element" -> element(e)
+                "channel" -> channel(e)
+                "regular" -> regular(e)
+                "mdd" -> mdd(e)
+                "cumulative" -> cumulative(e)
+                "circuit" -> circuit(e)
+                "lex", "lexLess", "lexLesseq" -> lex(e)
+                "instantiation" -> instantiation(e)
+                "ordered" -> ordered(e)
+                "allEqual" -> allEqual(e)
+                "minimum" -> minMax(e, max = false)
+                "maximum" -> minMax(e, max = true)
+                "cardinality" -> cardinality(e)
+                "noOverlap" -> noOverlap(e)
+                "binPacking" -> binPacking(e)
+                "nValues" -> nValues(e)
+                "precedence" -> precedence(e)
+                "knapsack" -> knapsack(e)
+                "slide" -> slide(e)
+                "group" -> group(e)
+                "block" -> e.children.forEach { constraint(it) }
+                else -> throw UnsupportedXcsp3Exception("constraint '${e.tag}'")
+            }
+        }
+
+        internal fun postFalse() {
+            factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+        }
+
+        // Posts a row only for a side the domain of [v] does not already imply.
+        internal fun restrict(v: Int, lo: Long, hi: Long) {
+            if (domains[v].min < lo) factors.add(Linear(longArrayOf(1L), intArrayOf(v), LinearOp.GE, lo))
+            if (domains[v].max > hi) factors.add(Linear(longArrayOf(1L), intArrayOf(v), LinearOp.LE, hi))
+        }
+
+        // A constant relation posts a contradiction clause when false and nothing when true.
+        internal fun postRel(row: LinRelation) {
+            when (row.constantOutcome()) {
+                false -> postFalse()
+                null -> factors.add(row.factor())
+                true -> Unit
+            }
+        }
+
+        fun objective(e: XmlElement) {
+            require(e.tag == "minimize" || e.tag == "maximize") { "objective kind '${e.tag}'" }
+            requireSupportedTree(e)
+            val maximize = e.tag == "maximize"
+            objectiveMaximize = maximize
+            val rawType = e.attr("type").trim()
+            val hasListOrCoeffs = e.child("list") != null || e.child("coeffs") != null
+            if (rawType == "expression" || (rawType.isEmpty() && !hasListOrCoeffs)) {
+                objective = expressionObjective(e, maximize)
+                return
+            }
+            val type = rawType.ifEmpty { "sum" }
+            val listText = e.child("list")?.textContent ?: e.textContent
+            val termVars = refList(listText, shareIndicators = type == "sum")
+            if (termVars.isEmpty()) throw UnsupportedXcsp3Exception("objective: empty <list>")
+            val coeffs = coeffsOrUnit(e.child("coeffs")?.textContent, termVars.size)
+            require(coeffs.size == termVars.size) { "objective: <coeffs> length != term count" }
+            if (type == "sum") {
+                val arr = LongArray(domains.size)
+                termVars.forEachIndexed { i, v ->
+                    val coefficient = coeffs[i].toLong()
+                    arr[v] += if (maximize) -coefficient else coefficient
+                }
+                objective = LinearObjectiveSpec(intCoefficients = arr)
+                return
+            }
+
+            for (i in termVars.indices) {
+                termVars[i] = when (val coefficient = coeffs[i]) {
+                    0 -> constInt(0L)
+                    1 -> termVars[i]
+                    else -> materializeVar(scaleIntComb(intVariableTerm(termVars[i]), coefficient.toLong()))
+                }
+            }
+            val result = when (type) {
+                "maximum", "minimum" -> {
+                    val max = type == "maximum"
+                    extreme(termVars, max).also { defineExtreme(it, termVars, max) }
+                }
+
+                "nValues" -> distinctCountVar(termVars)
+
+                else -> throw UnsupportedXcsp3Exception("objective type '$type'")
+            }
+            objective = singleVarObjective(result, maximize)
+        }
+
+        private fun expressionObjective(e: XmlElement, maximize: Boolean): LinearObjectiveSpec {
+            if (e.children.isNotEmpty()) {
+                throw UnsupportedXcsp3Exception("objective: type='expression' does not accept child elements")
+            }
+            val expr = e.textContent.trim()
+            if (expr.isEmpty()) throw UnsupportedXcsp3Exception("objective: empty expression")
+            varIds[expr]?.let { return singleVarObjective(it, maximize) }
+            return when (val node = FExpr.parse(expr)) {
+                is FExpr.Ref -> singleVarObjective(ref(node.name), maximize)
+
+                is FExpr.Num -> {
+                    val constant = node.value.toLong()
+                    LinearObjectiveSpec(constant = if (maximize) -constant else constant)
+                }
+
+                else -> {
+                    val lin = linear(node)
+                    narrowObjectiveOrNull(lin, maximize) ?: singleVarObjective(materializeVar(lin), maximize)
+                }
+            }
+        }
+
+        // Direct linear coefficients avoid an auxiliary variable; returns null to materialize when wide or when
+        // maximizing a Long.MIN_VALUE coefficient or constant would overflow signed negation.
+        private fun narrowObjectiveOrNull(lin: IntComb, maximize: Boolean): LinearObjectiveSpec? {
+            if (lin !is IntComb.Narrow) return null
+            val overflowsNegation = maximize &&
+                (lin.constant == Long.MIN_VALUE || lin.coeffs.values.any { it == Long.MIN_VALUE })
+            if (overflowsNegation) return null
+            val arr = LongArray(domains.size)
+            for ((v, coeff) in lin.coeffs) arr[v] = if (maximize) -coeff else coeff
+            val constant = if (maximize) -lin.constant else lin.constant
+            return LinearObjectiveSpec(intCoefficients = arr, constant = constant)
+        }
+
+        internal fun singleVarObjective(v: Int, maximize: Boolean): LinearObjectiveSpec {
+            val arr = LongArray(domains.size)
+            arr[v] = if (maximize) -1L else 1L
+            return LinearObjectiveSpec(intCoefficients = arr)
+        }
+
+        internal fun linear(e: FExpr): IntComb = checkNotNull(foldLinear(e, pure = false))
+
+        // Clause recognition can decline an expression only before it has emitted any factors.
+        internal fun foldLinear(e: FExpr, pure: Boolean): IntComb? {
+            when (e) {
+                is FExpr.Num -> return IntComb.Narrow(emptyMap(), e.value.toLong())
+                is FExpr.Ref -> {
+                    val variable = if (pure) varIds[e.name] ?: return null else ref(e.name)
+                    return intVariableTerm(variable)
+                }
+                is FExpr.SetLit -> {
+                    if (pure) return null
+                    throw UnsupportedXcsp3Exception("set literal used arithmetically")
+                }
+                is FExpr.Call -> Unit
+            }
+            val args = e.args
+            return when (e.fn) {
+                "add", "sub", "mul" -> {
+                    if (pure && args.isEmpty()) return null
+                    val parts = args.map { foldLinear(it, pure) ?: return null }
+                    if (e.fn == "mul") foldProduct(parts, pure) else sumIntCombs(parts, negateTail = e.fn == "sub")
+                }
+                "neg" -> {
+                    if (pure && args.size != 1) return null
+                    scaleIntComb(foldLinear(args[0], pure) ?: return null, -1L)
+                }
+                else -> if (pure) null else materializedTerm(e)
+            }
+        }
+
+        private fun foldProduct(parts: List<IntComb>, pure: Boolean): IntComb? {
+            val (constants, varying) = parts.partition { it.isConstant() }
+            val scale = constProduct(constants)
+            if (varying.isEmpty() || (scale is IntComb.Narrow && scale.constant == 0L)) return scale
+            if (pure && varying.size > 1) return null
+            return scaleByConst(varying.reduce(::productTerm), scale)
+        }
+
+        private fun materializedTerm(e: FExpr.Call): IntComb {
+            val args = e.args
+            return when (e.fn) {
+                "abs" -> absOf(linear(args[0]))
+                "dist" -> absOf(sumIntCombs(listOf(linear(args[0]), linear(args[1])), negateTail = true))
+                "min", "max" -> {
+                    val vars = IntArray(args.size) { materializeVar(linear(args[it])) }
+                    intVariableTerm(extreme(vars, e.fn == "max"))
+                }
+                "if" -> selectionTerm(
+                    compileBool(args[0]), materializeVar(linear(args[1])), materializeVar(linear(args[2])),
+                )
+                "div", "mod" -> divModTerm(args, mod = e.fn == "mod")
+                "pow" -> powerTerm(args)
+                "in", "notin", in REL, in BOOL_FNS -> intVariableTerm(litTo01(compileBool(e)))
+                else -> throw UnsupportedXcsp3Exception("arithmetic fn '${e.fn}'")
+            }
+        }
+
+        internal fun litTo01(lit: Int): Int {
+            val ch = newBooleanInt(lit)
+            definedVars.add(ch)
+            return ch
+        }
+
+        private fun extreme(vars: IntArray, max: Boolean): Int {
+            val result = newIntExtreme(vars, max, selectionBounds(vars, domains))
+            definedVars.add(result)
+            return result
+        }
+
+        private fun divModTerm(args: List<FExpr>, mod: Boolean): IntComb {
+            val a = divModOperand(args[0]) { linear(args[0]) }
+            val divisor = linear(args[1])
+            val b = if (divisor.isConstant()) {
+                if (divisor !is IntComb.Narrow || divisor.constant == 0L) {
+                    val reason = if (divisor is IntComb.Narrow) "zero" else "an over-64-bit constant"
+                    throw UnsupportedXcsp3Exception("div/mod by $reason divisor")
+                }
+                constInt(divisor.constant)
+            } else {
+                val variable = divModOperand(args[1]) { divisor }
+                if (domains[a].min < 0L || domains[variable].min < 1L) {
+                    throw UnsupportedXcsp3Exception("div/mod by variable divisor requires b >= 1 and a >= 0")
+                }
+                variable
+            }
+            return retainedDivMod(a, b, mod)
+        }
+
+        private fun divModOperand(operand: FExpr, lin: () -> IntComb): Int {
+            val start = factors.size
+            val v = divModOperands.getOrPut(operand) { materializeVar(lin()) }
+            classes.define(v, start)
+            return v
+        }
+
+        private fun retainedDivMod(a: Int, b: Int, mod: Boolean): IntComb {
+            val start = factors.size
+            val relation = divModRelations.retain(a, b, requireQuotient = !mod)
+            if (relation.quotient >= 0) classes.define(relation.quotient, start)
+            else classes.define(relation.remainder, start)
+            return intVariableTerm(if (mod) relation.remainder else relation.quotient)
+        }
+
+        internal fun absOf(lin: IntComb): IntComb {
+            val domain = linearDomain(lin, domains)
+            val absolute = domain?.let(::absBounds)
+            if (absolute != null) {
+                val operand = materializeVar(lin, domain)
+                val result = newInt(absolute)
+                intAbs(operand, result)
+                return intVariableTerm(result)
+            }
+            val affine = lin.toWide()
+            val (lower, upper) = exactLinearBounds(affine, domains)
+            return when {
+                lower.signum() >= 0 -> lin
+                upper.signum() <= 0 -> scaleIntComb(lin, -1L)
+                else -> newWideIntAbs(affine, maxOf(-lower, upper))
+            }
+        }
+
+        internal fun materializeVar(lin: IntComb, knownDomain: IntDomain? = null): Int {
+            (lin as? IntComb.Narrow)?.asSimpleVar()?.let { return it }
+            val domain = knownDomain ?: linearDomain(lin, domains)
+                ?: throw UnsupportedXcsp3Exception(
+                    "cannot materialise an integer expression outside the signed 64-bit range into one variable",
+                )
+            return newIntExpression(lin, domain,
+                define = { output, coefficients, variables, bound ->
+                    definedVars.add(output)
+                    defineLinear(output, coefficients, variables, bound)
+                })
+        }
+
+        internal fun productTerm(left: IntComb, right: IntComb): IntComb =
+            newIntProductTerm(left, right, ::materializeVar)
+
+        internal fun listText(e: XmlElement): String = e.child("list")?.textContent ?: e.textContent
+
+        internal fun listVars(e: XmlElement): IntArray = refList(requireNotNull(e.child("list")).textContent)
+
+        internal fun IntArray.widenToLong(): LongArray = LongArray(size) { this[it].toLong() }
+
+        // Null when any token is not an integer, which callers treat as "not constant".
+        internal fun parseInts(text: String?): IntArray? {
+            val toks = text?.splitWhitespace() ?: return null
+            val out = ArrayList<Int>(toks.size)
+            for (tok in toks) {
+                val rle = parseRle(tok)
+                if (rle != null) {
+                    repeat(rle.second) { out.add(rle.first) }
+                } else {
+                    out.add(tok.toIntOrNull() ?: return null)
+                }
+            }
+            return out.toIntArray()
+        }
+
+        // A present but non-constant `<coeffs>` must not default to unit weights.
+        internal fun coeffsOrUnit(text: String?, n: Int): IntArray = when {
+            text == null -> IntArray(n) { 1 }
+            else -> parseInts(text) ?: throw UnsupportedXcsp3Exception("non-constant <coeffs>")
+        }
+
+        internal fun listNames(text: String): List<String> = text.splitWhitespace().flatMap { expandNames(it) }
+
+        // Builds an IntArray directly: a large `<list>` would otherwise box every resolved id.
+        internal fun refList(text: String, shareIndicators: Boolean = false): IntArray {
+            val out = IntArrayList()
+            for (tok in text.splitWhitespace()) for (name in expandNames(tok)) out.add(termVar(name, shareIndicators))
+            return out.toIntArray()
+        }
+
+        // Index unshaped cells lazily so repeated wildcards only scan cells of their own base.
+        private val cellsByBase by lazy(LazyThreadSafetyMode.NONE) {
+            val index = HashMap<String, ArrayList<ArrayShape.Cell>>()
+            for (name in varIds.keys) {
+                val br = name.indexOf('[')
+                if (br <= 0) continue
+                val base = name.substring(0, br)
+                if (arrayShapes[base]?.sparse == null) index.getOrPut(base) { ArrayList() }.add(ArrayShape.Cell(name))
+            }
+            index
+        }
+
+        // Each `[...]` group is a fixed index, a `[lo..hi]` range or a `[]` wildcard, in any position, e.g.
+        // `x[2][]`, `x[0..1][0]`. A plain reference is returned as-is.
+        internal fun expandNames(tok: String): List<String> {
+            if ("[]" !in tok && ".." !in tok) return listOf(tok)
+            val br = tok.indexOf('[')
+            if (br <= 0) return listOf(tok)
+            val base = tok.substring(0, br)
+            val specs = parseBracketSpecs(tok, br) ?: return listOf(tok)
+            // Both walks preserve row-major order. Probe by name for narrow slices, scan declared cells for
+            // selections spanning more positions than the array defines.
+            val shape = arrayShapes[base]
+            val sparse = shape?.sparse
+            if (shape != null && shape.dims.size == specs.size) {
+                val axes = shape.select(specs, "array")
+                if (sparse == null || fitsCellCount(axes, sparse.size)) {
+                    val out = ArrayList<String>()
+                    generateCells(base, axes) { if (it in varIds) out.add(it) }
+                    return out
+                }
+            }
+            val cells = sparse ?: cellsByBase[base] ?: return emptyList()
+            val out = ArrayList<String>()
+            for (cell in cells) {
+                val idx = cell.indices
+                if (idx.size == specs.size && idx.indices.all { specs[it]?.contains(idx[it]) != false }) {
+                    out.add(cell.name)
+                }
+            }
+            return out
+        }
+
+        // Compare the Cartesian size without forming a product that may not even fit in Long.
+        private fun fitsCellCount(axes: List<IntRange>, count: Int): Boolean {
+            if (axes.any { it.isEmpty() }) return true
+            var capacity = count
+            for (axis in axes) capacity /= axis.last - axis.first + 1
+            return capacity > 0
+        }
+
+        private fun generateCells(base: String, axes: List<IntRange>, visit: (String) -> Unit) {
+            if (axes.any { it.isEmpty() }) return
+
+            val name = StringBuilder(base)
+            fun generate(dim: Int) {
+                if (dim == axes.size) return visit(name.toString())
+                val mark = name.length
+                for (i in axes[dim]) {
+                    name.append('[').append(i).append(']')
+                    generate(dim + 1)
+                    name.setLength(mark)
+                }
+            }
+            generate(0)
+        }
+
+        // Null when the tail is not a clean run of `[...]` groups.
+        private fun parseBracketSpecs(tok: String, from: Int): List<IntRange?>? {
+            val specs = ArrayList<IntRange?>()
+            var i = from
+            while (i < tok.length) {
+                if (tok[i] != '[') return null
+                val close = tok.indexOf(']', i + 1)
+                if (close < 0) return null
+                val inner = tok.substring(i + 1, close)
+                if (inner.isEmpty()) {
+                    specs.add(null)
+                } else {
+                    val lo = inner.substringBefore("..").toIntOrNull() ?: return null
+                    val hi = if (".." in inner) inner.substringAfter("..").toIntOrNull() ?: return null else lo
+                    specs.add(lo..hi)
+                }
+                i = close + 1
+            }
+            return specs.ifEmpty { null }
+        }
+
+        internal fun ref(name: String): Int = varIds[name] ?: throw UnsupportedXcsp3Exception(
+            "unknown variable '$name'",
+        )
+
+        // `collect` (default: the template's parameter count) is the window size and the list's `offset` is its step.
+        internal fun slide(e: XmlElement) {
+            val lists = e.children.filter { it.tag == "list" }
+            if (lists.size != 1) throw UnsupportedXcsp3Exception("slide: only the single-list form is supported")
+            val listElem = lists[0]
+            val template = e.children.firstOrNull { it.tag != "list" }
+                ?: throw UnsupportedXcsp3Exception("slide: missing template constraint")
+            val names = listNames(listElem.textContent)
+            val used = template.explicitParamIndices()
+            val collect = listElem.attr("collect").toIntOrNull() ?: ((used.maxOrNull() ?: 0) + 1)
+            require(collect >= 1) { "slide: collect must be >= 1" }
+            val offset = listElem.attr("offset").ifBlank { "1" }.trim().toIntOrNull()
+            require(offset != null && offset >= 1) { "slide: offset must be an integer >= 1" }
+            for (start in slideStarts(names.size, collect, offset, slidesCircularly(e))) {
+                val window = List(collect) { names[(start + it) % names.size] }
+                constraint(template.substituteParams(window, used))
+            }
+        }
+
+        private fun slidesCircularly(e: XmlElement): Boolean = when (val circular = e.attr("circular").trim()) {
+            "", "false" -> false
+            "true" -> true
+            else -> throw UnsupportedXcsp3Exception("slide: circular=\"$circular\" is not a boolean")
+        }
+
+        // The published circular semantics stop after the first window that wraps, while the format's generator and
+        // reference checker start a window at every step of the list. A slide is accepted only where both agree,
+        // which covers every template of one or two parameters.
+        private fun slideStarts(size: Int, collect: Int, offset: Int, circular: Boolean): IntProgression {
+            if (!circular) return 0..size - collect step offset
+            val starts = 0 until size step offset
+            if (collect > 2 && starts.last > size - collect + 1) {
+                throw UnsupportedXcsp3Exception("slide: circular windows over $collect variables are ambiguous")
+            }
+            return starts
+        }
+
+        // For a `<group>` that arrives already materialized, e.g. one nested as a template.
+        internal fun group(e: XmlElement) {
+            val template = e.children.firstOrNull { it.tag != "args" }
+                ?: throw UnsupportedXcsp3Exception("group without a template constraint")
+            val group = GroupTemplate(template)
+            for (args in e.children) if (args.tag == "args") group.applyRow(args)
+        }
+
+        // Neither the container nor a group's rows are ever all resident.
+        internal fun streamConstraints(reader: XmlReader) {
+            while (true) {
+                val tag = reader.nextChildTag() ?: return
+                when (tag) {
+                    "group" -> {
+                        val group = requireNotNull(enterStreamed(reader)) { "group without a template constraint" }
+                        classes.within(group) { streamGroup(reader) }
+                    }
+                    "block" -> enterStreamed(reader)?.let { classes.within(it) { streamConstraints(reader) } }
+                    else -> constraint(reader.materializeChild())
+                }
+            }
+        }
+
+        // The `class` attribute, or null when the container has no body.
+        private fun enterStreamed(reader: XmlReader): String? {
+            var containerClasses = ""
+            val entered = reader.enterPeeked { name, value ->
+                requireSupportedAttribute(name, value)
+                if (name == "class") containerClasses = value
+            }
+            return if (entered) containerClasses else null
+        }
+
+        private fun streamGroup(reader: XmlReader) {
+            val firstTag = reader.nextChildTag()
+                ?: throw UnsupportedXcsp3Exception("group without a template constraint")
+            require(firstTag != "args") { "group template must precede its <args> rows" }
+            val group = GroupTemplate(reader.materializeChild())
+            while (true) {
+                val tag = reader.nextChildTag() ?: break
+                require(tag == "args") { "group: expected <args>, found <$tag>" }
+                val args = reader.materializeChild()
+                requireSupportedTree(args)
+                group.applyRow(args)
+            }
+        }
+
+        // Re-parsing the expanded string per row would dominate the parse of group-heavy models.
+        private inner class GroupTemplate(private val template: XmlElement) {
+            private val used = template.explicitParamIndices()
+            private val parsed: FExpr?
+
+            init {
+                requireSupportedTree(template)
+                parsed = if (template.tag == "intension" && FExpr.isScalarTemplate(template.textContent)) {
+                    FExpr.parse(template.textContent.trim())
+                } else {
+                    null
+                }
+            }
+
+            fun applyRow(args: XmlElement) {
+                val tokens = listNames(args.textContent)
+                if (parsed == null) constraint(template.substituteParams(tokens, used))
+                else classes.within(template.attr("class")) { intension(FExpr.substitute(parsed, tokens)) }
+            }
+        }
+
+        private fun requireSupportedTree(element: XmlElement) {
+            for ((name, value) in element.attributes) requireSupportedAttribute(name, value)
+            for (child in element.children) requireSupportedTree(child)
+        }
+
+        internal fun requireSupportedAttribute(name: String, value: String) {
+            val reason = when {
+                name in GUARDED_ATTRIBUTES || (name == "type" && value == "soft") ->
+                    "reified or soft constraint attribute '$name'"
+
+                name == "restriction" -> "unsupported list attribute 'restriction=\"$value\"'"
+
+                name == "as" -> "unsupported element alias 'as=\"$value\"'"
+
+                else -> return
+            }
+            throw UnsupportedXcsp3Exception(reason)
+        }
+
+        internal fun domainMin(vars: IntArray) = vars.minOf { domains[it].min }
+        internal fun domainMax(vars: IntArray) = vars.maxOf { domains[it].max }
+
+        internal fun condition(text: String): Pair<LinearOp, Long> {
+            val (opTok, rhs) = splitCondition(text)
+            val (op, delta) = namedComparison(opTok) ?: throw UnsupportedXcsp3Exception("condition op '$opTok'")
+            val bound = rhs.toLongOrNull()?.let { addExactOrNull(it, delta.toLong()) }
+                ?: throw UnsupportedXcsp3Exception("condition '$text' (only 64-bit (op,const) supported)")
+            return op to bound
+        }
+
+        fun build(): Xcsp3Problem {
+            objective = objective?.let { spec ->
+                if (spec.intCoefficientValues.size >= domains.size) spec
+                else spec.copy(intCoefficients = spec.intCoefficientValues.copyOf(domains.size))
+            }
+            val implied = classes.mask(factors.size)?.also { mask ->
+                // The forced-true literal is a constant every constraint shares, so no class owns its unit clause.
+                for (i in mask.indices) {
+                    val unit = factors[i]
+                    if (unit is Clause && unit.literals.size == 1 && unit.literals[0] == trueLitCache) mask[i] = false
+                }
+            }?.takeIf { mask -> mask.any { it } }
+            return Xcsp3Problem(
+                build(impliedFactorMask = implied, hasSymmetryBreaking = classes.hasSymmetryBreaking),
+                objective,
+                intVarNames = LinkedHashMap(varIds),
+                sense = if (objectiveMaximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE,
+                definedVars = definedVars.toIntArray(),
+                definitionHints = definitionHints.toList(),
+            )
+        }
+
+        companion object {
+            private val GUARDED_ATTRIBUTES = setOf("reifiedBy", "hreifiedFrom", "hreifiedTo", "violationCost")
+            internal val REL = setOf("eq", "ne", "le", "lt", "ge", "gt")
+            internal val BOOL_FNS = setOf("and", "or", "not", "imp", "iff", "xor")
+        }
+    }
+}

@@ -1,0 +1,430 @@
+package com.eignex.klause.simplex.basis
+
+import com.eignex.util.linalg.SparseMatrix
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class KotlinBasisSolverTest {
+    @Test
+    fun `quality checks should retain short sparse column products in both directions`() {
+        for (size in listOf(3, 4, 8)) {
+            val source = SparseMatrix.ofColumns(size, size, List(size) { column ->
+                (column until size).map { row -> row to if (row == column) 2.0 else 1.0 }
+            })
+            val values = DoubleArray(size) { if (it % 2 == 0) 1.0 else -2.0 }
+            val solution = IndexedVector(size).also { it.scatter(values) }
+            KotlinBasisSolver(source).use { solver ->
+                assertTrue(solver.refactorize(IntArray(size) { it }))
+                for (transpose in listOf(false, true)) {
+                    val rhs = DoubleArray(size)
+                    for (column in 0 until size) {
+                        source.forEachInColumn(column) { row, value ->
+                            if (transpose) rhs[column] += value * values[row] else rhs[row] += value * values[column]
+                        }
+                    }
+
+                    assertEquals(BasisSolveQuality(0.0, 0.0), solver.solveQuality(rhs, solution, transpose))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `declined solve work survives the next build`() {
+        val source = SparseMatrix.ofColumns(1, 1, listOf(listOf(0 to 1e-200)))
+        val solver = KotlinBasisSolver(source, LuPivotPolicy(absoluteTolerance = 0.0))
+        assertTrue(solver.refactorize(intArrayOf(0)))
+        val vector = IndexedVector(1).also { it.store(0, 1e200) }
+        assertFailsWith<BasisArithmeticException> { solver.ftran(vector) }
+        val declined = solver.basisOperationWork
+        assertEquals(1, declined.ftran.declines)
+        assertTrue(declined.ftran.units > 0)
+        assertFalse(declined.complete)
+        vector.scatter(doubleArrayOf(1e-200))
+        solver.ftran(vector)
+
+        assertTrue(solver.refactorize(intArrayOf(0)))
+        assertTrue(solver.basisOperationWork.ftran.units > declined.ftran.units)
+        solver.close()
+    }
+
+    @Test
+    fun `seeded updates should solve permuted sparse bases in both directions`() {
+        assertSeededUpdatesSolve()
+    }
+
+    @Test
+    fun `singular update should preserve the prior basis`() {
+        val source = SparseMatrix.ofColumns(
+            2,
+            5,
+            listOf(
+                listOf(0 to 1.0),
+                listOf(1 to 1.0),
+                listOf(0 to 1.0, 1 to 1.0),
+                listOf(0 to 1e-12),
+                listOf(0 to Double.NaN),
+            ),
+        )
+        val solver = KotlinBasisSolver(source)
+        assertTrue(solver.refactorize(intArrayOf(0, 1)))
+        val spike = IndexedVector(2).also { it.scatterColumn(source, 2) }
+        solver.ftran(spike)
+        assertEquals(BasisUpdate.APPLIED, solver.update(0, 2, spike))
+        for (entering in listOf(1, 3, 4)) {
+            spike.scatterColumn(source, entering)
+            if (entering != 4) solver.ftran(spike)
+            val before = solver.nnz
+
+            assertEquals(BasisUpdate.SINGULAR, solver.update(0, entering, spike))
+
+            assertEquals(1, solver.updateCount)
+            assertEquals(before, solver.nnz)
+            val rhs = doubleArrayOf(3.0, 4.0)
+            for (transpose in listOf(false, true)) {
+                val solved = IndexedVector(2).also { it.scatter(rhs) }
+                if (transpose) solver.btran(solved) else solver.ftran(solved)
+                assertEquals(0.0, ftResidual(source, intArrayOf(2, 1), rhs, solved, transpose))
+            }
+        }
+    }
+
+    @Test
+    fun `failed refactorization should invalidate factors until a successful rebuild`() {
+        val source = SparseMatrix.ofColumns(2, 3, listOf(listOf(0 to 1.0), listOf(1 to 1.0), listOf(0 to 2.0)))
+        val solver = KotlinBasisSolver(source)
+        assertTrue(solver.refactorize(intArrayOf(0, 1)))
+        val spike = IndexedVector(2).also { it.scatterColumn(source, 2) }
+        solver.ftran(spike)
+        assertEquals(BasisUpdate.APPLIED, solver.update(0, 2, spike))
+        assertFalse(solver.refactorize(intArrayOf(2, 2)))
+        assertTrue(solver.singular)
+        assertEquals(0, solver.nnz)
+        assertEquals(0.0, solver.rcond)
+        assertFailsWith<IllegalStateException> { solver.ftran(spike) }
+        assertFailsWith<IllegalStateException> { solver.btran(spike) }
+        assertEquals(BasisUpdate.SINGULAR, solver.update(0, 0, spike))
+        assertTrue(solver.refactorize(intArrayOf(1, 0)))
+        assertEquals(0, solver.updateCount)
+    }
+
+    @Test
+    fun `arithmetic failure should leave the argument intact and recover scratch`() {
+        val pivot = 1e-200
+        val rhs = 1e200
+        val matrix = SparseMatrix.ofColumns(1, 1, listOf(listOf(0 to pivot)))
+        val solver = KotlinBasisSolver(matrix, LuPivotPolicy(absoluteTolerance = 0.0))
+        assertTrue(solver.refactorize(intArrayOf(0)))
+        for (transpose in listOf(false, true)) {
+            val vector = IndexedVector(1).also { it.store(0, rhs) }
+            assertFailsWith<BasisArithmeticException> {
+                if (transpose) solver.btran(vector) else solver.ftran(vector)
+            }
+            assertEquals(rhs, vector[0])
+            vector.scatter(doubleArrayOf(pivot))
+            if (transpose) solver.btran(vector) else solver.ftran(vector)
+            assertEquals(1.0, vector[0])
+        }
+    }
+
+    @Test
+    fun `a quotient that underflows should solve to zero`() {
+        val matrix = SparseMatrix.ofColumns(1, 1, listOf(listOf(0 to 1e200)))
+        val solver = KotlinBasisSolver(matrix, LuPivotPolicy(absoluteTolerance = 0.0))
+        assertTrue(solver.refactorize(intArrayOf(0)))
+        val vector = IndexedVector(1).also { it.store(0, 1e-200) }
+
+        solver.ftran(vector)
+
+        assertEquals(0, vector.count)
+    }
+
+    @Test
+    fun `tiny update pivot should solve against the entering source column`() {
+        val source = SparseMatrix.ofColumns(1, 2, listOf(listOf(0 to 1.0), listOf(0 to 1e-200)))
+        val solver = KotlinBasisSolver(source, LuPivotPolicy(absoluteTolerance = 0.0))
+        assertTrue(solver.refactorize(intArrayOf(0)))
+
+        assertEquals(BasisUpdate.APPLIED, solver.exchange(source, 0, 1))
+
+        for (transpose in listOf(false, true)) {
+            val vector = IndexedVector(1).also { it.store(0, 1e-200) }
+            if (transpose) solver.btran(vector) else solver.ftran(vector)
+            assertEquals(1.0, vector[0])
+            assertEquals(0.0, ftResidual(source, intArrayOf(1), doubleArrayOf(1e-200), vector, transpose))
+        }
+    }
+
+    @Test
+    fun `unrepresentable spike normalization should decline without changing the basis`() {
+        for ((pivot, offDiagonal) in listOf(1e-200 to 1e200, 1e200 to 1e-200, 1e-320 to 1.0)) {
+            val source = SparseMatrix.ofColumns(
+                2,
+                3,
+                listOf(
+                    listOf(0 to 1.0),
+                    listOf(1 to 1.0),
+                    listOf(0 to pivot, 1 to offDiagonal),
+                ),
+            )
+            val solver = KotlinBasisSolver(source, LuPivotPolicy(absoluteTolerance = 0.0))
+            assertTrue(solver.refactorize(intArrayOf(0, 1)))
+            val spike = IndexedVector(2).also { it.scatterColumn(source, 2) }
+            solver.ftran(spike)
+
+            assertEquals(BasisUpdate.SINGULAR, solver.update(0, 2, spike))
+
+            assertEquals(0, solver.updateCount)
+            val rhs = doubleArrayOf(2.0, 3.0)
+            spike.scatter(rhs)
+            solver.ftran(spike)
+            assertContentEquals(rhs, spike.toDoubleArray())
+        }
+    }
+
+    @Test
+    fun `ordering snapshot should own its inputs and returned arrays`() {
+        val source = ftSource("dense", 3)
+        val solver = KotlinBasisSolver(source)
+        assertTrue(solver.refactorize(intArrayOf(2, 0, 1)))
+        val order = assertNotNull(solver.ordering())
+        val rows = order.rows
+        val slots = order.slots
+        order.columns.fill(-99)
+        order.unitRows.fill(-99)
+        order.rows.fill(-99)
+        order.slots.fill(-99)
+        assertTrue(solver.refactorize(intArrayOf(0, 1, 2)))
+        solver.close()
+
+        assertContentEquals(intArrayOf(2, 0, 1), order.columns)
+        assertContentEquals(intArrayOf(-1, -1, -1), order.unitRows)
+        assertContentEquals(rows, order.rows)
+        assertContentEquals(slots, order.slots)
+        assertNull(solver.ordering())
+        val inputs = intArrayOf(0)
+        val copied = BasisOrdering(inputs, intArrayOf(-1), inputs, inputs)
+        inputs[0] = 5
+        assertContentEquals(intArrayOf(0), copied.rows)
+        assertContentEquals(intArrayOf(0), copied.slots)
+        assertContentEquals(intArrayOf(0), copied.columns)
+    }
+
+    @Test
+    fun `ordering offer should decline after accepted updates and survive rejected ones`() {
+        val source = ftSource("dense", 3)
+        KotlinBasisSolver(source, updateLimit = 1).use { solver ->
+            val headings = intArrayOf(0, 1, 2)
+            assertNull(solver.ordering())
+            assertTrue(solver.refactorize(headings))
+            assertEquals(BasisUpdate.SINGULAR, solver.update(1, 4, IndexedVector(3)))
+            assertNotNull(solver.ordering())
+
+            assertEquals(BasisUpdate.REFACTORIZE, solver.exchange(source, 1, 4))
+            assertNull(solver.ordering())
+            headings[1] = 4
+            assertTrue(solver.refactorize(headings))
+            assertContentEquals(headings, assertNotNull(solver.ordering()).columns)
+        }
+    }
+
+    @Test
+    fun `repair should export logical columns and failed rebuild should retire the order`() {
+        val source = SparseMatrix.ofColumns(3, 3, listOf(listOf(1 to 1.0), listOf(1 to 1.0), emptyList()))
+        KotlinBasisSolver(source).use { solver ->
+            val repair = assertNotNull(solver.refactorizeRepairing(intArrayOf(0, 1, 2)))
+            val order = assertNotNull(solver.ordering())
+            assertTrue(repair.repaired)
+            assertContentEquals(repair.columns, order.columns)
+            assertContentEquals(repair.unitRows, order.unitRows)
+
+            assertFalse(solver.refactorize(intArrayOf(0, 1, 2)))
+            assertNull(solver.ordering())
+        }
+    }
+
+    private fun assertSeededUpdatesSolve() {
+        val n = 8
+        val original = Array(n) { i ->
+            DoubleArray(n) { j ->
+                when {
+                    i == j -> (n + 2).toDouble()
+                    j == (i + 1) % n || i == (j + 1) % n -> -1.0
+                    else -> 0.0
+                }
+            }
+        }
+        val permutation = Random(23)
+        val rows = (0 until n).shuffled(permutation)
+        val slots = (0 until n).shuffled(permutation)
+        val source = SparseMatrix.ofColumns(
+            n,
+            2 * n,
+            List(2 * n) { j ->
+                List(n) { i ->
+                    val slot = j % n
+                    val extra = if (j >= n && rows[i] == slots[slot]) 0.5 else 0.0
+                    i to (original[rows[i]][slots[slot]] + extra)
+                }
+            },
+        )
+        var previousReports: List<BasisOperationWork>? = null
+        repeat(3) {
+            val solver = KotlinBasisSolver(source, updateLimit = 4, fillFactor = 100.0)
+            val basis = IntArray(n) { n - 1 - it }
+            assertTrue(solver.refactorize(basis))
+            val reports = mutableListOf<BasisOperationWork>()
+            val random = Random(71)
+            for (step in 0..12) {
+                for (dense in listOf(false, true)) {
+                    val rhs = DoubleArray(n) {
+                        when {
+                            dense -> (it % 3 - 1).toDouble()
+                            it == step % n -> 1.0
+                            else -> 0.0
+                        }
+                    }
+                    for (hint in listOf(0.0, 1.0)) {
+                        for (transpose in listOf(false, true)) {
+                            val vector = IndexedVector(n).also { it.scatter(rhs) }
+                            if (transpose) solver.btran(vector, hint) else solver.ftran(vector, hint)
+                            val residual = ftResidual(source, basis, rhs, vector, transpose)
+                            assertTrue(residual <= 1e-11, "step=$step transpose=$transpose residual=$residual")
+                            assertTrue(solver.solveQuality(rhs, vector, transpose).relativeResidual <= 1e-11)
+                            assertEquals(vector.toDoubleArray().count { it != 0.0 }, vector.count)
+                            reports.add(solver.basisOperationWork)
+                        }
+                    }
+                }
+                if (step == 12) break
+                val row = random.nextInt(n)
+                val entering = (basis[row] + n) % (2 * n)
+                val spike = IndexedVector(n).also { it.scatterColumn(source, entering) }
+                solver.ftran(spike, 0.0)
+                val outcome = solver.update(row, entering, spike, spike)
+                assertEquals(if (step < 3) BasisUpdate.APPLIED else BasisUpdate.REFACTORIZE, outcome)
+                basis[row] = entering
+                spike.clear()
+            }
+            previousReports?.let { assertEquals(it, reports) }
+            previousReports = reports
+            solver.close()
+        }
+    }
+
+    @Test
+    fun `retained update carrier should reuse intermediate across updates and fall back if mutated`() {
+        val n = 16
+        val source = ftSource("spiked", n)
+        val basis = IntArray(n) { it }
+        KotlinBasisSolver(source, updateLimit = 32, fillFactor = 100.0).use { solver ->
+            assertTrue(solver.refactorize(basis))
+            val spike = IndexedVector(n, retainForUpdate = true)
+            val probe = IndexedVector(n)
+            for (step in 0 until 6) {
+                val slot = (step * 3) % n
+                val entering = n + slot
+                spike.scatterColumn(source, entering)
+                solver.ftran(spike, 0.0)
+                // An unrelated ftran on a different carrier must not clobber the retained spike intermediate.
+                probe.unit((slot + 1) % n)
+                solver.ftran(probe, 0.0)
+                val outcome = solver.update(slot, entering, spike)
+                assertEquals(BasisUpdate.APPLIED, outcome)
+                basis[slot] = entering
+
+                val rhs = DoubleArray(n) { if (it == slot) 1.0 else 0.0 }
+                probe.scatter(rhs)
+                solver.ftran(probe, 0.0)
+                assertTrue(ftResidual(source, basis, rhs, probe, transpose = false) <= 1e-11)
+                assertTrue(solver.solveQuality(rhs, probe, transpose = false).relativeResidual <= 1e-11)
+            }
+            // Mutating the spike carrier invalidates the retained intermediate and falls back cleanly.
+            val slot = 2
+            val entering = n + 7
+            spike.scatterColumn(source, entering)
+            solver.ftran(spike, 0.0)
+            val saved = spike.toDoubleArray()
+            spike.clear()
+            spike.scatter(saved)
+            assertEquals(BasisUpdate.APPLIED, solver.update(slot, entering, spike))
+            basis[slot] = entering
+            val rhs = DoubleArray(n) { (it + 1).toDouble() }
+            probe.scatter(rhs)
+            solver.ftran(probe, 1.0)
+            assertTrue(ftResidual(source, basis, rhs, probe, transpose = false) <= 1e-11)
+        }
+    }
+
+    @Test
+    fun `heavily replaced basis should refactorize accurately in both directions`() {
+        val n = 20
+        val source = ftSource("dense", n)
+        val initialBasis = IntArray(n) { it }
+        val replacedBasis = IntArray(n) { if (it < 10) n + it else it }
+        KotlinBasisSolver(source).use { solver ->
+            assertTrue(solver.refactorize(initialBasis))
+            assertTrue(solver.refactorize(replacedBasis))
+            for (transpose in listOf(false, true)) {
+                val rhs = DoubleArray(n) { ((it * 3) % 7 - 3).toDouble() }
+                val solution = IndexedVector(n).also { it.scatter(rhs) }
+                if (transpose) solver.btran(solution, 1.0) else solver.ftran(solution, 1.0)
+
+                assertTrue(ftResidual(source, replacedBasis, rhs, solution, transpose) <= 1e-11)
+                assertTrue(solver.solveQuality(rhs, solution, transpose).relativeResidual <= 1e-11)
+            }
+        }
+    }
+
+    @Test
+    fun `solve quality should scale cancelling large rows by pre-cancellation magnitude`() {
+        val big = 1.0e18
+        val source = SparseMatrix.ofColumns(
+            2,
+            2,
+            listOf(
+                listOf(0 to big, 1 to 1.0),
+                listOf(0 to -big, 1 to 1.0),
+            ),
+        )
+        KotlinBasisSolver(source).use { solver ->
+            assertTrue(solver.refactorize(intArrayOf(0, 1)))
+            val perturbed = IndexedVector(2).also { it.scatter(doubleArrayOf(1.0 + 5e-16, 1.0)) }
+            val primal = solver.solveQuality(doubleArrayOf(0.0, 2.0), perturbed, transpose = false)
+            assertTrue(primal.residualInfinityNorm > 1.0)
+            assertTrue(primal.relativeResidual <= 1e-14)
+
+            val transposeSol = IndexedVector(2).also { it.scatter(doubleArrayOf(1.0 + 5e-16, big)) }
+            val transpose = solver.solveQuality(doubleArrayOf(2.0 * big, 0.0), transposeSol, transpose = true)
+            assertTrue(transpose.residualInfinityNorm > 1.0)
+            assertTrue(transpose.relativeResidual <= 1e-14)
+        }
+    }
+
+    @Test
+    fun `solve quality should keep normal row drift visible beside a large scale row`() {
+        val big = 1.0e18
+        val source = SparseMatrix.ofColumns(
+            3,
+            3,
+            listOf(
+                listOf(0 to big, 1 to 1.0),
+                listOf(0 to -big, 1 to 1.0),
+                listOf(2 to 1.0),
+            ),
+        )
+        KotlinBasisSolver(source).use { solver ->
+            assertTrue(solver.refactorize(intArrayOf(0, 1, 2)))
+            val drifted = IndexedVector(3).also { it.scatter(doubleArrayOf(1.0, 1.0, 1.0 + 1e-4)) }
+            val quality = solver.solveQuality(doubleArrayOf(0.0, 2.0, 1.0), drifted, transpose = false)
+            assertTrue(quality.relativeResidual >= 9e-5)
+        }
+    }
+}

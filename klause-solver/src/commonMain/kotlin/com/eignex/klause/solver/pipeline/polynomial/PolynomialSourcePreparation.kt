@@ -1,0 +1,168 @@
+package com.eignex.klause.solver.pipeline.polynomial
+
+import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.presolve.PreparedSource
+import com.eignex.klause.presolve.PresolveBudget
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolvePipeline
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.PolynomialTheoryRequest
+import com.eignex.klause.solver.open.QuadraticIncumbentPublication
+import com.eignex.klause.solver.open.polynomialRequest
+import com.eignex.klause.solver.open.resolvedModel
+import com.eignex.klause.solver.plan.PreparedExecution
+import com.eignex.klause.solver.plan.independentLayout
+import com.eignex.klause.solver.plan.observedPolynomialPlan
+import com.eignex.klause.solver.result.QuadraticIncumbent
+import com.eignex.klause.solver.result.QuadraticObjectiveBound
+import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.result.withIncumbent
+import com.eignex.klause.solver.result.withStats
+import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.stats.SolveStats
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.RetainedArithmeticCursor
+import com.eignex.klause.util.work.resumeOwned
+import kotlin.time.TimeSource
+
+internal fun PolynomialTheoryRequest.prepareSource(
+    config: PresolveConfig,
+    objective: LinearObjective?,
+    preparationStop: ExecutionControl,
+    containingStop: ExecutionControl,
+    budget: PresolveBudget?,
+    solutionSetSensitive: Boolean = false,
+): PreparedSource = PresolvePipeline.prepareSource(
+    resolvedModel().source, config, objective, solutionSetSensitive, preparationStop or containingStop,
+    presolveBudget = budget,
+)
+
+internal fun PolynomialTheoryRequest.afterSourcePreparation(
+    prepared: PreparedSource,
+    cancellation: ExecutionControl,
+): PolynomialTheoryRequest? {
+    require(prepared.source === resolvedModel().source)
+    val mark = TimeSource.Monotonic.markNow()
+    val selected = if (prepared.changed) {
+        val plan = prepared.problem.observedPolynomialPlan(
+            prepared.budget,
+            requireNotNull(preparedPlan.factorProjections).forEngineView(prepared.problem),
+            cancellation,
+        )
+        if (plan.execution !is PreparedExecution.Polynomial) {
+            prepared.elapsed += mark.elapsedNow()
+            return null
+        }
+        plan.polynomialRequest()
+    } else this
+    val layout = selected.preparedPlan.factorProjections?.independentLayout(cancellation, prepared.budget)
+    prepared.components = layout?.stats
+    prepared.elapsed += mark.elapsedNow()
+    return PolynomialTheoryRequest(
+        selected.problem,
+        selected.preparedPlan,
+        prepared,
+        preparedPlan,
+        gapTolerance,
+        layout,
+    )
+}
+
+internal fun PolynomialTheoryRequest.reconstructSource(
+    incumbent: QuadraticIncumbent,
+    params: PolynomialTheoryParams,
+    verification: ExecutionControl,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
+): QuadraticIncumbent? {
+    if (sourcePreparation?.changed != true) return incumbent
+    return reconstructSource(incumbent.sample, params, verification, tuning)?.let { point ->
+        if (point === incumbent.sample) incumbent else incumbent.copy(sample = point)
+    }
+}
+
+internal fun PolynomialTheoryRequest.publishSource(
+    result: QuadraticOptimizationResult,
+    params: PolynomialTheoryParams,
+    verification: ExecutionControl,
+    accepted: ReconstructedPolynomialIncumbent? = null,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
+): QuadraticOptimizationResult {
+    if (sourcePreparation == null) return result
+    val stats = preparationStats(result.stats)
+    val withPoint = result as? QuadraticOptimizationResult.WithIncumbent
+    val point = withPoint?.let {
+        val incumbent = it.incumbent
+        if (accepted != null && accepted.reduced === incumbent.sample) {
+            incumbent.copy(sample = accepted.source.incumbent.sample)
+        } else reconstructSource(incumbent, params, verification, tuning)
+    }
+    if (withPoint != null && point == null) {
+        val reason = params.sourceVerificationReason(verification)
+        return QuadraticOptimizationResult.Unknown(withPoint.publicationBound(), reason, result.sense, stats)
+    }
+    return (point?.let(result::withIncumbent) ?: result).withStats(stats)
+}
+
+internal class ReconstructedPolynomialIncumbent(
+    val reduced: Sample,
+    val source: QuadraticIncumbentPublication,
+)
+
+internal fun QuadraticOptimizationResult.WithIncumbent.publicationBound(): QuadraticObjectiveBound? = when (this) {
+    is QuadraticOptimizationResult.Optimal -> bound
+    is QuadraticOptimizationResult.UnattainedLimit -> bound
+    is QuadraticOptimizationResult.BestFound -> bound
+    is QuadraticOptimizationResult.Unbounded -> null
+}
+
+internal fun PolynomialTheoryRequest.reconstructSource(
+    sample: Sample,
+    params: PolynomialTheoryParams,
+    verification: ExecutionControl,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
+): Sample? = prepareSourceReconstruction(sample, params, verification, tuning).finish().sample
+
+internal class PolynomialSourceWitness(val sample: Sample?)
+
+internal fun PolynomialTheoryRequest.prepareSourceReconstruction(
+    sample: Sample,
+    params: PolynomialTheoryParams,
+    verification: ExecutionControl,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
+): RetainedArithmeticCursor<PolynomialSourceWitness> = RetainedArithmeticCursor { own ->
+    sequence {
+        val preparation = sourcePreparation?.takeIf { it.changed }
+        if (preparation == null) {
+            yield(PolynomialSourceWitness(sample))
+            return@sequence
+        }
+        if (verification()) {
+            yield(PolynomialSourceWitness(null))
+            return@sequence
+        }
+        val point = preparation.mapping.reconstructFrom(preparation.problem, sample)
+        yield(null)
+        val limits = params.polynomialLimits
+        val checking = prepareQuadraticSourceWitness(
+            originalPlan, point, verification, limits, tuning,
+        )
+        val checked = resumeOwned(checking, own)
+        yield(PolynomialSourceWitness(if (checked == SourceEvidenceCheck.Checked) point else null))
+    }.iterator()
+}
+
+internal fun PolynomialTheoryParams.sourceVerificationReason(verification: ExecutionControl): TerminationReason = when {
+    timeout() -> TerminationReason.Timeout
+    cancellation() -> TerminationReason.Cancelled
+    verification() -> TerminationReason.BudgetExhausted
+    else -> TerminationReason.Unsupported
+}
+
+internal fun PolynomialTheoryRequest.preparationStats(stats: SolveStats): SolveStats {
+    val preparation = sourcePreparation?.stats ?: return stats
+    val elapsedMs = requireNotNull(preparation.effort).elapsed.inWholeMilliseconds
+    return stats.copy(presolve = preparation, run = stats.run.copy(wallMs = stats.run.wallMs + elapsedMs))
+}

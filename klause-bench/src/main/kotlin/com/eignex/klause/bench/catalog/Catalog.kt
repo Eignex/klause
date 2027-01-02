@@ -142,12 +142,11 @@ internal data class ProblemRef(
 internal data class Suite(val id: String, val description: String, val problems: List<ProblemRef>)
 
 // Listing `id` and `description` does not trigger a fetch; `provider` discovers problems on resolution.
-internal data class DynamicSuite(
+internal open class DynamicSuite(
     val id: String,
     val description: String,
     // Instances kept per family when the caller sets no cap; null keeps the whole corpus.
     val defaultPerFamily: Int? = null,
-    val sourceLayout: ArchiveSourceLayout? = null,
     val provider: (CorpusSelection.Selection) -> List<ProblemRef>,
 )
 
@@ -170,9 +169,7 @@ internal object Catalog {
 
     fun named(id: String, names: List<String>): List<ProblemRef> {
         val dynamic = dynamicSuites.firstOrNull { it.id == id }
-        dynamic?.sourceLayout?.let {
-            return CorpusSelection.named(it.collection, it.layout, names, it.category, it.format)
-        }
+        if (dynamic is ArchiveSuite) return dynamic.named(names)
         val wanted = names.toSet()
         return uncapped(id).problems.filter { it.name in wanted }
     }
@@ -180,9 +177,18 @@ internal object Catalog {
     fun defaultPerFamily(id: String): Int? = dynamicSuites.firstOrNull { it.id == id }?.defaultPerFamily
 }
 
-internal data class ArchiveSourceLayout(
+// Full discovery and indexed lookup must use the same path, format and family rules.
+internal class ArchiveSuite(
+    id: String,
+    description: String,
     val collection: ExternalCollection,
+    private val format: Format,
     val layout: CorpusSelection.Layout.Flat,
-    val category: Category,
-    val format: Format,
-)
+    private val category: Category = Category.OPTIMIZATION,
+    defaultPerFamily: Int? = null,
+) : DynamicSuite(id, description, defaultPerFamily, { selection ->
+    CorpusSelection.select(collection, layout, selection, category, format)
+}) {
+    fun named(names: List<String>): List<ProblemRef> =
+        CorpusSelection.named(collection, layout, names, category, format)
+}

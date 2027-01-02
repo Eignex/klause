@@ -13,13 +13,12 @@ import com.eignex.util.collections.LongArrayList
 // runs[0] == min and runs[last] == max.
 @InternalKlauseApi
 class RunsDomain(
-    override val min: Long,
-    override val max: Long,
+    min: Long,
+    max: Long,
     @PublishedApi
     internal val runs: LongArray,
     storage: DomainStorageSettings = defaultDomainStorageSettings,
-) :
-    AbstractIntDomain(storage),
+) : AbstractIntDomain(min, max, storage),
     IntSpan {
     override fun withStorage(settings: DomainStorageSettings): IntDomain =
         if (storage == settings) this else RunsDomain(min, max, runs, settings)
@@ -27,7 +26,6 @@ class RunsDomain(
     val storedEndpointCount: Int get() = runs.size
 
     init {
-        require(min <= max) { "Empty domain: $min..$max" }
         require(runs.size >= 4 && runs.size % 2 == 0) { "RunsDomain needs >= 2 runs" }
     }
 
@@ -76,10 +74,8 @@ class RunsDomain(
 
     fun copyRuns(): LongArray = runs.copyOf()
 
-    @InternalKlauseApi
     fun hasSameRuns(other: RunsDomain): Boolean = runs.contentEquals(other.runs)
 
-    @InternalKlauseApi
     fun runEqualsAt(index: Int, lo: Long, hi: Long): Boolean =
         index + 1 < runs.size && runs[index] == lo && runs[index + 1] == hi
 
@@ -210,9 +206,7 @@ class RunsDomain(
             val nextLo: Long
             val nextHi: Long
             if (vi < count && (ri >= runs.size || values[vi] < runs[ri])) {
-                val v = values[vi]
-                require(v > min && v < max) { "includeInteriorValues($v) outside ($min, $max)" }
-                if (vi > 0) require(v > values[vi - 1]) { "includeInteriorValues must be strictly sorted" }
+                val v = interiorValueAt(values, vi)
                 require(v > curHi) { "includeInteriorValues($v): not a hole" }
                 nextLo = v
                 nextHi = v
@@ -238,7 +232,6 @@ class RunsDomain(
 
     override fun forEach(action: IntConsumer) = walkValues { action.accept(it) }
 
-    @InternalKlauseApi
     inline fun walkValues(visit: (Long) -> Unit) {
         var k = 0
         while (k < runs.size) {

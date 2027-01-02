@@ -1,6 +1,5 @@
 package com.eignex.klause.cli
 
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.cli.command.parseSolveOptions
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
@@ -8,10 +7,11 @@ import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.MODES
 import com.eignex.klause.cli.mode.MiniZincMode
 import com.eignex.klause.cli.mode.MiniZincOutput
-import com.eignex.klause.cli.mode.SmtLibOutput
+import com.eignex.klause.cli.mode.SmtLibMode
+import com.eignex.klause.cli.mode.SmtSessionOutput
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
-import com.eignex.klause.cli.output.sourceQualified
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.flatzinc.flatZincSemantics
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.smtlib.smtLibSemantics
@@ -23,9 +23,7 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.open.OpenTheoryExecution
-import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
@@ -85,15 +83,16 @@ class CliModeVerdictTest {
             upper = BoundOverride.Value(SemanticRational.of(bigIntOf(1), bigIntOf(3))),
         )))
 
-        val out = captureStdout {
-            SmtLibOutput().sourceQualified(semantics, ";").apply {
-                begin(optimize = false, maximize = false)
-                onComplete(Verdict.UNSATISFIABLE)
-            }
+        val output = SmtSessionOutput()
+        output.qualified(semantics).apply {
+            begin(optimize = false, maximize = false)
+            onComplete(Verdict.UNSATISFIABLE)
         }
 
-        assertMentions(out, "; klause-source-semantics: format=SMTLIB", "unbounded-real-lo=open unbounded-real-hi=1/3")
-        assertTrue(out.endsWith("unsat\n"), out)
+        val result = output.result()
+        assertMentions(result.observations.single(), "; klause-source-semantics: format=SMTLIB",
+            "unbounded-real-lo=open unbounded-real-hi=1/3")
+        assertEquals("unsat", result.status)
     }
 
     @Test
@@ -158,15 +157,11 @@ class CliModeVerdictTest {
                 semanticOverrides = SemanticOverrides(floats = FloatSemantics.Continuous, undeclaredReals = bounds,
                     feasibilityTolerance = SourceTolerance()),
             )
-            val result = BacktrackSolver.source(program.problem).optimizeOpen(
-                LinearObjective(realCoefficients = doubleArrayOf(1.0)),
-            )
-            val linear = assertNotNull(assertIs<OpenTheoryExecution.Optimize>(result).result.linearResult)
 
             val out = captureStdout {
                 MiniZincOutput(sourceSemantics = program.semantics).apply {
                     begin(optimize = true, maximize = false)
-                    onLinearResult(linear)
+                    onUnattainedLimit(SourceBound(SourceValue.Rational(BigFraction.ZERO), strict = true))
                 }
             }
 
@@ -320,15 +315,14 @@ class CliModeVerdictTest {
             "-1" to 3,
         )) {
             val objective = BigFraction.of(parseBigInt(numerator), bigIntOf(denominator))
-            val out = captureStdout {
-                SmtLibOutput().apply {
-                    begin(optimize = true, maximize = false)
-                    onExactSolution("(model)", objective)
-                    onComplete(Verdict.OPTIMAL)
-                }
-            }
+            val output = SmtSessionOutput()
+            output.begin(optimize = true, maximize = false)
+            output.onExactSolution("(model)", objective)
+            output.onComplete(Verdict.OPTIMAL)
 
-            assertEquals("; objective=$objective\nsat\n(model)\nsat\n; optimizationStatus=optimal\n", out)
+            val result = output.result()
+            assertEquals("sat", result.status)
+            assertEquals(listOf("objective=$objective", "optimizationStatus=optimal"), result.observations)
         }
     }
 
@@ -340,35 +334,34 @@ class CliModeVerdictTest {
             TerminationReason.Cancelled,
         )
         for (reason in reasons) {
-            val out = captureStdout {
-                SmtLibOutput().apply {
-                    begin(optimize = true, maximize = false)
-                    onSolution("(model)", 7L)
-                    onVerdictContext(VerdictContext(terminationReason = reason))
-                    onComplete(Verdict.BEST_FOUND)
-                }
-            }
+            val output = SmtSessionOutput()
+            output.begin(optimize = true, maximize = false)
+            output.onSolution("(model)", 7L)
+            output.onVerdictContext(VerdictContext(terminationReason = reason))
+            output.onComplete(Verdict.BEST_FOUND)
 
-            assertEquals("; objective=7\nsat\n(model)\nsat\n; optimizationStatus=best-found\n", out)
+            val result = output.result()
+            assertEquals("sat", result.status)
+            assertEquals(listOf("objective=7", "optimizationStatus=best-found"), result.observations)
         }
     }
 
     @Test
     fun `SMT optimization without an incumbent should retain the stop cause`() {
-        val out = captureStdout {
-            SmtLibOutput().apply {
-                begin(optimize = true, maximize = false)
-                onVerdictContext(VerdictContext(terminationReason = TerminationReason.Timeout))
-                onComplete(Verdict.UNKNOWN)
-            }
-        }
+        val output = SmtSessionOutput()
+        output.begin(optimize = true, maximize = false)
+        output.onVerdictContext(VerdictContext(terminationReason = TerminationReason.Timeout))
+        output.onComplete(Verdict.UNKNOWN)
 
-        assertEquals("unknown\n; optimizationStatus=unknown\n; wall timeout\n", out)
+        val result = output.result()
+        assertEquals("unknown", result.status)
+        assertEquals("wall timeout", result.reasonUnknown)
+        assertEquals(listOf("optimizationStatus=unknown", "wall timeout"), result.observations)
     }
 
     @Test
     fun `every competition mode should name the cause of an unknown`() {
-        for (mode in MODES.filterNot { it == MiniZincMode }) {
+        for (mode in MODES.filterNot { it == MiniZincMode || it == SmtLibMode }) {
             val name = mode.names.first()
             val out = captureStdout {
                 mode.newSession().output(RunContext()).apply {

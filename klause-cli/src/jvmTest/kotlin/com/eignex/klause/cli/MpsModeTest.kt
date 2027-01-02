@@ -2,7 +2,7 @@ package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.config.SourceOptions
-import com.eignex.klause.cli.driver.SourceRendering
+import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.mode.MpsMode
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.solver.source.SourceExecutionKind
@@ -184,7 +184,7 @@ class MpsModeTest {
         )
 
         assertPrints(
-            text, "s OPTIMUM FOUND", "o 0", "c frontendRoutingOutcome=open", "c reportedBackend=linear-authority",
+            text, "s OPTIMUM FOUND", "o 0", "c frontendRoutingOutcome=open", "c reportedBackend=exact-lira",
         )
         assertFalse("declaredTheoryRoute=" in text, text)
     }
@@ -209,7 +209,7 @@ class MpsModeTest {
             )
             val text = acceptedCli("-s", "-p", "1", "--source-small-coefficient", "0", *flags, source.absolutePath)
 
-            val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
+            val invocation = assertIs<Solvable.LinearSource>(loaded).invocation
             val kind = if (exact) SourceExecutionKind.LINEAR else SourceExecutionKind.FINITE
             val verdict = if (exact) "s UNKNOWN" else "s UNSATISFIABLE"
             assertEquals(kind, invocation.executionKind)
@@ -258,7 +258,7 @@ class MpsModeTest {
             val flags = if (exact) arrayOf("--exact") else emptyArray()
             val text = acceptedCli("-e", "cp", "-p", "1", *flags, source.absolutePath)
 
-            val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
+            val invocation = assertIs<Solvable.LinearSource>(loaded).invocation
             assertEquals(SourceExecutionKind.FINITE, invocation.executionKind)
             assertPrints(text, "s OPTIMUM FOUND", "o 0")
         }
@@ -276,7 +276,7 @@ class MpsModeTest {
                 "-s", "-e", engine, "-p", "1", "--param", "node-limit=100", *flags, source.absolutePath,
             )
 
-            val invocation = assertIs<SourceRendering.LinearSource>(loaded.rendering).invocation
+            val invocation = assertIs<Solvable.LinearSource>(loaded).invocation
             assertEquals(SourceExecutionKind.FINITE, invocation.executionKind)
             assertTrue("s SATISFIABLE" in text.lines(), text)
             assertEquals(0.0, text.lines().single { it.startsWith("v ") }.substringAfter("X=").toDouble())

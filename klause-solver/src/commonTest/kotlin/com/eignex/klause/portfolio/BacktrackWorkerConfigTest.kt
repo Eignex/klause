@@ -1,0 +1,213 @@
+package com.eignex.klause.portfolio
+
+import com.eignex.klause.backtrack.BacktrackRecipe
+import com.eignex.klause.boolProblem
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.intProblem
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.propagation.SharedClause
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.stats.SharingChannel
+import com.eignex.klause.util.ExecutionControl
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class BacktrackWorkerConfigTest {
+    private fun signalsOf(recipe: BacktrackRecipe, objective: LinearObjective?, pools: SharedPools): Set<Signal> {
+        val problem = boolProblem(3, Cardinality(IntArray(3) { Lit.make(it, true) }, min = 1, max = 3)).bake()
+        return BacktrackWorkerConfig(recipe).materializeAlone(problem, objective, pools).use { it.signals }
+    }
+
+    private fun allPools() = SharedPools(
+        clauses = SharedClausePool(),
+        cuts = SharedCutPool(),
+        bounds = SharedObjectiveBound(),
+        varBounds = SharedVarBounds(0),
+    )
+
+    @Test
+    fun `an arm should earn cut uses only when it runs a cut separator`() {
+        val cases = listOf(
+            "lp-aggressive" to true,
+            "lp-default" to true,
+            "conflictDriven" to false,
+            "lp-aggressive capped without separators" to false,
+        )
+        for ((case, earnsCuts) in cases) {
+            val recipe = if (case.endsWith("without separators")) {
+                BacktrackCatalog.byLabel("lp-aggressive").capLp(LpConfig.parse("aggressive,-cuts,-circuit"))
+            } else {
+                BacktrackCatalog.byLabel(case)
+            }
+
+            val signals = signalsOf(recipe, LinearObjective(boolWeights = longArrayOf(1L, 2L, 3L)), allPools())
+
+            assertEquals(earnsCuts, Signal.CutUses in signals, case)
+        }
+    }
+
+    @Test
+    fun `a worker should account for a consumed peer import`() {
+        for (objective in listOf(null, LinearObjective(boolWeights = longArrayOf(1L, 1L)))) {
+            val problem = boolProblem(
+                2,
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
+            ).bake()
+            val pool = SharedClausePool()
+            pool.publish(listOf(SharedClause(intArrayOf(Lit.make(0, true)), LongArray(0), 1)), origin = 1)
+            val worker = BacktrackWorkerConfig(BacktrackCatalog.byLabel("conflictDriven")).materializeAlone(
+                problem, objective, SharedPools(clauses = pool, cuts = null, bounds = null, varBounds = null),
+            )
+
+            worker.use {
+                if (objective == null) it.solve(ExecutionControl.Never)
+                else it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).last()
+            }
+
+            val stats = assertNotNull(worker.sharingMeter).snapshot()
+            assertTrue(stats.channels.getValue(SharingChannel.Clauses).imported > 0L)
+        }
+    }
+
+    @Test
+    fun `lp default worker runs an lp tree on linear models but not on models with cp globals`() {
+        val linearProblem = intProblem(
+            Linear.realInterval(
+                intVars = intArrayOf(0, 1, 2),
+                intCoeffs = doubleArrayOf(1.0, 1.0, 1.0),
+                realVars = intArrayOf(),
+                realCoeffs = doubleArrayOf(),
+                lower = 3.0,
+                upper = 6.0,
+            ),
+            *Array(3) { IntDomain(0, 3) },
+        ).bake()
+        val globalProblem = intProblem(
+            Array(3) { IntDomain(0, 3) },
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 3),
+            AllDifferent(intArrayOf(0, 1, 2)),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L, 3L))
+        val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel("lp-default"))
+
+        val linearWorker = config.materializeAlone(linearProblem, objective, allPools())
+        val globalWorker = config.materializeAlone(globalProblem, objective, allPools())
+
+        val linearResult = linearWorker.use {
+            it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).last()
+        }
+        val globalResult = globalWorker.use {
+            it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).last()
+        }
+
+        assertTrue(linearWorker.lpTree)
+        assertFalse(globalWorker.lpTree)
+        assertTrue(Contribution.Clause in globalWorker.sharing)
+        assertTrue(Contribution.Clause in linearWorker.sharing)
+        assertTrue(Contribution.Cut in linearWorker.sharing)
+        assertTrue(Contribution.Bound in linearWorker.sharing)
+        assertTrue(Contribution.Floor in linearWorker.sharing)
+    }
+
+    private fun feasibleLinear() = intProblem(
+        Array(3) { IntDomain(0, 2) },
+        Linear(intArrayOf(2, 2, 2), intArrayOf(0, 1, 2), LinearOp.GE, 3),
+        Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 4),
+    ).bake()
+
+    @Test
+    fun `lp default and lp aggressive solve linear feasibility models through a resumable lp tree`() {
+        val problem = feasibleLinear()
+        for (armLabel in listOf("lp-default", "lp-aggressive")) {
+            val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel(armLabel))
+
+            val satResult = config.materializeAlone(problem, objective = null, allPools()).use { worker ->
+                assertTrue(worker.lpTree, armLabel)
+                val handle = assertNotNull(worker.newResumableSolve())
+                handle.use { h ->
+                    var polls = 0
+                    val clock = ExecutionControl { ++polls > 20_000 }
+                    var done: SolveResult? = null
+                    while (done == null && !clock()) {
+                        done = h.runSlice(clock, Long.MAX_VALUE, 2L)
+                    }
+                    done
+                }
+            }
+            val sat = assertIs<SolveResult.Sat>(satResult)
+            val sum = sat.assignment.ints.sum()
+            assertTrue(2L * sum >= 3L && sum <= 4L, armLabel)
+        }
+    }
+
+    @Test
+    fun `lp default and lp aggressive share clauses and cuts but no objective bounds on linear feasibility models`() {
+        val problem = feasibleLinear()
+        for (armLabel in listOf("lp-default", "lp-aggressive")) {
+            val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel(armLabel))
+
+            config.materializeAlone(problem, objective = null, allPools()).use { worker ->
+                assertTrue(Contribution.Clause in worker.sharing, armLabel)
+                assertTrue(Contribution.Cut in worker.sharing, armLabel)
+                assertTrue(Contribution.Floor !in worker.sharing, armLabel)
+                assertTrue(Contribution.Bound !in worker.sharing, armLabel)
+            }
+        }
+    }
+
+    @Test
+    fun `lp default and lp aggressive refute infeasible linear models through an lp tree`() {
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 1) },
+            Linear(intArrayOf(2, 2, 2), intArrayOf(0, 1, 2), LinearOp.EQ, 3),
+        ).bake()
+        for (armLabel in listOf("lp-default", "lp-aggressive")) {
+            val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel(armLabel))
+
+            val result = config.materializeAlone(problem, objective = null, allPools()).use {
+                assertTrue(it.lpTree, armLabel)
+                it.solve(ExecutionControl.Never)
+            }
+
+            assertIs<SolveResult.Unsat>(result)
+        }
+    }
+
+    @Test
+    fun `lp default and lp aggressive solve global and pure boolean models without an lp tree`() {
+        val globalProblem = intProblem(
+            Array(3) { IntDomain(0, 3) },
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 3),
+            AllDifferent(intArrayOf(0, 1, 2)),
+        ).bake()
+        val pureSat = boolProblem(
+            2,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+        ).bake()
+        for (armLabel in listOf("lp-default", "lp-aggressive")) {
+            for ((kind, problem) in listOf("global" to globalProblem, "pure boolean" to pureSat)) {
+                val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel(armLabel))
+
+                val result = config.materializeAlone(problem, objective = null, allPools()).use {
+                    assertFalse(it.lpTree, "$armLabel $kind")
+                    it.solve(ExecutionControl.Never)
+                }
+
+                assertIs<SolveResult.Sat>(result, "$armLabel $kind")
+            }
+        }
+    }
+}

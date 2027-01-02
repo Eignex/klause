@@ -1,0 +1,32 @@
+package com.eignex.klause.lp.engine
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+
+class LpModelAuthorityTest {
+    @Test
+    fun `IEEE bounds and objective should retain their source bits`() {
+        val model = LpBuilder().apply { addRealVar(-0.0, 0.1, cost = 0.3, tag = 7) }.build(Sense.MAXIMIZE)
+
+        val exact = assertNotNull(model.authoritativeModel())
+
+        assertEquals(model.lowerD(0).toRawBits(), exact.column(0).bounds.lower?.number?.ieeeBits)
+        assertEquals(model.upperD(0).toRawBits(), exact.column(0).bounds.upper?.number?.ieeeBits)
+        assertEquals(model.costD(0).toRawBits(), exact.objective.cost(0).ieeeBits)
+        assertEquals(model.objConstantD.toRawBits(), exact.objective.constant.ieeeBits)
+        assertEquals(Sense.MAXIMIZE, exact.objective.sense)
+        assertEquals(7, exact.column(0).tag)
+        assertFalse(exact.column(0).integral)
+    }
+
+    @Test
+    fun `a continuous row should not make its logical column integral`() {
+        val model = singleRealRowLp(doubleArrayOf(0.5), Relation.LE, 1.0) { addRealVar(0.0, 2.0) }
+
+        val exact = assertNotNull(model.authoritativeModel())
+
+        assertFalse(exact.column(model.n).integral)
+    }
+}

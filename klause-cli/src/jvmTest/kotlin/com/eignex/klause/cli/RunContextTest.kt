@@ -150,7 +150,7 @@ class RunContextTest {
         )
         val context = RunContext(CliOptions(engine = "cp", engineParams = listOf("presolve-work-limit=1")))
         val loaded = SmtLibMode.newSession().load(file.absolutePath, context)
-        val invocation = assertNotNull(loaded.sourceInvocation)
+        val invocation = loaded.invocation
         val budget = assertNotNull(context.presolveBudget)
         val preparationWork = budget.spent()
         assertTrue(preparationWork > 0L)
@@ -173,7 +173,7 @@ class RunContextTest {
         var expired = false
         val context = RunContext(CliOptions(engine = "cp"), deadline = Cancellation { expired })
         val loaded = SmtLibMode.newSession().load(file.absolutePath, context)
-        val invocation = assertNotNull(loaded.sourceInvocation)
+        val invocation = loaded.invocation
         expired = true
 
         val execution = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions()))

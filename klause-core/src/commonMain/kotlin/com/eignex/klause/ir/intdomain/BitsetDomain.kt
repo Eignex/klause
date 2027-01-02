@@ -13,18 +13,17 @@ import com.eignex.util.collections.storage.PackedBits
 // instances share an immutable `bitset` across bound tightenings by narrowing `[min..max]` without copying.
 @InternalKlauseApi
 class BitsetDomain private constructor(
-    override val min: Long,
-    override val max: Long,
+    min: Long,
+    max: Long,
     private val word0: Long,
     private val bitset: LongArray?,
     @PublishedApi
     internal val bitsetLo: Long,
     override val size: Int,
     storage: DomainStorageSettings,
-) : AbstractIntDomain(storage),
+) : AbstractIntDomain(min, max, storage),
     IntSpan {
 
-    @InternalKlauseApi
     constructor(
         min: Long,
         max: Long,
@@ -51,7 +50,6 @@ class BitsetDomain private constructor(
     val storedWordCount: Int get() = bitset?.size ?: 1
 
     // The caller has checked that the members fit. Multi-word storage still needs the general traversal.
-    @InternalKlauseApi
     fun singleWordMaskRelativeTo(origin: Long): Long {
         if (bitset != null) return 0L
         val delta = bitsetLo - origin
@@ -59,7 +57,6 @@ class BitsetDomain private constructor(
     }
 
     init {
-        require(min <= max) { "Empty domain: $min..$max" }
         // The endpoints must be members; a violation means a caller built the bit array wrong (e.g. a span
         // overflow), and catching it at construction names the culprit.
         check(bitSet((min - bitsetLo).toInt())) { "min $min is not a member (lo=$bitsetLo)" }
@@ -204,9 +201,7 @@ class BitsetDomain private constructor(
         val arr = bitset ?: return includeInteriorSingleWord(values, count)
         var added = 0
         for (i in 0 until count) {
-            val v = values[i]
-            require(v > min && v < max) { "includeInteriorValues($v) outside ($min, $max)" }
-            if (i > 0) require(v > values[i - 1]) { "includeInteriorValues must be strictly sorted" }
+            val v = interiorValueAt(values, i)
             if (!contains(v)) added++
         }
         if (added == 0) return this
@@ -221,9 +216,7 @@ class BitsetDomain private constructor(
     private fun includeInteriorSingleWord(values: LongArray, count: Int): IntDomain {
         var word = word0
         for (i in 0 until count) {
-            val v = values[i]
-            require(v > min && v < max) { "includeInteriorValues($v) outside ($min, $max)" }
-            if (i > 0) require(v > values[i - 1]) { "includeInteriorValues must be strictly sorted" }
+            val v = interiorValueAt(values, i)
             word = word or (1L shl (v - bitsetLo).toInt())
         }
         return if (word == word0) this else ofWord(word)
@@ -264,7 +257,6 @@ class BitsetDomain private constructor(
     }
 
     // Visits the members word by word: bit `b` of the second argument is the value `b` past the first.
-    @InternalKlauseApi
     inline fun forEachWord(visit: (Long, Long) -> Unit) {
         val firstBit = minBit
         val lastBit = maxBit
@@ -298,7 +290,6 @@ class BitsetDomain private constructor(
         return !hasRun || action.accept(runLo, runHi)
     }
 
-    @InternalKlauseApi
     inline fun walkValues(visit: (Long) -> Unit) {
         forEachWord { base, members ->
             var word = members
@@ -340,7 +331,6 @@ class BitsetDomain private constructor(
 
     @InternalKlauseApi
     companion object {
-        @InternalKlauseApi
         fun singleWord(
             min: Long,
             max: Long,
@@ -352,7 +342,6 @@ class BitsetDomain private constructor(
         private fun highMask(bit: Int): Long = if (bit == 63) -1L else (1L shl (bit + 1)) - 1L
 
         // The bits of `word`, at index `w`, that lie in `minBit..maxBit`.
-        @InternalKlauseApi
         fun maskedWord(word: Long, w: Int, minBit: Int, maxBit: Int): Long {
             var masked = word
             if (w == minBit ushr 6) masked = masked and (-1L shl (minBit and 63))

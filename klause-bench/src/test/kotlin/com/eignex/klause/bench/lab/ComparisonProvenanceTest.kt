@@ -85,7 +85,38 @@ class ComparisonProvenanceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["harness", "catalog", "library", "solver"])
+    @ValueSource(
+        strings = [
+            "harness",
+            "catalog",
+            "library",
+            "solver",
+            "solver-core",
+            "solver-cp",
+            "solver-dsl",
+            "solver-exact-linear",
+            "solver-format-discrete",
+            "solver-format-flatzinc",
+            "solver-format-math",
+            "solver-format-smtlib",
+            "solver-localsearch",
+            "solver-lp",
+            "solver-numerical",
+            "solver-polynomial",
+            "solver-presolve",
+            "solver-simplex",
+            "solver-simplex-exact",
+            "solver-smt",
+            "solver-orchestrator",
+            "solver-transcendental",
+            "solver-cli",
+            "solver-cli-core",
+            "solver-cli-minizinc",
+            "solver-cli-mip",
+            "solver-cli-sat",
+            "solver-cli-smt",
+        ],
+    )
     fun `comparison identities separate harness and library changes from solver revisions`(
         kind: String,
         @TempDir root: File,
@@ -93,7 +124,36 @@ class ComparisonProvenanceTest {
         val harness = root.resolve("bench.jar")
         val library = root.resolve("sdk.jar")
         val solver = root.resolve("klause-jvm-SNAPSHOT.jar")
-        val classpath = listOf(harness, library, solver)
+        val solverCore = root.resolve("klause-core-jvm-SNAPSHOT.jar")
+        val solverCp = root.resolve("klause-cp-jvm-SNAPSHOT.jar")
+        val solverDsl = root.resolve("klause-dsl-jvm-SNAPSHOT.jar")
+        val solverExactLinear = root.resolve("klause-exact-linear-jvm-SNAPSHOT.jar")
+        val solverFormatDiscrete = root.resolve("klause-format-discrete-jvm-SNAPSHOT.jar")
+        val solverFormatFlatzinc = root.resolve("klause-format-flatzinc-jvm-SNAPSHOT.jar")
+        val solverFormatMath = root.resolve("klause-format-math-jvm-SNAPSHOT.jar")
+        val solverFormatSmtlib = root.resolve("klause-format-smtlib-jvm-SNAPSHOT.jar")
+        val solverLocalSearch = root.resolve("klause-localsearch-jvm-SNAPSHOT.jar")
+        val solverLp = root.resolve("klause-lp-jvm-SNAPSHOT.jar")
+        val solverNumerical = root.resolve("klause-numerical-jvm-SNAPSHOT.jar")
+        val solverPolynomial = root.resolve("klause-polynomial-jvm-SNAPSHOT.jar")
+        val solverPresolve = root.resolve("klause-presolve-jvm-SNAPSHOT.jar")
+        val solverSimplex = root.resolve("klause-simplex-jvm-SNAPSHOT.jar")
+        val solverSimplexExact = root.resolve("klause-simplex-exact-jvm-SNAPSHOT.jar")
+        val solverSmt = root.resolve("klause-smt-jvm-SNAPSHOT.jar")
+        val solverOrchestrator = root.resolve("klause-solver-jvm-SNAPSHOT.jar")
+        val solverTranscendental = root.resolve("klause-transcendental-jvm-SNAPSHOT.jar")
+        val solverCli = root.resolve("klause-cli-jvm-SNAPSHOT.jar")
+        val solverCliCore = root.resolve("klause-cli-core-jvm-SNAPSHOT.jar")
+        val solverCliMinizinc = root.resolve("klause-cli-minizinc-jvm-SNAPSHOT.jar")
+        val solverCliMip = root.resolve("klause-cli-mip-jvm-SNAPSHOT.jar")
+        val solverCliSat = root.resolve("klause-cli-sat-jvm-SNAPSHOT.jar")
+        val solverCliSmt = root.resolve("klause-cli-smt-jvm-SNAPSHOT.jar")
+        val classpath = listOf(
+            harness, library, solver, solverCore, solverCp, solverDsl, solverExactLinear, solverFormatDiscrete,
+            solverFormatFlatzinc, solverFormatMath, solverFormatSmtlib, solverLocalSearch, solverLp, solverNumerical,
+            solverPolynomial, solverPresolve, solverSimplex, solverSimplexExact, solverSmt, solverOrchestrator,
+            solverTranscendental, solverCli, solverCliCore, solverCliMinizinc, solverCliMip, solverCliSat, solverCliSmt,
+        )
         for (file in classpath) {
             JarOutputStream(file.outputStream()).use { jar ->
                 jar.putNextEntry(JarEntry("com/eignex/klause/bench/Fixture.class"))
@@ -105,6 +165,30 @@ class ComparisonProvenanceTest {
         val changed = when (kind) {
             "harness", "catalog" -> harness
             "library" -> library
+            "solver-core" -> solverCore
+            "solver-cp" -> solverCp
+            "solver-dsl" -> solverDsl
+            "solver-exact-linear" -> solverExactLinear
+            "solver-format-discrete" -> solverFormatDiscrete
+            "solver-format-flatzinc" -> solverFormatFlatzinc
+            "solver-format-math" -> solverFormatMath
+            "solver-format-smtlib" -> solverFormatSmtlib
+            "solver-localsearch" -> solverLocalSearch
+            "solver-lp" -> solverLp
+            "solver-numerical" -> solverNumerical
+            "solver-polynomial" -> solverPolynomial
+            "solver-presolve" -> solverPresolve
+            "solver-simplex" -> solverSimplex
+            "solver-simplex-exact" -> solverSimplexExact
+            "solver-smt" -> solverSmt
+            "solver-orchestrator" -> solverOrchestrator
+            "solver-transcendental" -> solverTranscendental
+            "solver-cli" -> solverCli
+            "solver-cli-core" -> solverCliCore
+            "solver-cli-minizinc" -> solverCliMinizinc
+            "solver-cli-mip" -> solverCliMip
+            "solver-cli-sat" -> solverCliSat
+            "solver-cli-smt" -> solverCliSmt
             else -> solver
         }
 
@@ -125,12 +209,68 @@ class ComparisonProvenanceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["solver", "aot-cache", "aot-release", "library", "launcher"])
+    @ValueSource(
+        strings = [
+            "solver",
+            "solver-core",
+            "solver-cp",
+            "solver-dsl",
+            "solver-exact-linear",
+            "solver-format-discrete",
+            "solver-format-flatzinc",
+            "solver-format-math",
+            "solver-format-smtlib",
+            "solver-localsearch",
+            "solver-lp",
+            "solver-numerical",
+            "solver-polynomial",
+            "solver-presolve",
+            "solver-simplex",
+            "solver-simplex-exact",
+            "solver-smt",
+            "solver-orchestrator",
+            "solver-transcendental",
+            "solver-cli",
+            "solver-cli-core",
+            "solver-cli-minizinc",
+            "solver-cli-mip",
+            "solver-cli-sat",
+            "solver-cli-smt",
+            "aot-cache",
+            "aot-release",
+            "library",
+            "launcher",
+        ],
+    )
     fun `runtime identity retains launchers and dependency bytes across solver revisions`(kind: String) {
         val before = BuildProvenance(
             mapOf(
                 "bin/klause-cli" to "launcher",
                 "lib/klause-jvm-SNAPSHOT.jar" to "solver",
+                "lib/klause-core-jvm-SNAPSHOT.jar" to "solver-core",
+                "lib/klause-cp-jvm-SNAPSHOT.jar" to "solver-cp",
+                "lib/klause-dsl-jvm-SNAPSHOT.jar" to "solver-dsl",
+                "lib/klause-exact-linear-jvm-SNAPSHOT.jar" to "solver-exact-linear",
+                "lib/klause-format-discrete-jvm-SNAPSHOT.jar" to "solver-format-discrete",
+                "lib/klause-format-flatzinc-jvm-SNAPSHOT.jar" to "solver-format-flatzinc",
+                "lib/klause-format-math-jvm-SNAPSHOT.jar" to "solver-format-math",
+                "lib/klause-format-smtlib-jvm-SNAPSHOT.jar" to "solver-format-smtlib",
+                "lib/klause-localsearch-jvm-SNAPSHOT.jar" to "solver-localsearch",
+                "lib/klause-lp-jvm-SNAPSHOT.jar" to "solver-lp",
+                "lib/klause-numerical-jvm-SNAPSHOT.jar" to "solver-numerical",
+                "lib/klause-polynomial-jvm-SNAPSHOT.jar" to "solver-polynomial",
+                "lib/klause-presolve-jvm-SNAPSHOT.jar" to "solver-presolve",
+                "lib/klause-simplex-jvm-SNAPSHOT.jar" to "solver-simplex",
+                "lib/klause-simplex-exact-jvm-SNAPSHOT.jar" to "solver-simplex-exact",
+                "lib/klause-smt-jvm-SNAPSHOT.jar" to "solver-smt",
+                "lib/klause-solver-jvm-SNAPSHOT.jar" to "solver-orchestrator",
+                "lib/klause-transcendental-jvm-SNAPSHOT.jar" to "solver-transcendental",
+                "lib/klause-cli-jvm-SNAPSHOT.jar" to "solver-cli",
+                "lib/klause-cli-core-jvm-SNAPSHOT.jar" to "solver-cli-core",
+                "lib/klause-cli-minizinc-jvm-SNAPSHOT.jar" to "solver-cli-minizinc",
+                "lib/klause-cli-mip-jvm-SNAPSHOT.jar" to "solver-cli-mip",
+                "lib/klause-cli-sat-jvm-SNAPSHOT.jar" to "solver-cli-sat",
+                "lib/klause-cli-smt-jvm-SNAPSHOT.jar" to "solver-cli-smt",
                 "lib/klause-cli.aot" to "cache",
                 "lib/klause-cli.aot.release" to "release",
                 "lib/dependency.jar" to "library",
@@ -139,6 +279,30 @@ class ComparisonProvenanceTest {
         )
         val key = when (kind) {
             "solver" -> "lib/klause-jvm-SNAPSHOT.jar"
+            "solver-core" -> "lib/klause-core-jvm-SNAPSHOT.jar"
+            "solver-cp" -> "lib/klause-cp-jvm-SNAPSHOT.jar"
+            "solver-dsl" -> "lib/klause-dsl-jvm-SNAPSHOT.jar"
+            "solver-exact-linear" -> "lib/klause-exact-linear-jvm-SNAPSHOT.jar"
+            "solver-format-discrete" -> "lib/klause-format-discrete-jvm-SNAPSHOT.jar"
+            "solver-format-flatzinc" -> "lib/klause-format-flatzinc-jvm-SNAPSHOT.jar"
+            "solver-format-math" -> "lib/klause-format-math-jvm-SNAPSHOT.jar"
+            "solver-format-smtlib" -> "lib/klause-format-smtlib-jvm-SNAPSHOT.jar"
+            "solver-localsearch" -> "lib/klause-localsearch-jvm-SNAPSHOT.jar"
+            "solver-lp" -> "lib/klause-lp-jvm-SNAPSHOT.jar"
+            "solver-numerical" -> "lib/klause-numerical-jvm-SNAPSHOT.jar"
+            "solver-polynomial" -> "lib/klause-polynomial-jvm-SNAPSHOT.jar"
+            "solver-presolve" -> "lib/klause-presolve-jvm-SNAPSHOT.jar"
+            "solver-simplex" -> "lib/klause-simplex-jvm-SNAPSHOT.jar"
+            "solver-simplex-exact" -> "lib/klause-simplex-exact-jvm-SNAPSHOT.jar"
+            "solver-smt" -> "lib/klause-smt-jvm-SNAPSHOT.jar"
+            "solver-orchestrator" -> "lib/klause-solver-jvm-SNAPSHOT.jar"
+            "solver-transcendental" -> "lib/klause-transcendental-jvm-SNAPSHOT.jar"
+            "solver-cli" -> "lib/klause-cli-jvm-SNAPSHOT.jar"
+            "solver-cli-core" -> "lib/klause-cli-core-jvm-SNAPSHOT.jar"
+            "solver-cli-minizinc" -> "lib/klause-cli-minizinc-jvm-SNAPSHOT.jar"
+            "solver-cli-mip" -> "lib/klause-cli-mip-jvm-SNAPSHOT.jar"
+            "solver-cli-sat" -> "lib/klause-cli-sat-jvm-SNAPSHOT.jar"
+            "solver-cli-smt" -> "lib/klause-cli-smt-jvm-SNAPSHOT.jar"
             "aot-cache" -> "lib/klause-cli.aot"
             "aot-release" -> "lib/klause-cli.aot.release"
             "library" -> "lib/dependency.jar"
@@ -147,8 +311,9 @@ class ComparisonProvenanceTest {
         val after = before.copy(distribution = before.distribution + (key to "other"))
 
         assertEquals(
-            kind == "solver" || kind == "aot-cache",
+            kind.startsWith("solver") || kind == "aot-cache",
             ComparisonProvenance.runtimeFingerprint(before) == ComparisonProvenance.runtimeFingerprint(after),
         )
+        assertNotEquals(before.fingerprint, after.fingerprint)
     }
 }

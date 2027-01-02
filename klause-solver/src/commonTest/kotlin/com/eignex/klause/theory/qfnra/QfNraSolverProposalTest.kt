@@ -1,0 +1,296 @@
+package com.eignex.klause.theory.qfnra
+
+import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
+import com.eignex.klause.formats.smtlib.polynomialSource
+import com.eignex.klause.util.real.RationalPolynomial
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.parseBigInt
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class QfNraSolverProposalTest {
+    private val algebraic = AlgebraicArithmetic()
+
+    @Test
+    fun `coupled affine completion should retain nonzero fixed constants and coefficients`() {
+        for ((fixedValue, expression, total) in listOf(
+            Triple(1L, "(+ x z y)", 4L),
+            Triple(2L, "(+ (* y x) z)", 5L),
+        )) {
+            val source = polynomialSource("(and (= $expression $total) (> x z) (> z 0) (> (* x z) 0))", reals = "x y z")
+            val fixed = mapOf(1 to BigFraction.ofLong(fixedValue))
+
+            val assignment = assertIs<QfNraAssignment>(CoupledProbe(source, fixed).propose(atomTermCounts = null))
+
+            val x = assignment.realValue(0)
+            val y = assignment.realValue(1)
+            val z = assignment.realValue(2)
+            val value = if (fixedValue == 1L) {
+                algebraic.add(algebraic.add(x, z), y)
+            } else {
+                algebraic.add(algebraic.multiply(y, x), z)
+            }
+            assertEquals(0, algebraic.compare(value, algebraic.rational(BigFraction.ofLong(total))))
+            assertEquals(BigFraction.ofLong(fixedValue), y.rational)
+            assertEquals(1, algebraic.compare(x, z))
+            assertEquals(1, algebraic.sign(z))
+        }
+    }
+
+    @Test
+    fun `degree ineligible guides should remain mandatory in coupled point checks`() {
+        for (relation in listOf(">=", "<")) {
+            val source = polynomialSource(
+                "(and ($relation (^ x 9) 0) (> (* x y) 0) (> x y) (> x 0) (> y 0) (> z 0))", reals = "x y z",
+            )
+
+            val assignment = CoupledProbe(source).propose(atomTermCounts = null)
+
+            if (relation == "<") {
+                assertNull(assignment)
+            } else {
+                val accepted = assertIs<QfNraAssignment>(assignment)
+                assertEquals(1, algebraic.sign(accepted.realValue(0)))
+                assertEquals(1, algebraic.sign(accepted.realValue(1)))
+                assertEquals(1, algebraic.sign(accepted.realValue(2)))
+                assertEquals(1, algebraic.compare(accepted.realValue(0), accepted.realValue(1)))
+            }
+        }
+    }
+
+    @Test
+    fun `coupled sector proposals should move both coordinates from a zero product`() {
+        val source = polynomialSource("(and (>= (* x y) 1) (> x 0) (> y 0))", reals = "x y")
+
+        val assignment = assertIs<QfNraAssignment>(CoupledProbe(source).propose(atomTermCounts = null))
+
+        val x = assignment.realValue(0)
+        val y = assignment.realValue(1)
+        assertEquals(1, algebraic.sign(x))
+        assertEquals(1, algebraic.sign(y))
+        assertTrue(algebraic.compare(algebraic.multiply(x, y), algebraic.rational(BigFraction.ONE)) >= 0)
+    }
+
+    @Test
+    fun `affine nullspace proposals should preserve a relation while entering its positive interior`() {
+        val source = polynomialSource("(and (= (+ x y) 1) (> x 0) (> y 0) (> (* x y) 0))", reals = "x y")
+
+        val result = assertIs<QfNraResult.Satisfiable>(
+            source.solve(),
+        )
+
+        val x = result.assignment.realValue(0)
+        val y = result.assignment.realValue(1)
+        assertEquals(1, algebraic.sign(x))
+        assertEquals(1, algebraic.sign(y))
+        assertEquals(BigFraction.ONE, algebraic.add(x, y).rational)
+        assertEquals(0L, result.stats.projectedPolynomials)
+    }
+
+    @Test
+    fun `coupled proposals should not release a fixed zero coordinate`() {
+        val source = polynomialSource("(and (>= (* x y) 1) (> y 0) (> z 0))", reals = "x y z")
+        val fixed = mapOf(0 to BigFraction.ZERO)
+
+        val assignment = CoupledProbe(source, fixed).propose(atomTermCounts = null)
+
+        assertNull(assignment)
+    }
+
+    @Test
+    fun `guarded affine equalities should not restrict another satisfying alternative`() {
+        val source = polynomialSource(
+            "(and (or (= (+ x y) 0) (= (+ x y) 2)) (> (* x y) 0) (> x 0) (> y 0))", reals = "x y",
+        )
+
+        val result = assertIs<QfNraResult.Satisfiable>(
+            source.solve(),
+        )
+
+        assertEquals(1, algebraic.sign(result.assignment.realValue(0)))
+        assertEquals(1, algebraic.sign(result.assignment.realValue(1)))
+        assertEquals(
+            BigFraction.ofLong(2),
+            algebraic.add(
+                result.assignment.realValue(0),
+                result.assignment.realValue(1),
+            ).rational,
+        )
+    }
+
+    @Test
+    fun `oversized affine intermediates should decline without disabling complete point checks`() {
+        val coefficient = "1" + "0".repeat(1000)
+        val source = polynomialSource(
+            "(and (= (+ (* $coefficient x) y) 1) (= (+ x (* $coefficient y)) 1) (> (* x y) 0))", reals = "x y",
+        )
+        val coupledProbe = CoupledProbe(source)
+
+        val coupled = coupledProbe.propose(atomTermCounts = null)
+        val value = (BigFraction.of(parseBigInt(coefficient), bigIntOf(1)) + BigFraction.ONE).reciprocal()
+        val fallback = coupledProbe.probe.candidate(
+            mapOf(0 to algebraic.rational(value), 1 to algebraic.rational(value)),
+        )
+
+        assertNull(coupled)
+        assertIs<QfNraAssignment>(fallback)
+    }
+
+    @Test
+    fun `disequality guards should admit a narrow rational witness without matrix storage`() {
+        val source = polynomialSource("(and (> x 2) (< x 3) (not (= (* x x) 0)))", reals = "x")
+
+        val result = assertIs<QfNraResult.Satisfiable>(
+            source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0))),
+        )
+
+        val x = result.assignment.realValue(0)
+        assertEquals(1, algebraic.signAt(RationalPolynomial.of(-2, 1), x))
+        assertEquals(-1, algebraic.signAt(RationalPolynomial.of(-3, 1), x))
+        assertTrue(x.rational != null)
+    }
+
+    @Test
+    fun `nonconjunctive sectors should retain nested Boolean pins and original coordinates`() {
+        val source = polynomialSource(
+            "(or (and b (> (* x y) k) (> x 0) (> y 0)) (and (not b) (< (* x y) (- k)) (> x 0) (< y 0)))",
+            reals = "x y k unused", bools = "b",
+        )
+        for (positive in listOf(false, true)) {
+            val condition = PolynomialCondition(
+                bools = mapOf(0 to positive),
+                lower = mapOf(2 to BigFraction.ofLong(4)),
+                upper = mapOf(2 to BigFraction.ofLong(4)),
+            )
+
+            val result = assertIs<QfNraResult.Satisfiable>(
+                source.solve(condition = condition),
+            )
+
+            assertEquals(0L, result.stats.projectedPolynomials)
+            assertEquals(positive, result.assignment.boolValue(0))
+            assertEquals(1, algebraic.sign(result.assignment.realValue(0)))
+            assertEquals(if (positive) 1 else -1, algebraic.sign(result.assignment.realValue(1)))
+            val product = algebraic.multiply(result.assignment.realValue(0), result.assignment.realValue(1))
+            assertEquals(
+                if (positive) 1 else -1,
+                algebraic.compare(product, algebraic.rational(BigFraction.ofLong(if (positive) 4 else -4))),
+            )
+            assertEquals(BigFraction.ofLong(4), result.assignment.realValue(2).rational)
+            assertEquals(BigFraction.ZERO, result.assignment.realValue(3).rational)
+        }
+    }
+
+    @Test
+    fun `negated inequality guides should preserve their source direction`() {
+        val source = polynomialSource("(and (> (* x x) 4) (< x 3) (> x 0) (not (> x (/ 11 4))))", reals = "x")
+
+        val result = assertIs<QfNraResult.Satisfiable>(
+            source.solve(),
+        )
+
+        val x = result.assignment.realValue(0)
+        assertEquals(1, algebraic.signAt(RationalPolynomial.of(-2, 1), x))
+        assertTrue(algebraic.compare(x, algebraic.rational(BigFraction.of(bigIntOf(11), bigIntOf(4)))) <= 0)
+    }
+
+    @Test
+    fun `inequality proposals should retain fixed and unused original coordinates`() {
+        val source = polynomialSource("(and (> (* x y) 2) (< (* x y) 3) (not (= (* x y) 0)))", reals = "x y unused")
+        val condition = PolynomialCondition(
+            lower = mapOf(1 to BigFraction.ONE),
+            upper = mapOf(1 to BigFraction.ONE),
+        )
+
+        val result = assertIs<QfNraResult.Satisfiable>(
+            source.solve(condition = condition),
+        )
+
+        assertEquals(3, result.assignment.realCount)
+        assertEquals(BigFraction.ONE, result.assignment.realValue(1).rational)
+        assertEquals(BigFraction.ZERO, result.assignment.realValue(2).rational)
+        assertEquals(1, algebraic.signAt(RationalPolynomial.of(-2, 1), result.assignment.realValue(0)))
+        assertEquals(-1, algebraic.signAt(RationalPolynomial.of(-3, 1), result.assignment.realValue(0)))
+    }
+
+    @Test
+    fun `contradictory disequality and boundary should return unsatisfiable`() {
+        val source = polynomialSource("(and (not (= x 2)) (<= (* (- x 2) (- x 2)) 0))", reals = "x")
+
+        val result = source.solve()
+
+        assertIs<QfNraResult.Unsatisfiable>(result)
+    }
+
+    @Test
+    fun `later equality repairs should retain an exact algebraic trajectory`() {
+        val source = polynomialSource("(and (= (* x x) (* 2 a)) (= (* 3 a) 1) (> a 0) (> x 0))", reals = "a x")
+
+        val result = assertIs<QfNraResult.Satisfiable>(source.solve())
+
+        assertEquals(0L, result.stats.projectedPolynomials)
+        assertEquals(BigFraction.of(bigIntOf(1), bigIntOf(3)), result.assignment.realValue(0).rational)
+        assertEquals(
+            0,
+            algebraic.signAt(
+                RationalPolynomial(
+                    listOf(
+                        BigFraction.of(bigIntOf(-2), bigIntOf(3)),
+                        BigFraction.ZERO,
+                        BigFraction.ONE,
+                    ),
+                ),
+                result.assignment.realValue(1),
+            ),
+        )
+        assertEquals(1, algebraic.sign(result.assignment.realValue(1)))
+    }
+
+    @Test
+    fun `equality proposals should not replace strict or disequality checks`() {
+        for (constraint in listOf("(> x 1)", "(distinct (* x x) 1)")) {
+            val source = polynomialSource("(and (= (* x x) 1) $constraint)", reals = "x")
+
+            val result = source.solve()
+
+            assertIs<QfNraResult.Unsatisfiable>(result)
+        }
+    }
+
+    @Test
+    fun `conditioned repairs should preserve Boolean pins and unused coordinates`() {
+        val source = polynomialSource("(and (or b (= (* x x) k)) (> x 0))", reals = "x k unused", bools = "b")
+        val condition = PolynomialCondition(
+            bools = mapOf(0 to false),
+            lower = mapOf(1 to BigFraction.ofLong(2)),
+            upper = mapOf(1 to BigFraction.ofLong(2)),
+        )
+
+        val result = assertIs<QfNraResult.Satisfiable>(
+            source.solve(condition = condition),
+        )
+
+        assertEquals(0L, result.stats.projectedPolynomials)
+        assertEquals(false, result.assignment.boolValue(0))
+        assertEquals(BigFraction.ofLong(2), result.assignment.realValue(1).rational)
+        assertEquals(BigFraction.ZERO, result.assignment.realValue(2).rational)
+        assertEquals(0, algebraic.signAt(RationalPolynomial.of(-2, 0, 1), result.assignment.realValue(0)))
+        assertEquals(1, algebraic.sign(result.assignment.realValue(0)))
+    }
+
+    @Test
+    fun `skipped high degree repairs should retain complete refutation`() {
+        val source = polynomialSource("(and (= (^ x 9) 0) (> x 1))", reals = "x")
+
+        val result = source.solve()
+
+        val refuted = assertIs<QfNraResult.Unsatisfiable>(result)
+        assertEquals(0L, refuted.stats.dyadicAttempts)
+        assertNull(refuted.stats.booleanTheoryRegions)
+    }
+}

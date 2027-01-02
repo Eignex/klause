@@ -1,0 +1,229 @@
+package com.eignex.klause.solver.execution
+
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.config.pipelineConfigError
+import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.presolve.PresolveBudget
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolveTuning
+import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.TranscendentalTheoryParams
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.resources.NodeBudget
+import com.eignex.klause.solver.source.AttachedSourceFormula
+import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.source.ExecutionOption
+import com.eignex.klause.solver.source.ExecutionOptionReader
+import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.FiniteSolveShape
+import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.SourceExecutionKind
+import com.eignex.klause.solver.source.executionKind
+import com.eignex.klause.solver.source.requestsNumericalJointRepair
+import com.eignex.klause.util.ExecutionControl
+
+internal class SourceExecutionControls(
+    val theory: TheoryParams,
+    val polynomial: PolynomialTheoryParams,
+    val nonlinearInteger: NonlinearIntegerTheoryParams?,
+    val transcendental: TranscendentalTheoryParams?,
+    val finiteRequest: (FiniteSolveShape) -> FiniteSolveRequest,
+    val nodeBudget: NodeBudget?,
+    val presolveConfig: PresolveConfig?,
+    val prepareOnly: Boolean,
+    val tuning: EngineTuning = EngineTuning.DEFAULT,
+    val sourceArm: Boolean = true,
+)
+
+internal fun bindSourceExecutionControls(
+    invocation: PreparedSourceInvocation,
+    options: ExecutionOptions,
+    finiteOptions: SourceFiniteOptions,
+    randomSeed: Long?,
+    nodeBudget: NodeBudget?,
+    cores: Int,
+    timeout: ExecutionControl,
+    cancellation: ExecutionControl,
+    presolveConfig: PresolveConfig?,
+    presolveCancellation: ExecutionControl,
+    presolveBudget: PresolveBudget?,
+    policy: SourceExecutionPolicy,
+): SourceExecutionControls {
+    val reader = options.reader()
+    val reproducible = reader[ExecutionOption.reproducible] == true
+    if (reproducible && cores != 1) pipelineConfigError("reproducible mode requires one core")
+    val limit = reader.defaulted(ExecutionOption.nodeLimit, nodeBudget?.limit)
+    if (nodeBudget != null && limit != nodeBudget.limit) {
+        pipelineConfigError("node-limit conflicts with the containing node allowance")
+    }
+    val budget = nodeBudget ?: limit?.let(::NodeBudget)
+    val seed = reader[ExecutionOption.seed] ?: randomSeed ?: 0L
+    val kind = invocation.executionKind
+    val presolveTuning = options.tuning.presolve
+    val presolveTuned = presolveTuning != PresolveTuning.DEFAULT
+    val basePresolve = (presolveConfig ?: PresolveConfig.DEFAULT).let { cfg ->
+        if (presolveTuned) cfg.withTuning(presolveTuning) else cfg
+    }
+    val prepareOnly = reader[ExecutionOption.dryRunPresolve] == true
+    val sourceArm = reader[ExecutionOption.sourceArm] != false
+    if (invocation.declineReason == null) {
+        // A linear source qualifies native results in its own units; only its finite lowering has a preparation view.
+        if (prepareOnly && invocation.source.formula is AttachedSourceFormula.Linear &&
+            kind != SourceExecutionKind.FINITE
+        ) {
+            pipelineConfigError("dry-run-presolve requires finite execution of a linear source")
+        }
+        policy.validate(kind, invocation.request.engine, presolveTuned, prepareOnly, basePresolve,
+            invocation.canonicalPolynomial)
+    }
+    val explicitPresolve = basePresolve.takeIf { presolveConfig != null || presolveTuned }
+    val owner = if (cancellation.accounting != null) cancellation else invocation.cancellation
+    val rawStop = invocation.cancellation.withAccounting(owner).includingStop(cancellation).includingStop(timeout)
+    val stop = if (reproducible) ExecutionControl.workScheduled(rawStop) else rawStop
+    val accountedPresolve = presolveCancellation.withAccounting(
+        if (presolveCancellation.accounting != null) presolveCancellation else stop,
+    ).includingStop(stop)
+    val effectivePresolveStop =
+        if (reproducible) ExecutionControl.workScheduled(accountedPresolve) else accountedPresolve
+    val companionLimits = invocation.requestsNumericalJointRepair
+    val engineOptions by lazy { options.forFinite(seed, companionLimits) }
+    val finite: (FiniteSolveShape) -> FiniteSolveRequest = { shape ->
+        val engine = invocation.request.engine
+        policy.validateCores(engine, cores)
+        // Symmetry breaking collapses symmetric solutions, so an enumeration needs the exact solution set.
+        val enumerate = invocation.operation == ExecutionOperation.ENUMERATE
+        FiniteSolveRequest(
+            shape, engine, basePresolve, policy.explicitPresolve, enumerate,
+            cancellation = stop, presolveCancellation = effectivePresolveStop, presolveBudget = presolveBudget,
+            cores = cores, executionOptions = policy.options(engine, engineOptions), randomSeed = seed,
+            defaultArms = policy.arms(engine, cores), lpConfig = policy.lpConfig(engine),
+            nodeBudget = budget,
+            solveBudgetMillis = finiteOptions.solveBudgetMillis
+                .takeIf { engine == FiniteEngine.FIXED && !reproducible },
+            allSolutions = enumerate, solutionCap = finiteOptions.solutionCap,
+            deadlineExceeded = finiteOptions.deadlineExceeded ?: { timeout.isCancelled() },
+            onEvent = finiteOptions.onEvent, onPortfolioEvent = finiteOptions.onPortfolioEvent,
+            onPortfolioFault = finiteOptions.onPortfolioFault, prepareOnly = prepareOnly,
+        )
+    }
+    val base = TheoryParams(nodeBudget = budget, randomSeed = seed, timeout = timeout, cancellation = stop)
+    if (kind == SourceExecutionKind.FINITE || kind == SourceExecutionKind.REFUTED) {
+        options.validateKnown()
+        val theory = if (companionLimits || sourceArm) base.copy(
+            maxDecisions = reader[ExecutionOption.maxDecisions] ?: base.maxDecisions,
+            maxFlips = reader[ExecutionOption.maxFlips] ?: base.maxFlips,
+            maxInstructions = reader[ExecutionOption.maxInstructions],
+        ).withSourceLpLimits(reader, options.tuning.lp) else base
+        return SourceExecutionControls(
+            theory, PolynomialTheoryParams(), null, null, finite, budget, explicitPresolve, prepareOnly,
+            options.tuning, sourceArm,
+        )
+    }
+    reader[ExecutionOption.portfolioProgress]
+    val decisions = reader[ExecutionOption.maxDecisions] ?: BacktrackParams().maxDecisions
+    val flips = reader[ExecutionOption.maxFlips] ?: LocalSearchParams().maxFlips
+    val instructions = reader[ExecutionOption.maxInstructions]
+    val iterations = reader[ExecutionOption.alnsIterations] ?: PolynomialStrategyParams().alnsIterations
+    if (decisions < 0 || flips < 0 || instructions?.let { it < 0 } == true || iterations < 0) {
+        pipelineConfigError("source strategy limits must be non-negative")
+    }
+    val strategy = PolynomialStrategyParams(
+        backtrack = BacktrackParams(
+            randomSeed = seed,
+            maxDecisions = decisions,
+            maxInstructions = instructions,
+            nodeBudget = budget,
+        ),
+        localSearch = LocalSearchParams(
+            randomSeed = seed,
+            maxFlips = flips,
+            maxInstructions = instructions,
+            nodeBudget = budget,
+        ),
+        alnsIterations = iterations,
+    )
+    val linear = kind == SourceExecutionKind.LINEAR || kind == SourceExecutionKind.HEURISTIC
+    val open = linear || kind == SourceExecutionKind.SESSION
+    val theory = if (open) {
+        val limits = base.copy(
+            openWorkLimit = reader.defaulted(ExecutionOption.openWorkLimit, base.openWorkLimit) ?: Long.MAX_VALUE,
+            maxDecisions = decisions,
+            alnsIterations = if (linear) iterations else base.alnsIterations,
+            maxFlips = if (linear) flips else base.maxFlips,
+            maxInstructions = if (linear) instructions else base.maxInstructions,
+        )
+        if (linear) limits.withSourceLpLimits(reader, options.tuning.lp) else limits
+    } else {
+        base
+    }
+    val functionDefaults = if (kind == SourceExecutionKind.FUNCTIONS) TranscendentalTheoryParams() else null
+    val defaults = PolynomialTheoryParams(strategy = strategy)
+    val polynomial = if (open) {
+        defaults
+    } else {
+        val denseDefault = if (functionDefaults == null) {
+            defaults.maximumDenseCoefficients
+        } else {
+            functionDefaults.maximumDenseCoefficients
+        }
+        val dense = reader.defaulted(ExecutionOption.nraDenseCoefficients, denseDefault?.toLong())
+        if (dense != null && dense !in 1..Int.MAX_VALUE.toLong()) {
+            pipelineConfigError("nra-dense-coefficients expects a positive Int or unlimited")
+        }
+        defaults.copy(
+            maximumWork = reader.defaulted(
+                ExecutionOption.nraWorkLimit,
+                if (functionDefaults == null) defaults.maximumWork else functionDefaults.maximumWork,
+            ),
+            maximumDenseCoefficients = dense?.toInt(),
+            maximumMatrixCells = reader.defaulted(
+                ExecutionOption.nraMatrixCells,
+                if (functionDefaults == null) defaults.maximumMatrixCells else functionDefaults.maximumMatrixCells,
+            ),
+            timeout = timeout,
+            cancellation = stop,
+        )
+    }
+    val integer = if (kind == SourceExecutionKind.NONLINEAR_INTEGER) {
+        val integerDefaults = NonlinearIntegerTheoryParams()
+        NonlinearIntegerTheoryParams(
+            polynomial,
+            reader.defaulted(ExecutionOption.niaCandidates, integerDefaults.maximumCandidates) ?: Long.MAX_VALUE,
+            reader.defaulted(ExecutionOption.niaMoves, integerDefaults.maximumMoves) ?: Long.MAX_VALUE,
+            budget,
+        )
+    } else {
+        null
+    }
+    val functions = functionDefaults?.copy(
+        maximumWork = polynomial.maximumWork,
+        maximumDenseCoefficients = polynomial.maximumDenseCoefficients,
+        maximumMatrixCells = polynomial.maximumMatrixCells,
+        timeout = timeout,
+        cancellation = stop,
+        strategy = strategy,
+        nodeBudget = budget,
+    )
+    reader.finish("source ${kind.name.lowercase()}", "common strategy controls and the selected family's native limits")
+    return SourceExecutionControls(
+        theory, polynomial, integer, functions, finite, budget, explicitPresolve, prepareOnly, options.tuning,
+        sourceArm,
+    )
+}
+
+private fun TheoryParams.withSourceLpLimits(reader: ExecutionOptionReader, lpTuning: LpTuning): TheoryParams = copy(
+    sourceLpWorkLimit = reader.defaulted(ExecutionOption.sourceLpWorkLimit,
+        sourceLpWorkLimit) ?: Long.MAX_VALUE,
+    sourceLpAllocationLimit = reader.defaulted(ExecutionOption.sourceLpAllocationLimit,
+        sourceLpAllocationLimit) ?: Long.MAX_VALUE,
+    sourceLpOperations = if (lpTuning.sourceLpMaxOperations != Int.MAX_VALUE) {
+        lpTuning.sourceLpMaxOperations
+    } else {
+        sourceLpOperations
+    },
+)

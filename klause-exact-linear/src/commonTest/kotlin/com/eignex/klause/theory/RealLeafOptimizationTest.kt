@@ -1,0 +1,567 @@
+package com.eignex.klause.theory
+
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.ResumableMinimize
+import com.eignex.klause.backtrack.selector.IndomainMax
+import com.eignex.klause.backtrack.selector.IndomainMin
+import com.eignex.klause.backtrack.selector.InputOrder
+import com.eignex.klause.backtrack.selector.ValueSelector
+import com.eignex.klause.factor.arithmetic.Abs
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.RealFiniteDomain
+import com.eignex.klause.ir.FloatSemantics
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.SourceSemantics
+import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
+import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.withLp
+import com.eignex.klause.lp.engine.Basis
+import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.LpExactState
+import com.eignex.klause.lp.engine.LpFloatAllowance
+import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.LpSolveMetrics
+import com.eignex.klause.lp.engine.PersistentLpSolver
+import com.eignex.klause.lp.engine.VarStatus
+import com.eignex.klause.lp.engine.persistentEngineFactory
+import com.eignex.klause.lp.engine.production
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.realRow
+import com.eignex.klause.reifiedRealRow
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.simplex.exact.ExactContinuationLimits
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.search.Completion
+import com.eignex.klause.solver.validation.FiniteSourceAcceptance
+import com.eignex.klause.solver.validation.RealOptimizationResult
+import com.eignex.klause.solver.validation.RealOptimizationStop
+import com.eignex.klause.solver.validation.capturedRealAcceptance
+import com.eignex.klause.theory.completion.LeafRealCompletion
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.work.WorkStep
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class RealLeafOptimizationTest {
+    // `r1 = abs(x)`, `r2 = abs(w)` and `x + w = 0`, so `r1 - r2` is zero everywhere while the leaf relaxation, which
+    // states only `r(i) >= abs(.)`, reaches -1 and 1 at `x = 0` with the other result at its bound.
+    private val oppositeMagnitudes = realProblem(
+        Abs.real(0, 2),
+        Abs.real(1, 3),
+        realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
+        realLower = doubleArrayOf(-1.0, -1.0, 0.0, 0.0),
+        realUpper = doubleArrayOf(1.0, 1.0, 1.0, 1.0),
+    )
+
+    // `y` in `members` and `y = u` with `u` in `[0.25, 0.75]`; the relaxation takes the hull of the members.
+    private fun membership(vararg members: Double) = realProblem(
+        RealFiniteDomain(0, members),
+        realRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 0.0),
+        realLower = doubleArrayOf(0.0, 0.25),
+        realUpper = doubleArrayOf(1.0, 0.75),
+    )
+
+    private val leaf = Sample(BooleanArray(0), LongArray(0))
+
+    private fun costs(vararg values: Long) = values.map(BigFraction::ofLong)
+
+    // The search for a point prices only its own margin, at -1 in the first column.
+    private fun LpModel.statesCell(column: Int = 0) = column < n && costD(column) > 0.0
+
+    @Test
+    fun `a feasible leaf should reach its exact optimum after correction exhaustion`() {
+        val source = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(2.0), LinearOp.GE, 1.0),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(2.0),
+        )
+        var corrections = 0
+        var cell: LpExactState? = null
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            if (!request.model.statesCell()) return@persistentEngineFactory delegate
+            if (cell == null) cell = request.model.exactState
+            object : PersistentLpSolver by delegate {
+                private var active = request.model.exactState
+                override val solvedExactState get() = active
+                override val lastPivots = 1
+                override val lastMetrics = LpSolveMetrics(workOps = 1L, pivots = 1)
+                override fun adopt(state: LpExactState, token: ExecutionControl): Boolean =
+                    delegate.adopt(state, token).also { if (it) active = state }
+                override fun solve(warm: Basis?): FloatLpResult {
+                    val sourceModel = checkNotNull(active).model
+                    val headings = IntArray(sourceModel.m) { sourceModel.n + it }
+                    val statuses = Array(sourceModel.numVars) {
+                        if (it < sourceModel.n) VarStatus.AT_LOWER else VarStatus.BASIC
+                    }
+                    val primal = if (active === cell) {
+                        checkNotNull(delegate.resolveBounds()).primal
+                    } else {
+                        corrections++
+                        if (headings.isNotEmpty()) {
+                            statuses[headings[0]] = VarStatus.FIXED
+                            headings[0] = 0
+                            statuses[0] = VarStatus.BASIC
+                        }
+                        DoubleArray(sourceModel.n)
+                    }
+                    return FloatLpResult(Basis(headings, statuses), 0.0, DoubleArray(sourceModel.m), primal,
+                        exactState = active)
+                }
+                override fun resolveBounds(allowance: LpFloatAllowance?) = solve(null)
+            }
+        }
+        val context = LpSolveContext(engineFactory = factory)
+        val step = AbsRealCompletion(source).optimize(leaf, costs(1), context).use {
+            it.advance(ExecutionControl.Never)
+        }
+
+        val optimum = assertIs<RealOptimizationResult.Optimum>(assertIs<WorkStep.Completed<*>>(step).value)
+        assertEquals(BigFraction.ofDouble(0.5), optimum.value)
+        assertEquals(64, corrections)
+    }
+
+    @Test
+    fun `minimization should reach the optimum of opposite absolute values the leaf relaxation misses`() {
+        for (sign in listOf(1.0, -1.0)) {
+            val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, sign, -sign))
+
+            val result = BacktrackSolver.withLp(oppositeMagnitudes.bake())
+                .minimize(objective, BacktrackParams(randomSeed = 0L))
+
+            assertEquals(0.0, assertIs<MinimizeResult.Optimal>(result).objective, "sign $sign")
+        }
+    }
+
+    @Test
+    fun `minimization should reach the member a coupled interval admits`() {
+        for (sign in listOf(1.0, -1.0)) {
+            val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, sign))
+
+            val result = BacktrackSolver.withLp(membership(0.0, 0.5, 1.0).bake())
+                .minimize(objective, BacktrackParams(randomSeed = 0L))
+
+            val optimum = assertIs<MinimizeResult.Optimal>(result)
+            assertEquals(BigFraction.ofDouble(0.5), optimum.sample.exactReals?.get(1), "sign $sign")
+        }
+    }
+
+    @Test
+    fun `minimization should reach an optimum one side of a disequality attains`() {
+        // `x != y` over the unit square: the side `x > y` never attains `x = 0`, the side `x < y` does.
+        val source = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.NE, 0.0),
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(1.0, 1.0),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0, 0.0))
+
+        val result = BacktrackSolver.withLp(source.bake()).minimize(objective, BacktrackParams(randomSeed = 0L))
+
+        assertEquals(0.0, assertIs<MinimizeResult.Optimal>(result).objective)
+    }
+
+    @Test
+    fun `minimization should prove an optimum below a leaf infimum in either branch order`() {
+        // `b` holds exactly when `x > 1`: the side `b` approaches 1 without attaining it, the other side attains 0.
+        val source = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0, strict = true),
+            numBoolVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(2.0),
+        ).bake()
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+
+        val results = listOf(IndomainMin, IndomainMax).associateWith { selector ->
+            BacktrackSolver.withLp(source).minimize(
+                objective, BacktrackParams(randomSeed = 0L, valueSelector = selector),
+            )
+        }
+
+        assertEquals(listOf(0.0, 0.0), results.values.map { assertIs<MinimizeResult.Optimal>(it).objective })
+    }
+
+    private val dyadic = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(1024)))
+
+    // `minimize 5k + v` over `k + v >= 1` with `k` and a free `j` in `[0, 1]` and `v` in `[0, 0.99]`: `k = 0` needs
+    // `v >= 1 - 1/1024` within a slack of 1/1024, which `v` misses.
+    private val slackGap = Problem(
+        0, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
+        arrayOf(Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0)),
+        numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(0.99),
+        semantics = SourceSemantics(SourceFormat.IR, floats = FloatSemantics.Continuous,
+            feasibilityTolerance = dyadic).resolve(),
+    )
+
+    private fun tolerantMinimum(
+        source: Problem,
+        objective: LinearObjective,
+        selector: ValueSelector = IndomainMin,
+    ): MinimizeResult {
+        val accepts = checkNotNull(capturedRealAcceptance(source, ExecutionControl.Never))
+        val acceptance = FiniteSourceAcceptance(accepts, true)
+        val params = BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = selector,
+            toleranceCheck = acceptance,
+            relaxation = LpBacktrackConfig(
+                lpPlan = LpPlan(bounding = true, branching = false, probe = false, rootCutHarvest = false),
+            ),
+        )
+        return BacktrackSolver.withLp(source.bake(), LpSolveContext.finite(numerical = true))
+            .minimize(objective, params)
+    }
+
+    @Test
+    fun `a node infeasible beyond the slack should be refuted`() {
+        val objective = LinearObjective(intCoefficients = longArrayOf(5L, 0L), realCoefficients = doubleArrayOf(1.0))
+
+        val result = tolerantMinimum(slackGap, objective)
+
+        assertEquals(5.0, assertIs<MinimizeResult.Optimal>(result).objective)
+    }
+
+    @Test
+    fun `minimization should refute a leaf whose relaxation holds but no member does`() {
+        val result = BacktrackSolver.withLp(membership(0.0, 1.0).bake())
+            .minimize(LinearObjective(realCoefficients = doubleArrayOf(0.0, 1.0)), BacktrackParams(randomSeed = 0L))
+
+        assertIs<MinimizeResult.Infeasible>(result)
+    }
+
+    @Test
+    fun `candidate completion should take the optimum the leaf relaxation misses`() {
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, 1.0, -1.0))
+
+        val completed = LeafRealCompletion(oppositeMagnitudes, objective).complete(leaf, ExecutionControl.Never)
+
+        val reals = assertIs<Completion.Witness>(completed).sample.reals
+        assertEquals(0.0, reals[2] - reals[3])
+    }
+
+    @Test
+    fun `candidate completion should optimize over the current discrete pins`() {
+        val source = realProblem(
+            Abs.real(0, 2),
+            Abs.real(1, 3),
+            Linear(intArrayOf(0), doubleArrayOf(-0.5), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
+            intDomains = arrayOf(IntDomain(0, 1)),
+            realLower = oppositeMagnitudes.realLower,
+            realUpper = oppositeMagnitudes.realUpper,
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, 1.0, -1.0))
+        val completion = LeafRealCompletion(source, objective)
+
+        val objectives = listOf(0L, 1L, 0L).map { value ->
+            val candidate = Sample(BooleanArray(0), longArrayOf(value))
+            val result = assertIs<Completion.Witness>(completion.complete(candidate, ExecutionControl.Never))
+            objective.evaluate(result.sample)
+        }
+
+        assertEquals(listOf(0.0, -0.5, 0.0), objectives)
+    }
+
+    // `y = abs(x)` with `x` in `[-2, 3]` and `y` in `[0, 5]`.
+    private val magnitude = Problem(0, 0, emptyArray(), arrayOf(Abs.real(0, 1)), numRealVars = 2,
+        realLower = doubleArrayOf(-2.0, 0.0), realUpper = doubleArrayOf(3.0, 5.0))
+
+    // Each direction's objective over `(x, y)` with its exact optimum. The LP certifies the vertex of its envelope in
+    // three directions; maximizing `y` leaves the envelope.
+    private val magnitudeOptima = listOf(
+        doubleArrayOf(0.0, 1.0) to 0.0,
+        doubleArrayOf(0.0, -1.0) to -3.0,
+        doubleArrayOf(1.0, 0.0) to -2.0,
+        doubleArrayOf(-1.0, 0.0) to -3.0,
+    )
+
+    @Test
+    fun `candidate completion should reach the exact optimum of an absolute value without a tolerance`() {
+        val reached = magnitudeOptima.map { (costs, _) ->
+            val objective = LinearObjective(realCoefficients = costs)
+            val completed = LeafRealCompletion(magnitude, objective).complete(leaf, ExecutionControl.Never)
+            objective.evaluate(assertIs<Completion.Witness>(completed).sample)
+        }
+
+        assertEquals(magnitudeOptima.map { it.second }, reached)
+    }
+
+    @Test
+    fun `a paused optimization should resume to the optimum`() {
+        val optimization = AbsRealCompletion(oppositeMagnitudes).optimize(leaf, costs(0, 0, 1, -1))
+
+        val paused = optimization.advance(ExecutionControl.Never, shouldPause = { true })
+        val spent = optimization.work
+        val resumed = optimization.advance(ExecutionControl.Never)
+
+        assertEquals(WorkStep.Paused, paused)
+        assertTrue(spent > 0L)
+        val optimum = assertIs<RealOptimizationResult.Optimum>(assertIs<WorkStep.Completed<*>>(resumed).value)
+        assertEquals(BigFraction.ZERO, optimum.value)
+    }
+
+    @Test
+    fun `slice resumption should not renew the containing work allowance`() {
+        val objective = costs(0, 0, 1, -1)
+        var queried = false
+        val optimization = AbsRealCompletion(oppositeMagnitudes).optimize(leaf, objective,
+            LpSolveContext(onQuery = { queried = true }))
+        var charged = 0L
+        var limit = Long.MAX_VALUE
+        val cancellation = object : ExecutionControl(accounting = WorkMeter { charged += it }) {
+            override fun isCancelled(): Boolean = charged >= limit
+        }
+        optimization.use {
+            repeat(32) {
+                if (!queried) assertEquals(WorkStep.Paused, optimization.advance(cancellation, 1L))
+            }
+            assertTrue(queried)
+            limit = charged + 1L
+            var step: WorkStep<RealOptimizationResult> = WorkStep.Paused
+            repeat(32) {
+                if (step == WorkStep.Paused) step = optimization.advance(cancellation, 1L)
+            }
+            val result = assertIs<WorkStep.Completed<RealOptimizationResult>>(step).value
+
+            assertIs<RealOptimizationResult.Undecided>(result)
+            assertTrue(charged >= limit)
+            assertEquals(charged, optimization.work)
+            val stoppedWork = charged
+            assertIs<RealOptimizationResult.Undecided>(
+                assertIs<WorkStep.Completed<RealOptimizationResult>>(optimization.advance(cancellation, 1L)).value)
+            assertEquals(stoppedWork, charged)
+        }
+    }
+
+    @Test
+    fun `a run end after a paused incumbent should retain its point without an optimality proof`() {
+        var cellStarted = false
+        val context = LpSolveContext(onQuery = { query ->
+            cellStarted = cellStarted || query.model.statesCell(column = 2)
+        })
+        AbsRealCompletion(oppositeMagnitudes).optimize(leaf, costs(0, 0, 1, -1), context).use { optimization ->
+            repeat(64) {
+                if (!cellStarted) {
+                    assertEquals(WorkStep.Paused, optimization.advance(ExecutionControl.Never, 1L))
+                }
+            }
+            assertTrue(cellStarted)
+            val stopped = optimization.advance(object : ExecutionControl() {
+                override fun isCancelled(): Boolean = true
+            }, 1L)
+
+            val result =
+                assertIs<RealOptimizationResult.Undecided>(assertIs<WorkStep.Completed<*>>(stopped).value)
+            assertEquals(BigFraction.ZERO, result.incumbent?.let { it[2] - it[3] })
+            assertEquals(null, result.infimum)
+        }
+    }
+
+    @Test
+    fun `small slices should exhaust a refuted leaf without an incumbent`() {
+        val source = membership(0.0, 1.0)
+        AbsRealCompletion(source).optimize(leaf, costs(0, 1)).use { optimization ->
+            var step: WorkStep<RealOptimizationResult> = WorkStep.Paused
+            var slices = 0
+            while (step == WorkStep.Paused && slices++ < 128) {
+                step = optimization.advance(ExecutionControl.Never, 1L)
+            }
+
+            assertIs<RealOptimizationResult.Refuted>(assertIs<WorkStep.Completed<RealOptimizationResult>>(step).value)
+            assertTrue(slices > 2)
+        }
+    }
+
+    @Test
+    fun `small slices should retain an unattained infimum until its cutoff is refuted`() {
+        val source = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(1.0),
+        )
+        val uninterrupted = AbsRealCompletion(source).optimize(leaf, costs(1))
+        val expected = assertIs<RealOptimizationResult.Undecided>(
+            assertIs<WorkStep.Completed<RealOptimizationResult>>(uninterrupted.advance(ExecutionControl.Never)).value)
+        AbsRealCompletion(source).optimize(leaf, costs(1)).use { optimization ->
+            var step: WorkStep<RealOptimizationResult> = WorkStep.Paused
+            var slices = 0
+            while (step == WorkStep.Paused && slices++ < 128) {
+                step = optimization.advance(ExecutionControl.Never, 1L)
+            }
+
+            val actual =
+                assertIs<RealOptimizationResult.Undecided>(assertIs<WorkStep.Completed<*>>(step).value)
+            assertEquals(BigFraction.ZERO, actual.infimum)
+            assertEquals(expected.incumbent, actual.incumbent)
+            assertEquals(uninterrupted.work, optimization.work)
+            assertTrue(slices > 2)
+        }
+    }
+
+    @Test
+    fun `an infimum cutoff should admit equality in a sibling real cell`() {
+        val source = realProblem(
+            realRow(intArrayOf(1), doubleArrayOf(1.0), LinearOp.NE, 0.0),
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.GE, 0.0),
+            realLower = doubleArrayOf(0.0, -1.0),
+            realUpper = doubleArrayOf(1.0, 1.0),
+        )
+
+        val step = AbsRealCompletion(source).optimize(leaf, costs(1, 0)).use { it.advance(ExecutionControl.Never) }
+
+        val optimum = assertIs<RealOptimizationResult.Optimum>(assertIs<WorkStep.Completed<*>>(step).value)
+        assertEquals(BigFraction.ZERO, optimum.value)
+        assertTrue(optimum.reals[1].signum() < 0)
+    }
+
+    private class PollStop(private val firing: Long = Long.MAX_VALUE) : ExecutionControl() {
+        var polls = 0L
+            private set
+
+        override fun isCancelled(): Boolean = polls++ >= firing
+    }
+
+    private fun polls(source: Problem, costs: List<BigFraction>): Pair<Long, RealOptimizationResult> {
+        val counted = PollStop()
+        val step = AbsRealCompletion(source).optimize(leaf, costs).advance(counted)
+        return counted.polls to assertIs<WorkStep.Completed<RealOptimizationResult>>(step).value
+    }
+
+    @Test
+    fun `a stopped optimization should decide nothing and rerun its round`() {
+        val (total, _) = polls(oppositeMagnitudes, costs(0, 0, 1, -1))
+        val optimization = AbsRealCompletion(oppositeMagnitudes).optimize(leaf, costs(0, 0, 1, -1))
+
+        val stopped = optimization.advance(PollStop(total / 2))
+        val resumed = optimization.advance(ExecutionControl.Never)
+
+        assertIs<RealOptimizationResult.Undecided>(assertIs<WorkStep.Completed<RealOptimizationResult>>(stopped).value)
+        val optimum = assertIs<RealOptimizationResult.Optimum>(assertIs<WorkStep.Completed<*>>(resumed).value)
+        assertEquals(BigFraction.ZERO, optimum.value)
+    }
+
+    @Test
+    fun `a refutation that finishes as the stop fires should decide nothing`() {
+        val source = membership(0.0, 1.0)
+        val (total, uninterrupted) = polls(source, costs(0, 1))
+        val optimization = AbsRealCompletion(source).optimize(leaf, costs(0, 1))
+
+        val stopped = optimization.advance(PollStop(total - 1))
+
+        assertIs<RealOptimizationResult.Refuted>(uninterrupted)
+        assertIs<RealOptimizationResult.Undecided>(assertIs<WorkStep.Completed<RealOptimizationResult>>(stopped).value)
+    }
+
+    @Test
+    fun `minimization should resume a paused leaf optimization across work slices`() {
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, 1.0, -1.0))
+        val params = BacktrackParams(randomSeed = 0L,
+            relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = false, probe = false, rootCutHarvest = false)),
+        )
+        var terminal: MinimizeResult? = null
+        var paused = false
+        var slices = 0
+
+        ResumableMinimize(BacktrackSolver.withLp(oppositeMagnitudes.bake()), objective, params).use { search ->
+            while (terminal == null && slices++ < 512) {
+                terminal = search.runSlice(ExecutionControl.Never, 60_000L, 1L) {}
+                paused = paused || search.leafOptimizationPending
+            }
+        }
+
+        assertEquals(0.0, assertIs<MinimizeResult.Optimal>(terminal).objective)
+        assertTrue(paused)
+    }
+
+    @Test
+    fun `minimization stopped inside a leaf optimization should not refute the leaf`() {
+        val problem = membership(0.0, 1.0).bake()
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 1.0))
+        val counted = PollStop()
+        BacktrackSolver.withLp(problem).minimize(objective, BacktrackParams(randomSeed = 0L, cancellation = counted))
+
+        val results = listOf(counted.polls / 4, counted.polls / 2, counted.polls * 3 / 4).map { firing ->
+            BacktrackSolver.withLp(problem).minimize(objective, BacktrackParams(
+                randomSeed = 0L,
+                cancellation = PollStop(firing),
+            ))
+        }
+
+        assertTrue(results.none { it is MinimizeResult.Infeasible }, "$results")
+    }
+
+    @Test
+    fun `exact cell continuation should not stop on a fixed allocation cap`() {
+        val columns = 2_950
+        val source = Problem(
+            0, 0, emptyArray(), emptyArray(),
+            numRealVars = columns,
+            realLower = DoubleArray(columns),
+            realUpper = DoubleArray(columns) { 1.0 },
+        )
+        var exactCellEntered = false
+        var pollsAfterFast = 0
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            if (!request.model.statesCell()) return@persistentEngineFactory delegate
+            object : PersistentLpSolver by delegate {
+                override fun solve(warm: Basis?): FloatLpResult {
+                    exactCellEntered = true
+                    val sourceModel = checkNotNull(request.model.exactState).model
+                    val headings = IntArray(sourceModel.m) { sourceModel.n + it }
+                    val statuses = Array(sourceModel.numVars) { VarStatus.BASIC }
+                    return FloatLpResult(
+                        Basis(headings, statuses),
+                        Double.NaN,
+                        DoubleArray(sourceModel.m),
+                        DoubleArray(sourceModel.n),
+                        exactState = request.model.exactState,
+                    )
+                }
+
+                override fun resolveBounds(allowance: LpFloatAllowance?) = solve(null)
+            }
+        }
+        val context = LpSolveContext(engineFactory = factory)
+        val stop = ExecutionControl {
+            exactCellEntered && ++pollsAfterFast >= 2 * columns + 4
+        }
+        val objective = List(columns) { if (it == 0) BigFraction.ONE else BigFraction.ZERO }
+
+        val step = AbsRealCompletion(source).optimize(leaf, objective, context).use { it.advance(stop) }
+
+        val undecided =
+            assertIs<RealOptimizationResult.Undecided>(assertIs<WorkStep.Completed<RealOptimizationResult>>(step).value)
+        assertEquals(RealOptimizationStop.CANCELLED, undecided.stop)
+    }
+
+    @Test
+    fun `explicit caller continuation allocation limit should still stop cell capture`() {
+        val source = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(2.0), LinearOp.GE, 1.0),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(2.0),
+        )
+        val context = LpSolveContext(exactContinuationLimits = ExactContinuationLimits(maxAllocation = 64L))
+
+        val step = AbsRealCompletion(source).optimize(leaf, costs(1), context).use {
+            it.advance(ExecutionControl.Never)
+        }
+
+        val undecided =
+            assertIs<RealOptimizationResult.Undecided>(assertIs<WorkStep.Completed<RealOptimizationResult>>(step).value)
+        assertEquals(RealOptimizationStop.ALLOCATION, undecided.stop)
+    }
+}

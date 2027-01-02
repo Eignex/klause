@@ -1,0 +1,727 @@
+package com.eignex.klause.solver.pipeline.finite
+
+import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackRecipe
+import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.SearchOutcome
+import com.eignex.klause.config.pipelineConfigError
+import com.eignex.klause.engine.ResumableHandle
+import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.SearchEvent
+import com.eignex.klause.engine.terminationReason
+import com.eignex.klause.ir.SearchHints
+import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.localsearch.PreparedWeightedClauseObjective
+import com.eignex.klause.localsearch.WeightedClauseOccurrences
+import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
+import com.eignex.klause.lp.bounding.withLp
+import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
+import com.eignex.klause.meta.weighted.WeightedClauseSearch
+import com.eignex.klause.portfolio.ArmNeed
+import com.eignex.klause.portfolio.AttributedImprovement
+import com.eignex.klause.portfolio.BacktrackCatalog
+import com.eignex.klause.portfolio.CLAUSAL_COP_DEFAULT_ARMS
+import com.eignex.klause.portfolio.CLAUSAL_CSP_DEFAULT_ARMS
+import com.eignex.klause.portfolio.EngineMix
+import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.portfolio.LINEAR_MIP_COP_DEFAULT_ARMS
+import com.eignex.klause.portfolio.LocalSearchCatalog
+import com.eignex.klause.portfolio.PB_CSP_DEFAULT_ARMS
+import com.eignex.klause.portfolio.PortfolioInvocation
+import com.eignex.klause.portfolio.PortfolioScenario
+import com.eignex.klause.portfolio.ProblemFacts
+import com.eignex.klause.portfolio.ResumableBlock
+import com.eignex.klause.portfolio.capLp
+import com.eignex.klause.portfolio.editing
+import com.eignex.klause.presolve.ObjectiveAdjustment
+import com.eignex.klause.presolve.PresolveClauseEliminator
+import com.eignex.klause.presolve.SourceMapping
+import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.incompleteReason
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.FiniteRunEvidence
+import com.eignex.klause.solver.execution.FiniteSolveCallbacks
+import com.eignex.klause.solver.execution.FiniteSolveImprovement
+import com.eignex.klause.solver.execution.FiniteSolveOutcome
+import com.eignex.klause.solver.execution.FiniteSolveRequest
+import com.eignex.klause.solver.execution.FiniteSolveVerdict
+import com.eignex.klause.solver.execution.SourceFiniteControls
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.objective.ObjectiveScorer
+import com.eignex.klause.solver.objective.OptimalityGap
+import com.eignex.klause.solver.objective.WeightedClauseObjective
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.resources.NodeBudget
+import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.source.ProjectedDefinitionHints
+import com.eignex.klause.solver.source.autoArms
+import com.eignex.klause.solver.source.heuristicHints
+import com.eignex.klause.solver.validation.FiniteSourceAcceptance
+import com.eignex.klause.stats.ProblemClass
+import com.eignex.klause.stats.ProblemProfile
+import com.eignex.klause.stats.SolveStats
+import com.eignex.klause.theory.completion.DefaultContinuousLocalSupport
+import com.eignex.klause.theory.completion.LeafRealCompletion
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.cleanupOnFailure
+import com.eignex.util.numbers.BigFraction
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+
+internal class FiniteExecutionRequest(
+    val problem: BakedProblem,
+    val preparedPlan: PreparedSourcePlan,
+    val settings: FiniteSolveRequest,
+    val optimize: Boolean,
+    val objective: LinearObjective?,
+    val searchHints: SearchHints?,
+    val cancellation: ExecutionControl,
+    val nodeBudget: NodeBudget?,
+    allSolutions: Boolean,
+    val solutionCap: Long?,
+    val lpSolveContext: LpSolveContext,
+    toleranceCheck: ((Sample) -> Boolean)? = null,
+    val sourceInvocation: PreparedSourceInvocation? = null,
+    val sourceMapping: SourceMapping? = null,
+    val sourceBlockHints: ProjectedDefinitionHints? = null,
+    val sourceControls: SourceFiniteControls? = null,
+    val numericalRepairParams: TheoryParams? = null,
+    val numericalRepairCheck: ((Sample, ExecutionControl) -> Boolean)? = null,
+    val optimalityGap: OptimalityGap? = null,
+    // A caller's score over [problem], minimized in place of [objective].
+    val scorer: ObjectiveScorer? = null,
+    // Searches the source brings itself, present only for a plain satisfaction request.
+    val sourceArms: FiniteSourceArms? = null,
+) {
+    val enumerating: Boolean = allSolutions || (solutionCap ?: 1L) > 1L
+
+    // Source acceptance scores the reconstructed source point; map it into this request's reduced objective
+    // coordinates so every engine compares incumbents, cutoffs and LP bounds on one scale.
+    val toleranceCheck: ((Sample) -> Boolean)? = toleranceCheck.adjustedFor(sourceMapping?.objectiveAdjustment)
+}
+
+private fun ((Sample) -> Boolean)?.adjustedFor(adjustment: ObjectiveAdjustment?): ((Sample) -> Boolean)? {
+    if (adjustment == null || adjustment.isIdentity) return this
+    val acceptance = this as? FiniteSourceAcceptance ?: return this
+    val objective = acceptance.objective ?: return this
+    return FiniteSourceAcceptance(
+        acceptance,
+        acceptance.permitsToleranceOptimum,
+        objective = { sample -> objective(sample)?.let(adjustment::reducedValue) },
+        leafInteriorModel = acceptance.leafInteriorModel,
+        unscaledAccept = acceptance.unscaledAccept,
+    )
+}
+
+// The terminal outcome of an engine in the terms of its working model.
+internal class FiniteExecution(
+    val outcome: FiniteSolveOutcome,
+    val evidence: FiniteRunEvidence = FiniteRunEvidence(),
+)
+
+internal fun FinitePipeline.openResumableOptimize(request: FiniteExecutionRequest): ResumableBlock<ResumableSearch>? {
+    if (!request.optimize || request.sourceControls != null) return null
+    val weighted = request.preparedPlan.weightedClauses
+    if (request.objective == null && weighted == null) return null
+    if (request.settings.engine == FiniteEngine.FIXED && weighted != null) {
+        val plan = planFixedBacktrack(request)
+        if (plan.dryRun) return null
+        val relaxation = WeightedClauseRelaxation.prepare(
+            request.problem, WeightedClauseObjective(weighted), request.cancellation,
+        ) ?: return null
+        val tolerance = request.toleranceCheck
+        val params = plan.params.copy(
+            toleranceCheck = if (tolerance == null) null
+            else { sample -> relaxation.sourceSample(sample, plan.params.cancellation)?.let(tolerance) == true },
+            optimalityGap = request.optimalityGap,
+        )
+        val search = WeightedClauseSearch(
+            request.backtrackSolver(relaxation.problem).resumable(relaxation.objective, params),
+            project = { relaxation.sourceResult(it, request.cancellation) },
+        )
+        return ResumableBlock(search, "fixed", completeSearchAdmitted = true)
+    }
+    return openBlock(request, { solver, params -> solver.resumable(requireNotNull(request.objective), params) }) {
+        it.openMinimize(request.cancellation)
+    }
+}
+
+internal fun FinitePipeline.openResumableSolve(request: FiniteExecutionRequest): ResumableBlock<ResumableSolve>? {
+    if (request.optimize || request.sourceControls != null || request.preparedPlan.weightedClauses != null ||
+        request.enumerating
+    ) return null
+    return openBlock(request, { solver, params -> solver.resumableSolve(params) }) {
+        it.openSolve(request.cancellation)
+    }
+}
+
+@Suppress("TooGenericExceptionCaught") // construction failure closes the allocated portfolio executor
+private fun <H : ResumableHandle> FinitePipeline.openBlock(
+    request: FiniteExecutionRequest,
+    openFixed: (BacktrackSolver, BacktrackParams) -> H,
+    openPortfolio: (PortfolioInvocation) -> H,
+): ResumableBlock<H>? {
+    if (request.settings.engine == FiniteEngine.FIXED) {
+        val plan = planFixedBacktrack(request)
+        if (plan.dryRun) return null
+        val params = plan.params.copy(
+            toleranceCheck = request.toleranceCheck,
+            optimalityGap = request.optimalityGap,
+        )
+        return ResumableBlock(openFixed(request.backtrackSolver(), params), "fixed", completeSearchAdmitted = true)
+    }
+    val prepared = preparePortfolioExecution(request) as? PreparedPortfolioExecution.Ready ?: return null
+    val executor = prepared.executor
+    return cleanupOnFailure({ executor.close() }) {
+        executor.owning(openPortfolio(executor))
+    }
+}
+
+internal fun FinitePipeline.execute(
+    request: FiniteExecutionRequest,
+    callbacks: FiniteSolveCallbacks,
+): FiniteExecution = if (request.sourceControls != null) {
+    executeSourceFinite(request, callbacks).withCompleteSearch(request.sourceControls is SourceFiniteControls.Backtrack)
+} else when (request.settings.engine) {
+    FiniteEngine.FIXED -> executeFixed(request, callbacks).withCompleteSearch(true)
+
+    FiniteEngine.BACKTRACK, FiniteEngine.LOCAL_SEARCH, FiniteEngine.MIXED, FiniteEngine.ALNS ->
+        executePortfolio(request, callbacks)
+}
+
+private fun FiniteExecution.withCompleteSearch(value: Boolean): FiniteExecution =
+    if (outcome !is FiniteSolveOutcome.Completed) this
+    else FiniteExecution(outcome, evidence.copy(completeSearchAdmitted = value))
+
+private fun executeSourceFinite(
+    request: FiniteExecutionRequest,
+    callbacks: FiniteSolveCallbacks,
+): FiniteExecution {
+    require(request.sourceInvocation != null)
+    if (request.optimize) return executeSourceMinimum(request, callbacks)
+    val start = TimeSource.Monotonic.markNow()
+    if (request.enumerating) {
+        val controls = request.sourceControls as? SourceFiniteControls.Backtrack
+            ?: pipelineConfigError("source enumeration requires backtrack controls")
+        return executeFixedSatisfy(
+            request.backtrackSolver(),
+            controls.params.copy(cancellation = controls.cancellation.includingStop(request.cancellation),
+                toleranceCheck = request.toleranceCheck), request, callbacks, start)
+    }
+    val solved = when (val controls = requireNotNull(request.sourceControls)) {
+        is SourceFiniteControls.Backtrack -> request.backtrackSolver().solve(
+            controls.params.copy(cancellation = controls.cancellation.includingStop( request.cancellation),
+                toleranceCheck = request.toleranceCheck,
+            )
+        )
+        is SourceFiniteControls.LocalSearch -> request.withLocalSearch(null) {
+            it.solve(controls.params.copy(cancellation = controls.cancellation.includingStop(request.cancellation)))
+        }
+    }
+    val sample = (solved as? SolveResult.Sat)?.assignment
+    if (sample != null) callbacks.onSample(sample)
+    return FiniteExecution(solved.completed(sample, start), FiniteRunEvidence(nativeSourceResult = solved))
+}
+
+private fun FiniteExecutionRequest.backtrackSolver(problem: BakedProblem = this.problem): BacktrackSolver =
+    BacktrackSolver.withLp(
+        problem, lpSolveContext, tuning = settings.executionOptions.tuning.backtrack,
+        lpTuning = settings.executionOptions.tuning.lp, clauseEliminator = PresolveClauseEliminator,
+        realArithmetic = ::TranscendentalArithmetic,
+    )
+
+private inline fun <T> FiniteExecutionRequest.withLocalSearch(
+    objective: LinearObjective?,
+    run: (LocalSearchSolver) -> T,
+): T {
+    val completion = if (problem.numRealVars > 0) {
+        LeafRealCompletion(
+            problem, objective, toleranceCheck, numericalLp = lpSolveContext.numericalDeductions,
+            lpEngineTuning = settings.executionOptions.tuning.lpEngine,
+            realArithmetic = ::TranscendentalArithmetic,
+        )
+    } else null
+    return try {
+        run(
+            LocalSearchSolver(problem, completion = completion)
+                .withTuning(settings.executionOptions.tuning.localSearch)
+                .withContinuousSupport(DefaultContinuousLocalSupport(::TranscendentalArithmetic)),
+        )
+    } finally {
+        completion?.close()
+    }
+}
+
+private fun executeSourceMinimum(
+    request: FiniteExecutionRequest,
+    callbacks: FiniteSolveCallbacks,
+): FiniteExecution {
+    val start = TimeSource.Monotonic.markNow()
+    val controls = requireNotNull(request.sourceControls)
+    val weighted = request.preparedPlan.weightedClauses?.let(::WeightedClauseObjective)
+    val result = if (weighted == null) executeSourceLinearMinimum(request, controls)
+    else executeSourceWeightedMinimum(request, controls, weighted)
+    val sample = result.assignment
+    if (sample != null) callbacks.onSample(sample)
+    return completeOptimize(result, if (sample == null) 0L else 1L, sample, start, nativeSource = result)
+}
+
+private fun executeSourceLinearMinimum(
+    request: FiniteExecutionRequest,
+    controls: SourceFiniteControls,
+): MinimizeResult {
+    val objective = requireNotNull(request.objective)
+    return when (controls) {
+        is SourceFiniteControls.Backtrack -> request.backtrackSolver().minimize(
+            objective, controls.params.copy(cancellation = controls.cancellation.includingStop( request.cancellation),
+                toleranceCheck = request.toleranceCheck, optimalityGap = request.optimalityGap,
+            )
+        )
+        is SourceFiniteControls.LocalSearch -> request.withLocalSearch(objective) {
+            it.minimize(
+                objective,
+                controls.params.copy(cancellation = controls.cancellation.includingStop(request.cancellation)),
+            )
+        }
+    }
+}
+
+private fun executeSourceWeightedMinimum(
+    request: FiniteExecutionRequest,
+    controls: SourceFiniteControls,
+    objective: WeightedClauseObjective,
+): MinimizeResult {
+    val stop = controls.cancellation.includingStop(request.cancellation)
+    return when (controls) {
+        is SourceFiniteControls.Backtrack -> {
+            val relaxation = WeightedClauseRelaxation.prepare(request.problem, objective, stop)
+                ?: return MinimizeResult.Unknown(TerminationReason.Cancelled)
+            val params = controls.params.copy(
+                cancellation = stop,
+                toleranceCheck = request.toleranceCheck?.let { check ->
+                    { sample -> relaxation.sourceSample(sample, stop)?.let(check) == true }
+                },
+                optimalityGap = request.optimalityGap,
+            )
+            request.backtrackSolver(relaxation.problem).openImprovements(relaxation.objective, params)
+                .use { relaxation.sourceMinimum(it, stop) }
+        }
+
+        is SourceFiniteControls.LocalSearch -> {
+            val occurrences = WeightedClauseOccurrences.prepare(objective.source, stop)
+                ?: return MinimizeResult.Unknown(TerminationReason.Cancelled)
+            val solver = LocalSearchSolver(request.problem)
+                .withTuning(request.settings.executionOptions.tuning.localSearch)
+            val preparedObjective = PreparedWeightedClauseObjective(objective, occurrences)
+            solver.engine.improvements(preparedObjective, controls.params.copy(cancellation = stop)).last()
+        }
+    }
+}
+
+private fun executeFixed(request: FiniteExecutionRequest, callbacks: FiniteSolveCallbacks): FiniteExecution {
+    val weighted = request.preparedPlan.weightedClauses?.let(::WeightedClauseObjective)
+    val relaxation = weighted?.let {
+        WeightedClauseRelaxation.prepare(request.problem, it, request.cancellation)
+            ?: return FiniteExecution(undecided(TerminationReason.Cancelled))
+    }
+    val plan = FinitePipeline.planFixedBacktrack(request)
+    val solver = request.backtrackSolver(relaxation?.problem ?: request.problem)
+    if (plan.dryRun) return FiniteExecution(
+        FiniteSolveOutcome.DryRun("solver dry-run:", solver.describe(plan.params).lines()),
+    )
+
+    val tolerance = request.toleranceCheck
+    val params = plan.params.copy(
+        toleranceCheck = if (relaxation == null || tolerance == null) tolerance
+        else { sample -> relaxation.sourceSample(sample, plan.params.cancellation)?.let(tolerance) == true },
+        optimalityGap = request.optimalityGap,
+    )
+    val start = TimeSource.Monotonic.markNow()
+    return when {
+        relaxation != null -> {
+            var solutions = 0L
+            val result = solver.openImprovements(relaxation.objective, params).use { stream ->
+                relaxation.sourceMinimum(stream, params.cancellation) { sample ->
+                    solutions++
+                    callbacks.onSample(sample)
+                }
+            }
+            executePortfolioOptimize(result, solutions, callbacks, start)
+        }
+
+        request.optimize -> executeFixedOptimize(
+            solver, params, requireNotNull(request.scorer ?: request.objective), callbacks, start,
+        )
+
+        else -> executeFixedSatisfy(solver, params, request, callbacks, start)
+    }
+}
+
+private fun executeFixedSatisfy(
+    solver: BacktrackSolver,
+    params: BacktrackParams,
+    request: FiniteExecutionRequest,
+    callbacks: FiniteSolveCallbacks,
+    start: TimeMark,
+): FiniteExecution {
+    if (!request.enumerating) return completeSatisfy(solver.solve(params), callbacks, start)
+    val limit = request.solutionCap ?: Long.MAX_VALUE
+
+    var solutions = 0L
+    var timedOut = false
+    var indeterminate = false
+    var exhausted = false
+    var reason: TerminationReason? = null
+    solver.enumerationOutcomes(params).use { outcomes ->
+        for (outcome in outcomes) {
+            when (outcome) {
+                is SearchOutcome.Found -> {
+                    if (request.settings.deadlineExceeded()) {
+                        timedOut = true
+                        reason = TerminationReason.Timeout
+                        break
+                    }
+                    callbacks.onSample(outcome.sample)
+                    solutions++
+                    if (solutions >= limit) break
+                }
+
+                is SearchOutcome.Exhausted -> {
+                    indeterminate = outcome.indeterminate
+                    exhausted = !indeterminate
+                    if (indeterminate) reason = outcome.stopCause.terminationReason()
+                    break
+                }
+
+                is SearchOutcome.BudgetCapped -> {
+                    timedOut = true
+                    reason = outcome.stopCause?.terminationReason() ?: when {
+                        request.settings.deadlineExceeded() -> TerminationReason.Timeout
+                        request.nodeBudget?.exhausted() == true -> TerminationReason.BudgetExhausted
+                        request.cancellation() -> TerminationReason.Cancelled
+                        else -> TerminationReason.BudgetExhausted
+                    }
+                    break
+                }
+            }
+        }
+    }
+    val verdict = when {
+        (timedOut || indeterminate) && solutions == 0L -> FiniteSolveVerdict.UNKNOWN
+        solutions == 0L -> FiniteSolveVerdict.UNSAT
+        exhausted -> FiniteSolveVerdict.SAT
+        else -> FiniteSolveVerdict.BEST_FOUND
+    }
+    return FiniteExecution(FiniteSolveOutcome.Completed(
+        verdict, SolveStats.EMPTY, solutions, bestSample = null, start.elapsedNow().inWholeMilliseconds,
+    ).withTerminationReason(reason))
+}
+
+private fun executeFixedOptimize(
+    solver: BacktrackSolver,
+    params: BacktrackParams,
+    objective: Objective,
+    callbacks: FiniteSolveCallbacks,
+    start: TimeMark,
+): FiniteExecution {
+    var solutions = 0L
+    var bestSample: Sample? = null
+    var last: MinimizeResult? = null
+    for (step in solver.improvements(objective, params)) {
+        last = step
+        if (step is MinimizeResult.WithSample) {
+            callbacks.onSample(step.sample)
+            bestSample = step.sample
+            solutions++
+        }
+        if (step !is MinimizeResult.BestFound) break
+    }
+    val end = last ?: return FiniteExecution(FiniteSolveOutcome.Completed(
+        FiniteSolveVerdict.UNKNOWN, SolveStats.EMPTY, 0, null, start.elapsedNow().inWholeMilliseconds,
+    ))
+    // A stream that ends undecided still answers its last incumbent.
+    return completeOptimize(end, solutions, if (end is MinimizeResult.Unknown) bestSample else end.assignment, start)
+}
+
+private sealed class PreparedPortfolioExecution {
+    class Immediate(val result: FiniteExecution) : PreparedPortfolioExecution()
+    class Enumerate(val scenario: PortfolioScenario) : PreparedPortfolioExecution()
+    class Ready(val executor: PortfolioInvocation) : PreparedPortfolioExecution()
+}
+
+private fun preparePortfolioExecution(request: FiniteExecutionRequest): PreparedPortfolioExecution {
+    val plan = FinitePipeline.planPortfolio(request)
+    when (plan) {
+        is PortfolioPlan.LocalSearchDryRun ->
+            return PreparedPortfolioExecution.Immediate(FiniteExecution(localSearchDryRun(plan.pool)))
+
+        is PortfolioPlan.BacktrackDryRun ->
+            return PreparedPortfolioExecution.Immediate(FiniteExecution(
+                backtrackDryRun(request.problem, request.lpSolveContext, plan.pool, plan.kind),
+            ))
+
+        is PortfolioPlan.Execute -> Unit
+    }
+    if (!request.optimize && request.enumerating) {
+        return PreparedPortfolioExecution.Enumerate(plan.scenario)
+    }
+    val weighted = request.preparedPlan.weightedClauses
+    val profile = finiteProblemProfile(request.problem, request.optimize, weighted)
+    val initialScenario = plan.scenario.copy(
+        numericalLp = request.lpSolveContext.numericalDeductions,
+        optimalityGap = request.optimalityGap,
+    )
+    val settings = request.settings
+    val explicitArms = settings.executionOptions.explicitArms
+    val weightedScenario = weightedCoreDefaultScenario(
+        initialScenario, request.problem, request.objective, settings.executionOptions, request.cancellation,
+    )
+    if (weightedScenario !== initialScenario) {
+        settings.onPortfolioEvent?.invoke("portfolio", SearchEvent.WorkerAdmission("core-guided/weighted-default",
+            admitted = true, requirements = "bounded early trial with ${weightedScenario.coreRefinement} refinement",
+            declines = emptyList(), selected = true))
+    }
+    val baseScenario = clausalDefaultScenario(
+        weightedScenario,
+        profile,
+        settings.defaultArms,
+        explicitArms = explicitArms,
+    )
+    val scenario = if (request.optimize &&
+        baseScenario.isDefaultMix(Kind.COP, settings.defaultArms, explicitArms)
+    ) {
+        val facts = ProblemFacts.of(
+            request.problem, profile, baseScenario.lpCeiling, request.objective, weighted, request.scorer,
+            lpTuning = settings.executionOptions.tuning.lp,
+        )
+        defaultOptimizationScenario(
+            baseScenario, profile, facts, settings.defaultArms, explicitArms = explicitArms,
+        )
+    } else {
+        baseScenario
+    }
+    val executor = FinitePipeline.portfolioExecutor(
+        request.problem,
+        scenario,
+        objective = request.objective,
+        onEvent = settings.onPortfolioEvent,
+        onFault = settings.onPortfolioFault,
+        preparedPlan = request.preparedPlan,
+        cancellation = request.cancellation,
+        numericalRepair = request.numericalRepairCheck?.let { check ->
+            request.numericalRepairParams?.let { NumericalRepairOptions(it, check) }
+        },
+        sourceHints = request.sourceInvocation?.let { invocation ->
+            { strategies ->
+                invocation.heuristicHints(
+                    request.problem,
+                    request.objective,
+                    request.sourceMapping,
+                    request.cancellation,
+                    strategies,
+                    request.preparedPlan.capabilities,
+                    clausesOnly = profile.problemClass == ProblemClass.Sat,
+                    blockHints = request.sourceBlockHints,
+                )
+            }
+        },
+        weightedSource = request.preparedPlan.weightedClauses,
+        scorer = request.scorer,
+        tuning = settings.executionOptions.tuning,
+        sourceArms = request.sourceArms?.let { arms ->
+            { first, binding ->
+                arms.factories(first, binding, { request.backtrackSolver() }, request.toleranceCheck)
+            }
+        },
+    )
+    return PreparedPortfolioExecution.Ready(executor)
+}
+
+private fun executePortfolio(
+    request: FiniteExecutionRequest,
+    callbacks: FiniteSolveCallbacks,
+): FiniteExecution = when (val prepared = preparePortfolioExecution(request)) {
+    is PreparedPortfolioExecution.Immediate -> prepared.result
+
+    is PreparedPortfolioExecution.Enumerate -> {
+        val scenario = prepared.scenario
+        val recipe = (scenario.btPool?.first()?.invoke() ?: BacktrackCatalog.ranked(Kind.CSP).first())
+            .editing(scenario.btEdit).capLp(request.settings.lpConfig)
+        val params = recipe.build(request.settings.randomSeed ?: 0L, request.settings.onEvent).copy(
+            cancellation = request.cancellation, nodeBudget = request.nodeBudget,
+            solveBudgetMillis = request.settings.solveBudgetMillis, toleranceCheck = request.toleranceCheck,
+        )
+        executeFixedSatisfy(
+            request.backtrackSolver(),
+            params,
+            request, callbacks, TimeSource.Monotonic.markNow(),
+        ).withCompleteSearch(true)
+    }
+
+    is PreparedPortfolioExecution.Ready -> {
+        val start = TimeSource.Monotonic.markNow()
+        prepared.executor.use {
+            val completed = if (request.optimize) {
+                var streamed = 0L
+                val onImprovement: (AttributedImprovement) -> Unit = { improvement ->
+                    callbacks.onImprovement(improvement.toFiniteImprovement())
+                    streamed++
+                }
+                val result = it.minimize(request.cancellation, onImprovement)
+                executePortfolioOptimize(result, streamed, callbacks, start)
+            } else {
+                completeSatisfy(it.solve(request.cancellation), callbacks, start)
+            }
+            FiniteExecution(completed.outcome, completed.evidence.copy(
+                completeSearchAdmitted = it.completeSearchAdmitted,
+            ))
+        }
+    }
+}
+
+internal fun clausalDefaultScenario(
+    scenario: PortfolioScenario,
+    profile: ProblemProfile,
+    defaultArms: Int,
+    explicitArms: Boolean,
+): PortfolioScenario {
+    if (!scenario.isDefaultMix(Kind.CSP, defaultArms, explicitArms)) return scenario
+    val arms = when (profile.problemClass) {
+        ProblemClass.Sat -> CLAUSAL_CSP_DEFAULT_ARMS
+        ProblemClass.PseudoBoolean -> PB_CSP_DEFAULT_ARMS
+        else -> return scenario
+    }
+    return scenario.copy(arms = arms)
+}
+
+internal fun defaultOptimizationScenario(
+    scenario: PortfolioScenario,
+    profile: ProblemProfile,
+    facts: ProblemFacts,
+    defaultArms: Int,
+    explicitArms: Boolean,
+): PortfolioScenario {
+    if (!scenario.isDefaultMix(Kind.COP, defaultArms, explicitArms)) return scenario
+    val arms = when {
+        profile.problemClass == ProblemClass.Sat && facts.offers(ArmNeed.BooleanObjective) -> CLAUSAL_COP_DEFAULT_ARMS
+        facts.isLinearMip -> LINEAR_MIP_COP_DEFAULT_ARMS
+        else -> return scenario
+    }
+    return scenario.copy(arms = arms)
+}
+
+// The automatic single-core mix, with nothing about its arms chosen by the caller.
+private fun PortfolioScenario.isDefaultMix(kind: Kind, defaultArms: Int, explicitArms: Boolean): Boolean =
+    !explicitArms && defaultArms == autoArms(1) && arms == defaultArms && cores == 1 && this.kind == kind &&
+        engine == EngineMix.MIXED && !customArms
+
+private fun completeSatisfy(
+    result: SolveResult,
+    callbacks: FiniteSolveCallbacks,
+    start: TimeMark,
+): FiniteExecution {
+    if (result is SolveResult.Sat) callbacks.onSample(result.assignment)
+    return FiniteExecution(result.completed(bestSample = null, start))
+}
+
+private fun SolveResult.completed(bestSample: Sample?, start: TimeMark): FiniteSolveOutcome.Completed =
+    FiniteSolveOutcome.Completed(
+        finitePortfolioVerdict(), stats, if (this is SolveResult.Sat) 1L else 0L, bestSample,
+        start.elapsedNow().inWholeMilliseconds,
+    ).withTerminationReason((this as? SolveResult.Unknown)?.reason)
+
+private fun executePortfolioOptimize(
+    result: MinimizeResult,
+    streamed: Long,
+    callbacks: FiniteSolveCallbacks,
+    start: TimeMark,
+): FiniteExecution {
+    val sample = (result as? MinimizeResult.WithSample)?.sample
+    if (streamed == 0L && sample != null) callbacks.onSample(sample)
+    val solutions = if (streamed > 0L) streamed else if (sample == null) 0L else 1L
+    return completeOptimize(result, solutions, sample, start)
+}
+
+private fun completeOptimize(
+    result: MinimizeResult,
+    solutions: Long,
+    bestSample: Sample?,
+    start: TimeMark,
+    nativeSource: MinimizeResult? = null,
+): FiniteExecution = FiniteExecution(
+    FiniteSolveOutcome.Completed(
+        result.finitePortfolioVerdict(), result.stats, solutions, bestSample, start.elapsedNow().inWholeMilliseconds,
+        unboundedDirection = (result as? MinimizeResult.Unbounded)?.direction,
+        gapBound = (result as? MinimizeResult.Optimal)?.gapBound?.let(BigFraction::ofDouble),
+    ).withTerminationReason(result.incompleteReason),
+    FiniteRunEvidence(nativeSourceMinimum = nativeSource, bestScore = result.objectiveValue),
+)
+
+internal fun undecided(reason: TerminationReason): FiniteSolveOutcome =
+    FiniteSolveOutcome.Completed(FiniteSolveVerdict.UNKNOWN, SolveStats.EMPTY, 0L, null, 0L)
+        .withTerminationReason(reason)
+
+internal fun SolveResult.finitePortfolioVerdict(): FiniteSolveVerdict = when (this) {
+    is SolveResult.Sat -> FiniteSolveVerdict.SAT
+    is SolveResult.Unsat -> FiniteSolveVerdict.UNSAT
+    is SolveResult.Unknown -> FiniteSolveVerdict.UNKNOWN
+}
+
+internal fun MinimizeResult.finitePortfolioVerdict(): FiniteSolveVerdict = when (this) {
+    is MinimizeResult.Optimal -> FiniteSolveVerdict.OPTIMAL
+    is MinimizeResult.Unbounded -> FiniteSolveVerdict.UNBOUNDED
+    is MinimizeResult.BestFound -> FiniteSolveVerdict.BEST_FOUND
+    is MinimizeResult.Infeasible -> FiniteSolveVerdict.UNSAT
+    is MinimizeResult.Unknown -> FiniteSolveVerdict.UNKNOWN
+}
+
+private fun localSearchDryRun(pool: List<() -> LocalSearchRecipe>?): FiniteSolveOutcome.DryRun {
+    val recipes = pool?.map { it() } ?: LocalSearchCatalog.ranked(Kind.COP)
+    return FiniteSolveOutcome.DryRun(
+        heading = "ls dry-run: ${recipes.size} arm(s)",
+        lines = recipes.map { recipe ->
+            val sources = recipe.strategy.sources.joinToString(",") { it.source.id.label }
+            val restart = recipe.strategy.schedule.restart?.let { it::class.simpleName } ?: "default"
+            "  ${recipe.label}: sources=[$sources] scoring=${recipe.strategy.scoring} " +
+                "acceptance=${recipe.strategy.acceptance} restart=$restart"
+        },
+    )
+}
+
+private fun backtrackDryRun(
+    problem: BakedProblem,
+    lpSolveContext: LpSolveContext,
+    pool: List<() -> BacktrackRecipe>?,
+    kind: Kind,
+): FiniteSolveOutcome.DryRun {
+    val recipes = pool?.map { it() } ?: BacktrackCatalog.ranked(kind)
+    val solver = BacktrackSolver.withLp(
+        problem, lpSolveContext, clauseEliminator = PresolveClauseEliminator,
+        realArithmetic = ::TranscendentalArithmetic,
+    )
+    return FiniteSolveOutcome.DryRun(
+        heading = "solver dry-run: ${recipes.size} backtrack arm(s)",
+        lines = buildList {
+            for (recipe in recipes) {
+                add("  ${recipe.label}:")
+                solver.describe(recipe.build(0L, null)).lines().forEach { add("    $it") }
+            }
+        },
+    )
+}
+
+private fun AttributedImprovement.toFiniteImprovement(): FiniteSolveImprovement {
+    val improvement = result as MinimizeResult.WithSample
+    return FiniteSolveImprovement(
+        improvement.sample, workerLabel, elapsed.inWholeMilliseconds, improvement.objective,
+    )
+}

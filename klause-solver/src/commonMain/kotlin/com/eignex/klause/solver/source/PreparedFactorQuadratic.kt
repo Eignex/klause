@@ -1,0 +1,194 @@
+package com.eignex.klause.solver.source
+
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.ir.QuadraticVariable
+import com.eignex.klause.ir.Term
+import com.eignex.klause.lowering.QuadraticTermSums
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
+
+internal class PreparedFactorQuadratic(
+    val original: Problem,
+    val objective: QuadraticObjectiveSpec,
+    val lowered: Problem,
+    val linearObjective: LinearObjective,
+    private val intRealLinks: List<Pair<Int, Int>>,
+    private val boolRealLinks: List<Pair<Int, Int>>,
+    private val products: List<Product>,
+    private val objectiveColumn: Int,
+) {
+    fun projectSample(sample: Sample): Sample {
+        if (sample.numRealVars == original.numRealVars) return sample
+        return Sample(
+            bools = sample.bools,
+            ints = sample.ints,
+            reals = DoubleArray(original.numRealVars) { sample.approximateRealValue(it) },
+            exactReals = sample.exactReals?.take(original.numRealVars),
+            exactInts = sample.exactInts,
+            algebraicReals = sample.algebraicReals?.take(original.numRealVars),
+        )
+    }
+
+    fun evaluateExact(sample: Sample, stop: ExecutionControl = ExecutionControl.Never): BigFraction? {
+        var total = objective.constant.fraction()
+        for (term in objective.terms) {
+            if (stop.stoppedAfter()) return null
+            val first = sample.coordinateFraction(term.first) ?: return null
+            val product = term.second?.let { second ->
+                val other = sample.coordinateFraction(second) ?: return null
+                first * other
+            } ?: first
+            val coefficient = term.coefficient.fraction()
+            total += coefficient * product
+        }
+        return total
+    }
+
+    // Rebuilds all appended auxiliary real coordinates from an original-coordinate point so every
+    // objective-defining link and product holds without residual at the anchor of a ray check.
+    fun completeLoweredSample(originalSample: Sample, stop: ExecutionControl = ExecutionControl.Never): Sample? {
+        val exactReals = MutableList(lowered.numRealVars) { BigFraction.ZERO }
+        val reals = DoubleArray(lowered.numRealVars)
+        fun setReal(column: Int, exact: BigFraction, approx: Double = exact.toDouble()): Boolean {
+            if (!approx.isFinite()) return false
+            exactReals[column] = exact
+            reals[column] = approx
+            return true
+        }
+        for (r in 0 until original.numRealVars) {
+            if (stop.stoppedAfter()) return null
+            val approx = originalSample.approximateRealValue(r)
+            val exact = originalSample.exactReals?.get(r) ?: BigFraction.ofDouble(approx) ?: return null
+            if (!setReal(r, exact, approx)) return null
+        }
+        for ((intVar, realCol) in intRealLinks) {
+            val exact = BigFraction.ofInteger(originalSample.exactIntValue(intVar))
+            if (stop.stoppedAfter() || !setReal(realCol, exact)) return null
+        }
+        for ((boolVar, realCol) in boolRealLinks) {
+            if (stop.stoppedAfter()) return null
+            val holds = originalSample.boolValue(boolVar)
+            setReal(realCol, if (holds) BigFraction.ONE else BigFraction.ZERO, if (holds) 1.0 else 0.0)
+        }
+        for (product in products) {
+            if (stop.stoppedAfter()) return null
+            if (!setReal(product.result, exactReals[product.a] * exactReals[product.b])) return null
+        }
+        val exactObj = evaluateExact(originalSample, stop) ?: return null
+        if (!setReal(objectiveColumn, exactObj)) return null
+        return Sample(
+            bools = originalSample.bools,
+            ints = originalSample.ints,
+            reals = reals,
+            exactReals = exactReals,
+            exactInts = originalSample.exactInts,
+        )
+    }
+}
+
+private fun Sample.coordinateFraction(variable: QuadraticVariable): BigFraction? = when (variable) {
+    is QuadraticVariable.Bool -> if (boolValue(variable.id.index)) BigFraction.ONE else BigFraction.ZERO
+    is QuadraticVariable.Int -> BigFraction.ofInteger(exactIntValue(variable.id.index))
+    is QuadraticVariable.Real -> exactReals?.get(variable.id.index)
+        ?: BigFraction.ofDouble(approximateRealValue(variable.id.index))
+}
+
+internal fun lowerFactorQuadratic(
+    original: Problem,
+    working: Problem,
+    objective: QuadraticObjectiveSpec,
+    stop: ExecutionControl,
+): PreparedFactorQuadratic? {
+    if (stop()) return null
+    val terms = QuadraticTermSums()
+    for (term in objective.terms) {
+        if (stop.stoppedAfter()) return null
+        if (!term.fits(original.numBoolVars, original.numIntVars, original.numRealVars)) return null
+        val coefficient = term.coefficient.fraction()
+        if (!coefficient.isZero) terms.add(coefficient, term.first, term.second)
+    }
+    val realLower = working.realLower.toMutableList()
+    val realUpper = working.realUpper.toMutableList()
+    val addedFactors = ArrayList<Factor>()
+    val intRealLinks = LinkedHashMap<Int, Int>()
+    val boolRealLinks = LinkedHashMap<Int, Int>()
+    val products = ArrayList<Product>(terms.quadratic.size)
+
+    fun addRealColumn(lower: Double = Double.NEGATIVE_INFINITY, upper: Double = Double.POSITIVE_INFINITY): Int {
+        val id = realLower.size
+        realLower.add(lower)
+        realUpper.add(upper)
+        return id
+    }
+
+    // A real column equal to a discrete coordinate.
+    fun linkedReal(variable: QuadraticVariable, lower: Double, upper: Double): Int {
+        val real = addRealColumn(lower, upper)
+        addedFactors += Linear.exact(
+            intArrayOf(variable.toTermRef(), Term.ofRealVar(real)),
+            listOf(BigFraction.ONE, BigFraction.MINUS_ONE), LinearOp.EQ, BigFraction.ZERO,
+        )
+        return real
+    }
+
+    fun realOperand(variable: QuadraticVariable): Int = when (variable) {
+        is QuadraticVariable.Real -> variable.id.index
+        is QuadraticVariable.Int -> intRealLinks.getOrPut(variable.id.index) {
+            linkedReal(variable, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)
+        }
+        is QuadraticVariable.Bool -> boolRealLinks.getOrPut(variable.id.index) { linkedReal(variable, 0.0, 1.0) }
+    }
+
+    val rowRefs = ArrayList<Int>(terms.linear.size + terms.quadratic.size + 1)
+    val rowCoeffs = ArrayList<BigFraction>(terms.linear.size + terms.quadratic.size + 1)
+    for ((pair, coefficient) in terms.quadratic) {
+        if (stop.stoppedAfter()) return null
+        val ra = realOperand(pair.first)
+        val rb = realOperand(pair.second)
+        val product = addRealColumn()
+        val factor = Product.real(ra, rb, product)
+        addedFactors += factor
+        products += factor
+        rowRefs += Term.ofRealVar(product)
+        rowCoeffs += coefficient
+    }
+    for ((variable, coefficient) in terms.linear) {
+        if (stop.stoppedAfter()) return null
+        rowRefs += variable.toTermRef()
+        rowCoeffs += coefficient
+    }
+
+    val objectiveColumn = addRealColumn()
+    rowRefs += Term.ofRealVar(objectiveColumn)
+    rowCoeffs += BigFraction.MINUS_ONE
+    val constant = objective.constant.fraction()
+    addedFactors += Linear.exact(rowRefs.toIntArray(), rowCoeffs, LinearOp.EQ, constant.negated())
+    if (stop()) return null
+
+    val lowered = working.withAdditionalOpenReals(realLower.size - working.numRealVars)
+        .withRealBounds(realLower.toDoubleArray(), realUpper.toDoubleArray())
+        .withAppendedFactors(addedFactors)
+    val linearObjective = LinearObjective(
+        realCoefficients = DoubleArray(lowered.numRealVars) { if (it == objectiveColumn) 1.0 else 0.0 },
+    )
+    return PreparedFactorQuadratic(
+        original, objective, lowered, linearObjective,
+        intRealLinks.entries.map { it.key to it.value },
+        boolRealLinks.entries.map { it.key to it.value },
+        products, objectiveColumn,
+    )
+}
+
+private fun QuadraticVariable.toTermRef(): Int = when (this) {
+    is QuadraticVariable.Bool -> Term.ofLit(Lit.make(id.index, true))
+    is QuadraticVariable.Int -> Term.ofIntVar(id.index)
+    is QuadraticVariable.Real -> Term.ofRealVar(id.index)
+}

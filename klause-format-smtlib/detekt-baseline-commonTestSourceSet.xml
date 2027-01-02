@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>StringShouldBeRawString:SmtLibSessionTest.kt:SmtLibSessionTest$"(echo \"a \"\"quote\"\"\") (declare-const |a (b)| Bool)"</ID>
+    <ID>StringShouldBeRawString:SmtQfCommandConformanceTest.kt:SmtQfCommandConformanceTest$"(echo \"a \"\"quoted\"\" value\")"</ID>
+    <ID>StringShouldBeRawString:SmtQfCommandConformanceTest.kt:SmtQfCommandConformanceTest$"\"a \"\"quoted\"\" value\""</ID>
+  </CurrentIssues>
+</SmellBaseline>

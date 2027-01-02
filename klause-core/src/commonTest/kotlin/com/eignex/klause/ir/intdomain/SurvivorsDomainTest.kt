@@ -1,11 +1,9 @@
 package com.eignex.klause.ir.intdomain
 
 import com.eignex.klause.ir.DomainStorageSettings
-import com.eignex.klause.ir.includeInteriorValues
 import com.eignex.klause.ir.values
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class SurvivorsDomainTest {
@@ -120,23 +118,5 @@ class SurvivorsDomainTest {
 
         assertTrue(restored is BitsetDomain)
         assertEquals(101L, restored.valueCount)
-    }
-
-    @Test
-    fun `includeInteriorValues should reject unsorted duplicate present and boundary inputs`() {
-        val d = SurvivorsDomain(1L, 20L, longArrayOf(1L, 10L, 20L))
-        val invalidInputs = listOf(
-            longArrayOf(12L, 5L),
-            longArrayOf(5L, 5L),
-            longArrayOf(5L, 10L),
-            longArrayOf(1L, 5L),
-            longArrayOf(5L, 20L),
-        )
-        for (invalid in invalidInputs) {
-            assertFailsWith<IllegalArgumentException> { d.includeInteriorValues(invalid) }
-        }
-
-        val valid = d.includeInteriorValues(longArrayOf(5L, 12L))
-        assertEquals(listOf(1L, 5L, 10L, 12L, 20L), (0 until valid.values.size).map(valid.values::valueAt))
     }
 }

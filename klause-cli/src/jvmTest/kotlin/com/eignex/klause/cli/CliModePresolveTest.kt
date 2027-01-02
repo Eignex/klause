@@ -3,8 +3,8 @@ import com.eignex.klause.cli.config.CliKnobs
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.config.presolveWorkFor
+import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.driver.SolveCore
-import com.eignex.klause.cli.driver.SourceRendering
 import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.util.ExecutionControl
@@ -130,7 +130,7 @@ class CliModePresolveTest {
 
         val loaded = SmtLibMode.newSession().load(source.absolutePath, context)
 
-        val pipeline = assertIs<SourceRendering.ExactSource>(loaded.rendering)
+        val pipeline = assertIs<Solvable.ExactSource>(loaded)
         assertEquals(ProblemPipeline.EXACT_LIRA, pipeline.invocation.theoryPipeline)
         assertTrue(context.routingCancellation()())
         assertFalse(context.routingPreparationCancellation().control())

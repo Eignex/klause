@@ -1,0 +1,164 @@
+package com.eignex.klause.lp.engine
+
+import com.eignex.klause.lp.engine.LpBuilder
+import com.eignex.klause.lp.engine.Relation
+import com.eignex.klause.lp.engine.RevisedSimplex
+import com.eignex.klause.lp.engine.Sense
+import com.eignex.klause.lp.engine.exactVariableBound
+import com.eignex.klause.lp.engine.safeObjectiveLowerBound
+import com.eignex.klause.lp.engine.safeVariableBound
+import com.eignex.util.numbers.BigFraction
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class SafeObjectiveBoundTest {
+    @Test
+    fun `supplied certificates on an integer model should not preserve a bound after its objective changes`() {
+        val model = LpBuilder().apply {
+            val x = addVar(0L, 9L, cost = 1L)
+            val y = addVar(0L, 9L, cost = 1L)
+            addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 3L)
+            addRow(intArrayOf(y), longArrayOf(1L), Relation.GE, 4L)
+        }.build(Sense.MINIMIZE)
+        val certificate = assertNotNull(integerCertify(model, doubleArrayOf(-1.0, -1.0)))
+        assertEquals(7L, certificate.objectiveBoundCeil(0L))
+
+        model.cost[0] = 0L
+        val current = doubleArrayOf(0.0, -1.0)
+        val bound = assertNotNull(
+            certifiedTightObjectiveLowerBound(model, current, certificate, null, ProductionLpCertificationPolicy),
+        )
+
+        assertTrue(bound <= 4.0 && bound > 3.0)
+    }
+
+    @Test
+    fun `retained variable bounds should follow nested endpoints and rollback in source coordinates`() {
+        for (maximize in listOf(false, true)) {
+            val source = LpBuilder().apply { addVar(3L, 9L, cost = if (maximize) -1L else 1L) }
+                .build(Sense.MINIMIZE)
+            val trail = LpBoundTrail(assertNotNull(source.authoritativeModel()))
+            assertTrue(trail.push())
+            assertTrue(trail.assertBound(0, maximize, ExactLpSide(ExactLpNumber.of(if (maximize) 7L else 5L)), 7L))
+            assertTrue(trail.push())
+            assertTrue(trail.assertBound(0, maximize, ExactLpSide(ExactLpNumber.of(6L)), 8L))
+
+            for ((depth, expected) in listOf(2 to 6L, 1 to if (maximize) 7L else 5L, 0 to if (maximize) 9L else 3L)) {
+                assertTrue(trail.pop(depth))
+                val model = assertNotNull(trail.state.toWorkingModel())
+                val result = assertNotNull(RevisedSimplex(model).solvePrimal())
+
+                assertEquals(expected, model.safeVariableBound(result, maximize))
+                assertEquals(expected, model.exactVariableBound(result, maximize))
+            }
+        }
+    }
+
+    @Test
+    fun `retained variable bounds should divide objective scaling before integer rounding`() {
+        val source = assertNotNull(
+            LpBuilder().apply { addVar(3L, 9L, cost = 2L) }
+                .build(Sense.MINIMIZE).authoritativeModel(),
+        )
+        val objective = ExactLpObjective(
+            listOf(ExactLpNumber.of(2L)),
+            source.objective.constant,
+            scale = ExactLpNumber.of(2L),
+        )
+        val trail = LpBoundTrail(source.copy(objective = objective))
+        assertTrue(
+            trail.assertBound(
+                0,
+                false,
+                ExactLpSide(ExactLpNumber.of(assertNotNull(BigFraction.ofDouble(4.5))), true),
+                7L,
+            ),
+        )
+        val model = assertNotNull(trail.state.toWorkingModel())
+        val result = assertNotNull(RevisedSimplex(model).solvePrimal())
+
+        assertEquals(null, integerCertify(model, result.duals))
+        assertEquals(5L, model.exactVariableBound(result, maximize = false))
+        assertEquals(5L, model.safeVariableBound(result, maximize = false))
+    }
+
+    @Test
+    fun `exact and projected variable bounds should retain finite support on an open column`() {
+        // maximize x subject to x <= 5, x open above.
+        val model = singleRowLp(longArrayOf(1L), Relation.LE, 5L) { addFreeVar(0L, null, cost = -1L) }
+        val result = assertNotNull(RevisedSimplex(model).solvePrimal())
+
+        val exact = model.exactVariableBound(result, maximize = true)
+        val safe = assertNotNull(model.safeVariableBound(result, maximize = true))
+
+        assertEquals(5L, exact)
+        assertTrue(safe >= 5L)
+    }
+
+    @Test
+    fun `continuous objective bounds should retain their fractional units`() {
+        val model = singleRealRowLp(doubleArrayOf(2.0), Relation.EQ, 1.0) { addRealVar(0.0, 1.0, cost = 1.0) }
+        val duals = doubleArrayOf(0.5)
+
+        assertEquals(null, model.exactObjectiveLowerBoundCeil(duals))
+        assertEquals(null, rationalizedDualLowerBoundCeil(model, duals))
+        assertEquals(0.5, certifiedTightObjectiveLowerBound(model, duals, null, ProductionLpCertificationPolicy))
+    }
+
+    @Test
+    fun `safe bound should round a wide exact constant downward`() {
+        val constant = 9007199254740995L
+        val model = LpBuilder().apply { addVar(constant, constant, cost = 1L) }.build(Sense.MINIMIZE)
+
+        val bound = assertNotNull(safeObjectiveLowerBound(model, doubleArrayOf()))
+
+        assertTrue(assertNotNull(BigFraction.ofDouble(bound)) <= BigFraction.ofLong(constant))
+        assertEquals(9007199254740994.0, bound)
+    }
+
+    @Test
+    fun `safe bound should check negative subnormal objective support exactly`() {
+        val model = LpBuilder().apply { addRealVar(0.0, 1.0, cost = -Double.MIN_VALUE) }.build(Sense.MINIMIZE)
+
+        val bound = assertNotNull(safeObjectiveLowerBound(model, doubleArrayOf()))
+
+        assertTrue(assertNotNull(BigFraction.ofDouble(bound)) <= assertNotNull(BigFraction.ofDouble(-Double.MIN_VALUE)))
+    }
+
+    @Test
+    fun `safe bound should decline nonfinite or malformed inputs`() {
+        val model = singleRealRowLp(doubleArrayOf(1.0), Relation.EQ, 0.5) { addRealVar(0.0, 1.0) }
+
+        for (dual in listOf(doubleArrayOf(), doubleArrayOf(Double.NaN), doubleArrayOf(Double.POSITIVE_INFINITY))) {
+            assertEquals(null, safeObjectiveLowerBound(model, dual))
+        }
+        model.doubleView!!.upper[0] = -1.0
+        assertEquals(null, safeObjectiveLowerBound(model, doubleArrayOf(0.0)))
+    }
+
+    @Test
+    fun `supplied certificate policy should respect the source objective lattice`() {
+        val model = LpBuilder().apply {
+            val x = addVar(0L, 1L, cost = 1L)
+            addVar(0L, 1L)
+            addRow(intArrayOf(x), longArrayOf(2L), Relation.EQ, 1L)
+        }.build(Sense.MINIMIZE)
+        model.colContinuous[0] = true
+        model.colContinuous[1] = true
+        val duals = doubleArrayOf(0.5)
+        val certificate = assertNotNull(integerCertify(model, duals))
+
+        assertEquals(null, integerDualLowerBoundCeil(model, duals))
+        assertEquals(
+            0.5,
+            certifiedTightObjectiveLowerBound(model, duals, certificate, null, ProductionLpCertificationPolicy),
+        )
+        model.colContinuous[0] = false
+        assertEquals(
+            1.0,
+            certifiedTightObjectiveLowerBound(model, duals, certificate, null, ProductionLpCertificationPolicy),
+        )
+    }
+}

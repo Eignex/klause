@@ -67,8 +67,8 @@ class NativeCiTest(private val scenario: Scenario) {
 
     data class Scenario(
         val name: String,
-        val task: String = ":klause:linuxX64Test",
-        val expectedRepeat: String = ":klause:linuxX64Test",
+        val task: String = ":klause-solver:linuxX64Test",
+        val expectedRepeat: String = ":klause-solver:linuxX64Test",
         val log: String = MISSING_METADATA,
         val firstExit: Int = 42,
         val httpStatus: String = "200",
@@ -98,8 +98,9 @@ class NativeCiTest(private val scenario: Scenario) {
             Scenario("successful repeated tests", log = "", firstExit = 0, repeat = 3, calls = 3, exit = 0),
             Scenario(
                 "successful repeated parallel shards",
-                task = ":klause:linuxX64TestParallel",
-                expectedRepeat = ":klause:linuxX64TestShard1 :klause:linuxX64TestShard2 :klause:linuxX64TestShard3 :klause:linuxX64TestShard4",
+                task = ":klause-solver:linuxX64TestParallel",
+                expectedRepeat = ":klause-solver:linuxX64TestShard1 :klause-solver:linuxX64TestShard2 " +
+                    ":klause-solver:linuxX64TestShard3 :klause-solver:linuxX64TestShard4",
                 log = "",
                 firstExit = 0,
                 repeat = 2,
@@ -110,8 +111,8 @@ class NativeCiTest(private val scenario: Scenario) {
             Scenario("persistent missing metadata", httpStatus = "404", probes = 1),
             Scenario("failed recovery probe", httpStatus = "000", probeExit = 7, probes = 1),
             Scenario("retry failure is final", retryExit = 43, calls = 2, probes = 1, exit = 43),
-            Scenario("compilation failure", log = "$MISSING_METADATA\n> Task :klause:compileKotlinLinuxX64 FAILED"),
-            Scenario("test failure", log = "$MISSING_METADATA\n> Task :klause:linuxX64Test FAILED"),
+            Scenario("compilation failure", log = "$MISSING_METADATA\n> Task :klause-solver:compileKotlinLinuxX64 FAILED"),
+            Scenario("test failure", log = "$MISSING_METADATA\n> Task :klause-solver:linuxX64Test FAILED"),
             Scenario("different project", log = MISSING_METADATA.replace(":buildSrc", ":klause")),
             Scenario("different missing artifact", log = MISSING_METADATA.replace("kotlin-gradle-plugins-bom", "other")),
             Scenario("missing artifact without repository evidence", log = MISSING_METADATA.substringAfter('\n')),

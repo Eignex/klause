@@ -1,0 +1,337 @@
+package com.eignex.klause.ir.linear
+
+import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.ir.IntegerConstants
+import com.eignex.klause.ir.IntegralConstants
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.RealConstants
+import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.complemented
+import com.eignex.klause.util.rows.ExactRationalInequality
+import com.eignex.klause.util.rows.columnOrder
+import com.eignex.klause.util.rows.mergeColumns
+import com.eignex.klause.util.rows.sortedRowTerms
+import com.eignex.util.numbers.BigFraction
+import kotlin.concurrent.Volatile
+
+@InternalKlauseApi
+interface ExactColumnValues {
+    fun at(column: Int): BigFraction
+}
+
+// A witness plus the Boolean assignment that says which conditional rows hold.
+@InternalKlauseApi
+interface ExactWitness : ExactColumnValues {
+    fun truth(boolVar: Int): Boolean
+}
+
+// Mixed column space: `[0, realColumns)` are continuous and `realColumns + v` is integer column `v`.
+// An `=` is two rows, a `≥` a negated `≤`, and a `≠` one row only once a consumer picks its side, so
+// operator complementing happens here once.
+@InternalKlauseApi
+class ExactComparison(
+    val ordered: ExactOrderedTerms,
+    val bound: BigFraction,
+    val op: LinearOp,
+    val strict: Boolean,
+    // Decides how a disequality tightens.
+    val hasReals: Boolean,
+) {
+    constructor(
+        terms: Map<Int, BigFraction>,
+        bound: BigFraction,
+        op: LinearOp,
+        strict: Boolean,
+        hasReals: Boolean,
+        ordered: ExactOrderedTerms = ExactOrderedTerms(terms),
+    ) : this(ordered, bound, op, strict, hasReals)
+
+    fun activityAt(values: ExactColumnValues): BigFraction {
+        var total = BigFraction.ZERO
+        ordered.forEach { column, coefficient -> total += coefficient * values.at(column) }
+        return total
+    }
+
+    fun holdsAt(values: ExactColumnValues): Boolean = op.holds(activityAt(values).compareTo(bound), strict)
+
+    // Reading the side of a `≠` off a satisfying point keeps the row implied by the model rather than
+    // strengthening it.
+    fun directionAt(values: ExactColumnValues): LinearOp = if (activityAt(values) < bound) LinearOp.LE else LinearOp.GE
+
+    fun rowsInto(rows: MutableList<ExactRationalInequality>, values: ExactColumnValues) =
+        rowsInto(rows, if (op == LinearOp.NE) directionAt(values) else null)
+
+    // Disequalities choose one side. Discrete activity advances by one, continuous activity excludes the endpoint.
+    fun rowsInto(
+        rows: MutableList<ExactRationalInequality>,
+        direction: LinearOp? = null,
+        retainConstant: Boolean = false,
+    ) {
+        if (ordered.isEmpty() && !retainConstant) {
+            if (!op.holds(-bound.signum(), strict)) rows += exactRow(emptyMap(), BigFraction.MINUS_ONE)
+            return
+        }
+        val side = resolvedSide(direction)
+        val open = if (op == LinearOp.NE) hasReals else strict && op != LinearOp.EQ
+        fun endpoint(value: BigFraction) = if (op == LinearOp.NE && !hasReals) value - BigFraction.ONE else value
+        if (side != LinearOp.GE) rows += ordered.row(endpoint(bound), open)
+        if (side != LinearOp.LE) rows += ordered.negatedRow(endpoint(bound.negated()), open)
+    }
+
+    internal fun resolvedSide(direction: LinearOp?): LinearOp {
+        if (op != LinearOp.NE) return op
+        return requireNotNull(direction).also {
+            check(it == LinearOp.LE || it == LinearOp.GE) { "disequality requires an inequality direction" }
+        }
+    }
+}
+
+// Under a false activator the row states its exact complement, not a big-M weakening.
+@InternalKlauseApi
+fun LinearRow.exactComparison(
+    realColumns: Int,
+    truth: Boolean,
+    booleanValue: (Int) -> Boolean,
+): ExactComparison = exactForm(realColumns).comparison(truth, booleanValue)
+
+// Thresholds, relation signs and Boolean terms remain with each row.
+@InternalKlauseApi
+class ExactRowTermPool {
+    private val terms = HashMap<ExactOrderedTerms, ExactOrderedTerms>()
+
+    fun intern(candidate: ExactOrderedTerms): ExactOrderedTerms =
+        if (candidate.isEmpty()) ExactOrderedTerms.EMPTY else terms.getOrPut(candidate) { candidate }
+}
+
+// Booleans are left open: a Boolean term only moves the right-hand side and the activator only picks the
+// operator, so one form serves the row under every assignment.
+@InternalKlauseApi
+class ExactRowForm(
+    val rhs: BigFraction,
+    val booleanLiterals: IntArray,
+    val booleanCoefficients: List<BigFraction>,
+    val relation: LinearOp,
+    val strict: Boolean,
+    val hasReals: Boolean,
+    val ordered: ExactOrderedTerms,
+) {
+    val hasBooleanTerms get() = booleanLiterals.isNotEmpty()
+
+    fun comparison(truth: Boolean, booleanValue: (Int) -> Boolean): ExactComparison {
+        var bound = rhs
+        for (k in booleanLiterals.indices) {
+            val literal = booleanLiterals[k]
+            if (booleanValue(Lit.variable(literal)) == Lit.isPositive(literal)) bound -= booleanCoefficients[k]
+        }
+        return comparison(ordered, bound, truth)
+    }
+
+    private fun comparison(terms: ExactOrderedTerms, bound: BigFraction, truth: Boolean) =
+        ExactComparison(terms, bound, if (truth) relation else relation.complemented(),
+            if (truth) strict else !strict, hasReals)
+
+    // The comparison with each Boolean term over its 0/1 column instead of folded into the bound.
+    fun columnComparison(truth: Boolean, column: (Int) -> Int): ExactComparison {
+        if (!hasBooleanTerms) return comparison(truth) { false }
+        val terms = ordered.toMap().toMutableMap()
+        var bound = rhs
+        for (k in booleanLiterals.indices) {
+            val literal = booleanLiterals[k]
+            val coefficient = booleanCoefficients[k]
+            if (Lit.isPositive(literal)) {
+                terms.add(column(Lit.variable(literal)), coefficient)
+            } else {
+                bound -= coefficient
+                terms.add(column(Lit.variable(literal)), coefficient.negated())
+            }
+        }
+        return comparison(ExactOrderedTerms(terms), bound, truth)
+    }
+}
+
+@InternalKlauseApi
+fun LinearRow.exactForm(realColumns: Int, pool: ExactRowTermPool? = null): ExactRowForm {
+    val c = constants
+    val rhs = when (c) {
+        is IntegerConstants -> c.bound.asFraction()
+        is IntegralConstants -> c.exactBound.asFraction()
+        is RealConstants -> c.bound.asFraction()
+    }
+    var numericCount = 0
+    var booleanCount = 0
+    var hasRealTerm = c is RealConstants
+    for (k in 0 until size) {
+        val reference = ref(k)
+        when {
+            Term.isBool(reference) -> booleanCount++
+
+            Term.isReal(reference) -> {
+                hasRealTerm = true
+                numericCount++
+            }
+
+            else -> numericCount++
+        }
+    }
+    val booleanLiterals = if (booleanCount == 0) EMPTY_INT_ARRAY else IntArray(booleanCount)
+    val booleanCoefficients = if (booleanCount == 0) null else arrayOfNulls<BigFraction>(booleanCount)
+    val columns = if (numericCount == 0) EMPTY_INT_ARRAY else IntArray(numericCount)
+    val coefficients = if (numericCount == 0) null else arrayOfNulls<BigFraction>(numericCount)
+    var boolCursor = 0
+    var numericCursor = 0
+    var canonical = true
+    var previousColumn = -1
+    for (k in 0 until size) {
+        val coefficient = when (c) {
+            is IntegerConstants -> c.coeff(k).asFraction()
+            is IntegralConstants -> c.exactCoeff(k).asFraction()
+            is RealConstants -> checkNotNull(c.exactCoeff(k))
+        }
+        val reference = ref(k)
+        if (Term.isBool(reference)) {
+            booleanLiterals[boolCursor] = Term.lit(reference)
+            checkNotNull(booleanCoefficients)[boolCursor] = coefficient
+            boolCursor++
+        } else {
+            val column = if (Term.isInt(reference)) realColumns + Term.intVar(reference) else Term.realVar(reference)
+            if (column <= previousColumn || coefficient.isZero) canonical = false
+            previousColumn = column
+            columns[numericCursor] = column
+            checkNotNull(coefficients)[numericCursor] = coefficient
+            numericCursor++
+        }
+    }
+    val rawOrdered = if (numericCount == 0) {
+        ExactOrderedTerms.EMPTY
+    } else {
+        val typed = requireTypedCoefficients(checkNotNull(coefficients))
+        if (canonical) {
+            ExactOrderedTerms(columns, typed.asList())
+        } else {
+            canonicalOrderedTerms(columns, typed)
+        }
+    }
+    val ordered = pool?.intern(rawOrdered) ?: rawOrdered
+    val booleanList = if (booleanCoefficients == null) {
+        emptyList()
+    } else {
+        requireTypedCoefficients(booleanCoefficients).asList()
+    }
+    return ExactRowForm(
+        rhs = rhs,
+        booleanLiterals = booleanLiterals,
+        booleanCoefficients = booleanList,
+        relation = relation,
+        strict = strict,
+        hasReals = hasRealTerm,
+        ordered = ordered,
+    )
+}
+
+@Suppress("UNCHECKED_CAST")
+private fun requireTypedCoefficients(values: Array<BigFraction?>): Array<BigFraction> = values as Array<BigFraction>
+
+private fun canonicalOrderedTerms(columns: IntArray, coefficients: Array<BigFraction>): ExactOrderedTerms {
+    val sorted = IntArray(columns.size)
+    val sums = coefficients.copyOf()
+    val size = mergeColumns(
+        columns, columnOrder(columns), sorted,
+        place = { to, from -> sums[to] = coefficients[from] },
+        add = { to, from -> sums[to] += coefficients[from] },
+        isZero = { sums[it].isZero },
+    )
+    if (size == 0) return ExactOrderedTerms.EMPTY
+    if (size == sorted.size) return ExactOrderedTerms(sorted, sums.asList())
+    return ExactOrderedTerms(sorted.copyOf(size), sums.copyOfRange(0, size).asList())
+}
+
+// Shared by every row stated over the same terms. Negated coefficients are materialized lazily.
+@InternalKlauseApi
+class ExactOrderedTerms private constructor(
+    val columns: IntArray,
+    val coefficients: List<BigFraction>,
+    private val hash: Int,
+) {
+    @Volatile
+    private var cachedNegated: ExactOrderedTerms? = null
+
+    constructor(columns: IntArray, coefficients: List<BigFraction>) :
+        this(columns, coefficients, computeHash(columns, coefficients))
+
+    constructor(terms: Map<Int, BigFraction>) : this(sortedRowTerms(terms, BigFraction::isZero))
+
+    private constructor(sorted: Pair<IntArray, Array<BigFraction>>) :
+        this(sorted.first, sorted.second.asList())
+
+    val size: Int get() = columns.size
+
+    fun isEmpty(): Boolean = columns.isEmpty()
+
+    fun isNotEmpty(): Boolean = columns.isNotEmpty()
+
+    fun columnAt(index: Int): Int = columns[index]
+
+    fun coefficientAt(index: Int): BigFraction = coefficients[index]
+
+    inline fun forEach(action: (column: Int, coefficient: BigFraction) -> Unit) {
+        for (index in columns.indices) action(columns[index], coefficients[index])
+    }
+
+    fun negated(): ExactOrderedTerms {
+        if (columns.isEmpty()) return EMPTY
+        cachedNegated?.let { return it }
+        val negated = ExactOrderedTerms(columns, Array(coefficients.size) { coefficients[it].fastNegated() }.asList())
+        cachedNegated = negated
+        return negated
+    }
+
+    fun toMap(): Map<Int, BigFraction> {
+        if (columns.isEmpty()) return emptyMap()
+        val out = LinkedHashMap<Int, BigFraction>(columns.size * 2)
+        for (index in columns.indices) out[columns[index]] = coefficients[index]
+        return out
+    }
+
+    override fun hashCode(): Int = hash
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ExactOrderedTerms || hash != other.hash) return false
+        if (!columns.contentEquals(other.columns)) return false
+        for (index in coefficients.indices) {
+            if (coefficients[index] != other.coefficients[index]) return false
+        }
+        return true
+    }
+
+    @InternalKlauseApi
+    companion object {
+        val EMPTY = ExactOrderedTerms(EMPTY_INT_ARRAY, emptyList(), 1)
+
+        private fun computeHash(columns: IntArray, coefficients: List<BigFraction>): Int {
+            var result = 1
+            for (index in columns.indices) {
+                result = result * 31 + columns[index]
+                result = result * 31 + coefficients[index].hashCode()
+            }
+            return result
+        }
+    }
+}
+
+private val EMPTY_INT_ARRAY = IntArray(0)
+
+private fun Long.asFraction(): BigFraction = when (this) {
+    0L -> BigFraction.ZERO
+    1L -> BigFraction.ONE
+    -1L -> BigFraction.MINUS_ONE
+    else -> BigFraction.ofLong(this)
+}
+
+private fun BigFraction.fastNegated(): BigFraction = when {
+    this === BigFraction.ONE -> BigFraction.MINUS_ONE
+    this === BigFraction.MINUS_ONE -> BigFraction.ONE
+    else -> negated()
+}

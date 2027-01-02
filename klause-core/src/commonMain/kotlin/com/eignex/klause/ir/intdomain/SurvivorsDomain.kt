@@ -11,18 +11,16 @@ import com.eignex.util.arrays.binarySearchLong
 // The sorted present values, with at least one interior gap.
 @InternalKlauseApi
 class SurvivorsDomain(
-    override val min: Long,
-    override val max: Long,
+    min: Long,
+    max: Long,
     private val survivors: LongArray,
     storage: DomainStorageSettings = defaultDomainStorageSettings,
-) :
-    AbstractIntDomain(storage),
+) : AbstractIntDomain(min, max, storage),
     IntSpan {
     override fun withStorage(settings: DomainStorageSettings): IntDomain =
         if (storage == settings) this else SurvivorsDomain(min, max, survivors, settings)
 
     init {
-        require(min <= max) { "Empty domain: $min..$max" }
         require(survivors.size >= 2) { "SurvivorsDomain needs >= 2 survivors" }
     }
 
@@ -84,9 +82,7 @@ class SurvivorsDomain(
         var vi = 0
         var oi = 0
         while (vi < count) {
-            val v = values[vi]
-            require(v > min && v < max) { "includeInteriorValues($v) outside ($min, $max)" }
-            if (vi > 0) require(v > values[vi - 1]) { "includeInteriorValues must be strictly sorted" }
+            val v = interiorValueAt(values, vi)
             while (survivors[si] < v) {
                 out[oi++] = survivors[si++]
             }
@@ -98,7 +94,6 @@ class SurvivorsDomain(
         return intDomainFromSurvivors(out, storage)
     }
 
-    @InternalKlauseApi
     fun hasSameSurvivors(other: SurvivorsDomain): Boolean = survivors.contentEquals(other.survivors)
 
     override fun forEachRunWhile(action: RunPredicate): Boolean {

@@ -1,0 +1,171 @@
+package com.eignex.klause.theory
+
+import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.localsearch.LocalSearchModel
+import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.lp.engine.LpVerdict
+import com.eignex.klause.lp.hasCompleteLpCompletion
+import com.eignex.klause.lp.relaxation.LeafRealSolver
+import com.eignex.klause.projection.FactorProjectionProviders
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.plan.default
+import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
+import com.eignex.klause.solver.plan.selectedFactorProjections
+import com.eignex.klause.solver.search.Completion
+import com.eignex.klause.solver.validation.verifyRealCoordinates
+import com.eignex.klause.theory.completion.LeafRealCompletion
+import com.eignex.klause.theory.qfnra.PolynomialCondition
+import com.eignex.klause.theory.qfnra.QfNraResult
+import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
+import com.eignex.util.numbers.BigFraction
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ContinuousProductEncoderTest {
+    private fun twoValueProduct(vararg guards: Int): Product =
+        Product.real(0, 1, 2, 0, doubleArrayOf(0.125, 0.375), guards)
+
+    private fun fixedFactorChoice(): Problem = realProblem(
+        twoValueProduct(Lit.make(0, true), Lit.make(1, true)),
+        numBoolVars = 2,
+        realLower = doubleArrayOf(0.0, 0.5, 0.0),
+        realUpper = doubleArrayOf(1.0, 0.5, 1.0),
+    )
+
+    @Test
+    fun `retained product completions should retract each finite choice guard`() {
+        val source = fixedFactorChoice()
+        val replacement = wrappedEncoders(
+            { view, target, _ -> view is Product && view.isReal && target == EncodingTarget.LINEAR },
+        ) { selected, projected, encoding -> selected.install(projected, encoding) }
+        for (providers in listOf(FactorProjectionProviders.default(), replacement)) {
+            val baked = source.bake(providers)
+            LeafRealSolver(
+                baked,
+                null,
+                encodingProvider = baked.selectedFactorProjections().leafLinearEncodingProvider(),
+            ).use { owner ->
+                val first = owner.openSolve(Sample(booleanArrayOf(true, false), longArrayOf())).complete()
+                val second = owner.openSolve(Sample(booleanArrayOf(false, true), longArrayOf())).complete()
+                val restored = owner.openSolve(Sample(booleanArrayOf(true, false), longArrayOf())).complete()
+
+                assertEquals(BigFraction.ofLong(16).reciprocal(), assertNotNull(first.exactReals)[2])
+                assertEquals(
+                    BigFraction.ofLong(3) * BigFraction.ofLong(16).reciprocal(),
+                    assertNotNull(second.exactReals)[2],
+                )
+                assertEquals(first.exactReals, restored.exactReals)
+            }
+        }
+    }
+
+    @Test
+    fun `finite product guards should enforce the complete operand choice relation`() {
+        val source = fixedFactorChoice()
+        for (guards in listOf(booleanArrayOf(false, false), booleanArrayOf(true, true))) {
+            val point = Sample(guards, longArrayOf())
+
+            val result = LeafRealSolver(
+                source,
+                null,
+                encodingProvider = source.selectedFactorProjections().leafLinearEncodingProvider(),
+            ).use { it.openSolve(point).complete() }
+
+            assertEquals(LpVerdict.INFEASIBLE, result.verdict)
+        }
+    }
+
+    @Test
+    fun `zero numerical product violation should still require exact choice completion`() {
+        val source = fixedFactorChoice()
+        val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
+        val input = 0.125 + 1e-12
+        state.assignment.setBool(0, true)
+        state.assignment.setBool(1, false)
+        state.assignment.setReal(0, input)
+        state.assignment.setReal(1, 0.5)
+        state.assignment.setReal(2, input * 0.5)
+        state.recompute()
+        val candidate = state.assignment.snapshot()
+        val claimed = candidate.copy(
+            exactReals = listOf(input, 0.5, input * 0.5).map {
+                requireNotNull(BigFraction.ofDouble(it))
+            },
+        )
+
+        val completion = LeafRealCompletion(source, null).complete(candidate, ExecutionControl.Never)
+
+        assertEquals(0L, state.cost)
+        assertIs<Verification.Rejected>(verifyRealCoordinates(source, claimed))
+        val checked = assertIs<Completion.Witness>(completion).sample
+        val values = assertNotNull(checked.exactReals)
+        assertEquals(BigFraction.ofLong(8).reciprocal(), values[0])
+        assertEquals(BigFraction.ofLong(16).reciprocal(), values[2])
+    }
+
+    @Test
+    fun `polynomial choices should preserve source guard equivalence across queries`() {
+        val source = realProblem(
+            twoValueProduct(Lit.make(0, true), Lit.make(0, false)),
+            numBoolVars = 1,
+            realLower = doubleArrayOf(0.125, 0.5, 0.0625),
+            realUpper = doubleArrayOf(0.125, 0.5, 0.0625),
+        )
+        val model = assertNotNull(source.preparePolynomialExecutionPlan().polynomialModel)
+        model.service.invocation().use { owner ->
+            assertIs<QfNraResult.Satisfiable>(owner.check(PolynomialCondition(bools = mapOf(0 to true))))
+            assertIs<QfNraResult.Unsatisfiable>(owner.check(PolynomialCondition(bools = mapOf(0 to false))))
+            assertIs<QfNraResult.Satisfiable>(owner.check(PolynomialCondition(bools = mapOf(0 to true))))
+        }
+    }
+
+    @Test
+    fun `aliased product coefficients should require an exact representable completion`() {
+        for ((value, complete) in listOf(0.125 to true, 0.1 to false)) {
+            val factor = Product.real(0, 1, 1, 0, doubleArrayOf(value), intArrayOf(Lit.make(0, true)))
+            val source = realProblem(
+                factor,
+                numBoolVars = 1,
+                realLower = doubleArrayOf(0.0, 0.0),
+                realUpper = doubleArrayOf(1.0, 1.0),
+            )
+
+            val selected = FactorProjectionProviders.default().prepare(source)
+
+            assertEquals(complete, factor.hasCompleteLpCompletion())
+            assertNotNull(selected.linearTheoryModel(EncodingTarget.LINEAR))
+        }
+    }
+
+    @Test
+    fun `cancelled product installation should not retain a partial choice cover`() {
+        val source = realProblem(
+            twoValueProduct(Lit.make(0, true), Lit.make(1, true)),
+            numBoolVars = 2,
+            realLower = DoubleArray(3),
+            realUpper = DoubleArray(3) { 1.0 },
+        )
+        val selected = FactorProjectionProviders.default().prepare(source)
+        var work = 0L
+        val stopped = ExecutionControl(Cancellation { work >= 2L }, WorkMeter { work += it })
+
+        val interrupted = selected.linearTheoryModel(EncodingTarget.LINEAR, cancellation = stopped)
+        val fresh = selected.linearTheoryModel(EncodingTarget.LINEAR)
+
+        assertNull(interrupted)
+        assertNotNull(fresh)
+        assertTrue(work >= 2L)
+    }
+}

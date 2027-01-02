@@ -10,7 +10,7 @@ class LabTuningTest {
             LabSettings(mapOf("tune.bnb.not-a-key" to "1"))
         }
         assertFailsWith<IllegalArgumentException> {
-            LabSettings(mapOf("tune.bnb.root-cut-slice-fraction" to "0.0"))
+            LabSettings(mapOf("tune.bnb.polish-required-decrease" to "0.0"))
         }
         assertFailsWith<IllegalArgumentException> {
             LabSettings(mapOf("tune.unknown.key" to "1"))
