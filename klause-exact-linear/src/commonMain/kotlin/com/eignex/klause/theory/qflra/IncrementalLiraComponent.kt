@@ -689,14 +689,8 @@ class IncrementalLiraComponent : SearchComponent,
             }
 
             is SmtGmiFeasibility.Point -> {
-                val structural = gmi.values.take(core.structuralCount)
-                val strictOk = core.activeStrictCount == 0 ||
-                    core.hasPositiveMargin(structural) ||
-                    core.satisfiesActiveStrict(structural)
-                if (strictOk && core.verifyPointAgainstAllActive(structural)) {
-                    core.candidatePoint = structural
-                    return null
-                }
+                core.candidatePoint = gmi.values
+                return null
             }
 
             null -> Unit
