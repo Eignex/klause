@@ -2,8 +2,6 @@ package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.arithmetic.nonlinear.approximate
 import com.eignex.klause.arithmetic.nonlinear.inverseNear
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbConfig
@@ -98,6 +96,8 @@ import com.eignex.klause.solver.open.PolynomialTheoryRequest
 import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.SourcePublicationObserver
+import com.eignex.klause.solver.open.numericalBudget
+import com.eignex.klause.solver.open.numericalStopReason
 import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -131,6 +131,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.numeric.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.numeric.toOutwardUpperDouble
 import com.eignex.klause.util.real.CircularFunction
+import com.eignex.klause.util.work.ArithmeticBudget
 import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.concurrent.executionScope
@@ -166,27 +167,20 @@ internal fun executeNumericalPolynomial(
     }
     val effectiveCores = if (engine == FiniteEngine.FIXED) 1 else maxOf(1, cores)
     val concurrent = effectiveCores > 1
-    val native = QuadraticNativeScope(params, concurrent = concurrent)
+    val workBudget = params.numericalBudget(concurrent = concurrent)
     val engineCancellation = when (engine) {
         FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS -> params.strategy.localSearch.cancellation
         else -> backtrack.cancellation
     }
-    val stop = native.numerical or engineCancellation
+    val stop = workBudget or engineCancellation
     val sink = SolveStatsSink("numerical-polynomial", LpRoute.STANDALONE).apply { start() }
     val publication = SourcePublicationObserver(onAccepted)
     val numerical = NumericalPolynomialExecution(
         invocation, polynomial.preparedPlan, objective, polynomial.gapTolerance, engine, effectiveCores, concurrent,
-        budget, stop, model, prepared, sink, params, native, publication, tuning,
+        budget, stop, model, prepared, sink, params, workBudget, publication, tuning,
     )
     return publication.execute {
-        val spent = try {
-            numerical.traverse(backtrack.copy(nodeBudget = budget, cancellation = stop))
-        } catch (_: PolynomialInterrupted) {
-            false
-        } catch (failure: PolynomialResourceLimit) {
-            native.decline(failure.resource)
-            false
-        }
+        val spent = numerical.traverse(backtrack.copy(nodeBudget = budget, cancellation = stop))
         sink.timedOut = params.timeout() || stop.deadline()?.hasPassedNow() == true
         sink.stop()
         numerical.result(spent)
@@ -207,7 +201,7 @@ private class NumericalPolynomialExecution(
     private val prepared: PreparedSource,
     private val sink: SolveStatsSink,
     private val params: PolynomialTheoryParams,
-    private val native: QuadraticNativeScope,
+    private val workBudget: ArithmeticBudget,
     private val publication: SourcePublicationObserver,
     private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) {
@@ -1311,7 +1305,7 @@ private class NumericalPolynomialExecution(
         val point = incumbent?.let { OpenTheoryAssignment.Sampled(it.withSourceSemantics(semantics)) }
         val reason = when {
             sink.timedOut -> TerminationReason.Timeout
-            native.stopped -> native.reason()
+            workBudget() -> params.numericalStopReason()
             stop() -> TerminationReason.Cancelled
             budget?.exhausted() == true -> TerminationReason.BudgetExhausted
             engine == FiniteEngine.LOCAL_SEARCH -> TerminationReason.BudgetExhausted
@@ -1324,7 +1318,7 @@ private class NumericalPolynomialExecution(
                 else -> OpenTheoryResult.Unknown(reason, stats, semantics)
             }
             return NumericalPolynomialResult.Satisfaction(
-                PolynomialTheoryExecution(result, PolynomialTheoryStats(workSpent = native.work),
+                PolynomialTheoryExecution(result, PolynomialTheoryStats(workSpent = workBudget.spent),
                     nativeWorkScope = "numerical-polynomial"))
         }
         val goal = exactValue

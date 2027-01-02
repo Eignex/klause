@@ -22,7 +22,9 @@ open class ArithmeticBudget(
     protected open val exhausted: Boolean get() = limitReached
 
     override fun isCancelled(): Boolean = limitReached || parent()
-    override fun deadline() = parent.deadline()
+    override fun deadline() = if (parent.workScheduled) null else parent.deadline()
+    override val workScheduled: Boolean get() = parent.workScheduled
+    override val stopPolling get() = parent.stopPolling
     override val accounting: WorkMeter = WorkMeter { units ->
         pool.debit(units)
         parent.charge(units)
