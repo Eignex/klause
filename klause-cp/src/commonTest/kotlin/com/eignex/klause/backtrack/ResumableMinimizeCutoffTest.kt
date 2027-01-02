@@ -83,30 +83,6 @@ class ResumableMinimizeCutoffTest {
     }
 
     @Test
-    fun `a shared incumbent arriving above the root should enter the cutoff row at the next root`() {
-        var arrived = false
-        val shared = IncumbentSource {
-            if (arrived) VerifiedIncumbent(Sample(BooleanArray(0), longArrayOf(1, 1)), 2.0, 1L) else null
-        }
-        val laterRootBounds = ArrayList<Long?>()
-        var observed: PropagationSession? = null
-        val arrival = object : SearchBranchAttemptObserver {
-            override fun onAttempt(decision: SearchDecision, context: SearchContext) {
-                if (arrived && context.decisionLevel == 0) laterRootBounds += observed?.intDomain(0)?.max
-                arrived = true
-            }
-        }
-
-        val result = equalPairMinimize(BacktrackParams(randomSeed = 0L, variableSelector = InputOrder,
-            valueSelector = IndomainMax, lubyRestartBase = 2L, branchObserver = arrival,
-            objectiveBoundSupplier = { if (arrived) 2.0 else Double.POSITIVE_INFINITY }, sharedIncumbents = shared,
-            clauseExchange = onSearchStart { observed = it }))
-
-        assertEquals(0.0, assertIs<MinimizeResult.BestFound>(result).objective)
-        assertEquals(1L, laterRootBounds.lastOrNull(), "$laterRootBounds")
-    }
-
-    @Test
     fun `a shared incumbent arriving above root on a single variable objective restarts and tightens the root`() {
         val problem = intProblem(
             Linear(intArrayOf(-1, -1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),

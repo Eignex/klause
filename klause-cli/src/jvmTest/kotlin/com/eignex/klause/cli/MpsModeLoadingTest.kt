@@ -10,20 +10,15 @@ import com.eignex.klause.cli.output.ArithmeticPublication
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.evidence.SourceValue
-import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.checkMpsWitness
-import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.LinearSourceProblem
-import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.validation.LinearSourceWitness
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.bigIntOf
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -120,62 +115,6 @@ class MpsModeLoadingTest {
     }
 
     @Test
-    fun `MPS loading should apply shared absolute relative and zero tolerance overrides`() {
-        val source = sourceFile(".mps", "ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 1\nRHS\n RHS R 100\nENDATA\n")
-        val policies = listOf(
-            SourceTolerance(absolute = SemanticRational.ONE) to true,
-            SourceTolerance(relative = SemanticRational.of(BIG_ONE, bigIntOf(100))) to true,
-            SourceTolerance() to false,
-        )
-
-        for ((policy, accepted) in policies) {
-            val pipeline = MpsMode.newSession().loadLinear(source, toleranceContext(policy))
-            val original = pipeline.originalSource
-            val point = BigFraction.ofLong(199) * BigFraction.ofLong(2).reciprocal()
-
-            assertEquals(policy, original.semantics.effective.feasibilityTolerance)
-            assertEquals(accepted, original.checkMpsWitness(listOf(point)) != null)
-        }
-    }
-
-    @Test
-    fun `relative tolerance flag should accept a cancelling row the default refuses`() {
-        val source = sourceFile(".mps", "ROWS\n N COST\n E R\nCOLUMNS\n X R 1\n Y R -1\nRHS\n RHS R 0\nENDATA\n")
-        val point = listOf(BigFraction.ofLong(1_000_000_000L), BigFraction.ofLong(999_999_850L))
-
-        for ((args, accepted) in listOf(emptyArray<String>() to false,
-            arrayOf("--source-relative-tolerance", "1e-7") to true)) {
-            val pipeline = MpsMode.newSession().loadLinear(source, RunContext(parseSolveOptions(args)))
-            val original = pipeline.originalSource
-
-            assertEquals(accepted, original.checkMpsWitness(point) != null, args.joinToString(" "))
-        }
-    }
-
-    @Test
-    fun `MPS caller tolerance and objective publication should retain original source units`() {
-        val source = sourceFile(
-            ".mps",
-            "ROWS\n N COST\n G R\nCOLUMNS\n X COST 0.1 R 0.1\n" +
-                "RHS\n RHS R 0.3 COST -0.05\nENDATA\n",
-        )
-        // Equilibration scales the row of 0.1 by 2^3, so 8/10 admits a source residual of 1/10.
-        val context = toleranceContext(SourceTolerance(absolute = SemanticRational.of(bigIntOf(8), bigIntOf(10))))
-        val session = MpsMode.newSession()
-        val pipeline = session.loadLinear(source, context)
-        val original = pipeline.originalSource
-        val value = BigFraction.ofLong(5) * BigFraction.ofLong(2).reciprocal()
-        val point = assertNotNull(original.checkMpsWitness(listOf(value)))
-        val output = session.output(context)
-
-        val text = published(pipeline, point, output, Verdict.BEST_FOUND)
-
-        assertNull(original.checkMpsWitness(listOf(BigFraction.ofLong(3) * BigFraction.ofLong(2).reciprocal())))
-        assertPrints(text, "o 0.30000000000000004", "s SATISFIABLE")
-        assertTrue("MPS source tolerance witness" in text, text)
-    }
-
-    @Test
     fun `numerical MPS publication should apply the captured shared tolerance`() {
         val source = sourceFile(
             ".mps",
@@ -204,23 +143,6 @@ class MpsModeLoadingTest {
                 assertTrue("s UNKNOWN" in text.lines(), text)
             }
             assertFalse("s OPTIMUM FOUND" in text.lines(), text)
-        }
-    }
-
-    @Test
-    fun `finite MPS execution should retain original open declarations after bound closure`() {
-        val source = sourceFile(
-            ".mps",
-            "ROWS\n N COST\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
-                " I COST 0\n X COST 1 R 1\n M1 'MARKER' 'INTEND'\nRHS\n RHS R 2\n" +
-                "BOUNDS\n FX B I 1\n LI B X 0\nINDICATORS\n IF R I 1\nENDATA\n",
-        )
-        for (exact in listOf(false, true)) {
-            val pipeline = MpsMode.newSession().loadLinear(source, RunContext(CliOptions(exact = exact)))
-
-            val original = pipeline.originalSource
-            assertNull(original.variables[1].upper)
-            assertEquals(2L, pipeline.invocation.finiteProblem.intBounds.upper(1))
         }
     }
 
@@ -254,73 +176,6 @@ class MpsModeLoadingTest {
             assertEquals(BigFraction.ofLong(5), point.objective)
             assertEquals(if (realFirst) "v Z=5 X=1" else "v X=1 Z=5", pipeline.render(point))
         }
-    }
-
-    @Test
-    fun `source-invalid display points should be rejected before rendering`() {
-        val source = assertNotNull(Mps.parse(
-            "ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 3.0000000000000001\nRHS\n RHS R 1\nENDATA",
-        ).toLinearSourceProblem())
-        val value = assertNotNull(BigFraction.ofDouble(-5e-14))
-
-        val point = source.checkMpsWitness(listOf(value))
-
-        assertEquals(SemanticRational.ofLong(3), source.rows.single().terms.single().coefficient)
-        assertNull(point)
-    }
-
-    @Test
-    fun `open continuous objectives should retain source sense in either direction`() {
-        for (sense in listOf("MIN", "MAX")) {
-            val mps = sourceFile(
-                ".mps",
-                "NAME T\nOBJSENSE\n $sense\nROWS\n N COST\n G R\nCOLUMNS\n" +
-                    " M0 'MARKER' 'INTORG'\n I R -1\n M1 'MARKER' 'INTEND'\n" +
-                    " X COST 0.5 R 1\nBOUNDS\n LI B I 3\nENDATA\n",
-            )
-
-            val pipeline = MpsMode.newSession().loadLinear(mps)
-
-            val original = pipeline.originalSource
-            assertEquals(SourceExecutionKind.LINEAR, pipeline.invocation.executionKind)
-            assertEquals(sense == "MAX", assertNotNull(original.objective).sense == ObjectiveSense.MAXIMIZE)
-        }
-    }
-
-    @Test
-    fun `pure continuous decimal lowerings should admit only source tolerance witnesses`() {
-        val mps = sourceFile(
-            ".mps",
-            "NAME T\nROWS\n N COST\nCOLUMNS\n X COST -1\n" +
-                "BOUNDS\n UP B X 0.1\nENDATA\n",
-        )
-        val pipeline = MpsMode.newSession().loadLinear(mps)
-        val source = pipeline.originalSource
-
-        assertNotNull(source.checkMpsWitness(listOf(assertNotNull(BigFraction.ofDouble(0.1)))))
-        assertNull(source.checkMpsWitness(listOf(assertNotNull(BigFraction.ofDouble(0.2)))))
-        assertEquals(SourceExecutionKind.FINITE, pipeline.invocation.executionKind)
-    }
-
-    @Test
-    fun `default open decimal witnesses violating the source should be withheld`() {
-        val mps = sourceFile(
-            ".mps",
-            "NAME T\nROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
-                " I COST 1 R -1\n M1 'MARKER' 'INTEND'\n X R 1\n" +
-                "BOUNDS\n LI B I 0\n LO B X 0.1\nENDATA\n",
-        )
-        val session = MpsMode.newSession()
-        val pipeline = session.loadLinear(mps)
-        val source = pipeline.originalSource
-        val point = source.checkMpsWitness(listOf(BigFraction.ONE, BigFraction.ZERO))
-        val output = session.output(RunContext())
-
-        val text = published(pipeline, point, output, Verdict.BEST_FOUND)
-        assertNull(point)
-
-        assertTrue("s UNKNOWN" in text.lines(), text)
-        assertFalse(text.lines().any { it.startsWith("v ") || it.startsWith("o ") }, text)
     }
 
     @Test

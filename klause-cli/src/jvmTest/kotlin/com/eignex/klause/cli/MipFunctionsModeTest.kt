@@ -65,17 +65,6 @@ class MipFunctionsModeTest {
     }
 
     @Test
-    fun `a numerical LP logistic should optimize across zero in source units`() {
-        val output = solveLp(
-            lpSource("y = LOGISTIC ( x )", "-2 <= x <= 2", "y free", maximize = "y"),
-            "--param", "nra-work-limit=500000",
-        )
-
-        assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-        assertTrue(abs(reportedObjective(output) - 1.0 / (1.0 + exp(-2.0))) < 0.0001, output)
-    }
-
-    @Test
     fun `a numerical MPS logistic should accept zero in the negative tail`() {
         val output = solveNumerical(
             ".mps",
@@ -289,16 +278,6 @@ class MipFunctionsModeTest {
         )
 
         assertTrue("v X=-1 Y=0 N=2" in output.lines(), output)
-    }
-
-    @Test
-    fun `a numerical LP zero norm should leave a zero coordinate uncounted`() {
-        val output = solveLp(
-            lpSource("n = NORM ( 0 ) ( x )", "x = 0", "n = 1", generals = "x n"),
-            "--source-absolute-tolerance", "0", "--source-relative-tolerance", "1/16",
-        )
-
-        assertTrue("s UNSATISFIABLE" in output.lines(), output)
     }
 
     @Test

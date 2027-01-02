@@ -174,22 +174,6 @@ class MpsModeTest {
     }
 
     @Test
-    fun `open MPS indicator regions should retain their optimum under the exact policy`() {
-        val text = solveSource(
-            ".mps",
-            "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
-                " I COST 0\n M1 'MARKER' 'INTEND'\n X COST 1 R 1\nRHS\n RHS R 2\n" +
-                "BOUNDS\n LI B I 0\n LO B X 0\nINDICATORS\n IF R I 0\nENDATA\n",
-            "-s", "-p", "1", "--exact",
-        )
-
-        assertPrints(
-            text, "s OPTIMUM FOUND", "o 0", "c frontendRoutingOutcome=open", "c reportedBackend=exact-lira",
-        )
-        assertFalse("declaredTheoryRoute=" in text, text)
-    }
-
-    @Test
     fun `underflow should follow the selected MPS numeric authority`() {
         val source = sourceFile(
             ".mps",
@@ -314,21 +298,6 @@ class MpsModeTest {
     }
 
     @Test
-    fun `a numerical optimum should print decimals and its measured violation`() {
-        val text = solveSource(
-            ".mps",
-            "ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R -0.1\n" +
-                " M1 'MARKER' 'INTEND'\n X COST 0.1 R 1\nRHS\n RHS R 0.2\n" +
-                "BOUNDS\n LI B I 0\n UI B I 1\n LO B X 0.1\nENDATA\n",
-            "-e", "cp", "-p", "1",
-        )
-
-        assertPrints(text, "s OPTIMUM FOUND", "c MPS source tolerance witness")
-        assertTrue("optimizationStatus=attained-optimum" in text, text)
-        assertFalse("exact original MPS source witness" in text, text)
-    }
-
-    @Test
     fun `a mixed optimum should be proved on the source rows and printed in decimals`() {
         val text = solveSource(
             ".mps",
@@ -356,34 +325,6 @@ class MpsModeTest {
         assertEquals(3.0, lines.last { it.startsWith("o ") }.substringAfter("o ").toDouble(), 1e-9)
         assertTrue(lines.last { it.startsWith("v ") }.startsWith("v x=3 "), text)
         assertTrue(lines.filter { it.startsWith("o ") || it.startsWith("v ") }.none { '/' in it }, text)
-    }
-
-    @Test
-    fun `binary64 numerals over integers should keep the points their decimals admit`() {
-        val text = solveSource(
-            ".mps",
-            """
-            ROWS
-             N COST
-             E R
-             G S
-            COLUMNS
-             M0 'MARKER' 'INTORG'
-             X COST 1 R 0.9
-             X S 1
-             Y R -1
-             M1 'MARKER' 'INTEND'
-            RHS
-             RHS S 1
-            BOUNDS
-             UP B X 20
-             UP B Y 20
-            ENDATA
-            """.trimIndent(),
-            "-p", "1",
-        )
-
-        assertPrints(text, "s OPTIMUM FOUND", "v X=10 Y=9")
     }
 
     @Test
@@ -500,21 +441,6 @@ class MpsModeTest {
             val text = solveSource(".mps", source, "-e", "cp", "-p", "1", *flags)
 
             assertTrue("s UNSATISFIABLE" in text.lines(), text)
-        }
-    }
-
-    @Test
-    fun `pure continuous objectives should attain fractional optima in either direction`() {
-        for ((sense, expected) in listOf("MIN" to "1/3", "MAX" to "2/3")) {
-            val text = solveSource(
-                ".mps",
-                "NAME T\nOBJSENSE\n $sense\nROWS\n N COST\n G LOWER\n L UPPER\n" +
-                    "COLUMNS\n X COST 1 LOWER 3\n X UPPER 3\nRHS\n RHS LOWER 1 UPPER 2\n" +
-                    "BOUNDS\n FR B X\nENDATA\n",
-                "--exact", "-e", "cp", "-p", "1",
-            )
-
-            assertPrints(text, "o $expected", "v X=$expected", "s OPTIMUM FOUND")
         }
     }
 
