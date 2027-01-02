@@ -18,6 +18,8 @@ import com.eignex.klause.presolve.structural.RedundantConstraints
 import com.eignex.klause.presolve.structural.StructuralReduction
 import com.eignex.klause.presolve.structural.SubsetDomination
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.stats.PresolveInvocationOutcome
+import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.util.ExecutionControl
 
 @InternalKlauseApi
@@ -391,10 +393,14 @@ enum class PresolvePass(
         DERIVE_XOR_UNITS -> XorUnits.deriveOnMatrix(matrix, state.xorCursor, control)
 
         REMOVE_REDUNDANT -> {
+            val clauseSubsumeInterrupted = state.clauseSubsumeState.interrupted ||
+                (state.isFinite && control.presolveBudget()?.invocations?.lastOrNull {
+                    it.pass == SUBSUME_CLAUSES.id && it.lane == PresolveLane.SOURCE
+                }?.outcome == PresolveInvocationOutcome.INTERRUPTED)
             val p12 = state.parallelRows.reconcile(
                 matrix,
                 control,
-                skipClauses = state.hasClauseSubsumption && !state.clauseSubsumeState.interrupted,
+                skipClauses = state.hasClauseSubsumption && !clauseSubsumeInterrupted,
             )
             when {
                 p12.infeasible -> MatrixPassResult.REFUTED

@@ -571,4 +571,25 @@ class MatrixParallelRowsTest {
         assertTrue(fallback.changed)
         assertEquals(64, matrix.liveClauseCount)
     }
+
+    @Test
+    fun `finite remove redundant pass deduplicates clauses after interrupted source clause subsumption`() {
+        val clauses = List(64) { i -> Clause(intArrayOf(pos(2 * i), pos(2 * i + 1))) } +
+            Clause(intArrayOf(pos(0), pos(1)))
+        val problem = Problem(128, 0, emptyArray(), clauses)
+        val budget = PresolveBudget(100_000L)
+        Presolver.runSource(
+            problem,
+            PresolveConfig.parse("off,+clause-subsume"),
+            PresolveContext(cancellation = budget.slice(1_000L), presolveBudget = budget),
+        )
+
+        val finiteMatrix = assertNotNull(PresolveMatrixCodec.load(problem))
+        val finiteState = MatrixPassState(true, listOf(PresolvePass.REMOVE_REDUNDANT, PresolvePass.SUBSUME_CLAUSES))
+        val res = PresolvePass.REMOVE_REDUNDANT.applyMatrix(
+            finiteMatrix, finiteState, PresolveContext.EMPTY, budget.orSpent(ExecutionControl.Never),
+        )
+        assertTrue(res.changed)
+        assertEquals(64, finiteMatrix.liveClauseCount)
+    }
 }
