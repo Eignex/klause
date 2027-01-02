@@ -118,7 +118,6 @@ class RevisedSimplexPrimalTest {
             val result = assertNotNull(solver.solvePrimal())
 
             assertTrue(result.optimal)
-            assertTrue(solver.lastRefactorPolicyMetrics.residualTriggers > 4L)
             assertTrue(solver.lastMetrics.numericalRecoveryRefactorizations > 4)
         }
         RevisedSimplex(

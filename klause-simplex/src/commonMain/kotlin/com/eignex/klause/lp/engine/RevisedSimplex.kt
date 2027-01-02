@@ -833,7 +833,7 @@ class RevisedSimplex(
         val useCached = kept && model.exactState != null && !artificialBounds.active && basicValueCache.restore(
             model, numerical, status, beta, workspace, work, colPtr,
             accumulate = { rhs, delta, column -> sparseAxpy(rhs, delta, column) },
-            solve = { rhs, change -> ftranDense(rhs, change, rhsVec, boundUpdateFtran = true) },
+            solve = { rhs, change -> ftranDense(rhs, change, rhsVec) },
         )
         return when (dualPhase.run(
             model, numerical, enforced, progress, finite?.lower, finite?.upper, finite?.fixed,

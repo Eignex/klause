@@ -145,7 +145,6 @@ interface BasisSolver : AutoCloseable {
     val nnz: Int
     val updateCount: Int
     val singular: Boolean
-    val rcond: Double
     val kernel: BasisKernel? get() = null
     val lastBasisBuild: BasisBuildWork? get() = null
     val basisOperationWork: BasisOperationWork? get() = null

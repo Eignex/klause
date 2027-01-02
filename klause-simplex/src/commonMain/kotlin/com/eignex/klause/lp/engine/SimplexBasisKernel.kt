@@ -119,8 +119,6 @@ abstract class SimplexBasisKernel(
     private var pendingSolveQuality: BasisSolveQuality? = null
     private var qualitySampleDue = false
 
-    val lastRefactorPolicyMetrics: RefactorPolicyMetrics get() = refactorPolicy.metrics
-
     // One carrier per role: a solver may reuse the form it kept when its own vector comes back to
     // `BasisSolver.update`, which keeps an update at one FTRAN; a shared vector would defeat that.
     protected val spikeVec = workspace.spikeVec
@@ -335,7 +333,6 @@ abstract class SimplexBasisKernel(
         refactorPolicy.recordFactorization(
             solver.nnz,
             solver.lastBasisBuild?.installedBuildUnits,
-            solver.rcond,
             basisChanged,
         )
         if (basisChanged) pricingState.invalidateWeights()
@@ -460,7 +457,6 @@ abstract class SimplexBasisKernel(
         b: DoubleArray,
         out: DoubleArray,
         carrier: IndexedVector,
-        boundUpdateFtran: Boolean = false,
     ): DoubleArray {
         requireFiniteRhs(b)
         carrier.scatter(b)
@@ -468,10 +464,7 @@ abstract class SimplexBasisKernel(
         val solver = solver()
         val before = operationWork(solver)
         solver.ftran(carrier, expectedDensity = 1.0)
-        refactorPolicy.recordBasisSolve(
-            operationDelta(before, operationWork(solver)) { it.ftran },
-            boundUpdateFtran,
-        )
+        refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
         if (qualitySampleDue || shouldSampleQuality(transpose = false)) {
             qualitySampleDue = false
             sampleSolveQuality(solver, b, carrier, transpose = false, cadenceChecked = true)
@@ -625,8 +618,7 @@ abstract class SimplexBasisKernel(
         )
         if (trigger == null) return PivotFold.UPDATED
         lastSafePointTrigger = trigger
-        val reason = trigger.refactorReason()
-        return when (refactorize(reason)) {
+        return when (refactorize(trigger.reason)) {
             SimplexBasisRefactor.UNCHANGED -> PivotFold.REBUILT
             SimplexBasisRefactor.BASIS_CHANGED -> PivotFold.BASIS_CHANGED
             SimplexBasisRefactor.FAILED -> PivotFold.FAILED
@@ -807,7 +799,7 @@ abstract class SimplexBasisKernel(
             quality = pendingSolveQuality.also { pendingSolveQuality = null },
         ) ?: return null
         lastSafePointTrigger = trigger
-        return refactorize(trigger.refactorReason())
+        return refactorize(trigger.reason)
     }
 
     // The trigger of the latest safe-point refactor: a routine cost trigger that leaves the basis unchanged needs no
@@ -815,15 +807,7 @@ abstract class SimplexBasisKernel(
     private var lastSafePointTrigger: EngineRefactorTrigger? = null
 
     protected val routineRefactor: Boolean
-        get() = when (lastSafePointTrigger) {
-            EngineRefactorTrigger.HARD_UPDATE_CAP,
-            EngineRefactorTrigger.FILL_GROWTH,
-            EngineRefactorTrigger.SOLVE_WORK_GROWTH,
-            EngineRefactorTrigger.SYNTHETIC_WORK,
-            -> true
-
-            else -> false
-        }
+        get() = lastSafePointTrigger?.reason == LpRefactorReason.UPDATE_LIMIT
 
     // b − Σ_{j nonbasic at upper} A_j·u_j.
     protected fun adjustedRhs(out: DoubleArray) {
@@ -982,22 +966,6 @@ abstract class SimplexBasisKernel(
 
     // Building a scaling view is preparation the next solve reports, apart from the iterations its work limit caps.
     protected val pendingNumericalWork = LpWork().apply { add(numerical.work) }
-}
-
-private fun EngineRefactorTrigger.refactorReason(): LpRefactorReason = when (this) {
-    EngineRefactorTrigger.BACKEND_SINGULAR -> LpRefactorReason.SINGULAR_RECOVERY
-
-    EngineRefactorTrigger.BACKEND_REQUESTED -> LpRefactorReason.BACKEND_REQUESTED
-
-    // The cost triggers end an update chain that has grown too dear, as the hard cap does; only a bad residual is
-    // numerical recovery.
-    EngineRefactorTrigger.HARD_UPDATE_CAP,
-    EngineRefactorTrigger.FILL_GROWTH,
-    EngineRefactorTrigger.SOLVE_WORK_GROWTH,
-    EngineRefactorTrigger.SYNTHETIC_WORK,
-    -> LpRefactorReason.UPDATE_LIMIT
-
-    EngineRefactorTrigger.RESIDUAL -> LpRefactorReason.NUMERICAL_RECOVERY
 }
 
 // Slack column n + i is materialized as e_i because the basis seam names columns by index into this matrix. Rebuilt
