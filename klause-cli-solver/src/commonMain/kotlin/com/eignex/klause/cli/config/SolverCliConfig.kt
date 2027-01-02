@@ -24,8 +24,7 @@ fun defaultEngine(): FiniteEngine = processProperty(CliKnobs.engine)
     ?.let { FiniteEngine.of(it.trim()) ?: usageError("unknown KLAUSE_ENGINE `$it`; expected ${engineIds()}") }
     ?: FiniteEngine.DEFAULT
 
-@InternalKlauseApi
-fun engineIds(): String = FiniteEngine.entries.joinToString(" | ") { it.id }
+@InternalKlauseApi fun engineIds(): String = FiniteEngine.entries.joinToString(" | ") { it.id }
 
 @InternalKlauseApi
 fun CliOptions.resolvedEngine(): FiniteEngine = engine
@@ -49,12 +48,9 @@ class CliEngineParams private constructor(
 
     @InternalKlauseApi
     companion object {
-        // Read here and not forwarded: the CLI turns each into a budget or a request field of its own.
         private val consumed = setOf(
             ExecutionOption.openBoundProof.id, ExecutionOption.presolveWorkLimit.id, ExecutionOption.nodeLimit.id,
         )
-
-        // Read here and forwarded as well.
         private val shared = setOf(ExecutionOption.reproducible.id, ExecutionOption.dryRunPresolve.id)
 
         fun parse(
@@ -66,34 +62,37 @@ class CliEngineParams private constructor(
                 val eq = pair.indexOf('=')
                 if (eq <= 0) usageError("malformed engine param `$pair`; expected key=value")
                 val key = pair.take(eq)
-                if (key in consumed ||
-                    key in shared) owned.getOrPut(key) { mutableListOf() }.add(pair.substring(eq + 1))
+                if (key in consumed || key in shared) {
+                    owned.getOrPut(key) { mutableListOf() }.add(pair.substring(eq + 1))
+                }
                 if (key !in consumed) forwarded.add(pair)
             }
-            val openBoundProof = booleanSetting(ExecutionOption.openBoundProof, owned) ?: true
-            val presolveWork =
-                allowanceSetting(ExecutionOption.presolveWorkLimit.id, owned, ExecutionOption.presolveWorkLimit::read)
+            fun bool(opt: ExecutionOption<Boolean>): Boolean? {
+                val vals = owned[opt.id].orEmpty().map { opt.read(it) }.distinct()
+                if (vals.size > 1) usageError("engine param `${opt.id}` cannot be set to conflicting values")
+                return vals.singleOrNull()
+            }
+            val openBoundProof = bool(ExecutionOption.openBoundProof) ?: true
+            val presolveWork = allowanceSetting(
+                ExecutionOption.presolveWorkLimit.id, owned, ExecutionOption.presolveWorkLimit::read,
+            )
             val nodes = allowanceSetting(ExecutionOption.nodeLimit.id, owned, ExecutionOption.nodeLimit::read)
-            val reproducible = booleanSetting(ExecutionOption.reproducible, owned)
+            val reproducible = bool(ExecutionOption.reproducible)
             val reproducibleKey = ExecutionOption.reproducible.id
-            if (reproducibleFlag &&
-                reproducible == false) usageError("--reproducible conflicts with --param $reproducibleKey=false")
+            if (reproducibleFlag && reproducible == false) {
+                usageError("--reproducible conflicts with --param $reproducibleKey=false")
+            }
             if (reproducibleFlag && reproducible == null) forwarded.add("$reproducibleKey=true")
-            val prepareOnly =
-                owned[ExecutionOption.dryRunPresolve.id]?.last()?.let(ExecutionOption.dryRunPresolve::read) ?: false
-            return CliEngineParams(openBoundProof, reproducibleFlag || reproducible == true,
-                presolveWork, nodes, prepareOnly, forwarded, tuningOverrides.toList())
+            val prepareOnly = owned[ExecutionOption.dryRunPresolve.id]?.last()
+                ?.let(ExecutionOption.dryRunPresolve::read) ?: false
+            return CliEngineParams(
+                openBoundProof, reproducibleFlag || reproducible == true,
+                presolveWork, nodes, prepareOnly, forwarded, tuningOverrides.toList(),
+            )
         }
     }
 }
 
-private fun booleanSetting(option: ExecutionOption<Boolean>, owned: Map<String, List<String>>): Boolean? {
-    val values = owned[option.id].orEmpty().map { option.read(it) }.distinct()
-    if (values.size > 1) usageError("engine param `${option.id}` cannot be set to conflicting values")
-    return values.singleOrNull()
-}
-
-// A value the option does not accept is a usage error of the command line.
 internal fun <T> ExecutionOption<T>.read(raw: String): T = try {
     parse(raw)
 } catch (failure: PipelineConfigException) {
@@ -104,18 +103,16 @@ internal class SolverRunState(context: RunContext) {
     val params: CliEngineParams = context.options.resolveParams()
     val nodeBudget: NodeBudget? =
         context.nodeBudget ?: (params.nodeLimit as? AllowanceSetting.Remaining)?.let { NodeBudget(it.units) }
-    private val presolveAllowanceLazy = lazy {
+    val presolveAllowanceLazy = lazy {
         when (val setting = params.presolveWorkLimit) {
             AllowanceSetting.Automatic -> PresolveBudget()
             AllowanceSetting.Unlimited -> PresolveBudget().apply { enforceTierWorkLimits = false }
             is AllowanceSetting.Remaining -> PresolveBudget(setting.units)
         }
     }
-    val presolveAllowanceInitialized: Boolean get() = presolveAllowanceLazy.isInitialized()
-    val presolveBudget: PresolveBudget get() = presolveAllowanceLazy.value
     val routingToken: ExecutionControl by lazy {
         if (!params.openBoundProof) ExecutionControl { true }
-        else presolveBudget.passSlice(ROUTING_WORK_LIMIT, ROUTING_WORK_LIMIT, context.invocationStop)
+        else presolveAllowanceLazy.value.passSlice(ROUTING_WORK_LIMIT, ROUTING_WORK_LIMIT, context.invocationStop)
     }
 }
 
@@ -124,10 +121,10 @@ private fun RunContext.solverState(): SolverRunState =
 
 @InternalKlauseApi val RunContext.params: CliEngineParams get() = solverState().params
 
-@InternalKlauseApi
-val RunContext.presolveAllowanceInitialized: Boolean get() = solverState().presolveAllowanceInitialized
+@InternalKlauseApi val RunContext.presolveAllowanceInitialized: Boolean
+    get() = solverState().presolveAllowanceLazy.isInitialized()
 
-@InternalKlauseApi val RunContext.presolveBudget: PresolveBudget get() = solverState().presolveBudget
+@InternalKlauseApi val RunContext.presolveBudget: PresolveBudget get() = solverState().presolveAllowanceLazy.value
 
 @InternalKlauseApi val RunContext.effectiveNodeBudget: NodeBudget? get() = solverState().nodeBudget
 
@@ -135,16 +132,12 @@ val RunContext.presolveAllowanceInitialized: Boolean get() = solverState().preso
 
 @InternalKlauseApi fun RunContext.routingCancellation(): ExecutionControl = solverState().routingToken
 
-// Required admission observes the containing stop while retaining the shared routing work ledger.
-// Wall-clock runs bind bounded polling so tight lowering loops amortize clock reads; explicit test
-// deadlines keep every poll live.
 @InternalKlauseApi
 fun RunContext.routingPreparationCancellation(): RoutingPreparationScope = RoutingPreparationScope(
     if (!reproducible && invocationDeadline is ClockDeadline) invocationStop.withBoundedPolling() else invocationStop,
     solverState().routingToken.accounting,
 )
 
-// The elapsed ceiling can stop routing before its work allowance is exhausted, so both are logged.
 @InternalKlauseApi
 fun RunContext.logRoute(invocation: PreparedSourceInvocation, elapsedMs: Long) {
     val reason = invocation.declineReason
@@ -155,13 +148,11 @@ fun RunContext.logRoute(invocation: PreparedSourceInvocation, elapsedMs: Long) {
             invocationStop() -> "cancelled"
             else -> "budget-exhausted"
         }
-        else -> when (reason) {
-            TerminationReason.Timeout -> "timeout"
-            TerminationReason.Cancelled -> "cancelled"
-            TerminationReason.BudgetExhausted -> "budget-exhausted"
-            TerminationReason.Unsupported -> "unsupported"
-            else -> "declined"
-        }
+        reason == TerminationReason.Timeout -> "timeout"
+        reason == TerminationReason.Cancelled -> "cancelled"
+        reason == TerminationReason.BudgetExhausted -> "budget-exhausted"
+        reason == TerminationReason.Unsupported -> "unsupported"
+        else -> "declined"
     }
     frontendRouting = CliRoutingStats(lane, elapsedMs)
     cliLogger(options.verbose, diagnostic, commentPrefix).v {

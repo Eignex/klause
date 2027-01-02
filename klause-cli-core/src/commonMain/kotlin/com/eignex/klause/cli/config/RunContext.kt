@@ -55,8 +55,11 @@ class RunContext(
 
     val statistics: Boolean = options.statistics || debugStats != null
 
-    val reproducible: Boolean = options.reproducible ||
-        options.engineParams.any { it.equals("reproducible=true", ignoreCase = true) }
+    val reproducible: Boolean = options.reproducible || options.engineParams.any { pair ->
+        val eq = pair.indexOf('=')
+        eq > 0 && pair.take(eq) == "reproducible" &&
+            pair.substring(eq + 1).lowercase() in setOf("true", "1", "on", "yes")
+    }
 
     val nodeBudget: NodeBudget? = nodeBudgetOverride ?: options.nodeLimit?.let(::NodeBudget)
 

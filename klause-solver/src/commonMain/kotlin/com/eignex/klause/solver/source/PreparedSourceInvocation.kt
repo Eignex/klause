@@ -26,7 +26,10 @@ class PreparedSourceInvocation internal constructor(
     val cancellation: ExecutionControl,
     internal val linearSource: PreparedLinearSource? = null,
     internal val workingDefinitionReferences: SourceDefinitionReferences? = null,
-    /** Format-specific immutable metadata produced when preparing a [DeferredSource], if any. */
+    /**
+     * Format-specific immutable metadata produced when preparing a
+     * [com.eignex.klause.source.DeferredSource], if any.
+     */
     val deferredMetadata: Any? = null,
     /** Exact original-coordinate objective evaluator supplied by deferred preparation, if any. */
     val exactObjectiveValue: ((Sample) -> BigFraction)? = null,

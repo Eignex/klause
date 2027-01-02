@@ -40,23 +40,18 @@ fun solverCliProfile(
                 "(default: ${defaultEngine().id}; env: KLAUSE_ENGINE)",
             presolveHelp = "Presolve strength: ${PresolveEmphasis.ids()}; append +/-<pass> (${PresolvePass.ids()}) " +
                 "(default: ${PresolveEmphasis.DEFAULT.id})",
-            lpHelp =
-            "LP ceiling: ${LpEmphasis.ids()}; append +/-<technique> or preparation=disabled|object|index|admitted " +
-                "(default: ${defaultLp() ?: LpEmphasis.AGGRESSIVE.id}; env: KLAUSE_LP)",
+            lpHelp = "LP ceiling: ${LpEmphasis.ids()}; append +/-<technique> or " +
+                "preparation=disabled|object|index|admitted (default: ${defaultLp() ?: LpEmphasis.AGGRESSIVE.id}; " +
+                "env: KLAUSE_LP)",
         )
     },
     validateEnv = { defaultEngine() },
-    beforeSolve = { context ->
-        // The sampler cannot see backwards, so it starts before the parse; only for the dry-run diagnostic.
-        if (context.params.dryRunPresolve) startHeapPeakSampler()
-    },
+    beforeSolve = { if (it.params.dryRunPresolve) startHeapPeakSampler() },
 )
 
 internal class ParamsCommand(private val onAction: (CliAction) -> Unit) : CliktCommand(name = "params") {
     val category by option(
-        "-c",
-        "--category",
-        metavar = "GROUP",
+        "-c", "--category", metavar = "GROUP",
         help = "Filter by group: ${ExecutionOptionCategory.entries.joinToString(" | ") { it.id }} | env (default: all)",
     )
     val filter by argument(name = "FILTER", help = "Optional case-insensitive substring filter").optional()
@@ -71,40 +66,31 @@ internal class ParamsCommand(private val onAction: (CliAction) -> Unit) : CliktC
             val valid = ExecutionOptionCategory.entries.map { it.id } + "env"
             if (raw !in valid) usageError("--category expects ${valid.joinToString(" | ")}, got `$category`")
         }
-        fun matches(vararg fields: String): Boolean =
-            needle == null || fields.any { needle in it.lowercase() }
-
+        fun matches(vararg fields: String): Boolean = needle == null || fields.any { needle in it.lowercase() }
         val allParams = ExecutionOption.entries
-            .filter { entry ->
-                (selectedCategory == null || entry.category.id == selectedCategory) && matches(
-                    entry.id, entry.valueType, entry.defaultValue, entry.category.id, entry.description,
-                )
+            .filter { e ->
+                (selectedCategory == null || e.category.id == selectedCategory) &&
+                    matches(e.id, e.valueType, e.defaultValue, e.category.id, e.description)
             }
             .sortedBy { it.id }
-
         val envKnobs = if (selectedCategory == null || selectedCategory == "env") {
-            buildList {
-                add("KLAUSE_ENGINE" to "Default engine (${CliKnobs.engine})")
-                add("KLAUSE_LP" to "Default LP ceiling (${CliKnobs.lp})")
-                add("KLAUSE_PORTFOLIO_ARMS" to "Default portfolio arm count (${CliKnobs.portfolioArms})")
-                add("KLAUSE_DEBUG" to "Enable runtime debug statistics (${CliKnobs.debug})")
-                for (propertyKey in KlauseConfig.propertyKeys) {
-                    val env = propertyKey.uppercase().replace('.', '_')
-                    add(env to "Core config property ($propertyKey)")
-                }
-            }.filter { (k, v) -> matches(k, v, "env") }
-        } else {
-            emptyList()
-        }
-
+            (listOf(
+                "KLAUSE_ENGINE" to "Default engine (${CliKnobs.engine})",
+                "KLAUSE_LP" to "Default LP ceiling (${CliKnobs.lp})",
+                "KLAUSE_PORTFOLIO_ARMS" to "Default portfolio arm count (${CliKnobs.portfolioArms})",
+                "KLAUSE_DEBUG" to "Enable runtime debug statistics (${CliKnobs.debug})",
+            ) + KlauseConfig.propertyKeys.map {
+                it.uppercase().replace('.', '_') to "Core config property ($it)"
+            }).filter { (k, v) -> matches(k, v, "env") }
+        } else emptyList()
         val text = buildString {
             for (group in ExecutionOptionCategory.entries) {
                 val entries = allParams.filter { it.category == group }
                 if (entries.isEmpty()) continue
                 appendLine("${group.heading} (`--category ${group.id}`):")
-                for (entry in entries) {
-                    appendLine("  ${entry.id.padEnd(36)} ${entry.valueType}  (default: ${entry.defaultValue})")
-                    appendLine("    ${entry.description}")
+                for (e in entries) {
+                    appendLine("  ${e.id.padEnd(36)} ${e.valueType}  (default: ${e.defaultValue})")
+                    appendLine("    ${e.description}")
                 }
                 appendLine()
             }
@@ -113,7 +99,6 @@ internal class ParamsCommand(private val onAction: (CliAction) -> Unit) : CliktC
                 for ((k, v) in envKnobs) appendLine("  ${k.padEnd(36)} $v")
             }
         }.trimEnd()
-
         val emptyHint = when {
             filter != null && category != null -> "No parameters matching `$filter` in category `$category`."
             filter != null -> "No parameters matching `$filter`."

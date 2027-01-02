@@ -29,15 +29,11 @@ import com.eignex.util.io.CharSource
 @InternalKlauseApi
 sealed interface ParsedDiscrete {
     val sizeSummary: String
-
-    @InternalKlauseApi
     class Deferred(
         val source: DeferredSource,
         override val sizeSummary: String,
         val renderBool: ((Int) -> Boolean) -> String,
     ) : ParsedDiscrete
-
-    @InternalKlauseApi
     class Xcsp(
         val problem: Problem,
         val minimizedObjective: LinearObjective?,
@@ -55,16 +51,9 @@ class DiscreteFormat(
     val extensions: List<String>,
     val declared: SourceSemantics,
     val parse: (CharSource, SemanticOverrides, ProblemSettings) -> ParsedDiscrete,
-    val protocol: (enumerate: Boolean) -> OutputProtocol,
+    val protocol: (Boolean) -> OutputProtocol,
     val witness: (String) -> ParsedWitness,
 )
-
-@InternalKlauseApi
-fun renderDimacsModel(numVars: Int, boolValue: (Int) -> Boolean): String = buildString {
-    append("v")
-    for (v in 0 until numVars) append(" ${if (boolValue(v)) v + 1 else -(v + 1)}")
-    append(" 0")
-}
 
 @InternalKlauseApi
 fun renderWcnfModel(numOriginalVars: Int, boolValue: (Int) -> Boolean): String = buildString {
@@ -79,17 +68,16 @@ fun renderPbModel(numVars: Int, boolValue: (Int) -> Boolean): String = buildStri
 }
 
 @InternalKlauseApi
-fun renderInstantiation(names: Map<String, Int>, intValue: (Int) -> String): String =
-    "v <instantiation> <list> ${names.keys.joinToString(" ")} </list> " +
-        "<values> ${names.values.joinToString(" ", transform = intValue)} </values> </instantiation>"
-
-@InternalKlauseApi
 val DIMACS_FORMAT = DiscreteFormat(
     listOf("dimacs", "cnf", "sat"), listOf("cnf"), dimacsSemantics,
     parse = { src, ov, _ ->
         val d = Dimacs.parse(src, ov)
-        ParsedDiscrete.Deferred(d, "bool=${d.numBoolVars} clauses=${d.clauses.size}") {
-            renderDimacsModel(d.numBoolVars, it)
+        ParsedDiscrete.Deferred(d, "bool=${d.numBoolVars} clauses=${d.clauses.size}") { bv ->
+            buildString {
+                append("v")
+                for (v in 0 until d.numBoolVars) append(" ${if (bv(v)) v + 1 else -(v + 1)}")
+                append(" 0")
+            }
         }
     },
     protocol = { BufferedBestOutput(it) },
@@ -103,9 +91,7 @@ val WCNF_FORMAT = DiscreteFormat(
         val d = Dimacs.parseWcnf(src, ov)
         val summary = "vars=${d.numOriginalBoolVars} hard-clauses=${d.hardClauses.size} " +
             "soft-clauses=${d.softClauses.size}"
-        ParsedDiscrete.Deferred(d, summary) {
-            renderWcnfModel(d.numOriginalBoolVars, it)
-        }
+        ParsedDiscrete.Deferred(d, summary) { renderWcnfModel(d.numOriginalBoolVars, it) }
     },
     protocol = { CompetitionOutput(enumerate = it) },
     witness = ::parseWcnfWitness,
@@ -129,11 +115,14 @@ val XCSP3_FORMAT = DiscreteFormat(
     listOf("xcsp3", "xcsp"), listOf("xml", "xcsp", "xcsp3"), xcsp3Semantics,
     parse = { src, ov, settings ->
         val p = Xcsp3.parse(src, settings, semanticOverrides = ov)
+        val summary = "bool=${p.problem.numBoolVars} int=${p.problem.numIntVars} factors=${p.problem.numFactors}"
         ParsedDiscrete.Xcsp(
             p.problem, p.objective?.toLinearObjective(), p.sense == ObjectiveSense.MAXIMIZE,
-            p.definedVars, p.definitionHints,
-            "bool=${p.problem.numBoolVars} int=${p.problem.numIntVars} factors=${p.problem.numFactors}",
-        ) { renderInstantiation(p.intVarNames, it) }
+            p.definedVars, p.definitionHints, summary,
+        ) { iv ->
+            "v <instantiation> <list> ${p.intVarNames.keys.joinToString(" ")} </list> " +
+                "<values> ${p.intVarNames.values.joinToString(" ", transform = iv)} </values> </instantiation>"
+        }
     },
     protocol = { CompetitionOutput(streamFiniteWitness = false, enumerate = it) },
     witness = ::parseXcspWitness,
