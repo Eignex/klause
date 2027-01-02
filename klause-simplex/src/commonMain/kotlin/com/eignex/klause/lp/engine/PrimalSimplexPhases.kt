@@ -215,8 +215,9 @@ internal class PrimalSimplexPhases(
                 val enteringValue = numerical.seat(status[q], q) + dir * tMax
                 advancePhaseOneValues(spike, beta, dir * tMax, leaving, enteringValue)
             }
-            val leavingSide = model.sideStatus(basicVar[leaving], leavingToUpper)
-            val fold = kernel.foldPrimalPivot(leaving, q, leavingSide)
+            val evicted = basicVar[leaving]
+            val leavingSide = model.sideStatus(evicted, leavingToUpper)
+            val fold = kernel.foldPrimalPivot(leaving, q, evicted, leavingSide)
             if (fold != null) {
                 afterRefactor(fold, beta)?.let { return it }
                 valueUpdates = 0
@@ -586,7 +587,7 @@ internal class PrimalSimplexPhases(
                 carryPhaseTwoPivotValues(
                     spike, beta, leaving, numerical.seat(leavingSide, evicted), numerical.seat(status[q], q),
                 )
-            val fold = kernel.foldPrimalPivot(leaving, q, leavingSide, withPivotEta = computedPivotRow)
+            val fold = kernel.foldPrimalPivot(leaving, q, evicted, leavingSide, withPivotEta = computedPivotRow)
             if (fold != null) {
                 afterRefactor(fold, beta)?.let { return it }
                 valueUpdates = 0

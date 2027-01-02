@@ -1299,7 +1299,7 @@ class RevisedSimplex(
             if (abs(spikeVec[row]) < tolerance) return IterationResult.CONTINUE
             progress.dualIterations++
             observations.numericalMetrics.singletonStarts++
-            auxiliaryPivot(row, q, model.sideStatus(leaving, upper = false))?.let { return it }
+            auxiliaryPivot(row, q, leaving, model.sideStatus(leaving, upper = false))?.let { return it }
             val products = columnProducts(objectiveDuals())
             for (j in 0 until numVars) {
                 if (j % SIMPLEX_CANCEL_POLL == 0 && !resourcesRemain(progress)) return IterationResult.FAILED
@@ -1376,12 +1376,12 @@ class RevisedSimplex(
             }
             val evicted = basicVar[r]
             if (evicted >= n && !enforced[evicted - n]) requeued.add(evicted - n)
-            auxiliaryPivot(r, sc, VarStatus.AT_LOWER)?.let { return it }
+            auxiliaryPivot(r, sc, evicted, VarStatus.AT_LOWER)?.let { return it }
         }
     }
 
-    private fun auxiliaryPivot(row: Int, entering: Int, leavingSide: VarStatus): IterationResult? =
-        when (foldPrimalPivot(row, entering, leavingSide)) {
+    private fun auxiliaryPivot(row: Int, entering: Int, leaving: Int, leavingSide: VarStatus): IterationResult? =
+        when (foldPrimalPivot(row, entering, leaving, leavingSide)) {
             null, SimplexBasisRefactor.UNCHANGED -> null
             SimplexBasisRefactor.BASIS_CHANGED -> IterationResult.BASIS_CHANGED
             SimplexBasisRefactor.FAILED -> IterationResult.FAILED

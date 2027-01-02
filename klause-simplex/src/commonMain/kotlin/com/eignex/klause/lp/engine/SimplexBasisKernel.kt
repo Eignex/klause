@@ -592,6 +592,7 @@ abstract class SimplexBasisKernel(
     // `basicVar` must already name the new basis, since a rebuild here factorizes it. `withPivotEta` offers
     // `pivotEtaVec`, which a dual pivot has in hand and a primal one does not.
     internal fun foldPivot(r: Int, q: Int, leaving: Int, withPivotEta: Boolean): SimplexBasisRefactor? {
+        observations.pivots++
         invalidateDualCache()
         work.add(m)
         nnzB += columnNnz(q) - columnNnz(leaving)
@@ -930,8 +931,8 @@ abstract class SimplexBasisKernel(
         btranDense(gradient, out, dualVec)
     }
 
-    internal fun installPivot(row: Int, entering: Int, leavingSide: VarStatus) {
-        status[basicVar[row]] = leavingSide
+    internal fun installPivot(row: Int, entering: Int, leaving: Int, leavingSide: VarStatus) {
+        status[leaving] = leavingSide
         basicVar[row] = entering
         status[entering] = VarStatus.BASIC
     }
@@ -939,12 +940,11 @@ abstract class SimplexBasisKernel(
     internal fun foldPrimalPivot(
         row: Int,
         entering: Int,
+        leaving: Int,
         leavingSide: VarStatus,
         withPivotEta: Boolean = false,
     ): SimplexBasisRefactor? {
-        val leaving = basicVar[row]
-        installPivot(row, entering, leavingSide)
-        observations.pivots++
+        installPivot(row, entering, leaving, leavingSide)
         pricingState.invalidateWeights()
         return foldPivot(row, entering, leaving, withPivotEta)
     }
