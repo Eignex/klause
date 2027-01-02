@@ -7,6 +7,7 @@ import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.intColumns
+import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
@@ -347,10 +348,16 @@ class QuadraticOptimizationExecutionTest {
     private fun booleanBesideUnitReal(
         gap: SemanticRational,
         feasibility: SourceTolerance = SourceTolerance(SemanticRational.ONE),
-    ) = Problem(1, 0, emptyArray(), emptyArray(), numRealVars = 1,
-        realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
-        semantics = SourceSemantics(SourceFormat.IR, feasibilityTolerance = feasibility,
-            optimalityTolerance = OptimalityTolerance(gap)).resolve())
+    ): Problem {
+        val declared = SourceSemantics(SourceFormat.IR, feasibilityTolerance = feasibility,
+            optimalityTolerance = OptimalityTolerance(gap))
+        val semantics = if (feasibility.isExact) declared.resolve()
+        else EffectiveSourceSemantics(
+            declared, declared.copy(feasibilityTolerance = SourceTolerance()), usesFeasibilityEnvelope = true,
+        )
+        return Problem(1, 0, emptyArray(), emptyArray(), numRealVars = 1,
+            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0), semantics = semantics)
+    }
 
     private fun realMinusBooleanSquare(sign: Long = 1L): QuadraticObjectiveSpec {
         val b = QuadraticVariable.Bool(SourceBoolId(0))
