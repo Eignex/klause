@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.arithmetic.polynomial.narrowToNearestDoubles
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.algebraicRealValue
@@ -10,6 +9,7 @@ import com.eignex.klause.solver.open.publicationNarrowing
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.numeric.approximateDouble
+import com.eignex.klause.util.numeric.narrowToNearestDouble
 import com.eignex.klause.util.numeric.nearestDouble
 
 /** Render one solved sample in FlatZinc output format. */
@@ -73,7 +73,7 @@ internal class FlatZincValues(
         if (sample?.exactReals != null) return null
         narrowed[id]?.let { return it }
         val value = if (finite) sample?.algebraicReals?.get(id) else point.algebraicRealValue(id)
-        return value?.let { narrowToNearestDoubles(listOf(it), narrowing).single() }?.also { narrowed[id] = it }
+        return value?.narrowToNearestDouble(narrowing)?.also { narrowed[id] = it }
     }
 
     private fun nearest(id: Int): Double = root(id)?.approximateDouble ?: sample?.approximateRealValue(id)

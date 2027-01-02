@@ -107,7 +107,7 @@ class AlgebraicArithmetic(
     )
 
     // A split outside the open interval leaves value unchanged.
-    fun splitAt(value: AlgebraicReal, split: BigFraction): AlgebraicReal = arithmetic.execution.operation {
+    override fun splitAt(value: AlgebraicReal, split: BigFraction): AlgebraicReal = arithmetic.execution.operation {
         arithmetic.step()
         if (split <= value.interval.lower || value.interval.upper <= split) return@operation value
         val polynomial = value.definingPolynomial
