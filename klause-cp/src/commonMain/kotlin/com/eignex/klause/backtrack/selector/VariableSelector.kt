@@ -162,6 +162,7 @@ internal fun ValueSelector.allowsIntConflictLiteralBranching(): Boolean = when (
     IndomainMedian,
     IndomainSplit,
     -> true
+    is IndomainMinSubstitutedTrue -> true
     is SolutionGuided -> baseSelector.allowsIntConflictLiteralBranching()
     else -> false
 }

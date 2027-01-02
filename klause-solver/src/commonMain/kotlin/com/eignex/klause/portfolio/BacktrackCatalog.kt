@@ -6,13 +6,13 @@ import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.BacktrackRecipeOrigin
 import com.eignex.klause.backtrack.selector.ActivityBasedSearch
 import com.eignex.klause.backtrack.selector.DomWdeg
+import com.eignex.klause.backtrack.selector.FirstFailComparisonClauses
 import com.eignex.klause.backtrack.selector.Impact
 import com.eignex.klause.backtrack.selector.IndomainCompactDiffnEnds
 import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.IndomainRandom
 import com.eignex.klause.backtrack.selector.MaxSd
-import com.eignex.klause.backtrack.selector.SmallestDomain
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.Vsids
 import com.eignex.klause.engine.SearchEvent
@@ -69,7 +69,9 @@ object BacktrackCatalog {
         { seed, onEvent -> BacktrackParams(randomSeed = seed, lubyRestartBase = 256L, onEvent = onEvent).edit() }
 
     // The fixed order many FD models are written for.
-    private fun firstFail() = free { copy(variableSelector = SmallestDomain, valueSelector = IndomainMin) }
+    private fun firstFail() = free {
+        copy(variableSelector = FirstFailComparisonClauses(), valueSelector = IndomainMin)
+    }
 
     private fun domWdeg() = free {
         copy(variableSelector = DomWdeg(), valueSelector = SolutionGuided(IndomainMin), phaseSaving = true)

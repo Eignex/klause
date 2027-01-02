@@ -4,6 +4,7 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.backtrack.selector.IndomainCompactDiffnEnds
 import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.IndomainMin
+import com.eignex.klause.backtrack.selector.IndomainMinSubstitutedTrue
 import com.eignex.klause.backtrack.selector.IndomainRandom
 import com.eignex.klause.backtrack.selector.IntConflictLiteralSelector
 import com.eignex.klause.backtrack.selector.SolutionGuided
@@ -230,10 +231,13 @@ class BacktrackBrancher(
     }
 
     private fun fastBoolAlternatives(varId: Int): List<SearchDecision>? {
-        if (values !== IndomainMax && values !== IndomainMin && values !== IndomainRandom) return null
+        if (values !== IndomainMax && values !== IndomainMin && values !== IndomainRandom &&
+            values !is IndomainMinSubstitutedTrue
+        ) return null
         val first = phase.preferredBool(varId, rng) ?: when (values) {
             IndomainMax -> true
             IndomainMin -> false
+            is IndomainMinSubstitutedTrue -> values.prefersTrue(varId)
             else -> rng.nextBoolean()
         }
         return listOf(
