@@ -157,8 +157,7 @@ class BacktrackSolver @InternalKlauseApi constructor(
                 .inSourceOrder(query.scope)
         }
         objective !is LinearObjective -> ResumableScoredMinimize(this, objective, params)
-        hasAtomicOptimizationOpening(params) -> ResumableMinimize(this, objective, params)
-        else -> PreparingMinimize(this, objective, params)
+        else -> ResumableMinimize(this, objective, params, deferredInstallation = !hasAtomicOptimizationOpening(params))
     }
 
     @InternalKlauseApi
