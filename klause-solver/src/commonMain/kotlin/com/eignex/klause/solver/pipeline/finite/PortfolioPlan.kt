@@ -33,6 +33,8 @@ internal sealed class PortfolioPlan {
     /** Construct this scenario and execute it through the finite portfolio executor. */
     class Execute(
         val scenario: PortfolioScenario,
+        // Internal presolve first-fail hints stay off scenario.btEdit so caller-override checks stay false.
+        val presolveBtEdit: ((BacktrackParams) -> BacktrackParams)? = null,
     ) : PortfolioPlan()
 
     /** Render the resolved local-search recipes instead of executing them. */
@@ -114,6 +116,15 @@ internal fun FinitePipeline.planFixedBacktrack(request: FiniteExecutionRequest):
     )
 }
 
+internal fun composeBtEdit(
+    first: ((BacktrackParams) -> BacktrackParams)?,
+    second: ((BacktrackParams) -> BacktrackParams)?,
+): ((BacktrackParams) -> BacktrackParams)? = when {
+    first == null -> second
+    second == null -> first
+    else -> { params -> second(first(params)) }
+}
+
 /** Resolve portfolio policy without constructing a problem-specific engine or rendering frontend output. */
 internal fun FinitePipeline.planPortfolio(request: FiniteExecutionRequest): PortfolioPlan {
     val settings = request.settings
@@ -131,12 +142,11 @@ internal fun FinitePipeline.planPortfolio(request: FiniteExecutionRequest): Port
     }
     val subBools = request.substitutedBools
     val expBools = request.expandedBools
-    val btEdit: ((BacktrackParams) -> BacktrackParams)? = if (subBools == null && expBools == null) {
-        bt.edit
+    val presolveBtEdit: ((BacktrackParams) -> BacktrackParams)? = if (subBools == null && expBools == null) {
+        null
     } else {
-        val prev = bt.edit
         { p: BacktrackParams ->
-            val adjusted = if (p.variableSelector is FirstFailComparisonClauses) {
+            if (p.variableSelector is FirstFailComparisonClauses) {
                 val varSel = if (expBools != null) FirstFailComparisonClauses(expBools) else p.variableSelector
                 val valSel = if (subBools != null && p.valueSelector === IndomainMin) {
                     IndomainMinSubstitutedTrue(subBools)
@@ -147,15 +157,15 @@ internal fun FinitePipeline.planPortfolio(request: FiniteExecutionRequest): Port
             } else {
                 p
             }
-            prev?.invoke(adjusted) ?: adjusted
         }
     }
     if (mix == EngineMix.BACKTRACK && params[ExecutionOption.dryRunSolver] == true) {
         // The listing renders each arm as it would be built: the pinned or curated recipes, edited and budgeted.
+        val dryRunEdit = composeBtEdit(presolveBtEdit, bt.edit)
         val budget = request.nodeBudget
-        val rebuilt = btEdit != null || budget != null
+        val rebuilt = dryRunEdit != null || budget != null
         val listed = bt.pool ?: if (rebuilt) BacktrackCatalog.factories(kind) else null
-        val pool = listed?.map { factory -> { factory().editing(btEdit).spending(budget) } }
+        val pool = listed?.map { factory -> { factory().editing(dryRunEdit).spending(budget) } }
         return PortfolioPlan.BacktrackDryRun(pool, kind)
     }
 
@@ -170,10 +180,11 @@ internal fun FinitePipeline.planPortfolio(request: FiniteExecutionRequest): Port
             lpCeiling = settings.lpConfig,
             lsPool = lsResolution.pool,
             btPool = bt.pool,
-            btEdit = btEdit,
+            btEdit = bt.edit,
             nodeBudget = request.nodeBudget,
             annotationArm = annotation?.copy(nodeBudget = request.nodeBudget),
             portfolioTuning = settings.executionOptions.tuning.portfolio,
         ).copy(toleranceCheck = request.toleranceCheck),
+        presolveBtEdit = presolveBtEdit,
     )
 }

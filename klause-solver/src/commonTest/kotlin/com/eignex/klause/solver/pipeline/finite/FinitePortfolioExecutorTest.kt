@@ -1,6 +1,12 @@
 package com.eignex.klause.solver.pipeline.finite
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.selector.FirstFailComparisonClauses
+import com.eignex.klause.backtrack.selector.IndomainMin
+import com.eignex.klause.backtrack.selector.IndomainMinSubstitutedTrue
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.portfolio.EngineMix
@@ -14,6 +20,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -86,5 +93,42 @@ class FinitePortfolioExecutorTest {
         val witness = assertIs<SolveResult.Sat>(result).assignment
         assertSame(prepared, invocation.preparedPlan.planIdentity)
         assertTrue(witness.intValue(0) in 1L..2L)
+    }
+
+    @Test
+    fun `presolve backtrack edits should apply to built first fail arms without setting btEdit`() {
+        val source = Problem(
+            2,
+            0,
+            emptyArray(),
+            arrayOf(
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+            ),
+        )
+        val prepared = source.prepareExecutionPlan(preferFinite = true)
+        val substituted = Bits(2).apply { set(0) }
+        val scenario = PortfolioScenario(
+            cores = 1,
+            arms = 1,
+            kind = Kind.CSP,
+            engine = EngineMix.BACKTRACK,
+            btPool = listOf { BacktrackCatalog.byLabel("first-fail") },
+        )
+        val presolveEdit = { params: BacktrackParams ->
+            if (params.variableSelector is FirstFailComparisonClauses && params.valueSelector === IndomainMin) {
+                params.copy(valueSelector = IndomainMinSubstitutedTrue(substituted))
+            } else {
+                params
+            }
+        }
+
+        val result = FinitePipeline.portfolioExecutor(
+            source.bake(), scenario, null, null, null, prepared, ExecutionControl.Never,
+            presolveBtEdit = presolveEdit,
+        ).use { it.solve(ExecutionControl.Never) }
+
+        val witness = assertIs<SolveResult.Sat>(result).assignment
+        assertTrue(witness.boolValue(0))
     }
 }

@@ -1,23 +1,40 @@
 package com.eignex.klause.solver.pipeline.finite
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.selector.FirstFailComparisonClauses
+import com.eignex.klause.backtrack.selector.IndomainMinSubstitutedTrue
 import com.eignex.klause.config.PipelineConfigException
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.portfolio.BacktrackArm
 import com.eignex.klause.portfolio.BacktrackCatalog
+import com.eignex.klause.portfolio.CLAUSAL_CSP_DEFAULT_ARMS
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LINEAR_MIP_LP_SHARE
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.ProblemFacts
+import com.eignex.klause.portfolio.editing
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.buildPortfolioScenario
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.Bits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PortfolioPlanTest {
@@ -123,5 +140,48 @@ class PortfolioPlanTest {
         )) {
             assertTrue(continuousLpShares(optimization, mixedInteger, identities, objective).isEmpty())
         }
+    }
+
+    @Test
+    fun `presolve first fail hints should keep default scenario policies and edit first fail arms`() {
+        val source = Problem(2, 0, emptyArray(), emptyArray())
+        val baked = source.bake()
+        val substituted = Bits(2).apply { set(0) }
+        val expanded = Bits(2).apply { set(1) }
+        val request = FiniteExecutionRequest(
+            problem = baked,
+            preparedPlan = source.prepareExecutionPlan(preferFinite = true),
+            settings = SourceExecutionPolicy().finiteRequest(
+                FiniteSolveShape(source, false, false, null),
+                FiniteEngine.MIXED,
+            ),
+            optimize = false,
+            objective = null,
+            searchHints = null,
+            cancellation = ExecutionControl.Never,
+            nodeBudget = null,
+            allSolutions = false,
+            solutionCap = null,
+            lpSolveContext = LpSolveContext.forProblem(baked, numerical = false),
+            substitutedBools = substituted,
+            expandedBools = expanded,
+        )
+
+        val plan = assertIs<PortfolioPlan.Execute>(FinitePipeline.planPortfolio(request))
+
+        assertNull(plan.scenario.btEdit)
+        assertFalse(plan.scenario.customArms)
+        assertEquals(
+            CLAUSAL_CSP_DEFAULT_ARMS,
+            clausalDefaultScenario(plan.scenario, clausal, PortfolioScenario.DEFAULT_ARMS, explicitArms = false).arms,
+        )
+        assertEquals(
+            listOf(0.0, 0.98),
+            clausalProofShares(plan.scenario, clausal, listOf(null, BacktrackArm.ClausalBalanced)).toList(),
+        )
+        val firstFail = BacktrackCatalog.byLabel("first-fail").editing(plan.presolveBtEdit).build(0L, null)
+        val selector = assertIs<FirstFailComparisonClauses>(firstFail.variableSelector)
+        assertEquals(FirstFailComparisonClauses(expanded).configKey(), selector.configKey())
+        assertIs<IndomainMinSubstitutedTrue>(firstFail.valueSelector)
     }
 }
