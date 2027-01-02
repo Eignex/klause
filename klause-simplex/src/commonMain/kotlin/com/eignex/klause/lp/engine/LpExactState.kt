@@ -7,6 +7,8 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
 private val EMPTY_INT_ARRAY = intArrayOf()
+private val EMPTY_LONG_ARRAY = longArrayOf()
+private val EMPTY_BOOLEAN_ARRAY = booleanArrayOf()
 
 @InternalKlauseApi
 data class LpMatrixProjectionStatus(val underflows: Int, val overflows: Int)
@@ -788,20 +790,20 @@ class LpExactState private constructor(
         val matrix = projection ?: return null
         val projected = projectVectors(meter) ?: return null
         if (copyVectors) meter.reserveVectors(model)
-        val layout = if (copyVectors) LpProjectionLayout(model) else projected.layout
+        val layout = if (copyVectors) LpProjectionLayout(model, allocateHasBounds = true) else projected.layout
         meter.reserve(1L, 512L, matrix = false)
         return LpModel(
             n = model.n,
             m = model.m,
             csc = matrix.csc,
-            rhs = layout.rhs,
-            cost = layout.cost,
-            upper = layout.upper,
+            rhs = EMPTY_LONG_ARRAY,
+            cost = EMPTY_LONG_ARRAY,
+            upper = EMPTY_LONG_ARRAY,
             hasUpper = layout.hasUpper,
             objConstant = 0L,
             sense = model.objective.sense,
             tag = layout.tag,
-            lower = layout.lower,
+            lower = EMPTY_LONG_ARRAY,
             hasLower = layout.hasLower,
             rowGlobal = layout.rowGlobal,
             rowStrict = layout.rowStrict,
@@ -864,7 +866,7 @@ class LpExactState private constructor(
             LpDoubleVector.fromOwned(lowers),
             LpDoubleVector.fromOwned(uppers),
             constant,
-            LpProjectionLayout(model),
+            LpProjectionLayout(model, allocateHasBounds = false),
         ).also {
             vectors = it
             scalarsProjectable = true
@@ -1102,13 +1104,9 @@ private fun ExactLpNumber.project(nonzeroRequired: Boolean = false): Double {
     return if (result.isFinite() && (!nonzeroRequired || result != 0.0 || value.isZero)) result else Double.NaN
 }
 
-private class LpProjectionLayout(model: ExactLpModel) {
-    val rhs = LongArray(model.m)
-    val cost = LongArray(model.numVars)
-    val lower = LongArray(model.numVars)
-    val hasLower = BooleanArray(model.numVars)
-    val upper = LongArray(model.numVars)
-    val hasUpper = BooleanArray(model.numVars)
+private class LpProjectionLayout(model: ExactLpModel, allocateHasBounds: Boolean) {
+    val hasLower = if (allocateHasBounds) BooleanArray(model.numVars) else EMPTY_BOOLEAN_ARRAY
+    val hasUpper = if (allocateHasBounds) BooleanArray(model.numVars) else EMPTY_BOOLEAN_ARRAY
     val tag = IntArray(model.n) { model.column(it).tag }
     val rowGlobal = BooleanArray(model.m) { model.row(it).global }
     val rowStrict = BooleanArray(model.m) { model.row(it).strict }
@@ -1174,7 +1172,8 @@ private class LpMatrixProjection(
     val nonzeros: Int,
     val status: LpMatrixProjectionStatus,
 ) {
-    val csc = Csc(colPtr, rowIdx, LongArray(values.size))
+    // Projected models always carry a `doubleView`, so the integer CSC values array is never populated or read.
+    val csc = Csc(colPtr, rowIdx, EMPTY_LONG_ARRAY)
 
     companion object {
         fun create(model: ExactLpModel, meter: LpProjectionMeter): LpMatrixProjection? {

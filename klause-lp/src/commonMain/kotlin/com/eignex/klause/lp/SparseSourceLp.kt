@@ -119,6 +119,12 @@ class SparseSourceLp private constructor(
             val matrix = List(structuralColumns.toInt()) { ArrayList<ExactLpEntry>() }
             val rhs = ArrayList<ExactLpNumber>(emittedRows.size)
             val one = ExactLpNumber.of(1L)
+            val interned = HashMap<BigFraction, ExactLpNumber>()
+            fun number(value: BigFraction): ExactLpNumber {
+                val small = value.toLongExactOrNull()
+                if (small == 0L || small == 1L || small == -1L) return ExactLpNumber.of(small)
+                return interned.getOrPut(value) { ExactLpNumber.of(value) }
+            }
             for (id in emittedRows.indices) {
                 if (!meter.poll()) return result()
                 val row = emittedRows[id]
@@ -128,13 +134,13 @@ class SparseSourceLp private constructor(
                     if (coefficient.isZero) continue
                     if (!meter.reserve(4L, 192L)) return result()
                     val column = row.columns[entry]
-                    matrix[column].add(ExactLpEntry(id, ExactLpNumber.of(coefficient)))
+                    matrix[column].add(ExactLpEntry(id, number(coefficient)))
                 }
                 if (marginColumn != null && row.strict) {
                     if (!meter.reserve(4L, 192L)) return result()
                     matrix[marginColumn].add(ExactLpEntry(id, one))
                 }
-                rhs += ExactLpNumber.of(row.rhs)
+                rhs += number(row.rhs)
             }
             if (!meter.poll()) return result()
             val model = ExactLpModel(
@@ -143,10 +149,10 @@ class SparseSourceLp private constructor(
                     ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), integral = false),
                 )) + slacks,
                 emittedRows.map { ExactLpRow(strict = it.strict && marginColumn == null) },
-                ExactLpObjective(costs.map(ExactLpNumber::of) +
+                ExactLpObjective(costs.map(::number) +
                     (if (marginColumn == null) emptyList() else listOf(ExactLpNumber.of(-1L))) +
                     List(emittedRows.size) { zero },
-                    ExactLpNumber.of(constant)),
+                    number(constant)),
             )
             if (!meter.poll()) return result()
             return result(SparseSourceLp(model, marginColumn))
