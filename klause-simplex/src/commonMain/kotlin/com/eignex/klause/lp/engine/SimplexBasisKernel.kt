@@ -903,11 +903,8 @@ abstract class SimplexBasisKernel(
     protected fun upperAt(column: Int): Double = artificialBounds.upperAt(numerical, column)
 
     internal fun probeTheorySupport(candidate: Int, leavingRow: Int, enforced: BooleanArray?): TheoryProbe {
-        observations.lastTheoryPricingSamples++
         val solveCharge = nnzB.toLong() + (basisLifecycle.current?.updateCount ?: 0).toLong() * m
-        addTheoryPricingWork(solveCharge)
-        observations.lastTheoryPricingEstimatedFtranWorkOps += solveCharge
-        observations.lastTheoryPricingWorkOps += columnNnz(candidate).toLong()
+        work.add(solveCharge)
         scatterColumn(candidate, pricingSpikeVec)
         if (pricingResourceStopped()) return TheoryProbe.ResourceStopped
         val solver = solver()
@@ -922,10 +919,9 @@ abstract class SimplexBasisKernel(
         }
         if (pricingResourceStopped()) return TheoryProbe.ResourceStopped
         if (failed) return TheoryProbe.ArithmeticDeclined
-        observations.lastTheoryPricingSuccessfulSamples++
         var support = 0
         pricingSpikeVec.forEachStored { row, value ->
-            addTheoryPricingWork(1L)
+            work.add(1L)
             if (row != leavingRow && abs(value) >= theorySupportTolerance(tolerance) &&
                 basicVariableIsNonFree(row, enforced)
             ) {
@@ -939,11 +935,6 @@ abstract class SimplexBasisKernel(
         val variable = basicVar[row]
         if (enforced != null && variable >= n && !enforced[variable - n]) return false
         return model.hasFiniteLower(variable) || model.hasFiniteUpper(variable)
-    }
-
-    private fun addTheoryPricingWork(amount: Long) {
-        work.add(amount)
-        observations.lastTheoryPricingWorkOps += amount
     }
 
     protected fun pricingResourceStopped(): Boolean = solveControl.pricingResourceStopped()

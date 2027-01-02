@@ -242,24 +242,7 @@ interface LpSolver : AutoCloseable {
 
     val lastRefactorizations: Int get() = 0
 
-    val lastWarmStarted: Boolean get() = false
-
-    // Deterministic cost in `LpWork` operations: pivots alone miss that a dense pivot outweighs many sparse ones.
-    val lastWorkOps: Long get() = 0L
-
-    // The engine falls back to the slack cold start on a singular factorization, so this is the only trace that a
-    // warm start was thrown away.
-    val lastSingularRefactorizations: Int get() = 0
-
-    // Each is a solve lost outright, with no `FloatLpResult` to record it in.
-    val lastSmallPivotBails: Int get() = 0
-
-    val lastMetrics: LpSolveMetrics get() = LpSolveMetrics(
-        pivots = lastPivots,
-        workOps = lastWorkOps,
-        singularRefactorizations = lastSingularRefactorizations,
-        smallPivotBails = lastSmallPivotBails,
-    )
+    val lastMetrics: LpSolveMetrics get() = LpSolveMetrics(pivots = lastPivots)
 
     // Nonbasic columns with zero reduced cost at the last termination.
     val lastDegenerateColumns: Int get() = 0

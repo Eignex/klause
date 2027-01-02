@@ -10,6 +10,7 @@ import com.eignex.klause.lp.engine.EngineConstruction
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
@@ -36,7 +37,7 @@ class LpEngineContextTest {
         termination: LpFloatTermination? = null,
         pivots: Int = 0,
     ): LpSolver = object : UnsolvedLp() {
-        override val lastWorkOps: Long = workOps
+        override val lastMetrics = LpSolveMetrics(workOps = workOps, pivots = pivots)
         override val lastTermination = termination
         override val lastPivots = pivots
     }
