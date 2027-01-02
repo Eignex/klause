@@ -493,7 +493,10 @@ private fun executeFixedOptimize(
 
 private sealed class PreparedPortfolioExecution {
     class Immediate(val result: FiniteExecution) : PreparedPortfolioExecution()
-    class Enumerate(val scenario: PortfolioScenario) : PreparedPortfolioExecution()
+    class Enumerate(
+        val scenario: PortfolioScenario,
+        val presolveBtEdit: ((BacktrackParams) -> BacktrackParams)? = null,
+    ) : PreparedPortfolioExecution()
     class Ready(val executor: PortfolioInvocation) : PreparedPortfolioExecution()
 }
 
@@ -511,7 +514,7 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         is PortfolioPlan.Execute -> Unit
     }
     if (!request.optimize && request.enumerating) {
-        return PreparedPortfolioExecution.Enumerate(plan.scenario)
+        return PreparedPortfolioExecution.Enumerate(plan.scenario, plan.presolveBtEdit)
     }
     val weighted = request.preparedPlan.weightedClauses
     val profile = finiteProblemProfile(request.problem, request.optimize, weighted)
@@ -581,6 +584,7 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
                 arms.factories(first, binding, { request.backtrackSolver() }, request.toleranceCheck)
             }
         },
+        presolveBtEdit = plan.presolveBtEdit,
     )
     return PreparedPortfolioExecution.Ready(executor)
 }
@@ -594,7 +598,7 @@ private fun executePortfolio(
     is PreparedPortfolioExecution.Enumerate -> {
         val scenario = prepared.scenario
         val recipe = (scenario.btPool?.first()?.invoke() ?: BacktrackCatalog.ranked(Kind.CSP).first())
-            .editing(scenario.btEdit).capLp(request.settings.lpConfig)
+            .editing(composeBtEdit(prepared.presolveBtEdit, scenario.btEdit)).capLp(request.settings.lpConfig)
         val params = recipe.build(request.settings.randomSeed ?: 0L, request.settings.onEvent).copy(
             cancellation = request.cancellation, nodeBudget = request.nodeBudget,
             solveBudgetMillis = request.settings.solveBudgetMillis, toleranceCheck = request.toleranceCheck,

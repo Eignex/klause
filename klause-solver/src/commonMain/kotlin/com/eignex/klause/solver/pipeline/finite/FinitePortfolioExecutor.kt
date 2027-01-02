@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.finite
 
+import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.lp.bounding.LpConfig
@@ -78,6 +79,7 @@ internal fun FinitePipeline.portfolioExecutor(
     scorer: ObjectiveScorer? = null,
     tuning: EngineTuning = EngineTuning.DEFAULT,
     sourceArms: ((first: Int, binding: EngineInvocation) -> List<PortfolioArmFactory>)? = null,
+    presolveBtEdit: ((BacktrackParams) -> BacktrackParams)? = null,
 ): PortfolioInvocation {
     require(scenario.diagnosticWorkLimit == null || problem.numRealVars == 0) {
         "portfolio-work requires a finite Boolean/integer source without numerical companions"
@@ -93,8 +95,13 @@ internal fun FinitePipeline.portfolioExecutor(
     val repairArm = numericalRepair?.let {
         NumericalRepairArm.admit(problem, scenario, objective, it, cancellation, tuning, onEvent)
     }
+    val buildScenario = if (presolveBtEdit == null) {
+        scenario
+    } else {
+        scenario.copy(btEdit = composeBtEdit(presolveBtEdit, scenario.btEdit))
+    }
     val finiteFactories = PortfolioBuilder.factories(
-        problem, scenario, objective, null, null, onEvent,
+        problem, buildScenario, objective, null, null, onEvent,
         profile, sourceHints,
         weightedSource = weightedSource,
         weightedCancellation = cancellation,
