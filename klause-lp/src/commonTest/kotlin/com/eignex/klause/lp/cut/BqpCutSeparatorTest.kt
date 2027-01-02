@@ -3,7 +3,6 @@ package com.eignex.klause.lp.cut
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -87,11 +86,6 @@ class BqpCutSeparatorTest {
 
     @Test
     fun `separator extracts Tseitin AND gates with negated literals from clauses`() {
-        fun andClauses(target: Int, l1: Int, l2: Int): List<Clause> = listOf(
-            Clause(intArrayOf(Lit.negate(target), l1)),
-            Clause(intArrayOf(Lit.negate(target), l2)),
-            Clause(intArrayOf(target, Lit.negate(l1), Lit.negate(l2))),
-        )
         val b0 = Lit.make(0, true)
         val b1 = Lit.make(1, true)
         val b2 = Lit.make(2, true)

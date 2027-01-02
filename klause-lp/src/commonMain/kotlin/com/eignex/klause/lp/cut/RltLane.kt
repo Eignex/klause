@@ -2,6 +2,7 @@ package com.eignex.klause.lp.cut
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.arithmetic.nonlinear.RealBox
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
@@ -316,14 +317,9 @@ class ExactRltLane(
 }
 
 // Checked machine integers; a product that overflows is dropped.
-@Suppress("LongParameterList")
-@InternalKlauseApi
-class LongRltLane(
+internal class LongRltLane(
     primal: DoubleArray,
-    private val hasLower: BooleanArray,
-    private val lowerBounds: LongArray,
-    private val hasUpper: BooleanArray,
-    private val upperBounds: LongArray,
+    private val bounds: IntBounds?,
     isBinary: BooleanArray,
     feasibilityTolerance: Double,
     tuning: CutTuning,
@@ -342,9 +338,10 @@ class LongRltLane(
     }
 
     override fun start(row: RltLinearRow): Boolean {
-        if (!(if (fromUpper) hasUpper[k] else hasLower[k])) return false
-        if (hasLower[k] && hasUpper[k] && lowerBounds[k] >= upperBounds[k]) return false
-        bound = if (fromUpper) upperBounds[k] else lowerBounds[k]
+        val limits = bounds ?: return false
+        if (if (fromUpper) limits.isOpenUpper(k) else limits.isOpenLower(k)) return false
+        if (limits.hasLower(k) && limits.hasUpper(k) && limits.lower(k) >= limits.upper(k)) return false
+        bound = if (fromUpper) limits.upper(k) else limits.lower(k)
         val product = mulExact(row.intRhs, bound)
         coefficients.clear()
         add(k, if (fromUpper) row.intRhs else mulExact(-1L, row.intRhs))
@@ -368,8 +365,9 @@ class LongRltLane(
     }
 
     override fun addRelaxed(j: Int): Boolean {
-        if (!(if (coefficient > 0L) hasLower[j] else hasUpper[j])) return false
-        val least = mulExact(coefficient, if (coefficient > 0L) lowerBounds[j] else upperBounds[j])
+        val limits = bounds ?: return false
+        if (if (coefficient > 0L) limits.isOpenLower(j) else limits.isOpenUpper(j)) return false
+        val least = mulExact(coefficient, if (coefficient > 0L) limits.lower(j) else limits.upper(j))
         if (least == 0L) return true
         val atBound = mulExact(least, bound)
         add(k, if (fromUpper) mulExact(-1L, least) else least)
@@ -384,20 +382,19 @@ class LongRltLane(
         val coeffs = DoubleArray(longs.size) { longs[it].toDouble() }
         val cutRhs = rhs.toDouble()
         val efficacy = efficacyOrNull(cols, coeffs, cutRhs) ?: return null
-        val signature = buildString {
-            append(rhs)
-            for (i in cols.indices) append(':').append(cols[i]).append(',').append(longs[i])
-        }
+        val signature = cutSignature(cols, longs, rhs)
         val terms = SparseLongRow.takeSorted(cols, longs)
         val cut = Cut(terms, Relation.LE, rhs, global = true, family = CutFamily.RLT)
         return RltCut(cols, coeffs, cutRhs, efficacy, signature, intCut = cut)
     }
 
-    private fun add(col: Int, delta: Long) {
-        if (delta == 0L) return
-        val next = addExact(coefficients.getOrDefault(col, 0L), delta)
-        if (next == 0L) coefficients.remove(col) else coefficients.put(col, next)
-    }
+    private fun add(col: Int, delta: Long) = coefficients.addCoefficient(col, delta)
+}
+
+internal fun MutableIntLongMap.addCoefficient(col: Int, delta: Long) {
+    if (delta == 0L) return
+    val next = addExact(getOrDefault(col, 0L), delta)
+    if (next == 0L) remove(col) else put(col, next)
 }
 
 private fun scaledSignature(cols: IntArray, coeffs: DoubleArray, rhs: Double): String {

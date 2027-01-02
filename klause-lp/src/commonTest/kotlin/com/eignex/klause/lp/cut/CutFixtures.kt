@@ -1,5 +1,7 @@
 package com.eignex.klause.lp.cut
 
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.engine.CutAuxiliaryDefinition
 import com.eignex.klause.lp.engine.CutExpression
 import com.eignex.klause.lp.engine.CutPremise
@@ -29,3 +31,9 @@ internal fun zeroOneBoundCut(source: CutSource, model: Any, assumptions: Set<Str
         CutPremise.Bound(expression, true, BigFraction.ONE))
     return atMostOneCut(source, model, bounds.map { CutProofFact(it, true) }, assumptions)
 }
+
+internal fun andClauses(target: Int, l1: Int, l2: Int): List<Clause> = listOf(
+    Clause(intArrayOf(Lit.negate(target), l1)),
+    Clause(intArrayOf(Lit.negate(target), l2)),
+    Clause(intArrayOf(target, Lit.negate(l1), Lit.negate(l2))),
+)

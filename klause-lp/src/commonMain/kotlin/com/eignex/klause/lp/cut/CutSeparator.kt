@@ -35,6 +35,11 @@ class CutContext(
     val tuning: CutTuning = CutTuning.DEFAULT,
     val workLimit: Long = tuning.separatorWorkLimit,
 ) {
+    // BQP and RLT can run independently. Share extraction only within this separation round.
+    private var products: FiniteQuadraticProducts? = null
+    internal val quadraticProducts: FiniteQuadraticProducts
+        get() = products ?: extractFiniteQuadraticProducts(problem, relaxation).also { products = it }
+
     fun primalOf(col: Int): Double = if (col in primal.indices) primal[col] else 0.0
 
     fun rootDomain(v: Int): IntDomain = problem.rootDomainOf(v)
