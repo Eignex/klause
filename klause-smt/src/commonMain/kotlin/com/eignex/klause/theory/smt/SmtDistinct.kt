@@ -7,7 +7,6 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.BitVectorCircuit
 import com.eignex.klause.lowering.LiteralGates
 import com.eignex.klause.lowering.ProblemRecorder
-import com.eignex.klause.lowering.toIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BigFraction

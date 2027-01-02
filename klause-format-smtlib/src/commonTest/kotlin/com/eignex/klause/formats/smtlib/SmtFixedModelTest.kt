@@ -238,10 +238,18 @@ class SmtFixedModelTest {
         val parsed = admitSmt("(declare-const x (_ BitVec 4))")
         val model = parsed.reconstructSessionModel(Sample(BooleanArray(parsed.model.numBoolVars), longArrayOf()))
 
-        val term = SExprReader("((_ extract 3 0) (concat #b1111 (bvadd x #b1010)))").readAll().single()
+        val term = SExprReader("((_ extract 5 1) (concat #b101 (bvadd x #b1010)))").readAll().single()
 
-        assertEquals("#b1010", model.evaluate(term))
+        assertEquals("#b01101", model.evaluate(term))
         assertEquals("true", model.evaluate(SExprReader("(bvuaddo #b1111 #b0001)").readAll().single()))
+    }
+
+    @Test
+    fun `signed word conversions preserve the high bit after a bitwise operation`() {
+        val model = SmtFixedModel(emptyList(), SmtSourceModel(emptyList()), unreadValues, ExecutionControl.Never)
+        val term = SExprReader("(sbv_to_int (bvnand ((_ int_to_bv 5) (- 3)) #b00110))").readAll().single()
+
+        assertEquals("(- 5)", model.evaluate(term))
     }
 
     @Test

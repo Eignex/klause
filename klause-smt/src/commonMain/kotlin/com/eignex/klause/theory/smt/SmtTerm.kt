@@ -1,8 +1,6 @@
 package com.eignex.klause.theory.smt
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.lowering.IntBitSlice
-import com.eignex.klause.lowering.forEachBit
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.theory.euf.CongruenceModel
 import com.eignex.klause.util.ExecutionControl
