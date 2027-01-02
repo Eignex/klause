@@ -181,11 +181,11 @@ object SymmetryBreaking {
             val held = active.held(objectiveIntVars, objectiveBoolVars, objectiveRealVars)
             val added = ArrayList<Factor>()
             if (view.numRealVars == 0) {
-                added.addAll(transpositionOrders(view, active, held, control))
+                added.addAll(transpositionOrders(view, active, matrix.columns, held, control))
             } else {
                 // Coupled discrete-real symmetries move reals alongside discrete columns; emit only scalar
                 // orders so open and polynomial routes never receive propagator-only SymmetryHandling factors.
-                val discovered = findGenerators(view, active, held, control, objective = null)
+                val discovered = findGenerators(view, active, matrix.columns, held, control, objective = null)
                 added.addAll(scalarTotalOrders(view, discovered, held, objective = null, control))
             }
             added.addAll(breakValueSymmetry(view, active, held.ints, control, chainPrecedence = false))
@@ -214,10 +214,10 @@ object SymmetryBreaking {
                 val objInts = ints.indices.filter { ints[it] != 0L }.toSet()
                 val objBools = bools.indices.filter { bools[it] != 0L }.toSet()
                 val objReals = reals.indices.filter { reals[it] != 0.0 }.toSet()
-                plan = breakingsWithActive(view, active, objInts, objBools, objReals, control, obj)
+                plan = breakingsWithActive(view, active, matrix.columns, objInts, objBools, objReals, control, obj)
             } else {
                 plan = breakingsWithActive(
-                    view, active, objectiveIntVars, objectiveBoolVars, objectiveRealVars, control, null,
+                    view, active, matrix.columns, objectiveIntVars, objectiveBoolVars, objectiveRealVars, control, null,
                 )
             }
         }
@@ -271,6 +271,7 @@ object SymmetryBreaking {
     private fun breakingsWithActive(
         problem: Problem,
         active: SymmetryColumns,
+        matrixColumns: MatrixColumns,
         objectiveIntVars: Set<Int>,
         objectiveBoolVars: Set<Int>,
         objectiveRealVars: Set<Int>,
@@ -279,7 +280,7 @@ object SymmetryBreaking {
     ): SymmetryPlan {
         val held = active.held(objectiveIntVars, objectiveBoolVars, objectiveRealVars)
         val variableHeld = if (objective == null) held else active.held(emptySet(), emptySet(), emptySet())
-        val discovered = findGenerators(problem, active, variableHeld, cancellation, objective)
+        val discovered = findGenerators(problem, active, matrixColumns, variableHeld, cancellation, objective)
         val scalarLex = scalarTotalOrders(problem, discovered, variableHeld, objective, cancellation)
         val valuePins = breakValueSymmetry(problem, active, held.ints, cancellation, chainPrecedence = true)
         val extra = ArrayList<Factor>()
@@ -304,7 +305,10 @@ object SymmetryBreaking {
                 postedClausalSymmetry = extra.size > scalarLex.size,
             )
         }
-        val handlingGenerators = symmetryHandlingGenerators(problem, discovered)
+        val handlingInput = extractChannelSwapOrders(
+            problem, matrixColumns, discovered.generators, order, cancellation, extra,
+        )
+        val handlingGenerators = symmetryHandlingGenerators(problem, discovered, handlingInput)
         if (handlingGenerators.isNotEmpty()) {
             extra.add(SymmetryHandling(handlingGenerators, order))
         }
@@ -495,19 +499,98 @@ object SymmetryBreaking {
     private fun symmetryHandlingGenerators(
         problem: Problem,
         discovered: DiscoveredSymmetries,
+        generators: List<Pair<IntArray, IntArray>> = discovered.generators,
     ): List<Pair<IntArray, IntArray>> {
         val swapCount = discovered.intSwaps.size.toLong() + discovered.boolSwaps.size.toLong()
         val discreteVars = problem.numIntVars.toLong() + problem.numBoolVars.toLong()
         val includeRedundantSwaps = swapCount > 0L &&
             saturatedMul(swapCount, discreteVars) <= SYMMETRY_REDUNDANT_HANDLING_ENTRY_LIMIT
-        if (!includeRedundantSwaps) return discovered.generators
-        val out = ArrayList<Pair<IntArray, IntArray>>(discovered.generators.size + swapCount.toInt())
-        out.addAll(discovered.generators)
+        if (!includeRedundantSwaps) return generators
+        val out = ArrayList<Pair<IntArray, IntArray>>(generators.size + swapCount.toInt())
+        out.addAll(generators)
         val nInt = problem.numIntVars
         val nBool = problem.numBoolVars
         for (swap in discovered.intSwaps) out.add(transposition(nInt, swap) to IntArray(nBool) { it })
         for (swap in discovered.boolSwaps) out.add(IntArray(nInt) { it } to transposition(nBool, swap))
         return out
+    }
+
+    // Lowers channel-coupled binary transpositions `(x_a x_b)(b_a b_b)` (where `x_a, x_b ∈ {0, 1}` share
+    // same-polarity reified channels to `b_a, b_b`) and their conjugates into scalar 2-clauses matching [order],
+    // dropping generators already contained in those symmetric subgroups from SymmetryHandling.
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
+    private fun extractChannelSwapOrders(
+        problem: Problem,
+        matrixColumns: MatrixColumns,
+        generators: List<Pair<IntArray, IntArray>>,
+        order: IntArray?,
+        cancellation: PresolveScan,
+        out: MutableList<Factor>,
+    ): List<Pair<IntArray, IntArray>> {
+        val nInt = problem.numIntVars
+        val nBool = problem.numBoolVars
+        if (generators.isEmpty() || nInt == 0 || nBool == 0 || cancellation()) return generators
+        if (cancellation.stoppedAfter(problem.factors.size.toLong())) return generators
+        val channelLit = IntArray(nInt) { Lit.NONE }
+        val boolClaimed = BooleanArray(nBool)
+        for (f in problem.factors) {
+            val lit = f.binaryChannelLiteral()
+            if (lit == Lit.NONE) continue
+            val iv = (f as Linear).vars[0]
+            val bv = Lit.variable(lit)
+            if (matrixColumns.isIntBinary(iv) && channelLit[iv] == Lit.NONE && !boolClaimed[bv]) {
+                channelLit[iv] = lit
+                boolClaimed[bv] = true
+            }
+        }
+        val seedSwaps = generators.mapNotNull { g ->
+            val intSwap = soleTransposition(g.first) ?: return@mapNotNull null
+            if (soleTransposition(g.second) == null) return@mapNotNull null
+            val litA = channelLit[intSwap.first]
+            val litB = channelLit[intSwap.second]
+            val ok = litA != Lit.NONE && litB != Lit.NONE && Lit.isPositive(litA) == Lit.isPositive(litB) &&
+                g.second[Lit.variable(litA)] == Lit.variable(litB)
+            if (ok) intSwap else null
+        }
+        if (seedSwaps.isEmpty()) return generators
+        val groups = IntDisjointSet(nInt)
+        closeTranspositionsByConjugation(groups, seedSwaps, generators, { it.first }) { a, b, ga, gb, g ->
+            val litA = channelLit[a]
+            val gLitA = channelLit[ga]
+            val gLitB = channelLit[gb]
+            gLitA != Lit.NONE && gLitB != Lit.NONE &&
+                Lit.isPositive(gLitA) == Lit.isPositive(litA) && Lit.isPositive(gLitB) == Lit.isPositive(litA) &&
+                Lit.variable(gLitA) == g.second[Lit.variable(litA)] &&
+                Lit.variable(gLitB) == g.second[Lit.variable(channelLit[b])]
+        }
+        val rank = order?.let { ord -> IntArray(nInt + nBool).also { for (p in ord.indices) it[ord[p]] = p } }
+        fun rankOf(u: Int): Int = if (rank == null) u else rank[u]
+        for (group in groups.groups()) {
+            if (group.size < 2) continue
+            val sorted = group.sortedBy { x -> minOf(rankOf(x), rankOf(nInt + Lit.variable(channelLit[x]))) }
+            val boolLeads = rankOf(nInt + Lit.variable(channelLit[sorted[0]])) < rankOf(sorted[0])
+            for (j in 0 until sorted.size - 1) {
+                val litU = channelLit[sorted[j]]
+                val litV = channelLit[sorted[j + 1]]
+                val first = if (boolLeads) Lit.make(Lit.variable(litU), false) else Lit.negate(litU)
+                val second = if (boolLeads) Lit.make(Lit.variable(litV), true) else litV
+                out.add(Clause(intArrayOf(first, second)))
+            }
+        }
+        return generators.filterNot { (ints, bools) ->
+            var matched = 0
+            for (x in ints.indices) {
+                val img = ints[x]
+                if (img == x) continue
+                val litX = channelLit[x]
+                val litImg = channelLit[img]
+                if (!groups.connected(x, img) || litX == Lit.NONE || litImg == Lit.NONE ||
+                    Lit.isPositive(litX) != Lit.isPositive(litImg) || bools[Lit.variable(litX)] != Lit.variable(litImg)
+                ) return@filterNot false
+                matched++
+            }
+            matched == bools.indices.count { bools[it] != it }
+        }
     }
 
     private fun transposition(size: Int, swap: Pair<Int, Int>): IntArray {
@@ -567,11 +650,15 @@ object SymmetryBreaking {
             (0 until problem.numIntVars).any { !bounds.hasLower(it) || !bounds.hasUpper(it) }
     }
 
+    private fun isFixedDiscrete(columns: MatrixColumns, nInt: Int, vertex: Int): Boolean =
+        if (vertex < nInt) columns.isIntFixed(vertex) else columns.boolValueOrNull(vertex - nInt) != null
+
     // Transpositions connecting a set generate its whole symmetric group, so ordering each union of verified
     // same-colour pairs keeps one representative per orbit. An exhausted budget only finds fewer.
     private fun transpositionOrders(
         problem: Problem,
         columns: SymmetryColumns,
+        matrixColumns: MatrixColumns,
         held: HeldColumns,
         cancellation: PresolveScan,
     ): List<Factor> {
@@ -588,6 +675,7 @@ object SymmetryBreaking {
         val extra = ArrayList<Factor>()
         for (cell in partition.discreteCells(held).sortedBy { it[0] }) {
             if (cancellation()) break
+            if (isFixedDiscrete(matrixColumns, nInt, cell[0])) continue
             val pairs = IntDisjointSet(cell.size)
             val pairCost = cell.sumOf { incidence.incident[it].size.toLong() }
             unionVerifiedPairs(pairs, IntArray(cell.size) { it }, pairCost, cancellation) { i, j ->
@@ -928,6 +1016,7 @@ object SymmetryBreaking {
     private fun findGenerators(
         problem: Problem,
         columns: SymmetryColumns,
+        matrixColumns: MatrixColumns,
         held: HeldColumns,
         cancellation: PresolveScan,
         objective: LinearObjective?,
@@ -969,6 +1058,7 @@ object SymmetryBreaking {
         for (sorted in cells) {
             if (cancellation()) break
             val r = sorted[0]
+            if (isFixedDiscrete(matrixColumns, nInt, r)) continue
             val index = MutableIntIntMap()
             sorted.forEachIndexed { i, g -> index.put(g, i) }
             val orbit = IntDisjointSet(sorted.size)
@@ -1395,6 +1485,7 @@ object SymmetryBreaking {
         seedEdges: List<Pair<Int, Int>>,
         generators: List<Pair<IntArray, IntArray>>,
         mapOf: (Pair<IntArray, IntArray>) -> IntArray,
+        admit: (Int, Int, Int, Int, Pair<IntArray, IntArray>) -> Boolean = { _, _, _, _, _ -> true },
     ) {
         if (seedEdges.isEmpty()) return
         val queue = ArrayDeque<Pair<Int, Int>>(seedEdges.size)
@@ -1410,7 +1501,7 @@ object SymmetryBreaking {
                 val map = mapOf(g)
                 val ga = map[a]
                 val gb = map[b]
-                if (!ds.connected(ga, gb)) {
+                if (!ds.connected(ga, gb) && admit(a, b, ga, gb, g)) {
                     ds.union(ga, gb)
                     queue.addLast(ga to gb)
                 }

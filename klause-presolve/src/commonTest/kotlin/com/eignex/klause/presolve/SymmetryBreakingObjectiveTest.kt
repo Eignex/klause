@@ -250,4 +250,53 @@ class SymmetryBreakingObjectiveTest {
 
         assertTrue(isFeasible(reduced, optimal))
     }
+
+    @Test
+    fun `channel coupled binary objective symmetry should lower to clauses without SymmetryHandling`() {
+        val objective = LinearObjective(boolWeights = longArrayOf(1, 1, 1))
+        val context = PresolveContext.of(objective, transformObjective = true)
+        for (channelValue in listOf(1, 0)) {
+            val problem = Problem(
+                3,
+                4,
+                arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 3)),
+                listOf(
+                    Linear(intArrayOf(1, 1, 1, -1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 0),
+                    Linear.reified(pos(0), intArrayOf(1), intArrayOf(0), LinearOp.EQ, channelValue),
+                    Linear.reified(pos(1), intArrayOf(1), intArrayOf(1), LinearOp.EQ, channelValue),
+                    Linear.reified(pos(2), intArrayOf(1), intArrayOf(2), LinearOp.EQ, channelValue),
+                ),
+            ).bake()
+
+            val reduced = Presolver.run(problem, objSymConfig, context).problem
+            val added = reduced.factors.drop(problem.factors.size)
+            val original = BacktrackSolver(problem).enumerate(BacktrackParams(randomSeed = 0L)).toList()
+            val representatives = BacktrackSolver(reduced).enumerate(BacktrackParams(randomSeed = 0L)).toList()
+
+            assertTrue(added.none { it is SymmetryHandling })
+            assertEquals(2, added.count { it is Clause })
+            assertEquals(8, original.size)
+            assertEquals(4, representatives.size)
+            assertEquals(
+                original.map(objective::evaluateLong).toSet(),
+                representatives.map(objective::evaluateLong).toSet(),
+            )
+        }
+    }
+
+    @Test
+    fun `fixed discrete columns should not emit symmetry breaks`() {
+        val problem = Problem(
+            2,
+            1,
+            arrayOf(IntDomain(0, 2)),
+            listOf(
+                Clause(intArrayOf(pos(0))),
+                Clause(intArrayOf(pos(1))),
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
+            ),
+        ).bake()
+
+        assertTrue(Presolver.run(problem, symConfig).passesFired.isEmpty())
+    }
 }
