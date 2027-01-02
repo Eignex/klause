@@ -17,6 +17,7 @@ kotlin {
             implementation(project(":klause-cp"))
             implementation(project(":klause-presolve"))
             implementation(project(":klause-localsearch"))
+            implementation(project(":klause-portfolio"))
             implementation(project(":klause-format-discrete"))
         }
     }

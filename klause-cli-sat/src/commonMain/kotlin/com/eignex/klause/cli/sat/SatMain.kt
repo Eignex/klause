@@ -1,6 +1,7 @@
 package com.eignex.klause.cli.sat
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.bool.Clause
@@ -14,8 +15,23 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.WeightedClauseSource
+import com.eignex.klause.localsearch.CostShaping
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.localsearch.strategy.FeasibleDescent
+import com.eignex.klause.meta.alns.Alns
+import com.eignex.klause.meta.coreguided.CoreGuidedSearch
+import com.eignex.klause.meta.coreguided.CoreGuidedSolver
+import com.eignex.klause.portfolio.ArmFamily
+import com.eignex.klause.portfolio.BacktrackArm
+import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.portfolio.LocalSearchCatalog
+import com.eignex.klause.portfolio.PoolClauseExchange
+import com.eignex.klause.portfolio.Portfolio
+import com.eignex.klause.portfolio.PortfolioWorker
+import com.eignex.klause.portfolio.SharedClausePool
+import com.eignex.klause.portfolio.localSearchWorker
+import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.presolve.BakeConfig
 import com.eignex.klause.presolve.PresolveClauseEliminator
 import com.eignex.klause.presolve.PresolveConfig
@@ -30,18 +46,22 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
+import com.eignex.klause.propagation.objectiveBoundOverlay
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.UnsoundnessException
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.NumberedBooleanScope
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.bindNumberedObjective
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.DeferredSource
 import com.eignex.klause.solver.source.DeferredSourceOutcome
+import com.eignex.klause.util.suppressing
+import com.eignex.util.concurrent.Mutex
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.openStandardInput
 import com.eignex.util.io.openTextFile
@@ -50,6 +70,7 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.process.exitProcess
 import com.eignex.util.process.printErrorLine
+import kotlin.random.Random
 
 private const val EXIT_OK = 0
 private const val EXIT_ERROR = 2
@@ -85,8 +106,8 @@ private fun execute(args: Array<String>) {
     if (args.isEmpty() || "-h" in args || "--help" in args) {
         println("${BuildInfo.versionLine()} — standalone discrete CP/SAT/MaxSAT/PB/XCSP3 solver.")
         println(
-            "Usage: klause-sat [--format dimacs|wcnf|opb|xcsp3] [-e cp|ls] [--presolve SPEC] " +
-                "[-r SEED] [--node-limit N] <file>",
+            "Usage: klause-sat [--format dimacs|wcnf|opb|xcsp3] [-e cp|ls|portfolio] [-p CORES] " +
+                "[--presolve SPEC] [-r SEED] [--node-limit N] <file>",
         )
         return
     }
@@ -95,7 +116,8 @@ private fun execute(args: Array<String>) {
         return
     }
     var format: String? = null
-    var engine = "cp"
+    var engine: String? = null
+    var parallelism = 1
     var presolveSpec: String? = null
     var seed = 0L
     var nodeLimit: Long? = null
@@ -105,6 +127,8 @@ private fun execute(args: Array<String>) {
         when (val arg = args[i]) {
             "--format" -> format = requireArg(args, ++i, arg)
             "-e", "--engine" -> engine = requireArg(args, ++i, arg)
+            "-p", "--parallelism" -> parallelism = requireArg(args, ++i, arg).toIntOrNull()?.takeIf { it > 0 }
+                ?: badArg("$arg expects a positive integer")
             "--presolve" -> presolveSpec = requireArg(args, ++i, arg)
             "-r", "--random-seed" -> seed = requireArg(args, ++i, arg).toLongOrNull()
                 ?: badArg("$arg expects an integer")
@@ -119,15 +143,16 @@ private fun execute(args: Array<String>) {
         i++
     }
     val input = path ?: badArg("no input file given")
-    require(engine == "cp" || engine == "ls") { "unknown engine `$engine` (expected cp or ls)" }
-    val localSearch = engine == "ls"
-    val presolveConfig = parsePresolveConfig(presolveSpec, localSearch)
-    val loaded = loadDiscrete(input, (format ?: detectFormat(input)).lowercase())
-    if (loaded == null) {
-        println("s UNSATISFIABLE")
-        return
+    val selectedEngine = engine ?: if (parallelism > 1) "portfolio" else "cp"
+    require(selectedEngine in setOf("cp", "ls", "portfolio")) {
+        "unknown engine `$selectedEngine` (expected cp, ls, or portfolio)"
     }
-    solveInstance(loaded, localSearch, presolveConfig, seed, nodeLimit?.let(::NodeBudget))
+    require(parallelism == 1 || selectedEngine == "portfolio") {
+        "--parallelism $parallelism requires --engine portfolio"
+    }
+    val loaded = loadDiscrete(input, (format ?: detectFormat(input)).lowercase()) ?: return println("s UNSATISFIABLE")
+    val presolve = parsePresolveConfig(presolveSpec, selectedEngine == "ls")
+    solveInstance(loaded, selectedEngine, parallelism, presolve, seed, nodeLimit?.let(::NodeBudget))
 }
 
 private fun parsePresolveConfig(spec: String?, localSearch: Boolean): PresolveConfig = when {
@@ -196,37 +221,31 @@ private fun presolveDiscrete(problem: Problem, minObj: LinearObjective?, config:
 }
 
 private fun solveInstance(
-    loaded: DiscreteInstance,
-    localSearch: Boolean,
-    presolveConfig: PresolveConfig,
-    seed: Long,
-    budget: NodeBudget?,
+    loaded: DiscreteInstance, engine: String, parallelism: Int,
+    presolveConfig: PresolveConfig, seed: Long, budget: NodeBudget?,
 ) {
     val minObj = loaded.objective?.let { if (loaded.maximize) it.negated() else it }
     val reduced = presolveDiscrete(loaded.problem, minObj, presolveConfig) ?: return println("s UNSATISFIABLE")
     val target = reduced.problem
     val targetObj = reduced.objective
+    val lsParams = LocalSearchParams(randomSeed = seed, nodeBudget = budget)
+    val btParams = BacktrackParams(randomSeed = seed, nodeBudget = budget)
     if (targetObj == null) {
-        val result = if (localSearch) {
-            LocalSearchSolver(target).solve(LocalSearchParams(randomSeed = seed, nodeBudget = budget))
-        } else {
-            BacktrackSolver(target, clauseEliminator = PresolveClauseEliminator)
-                .solve(BacktrackParams(randomSeed = seed, nodeBudget = budget))
+        val result = when (engine) {
+            "ls" -> LocalSearchSolver(target).solve(lsParams)
+            "portfolio" -> buildDiscretePortfolio(target, null, parallelism, seed, budget).use { it.solve() }
+            else -> BacktrackSolver(target, clauseEliminator = PresolveClauseEliminator).solve(btParams)
         }
         when (result) {
-            is SolveResult.Sat -> {
-                println("s SATISFIABLE")
-                println(loaded.render(reduced.lift(result.assignment)))
-            }
+            is SolveResult.Sat -> println("s SATISFIABLE\n${loaded.render(reduced.lift(result.assignment))}")
             is SolveResult.Unsat -> println("s UNSATISFIABLE")
             is SolveResult.Unknown -> println("s UNKNOWN")
         }
     } else {
-        val result = if (localSearch) {
-            LocalSearchSolver(target).minimize(targetObj, LocalSearchParams(randomSeed = seed, nodeBudget = budget))
-        } else {
-            BacktrackSolver(target, clauseEliminator = PresolveClauseEliminator)
-                .minimize(targetObj, BacktrackParams(randomSeed = seed, nodeBudget = budget))
+        val result = when (engine) {
+            "ls" -> LocalSearchSolver(target).minimize(targetObj, lsParams)
+            "portfolio" -> buildDiscretePortfolio(target, targetObj, parallelism, seed, budget).use { it.minimize() }
+            else -> BacktrackSolver(target, clauseEliminator = PresolveClauseEliminator).minimize(targetObj, btParams)
         }
         when (result) {
             is MinimizeResult.Optimal -> emitOpt(loaded, reduced.lift(result.sample), optimal = true)
@@ -235,6 +254,76 @@ private fun solveInstance(
             is MinimizeResult.Unbounded -> println("s UNBOUNDED")
             is MinimizeResult.Unknown -> println("s UNKNOWN")
         }
+    }
+}
+
+@Suppress("TooGenericExceptionCaught")
+private fun buildDiscretePortfolio(
+    target: BakedProblem, objective: LinearObjective?, parallelism: Int, seed: Long, budget: NodeBudget?,
+): Portfolio {
+    val profile = problemProfileOf(target, optimizing = objective != null)
+    val kind = if (objective != null) Kind.COP else Kind.CSP
+    val clausePool = SharedClausePool(Mutex(parallelism > 1), booleanOnly = target.numIntVars == 0)
+    val solutions = IncumbentExchange.minimizing<Sample>()
+    val workers = mutableListOf<PortfolioWorker>()
+    var nextId = 0
+    fun newBt() = BacktrackSolver(target, clauseEliminator = PresolveClauseEliminator)
+    fun addBt(label: String, params: BacktrackParams, coreGuided: Boolean = false) {
+        val id = nextId++
+        val maxVars = if (coreGuided) target.numBoolVars else Int.MAX_VALUE
+        val exchange = PoolClauseExchange(clausePool, id, maxExportBoolVars = maxVars)
+        val solver = if (coreGuided) CoreGuidedSolver(target) else newBt()
+        workers += PortfolioWorker.of(
+            label, id, solver.session(), params.copy(clauseExchange = exchange, nodeBudget = budget), objective,
+            withBound = { p, bound -> p.copy(objectiveBoundSupplier = bound) },
+        ).also {
+            it.restartingSearch = true
+            if (coreGuided) it.backtrackArm = BacktrackArm.CoreGuided
+        }
+    }
+    try {
+        addBt("bt/sat-optimized", BacktrackPresets.satOptimized(randomSeed = seed))
+        addBt("bt/conflict-driven", BacktrackPresets.conflictDriven(randomSeed = seed + 1L))
+        if (objective != null && CoreGuidedSearch.scalarProofs(target, objective)) {
+            addBt("bt/core-guided", BacktrackPresets.satOptimized(randomSeed = seed + 2L), coreGuided = true)
+        }
+        val ranked = LocalSearchCatalog.rankedArms(kind, profile)
+        for (arm in LocalSearchCatalog.compatibleArms(ranked, hasRealColumns = false, linearObjective = true)
+            .take(minOf(maxOf(1, parallelism - 1), 3))
+        ) {
+            val id = nextId++
+            val recipe = LocalSearchCatalog.recipe(arm)
+            val ratchet = objective != null && recipe.feasibleDescent == FeasibleDescent.RatchetAsConstraint
+            val (lsProblem, boundHandle) = if (ratchet) objectiveBoundOverlay(target, objective) ?: (target to null)
+            else target to null
+            val solver = LocalSearchSolver(lsProblem, recipe.strategy, optimizeStrategy = recipe.optimizeStrategy)
+                .apply { objectiveBound = boundHandle }
+            val params = LocalSearchParams(
+                randomSeed = seed + id, costShaping = CostShaping.Linear(), normalizeWeightsByClass = true,
+                nodeBudget = budget, pooledIncumbents = solutions,
+            )
+            workers += localSearchWorker("ls/${recipe.label}", id, solver.session(), params, objective)
+        }
+        if (objective != null) {
+            val id = nextId++
+            val alns = Alns(
+                inner = LocalSearchSolver(target), backtrack = newBt(),
+                backtrackParams = BacktrackPresets.conflictDriven(randomSeed = seed + id).copy(nodeBudget = budget),
+                pooledIncumbents = solutions, rng = Random(seed + id),
+            )
+            val params = LocalSearchParams(randomSeed = seed + id, nodeBudget = budget, pooledIncumbents = solutions)
+            workers += localSearchWorker("alns/default", id, alns.session(), params, objective).also {
+                it.family = ArmFamily.Lns
+                it.improvementOnly = true
+            }
+        }
+        return Portfolio.thompson(workers, lanes = parallelism, seed = seed, profile = profile).also {
+            it.nodeBudget = budget
+            it.exactLinearObjective = objective
+        }
+    } catch (failure: Throwable) {
+        for (worker in workers.asReversed()) failure.suppressing { worker.close() }
+        throw failure
     }
 }
 
