@@ -41,7 +41,8 @@ class PortfolioProofTest {
                 proofWorker("core", 2, core, retainCoverage = true),
             ),
             seed = 0, maxSliceWork = 20_000L, reseedStaleThreshold = 0,
-        ).use { it.minimize(ExecutionControl { coreVisits >= 3 || variantVisits >= 8 || completeVisits >= 8 }) }
+        ).also { it.runTimeSource = TestTimeSource() }
+            .use { it.minimize(ExecutionControl { coreVisits >= 3 || variantVisits >= 8 || completeVisits >= 8 }) }
         assertEquals(3, coreVisits)
         assertEquals(1, variantVisits)
     }
@@ -62,7 +63,8 @@ class PortfolioProofTest {
         Portfolio.thompson(
             listOf(trackingWorker("complete", 0, peer), proofWorker("core", 1, retiringCore, retainCoverage = true)),
             baseSliceWork = 7L, maxSliceWork = 21L, reseedStaleThreshold = 0,
-        ).use { it.minimize(ExecutionControl { offers.size >= 3 }) }
+        ).also { it.runTimeSource = TestTimeSource() }
+            .use { it.minimize(ExecutionControl { offers.size >= 3 }) }
         assertTrue(offers.last() > 7L)
     }
 
@@ -88,7 +90,11 @@ class PortfolioProofTest {
                 proofWorker("core", 2, idleCore, true),
             ),
             seed = 0, maxSliceWork = 20_000L, reseedStaleThreshold = 0,
-        ).use { it.minimize(ExecutionControl { idleCoreVisits >= 3 || visits >= 32 }) }
+        ).also {
+            it.reproducible = true
+            it.runTimeSource = TestTimeSource()
+        }
+            .use { it.minimize(ExecutionControl { idleCoreVisits >= 3 || visits >= 32 }) }
         assertEquals(3, idleCoreVisits)
     }
 
@@ -116,7 +122,8 @@ class PortfolioProofTest {
             Portfolio.thompson(
                 listOf(trackingWorker("complete", 0, complete), proofWorker("core", 1, core, true)),
                 seed = 0, baseSliceWork = 7L, maxSliceWork = maximum, reseedStaleThreshold = 0,
-            ).use { it.minimize(ExecutionControl { offers.size >= 3 || completeVisits >= 16 }) }
+            ).also { it.runTimeSource = TestTimeSource() }
+                .use { it.minimize(ExecutionControl { offers.size >= 3 || completeVisits >= 16 }) }
 
             assertEquals(3, offers.size)
             assertEquals(7L, offers.first().second)
@@ -201,7 +208,8 @@ class PortfolioProofTest {
                     proofWorker("p", 1, proof, retainCoverage = true),
                 ),
                 seed = 0, reseedStaleThreshold = 0,
-            ).use { it.minimize(ExecutionControl { proofVisits >= 3 || completeVisits >= 8 }) }
+            ).also { it.runTimeSource = TestTimeSource() }
+                .use { it.minimize(ExecutionControl { proofVisits >= 3 || completeVisits >= 8 }) }
             assertEquals(3, proofVisits)
         }
     }
@@ -219,7 +227,8 @@ class PortfolioProofTest {
         Portfolio.thompson(
             listOf(trackingWorker("c", 0, ScriptedSearch({ it < 3 }) { cVisits++ }), proofWorker("p", 1, waitProof)),
             seed = 0, reseedStaleThreshold = 0,
-        ).use { it.minimize(ExecutionControl { pVisits > 0 }) }
+        ).also { it.runTimeSource = TestTimeSource() }
+            .use { it.minimize(ExecutionControl { pVisits > 0 }) }
         assertEquals(1, pVisits)
     }
 
@@ -241,7 +250,8 @@ class PortfolioProofTest {
             Portfolio.thompson(
                 complete.mapIndexed { arm, s -> trackingWorker("c$arm", arm, s) } + proofWorker("core", 2, trial, true),
                 seed = 0, reseedStaleThreshold = 0,
-            ).use { it.minimize(ExecutionControl { trialVisits > 0 || visits.sum() >= 8 }) }
+            ).also { it.runTimeSource = TestTimeSource() }
+                .use { it.minimize(ExecutionControl { trialVisits > 0 || visits.sum() >= 8 }) }
             assertEquals(1, trialVisits)
         }
     }
