@@ -445,16 +445,26 @@ internal class SmtLibIncrementalBackend(
         } else {
             controls.maxDecisions
         }
-        val handsOver = reproducibleResourceLimit == 0L &&
-            controls.workLimit == 0L &&
-            (declaredLogic in NONLINEAR_LOGICS || termSession.hasNonlinearProducts())
+        val unbounded = reproducibleResourceLimit == 0L && controls.workLimit == 0L
+        val keepLinearDatatypes = !termSession.hasNonlinearProducts() &&
+            frames.any { it.datatypeNames.isNotEmpty() } &&
+            declaredLogic?.startsWith("QF_A") != true
+        val handsOver = unbounded &&
+            (termSession.hasNonlinearProducts() || (declaredLogic in NONLINEAR_LOGICS && !keepLinearDatatypes))
         val effectiveControls = SmtIncrementalQueryControls(
             cancellation = controls.cancellation,
             nodeBudget = controls.nodeBudget,
             maxDecisions = maxDecisions,
             workLimit = workLimit,
         )
-        val probe = if (handsOver) handoffLimits else SmtProbeLimits.None
+        // Product-free datatype scripts in nonlinear logics stay in the incremental session where
+        // datatypes run lazily, while keeping full relaxation and comparison branching active.
+        val probe = when {
+            handsOver -> handoffLimits
+            unbounded && declaredLogic in NONLINEAR_LOGICS && handoffLimits != SmtProbeLimits.None ->
+                SmtProbeLimits(maxRefinements = 0)
+            else -> SmtProbeLimits.None
+        }
         val admission = SmtModelAdmission(this, assertions, assumptions, modelCommands, controls.cancellation)
         val descent = objective?.let {
             SmtObjectiveDescent(
