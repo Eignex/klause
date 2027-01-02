@@ -15,50 +15,27 @@ class LpRowBound internal constructor(
     val strict: Boolean,
     private val minimum: Boolean,
     private val terms: List<LpRowBoundTerm>,
-    private val lattice: Boolean = false,
-    private val companionRow: Int = -1,
-    private val definingRows: IntArray? = null,
 ) {
-    val supportCount: Int get() = (if (lattice) terms.size * 2 else terms.size - 1) +
-        (if (companionRow >= 0) 1 else 0) + (definingRows?.size ?: 0)
-    fun belongsTo(model: LpModel): Boolean = model.exactState === authority && authority.rows.row(row).active &&
-        (companionRow < 0 || authority.rows.row(companionRow).active) &&
-        (definingRows?.all { authority.rows.row(it).active } != false)
-    fun premiseRows(): IntArray = (if (companionRow < 0) intArrayOf(row) else intArrayOf(row, companionRow)) +
-        (definingRows ?: intArrayOf())
+    val supportCount: Int get() = terms.size - 1
+    fun belongsTo(model: LpModel): Boolean = model.exactState === authority && authority.rows.row(row).active
 
-    fun integerBound(): Long? = integerEndpoint(value, strict, upper)
+    fun integerBound(): Long? = when {
+        upper && strict -> value.ceilLongOrNull()?.takeIf { it != Long.MIN_VALUE }?.minus(1L)
+        upper -> value.floorLongOrNull()
+        strict -> value.floorLongOrNull()?.takeIf { it != Long.MAX_VALUE }?.plus(1L)
+        else -> value.ceilLongOrNull()
+    }
 
     fun forEachSupport(action: (Int, Boolean) -> Unit) {
-        if (lattice) {
-            action(column, !upper)
-            for (term in terms) {
-                if (term.column != column) {
-                    action(term.column, true)
-                    action(term.column, false)
-                }
-            }
-            return
-        }
         for (term in terms) {
             if (term.column != column) {
                 action(term.column, minimum == (term.coefficient.signum() > 0))
             }
         }
     }
-
-    fun forEachIntegralSupport(action: (Int) -> Unit) {
-        if (!lattice) return
-        for (term in terms) {
-            if (term.column < authority.model.n && authority.model.column(term.column).integral) {
-                action(term.column)
-            }
-        }
-    }
 }
 
-@InternalKlauseApi
-data class LpRowBoundTerm(val column: Int, val coefficient: BigFraction, val integerCoefficient: Long?)
+internal data class LpRowBoundTerm(val column: Int, val coefficient: BigFraction)
 
 @InternalKlauseApi
 fun mixedRowBounds(
@@ -77,10 +54,6 @@ fun mixedRowBounds(
             meter.reserve(model.m.toLong() * 64L + 128L)
             val rows = Array(model.m) { ArrayList<LpRowBoundTerm>() }
             val mixed = BooleanArray(model.m)
-            meter.reserve(model.m.toLong() * 4L + 32L)
-            val continuousCounts = IntArray(model.m)
-            meter.reserve(model.m.toLong() * 8L + 32L)
-            val ordinary = arrayOfNulls<List<LpRowBound>>(model.m)
             val selected = affectedColumns?.let { affectedRowMask(state, it, meter) }
             for (column in 0 until model.n) {
                 meter.step()
@@ -88,41 +61,19 @@ fun mixedRowBounds(
                 for (entry in state.model.columnEntries(column)) {
                     meter.step()
                     if (entry.number.value.isZero) continue
-                    continuousCounts[entry.row]++
                     if (selected?.get(entry.row) != false) mixed[entry.row] = true
                 }
             }
-            expandPairedRows(state, continuousCounts, mixed, meter)
             loadRowTerms(state, rows, mixed, meter)
             for (row in rows.indices) {
                 meter.step()
                 if (!mixed[row] || !state.rows.row(row).active) continue
                 meter.reserve(160L + (rows[row].size + 1L) * 16L)
-                val terms = rows[row].toList() + LpRowBoundTerm(model.slackCol(row), BigFraction.ONE, 1L)
-                val integral = integralRowBounds(state, row, terms, meter)
-                if (integral != null) {
-                    ordinary[row] = integral
-                    completed.addAll(integral)
-                    continue
-                }
+                val terms = rows[row].toList() + LpRowBoundTerm(model.slackCol(row), BigFraction.ONE)
                 val minimum = rowEndpointSum(state, terms, true, meter)
                 val maximum = rowEndpointSum(state, terms, false, meter)
-                meter.reserve(128L)
-                val projected = ArrayList<LpRowBound>()
-                projectRowBounds(state, row, terms, minimum, maximum, meter, projected)
-                ordinary[row] = projected
-                completed.addAll(projected)
+                projectRowBounds(state, row, terms, minimum, maximum, meter, completed)
             }
-            for (row in rows.indices) {
-                meter.step()
-                if (!mixed[row] || !state.rows.row(row).active) continue
-                val bounds = ordinary[row] ?: continue
-                meter.reserve(160L + (rows[row].size + 1L) * 16L)
-                val terms = rows[row].toList() + LpRowBoundTerm(model.slackCol(row), BigFraction.ONE, 1L)
-                completed.addAll(rowLatticeBounds(state, row, terms, bounds, meter))
-            }
-            pairedRowBounds(state, rows, continuousCounts, meter, completed)
-            definedRowBounds(state, rows, continuousCounts, mixed, meter, completed)
             completed
         }
     } catch (_: LpProjectionStop) {
@@ -147,7 +98,7 @@ private fun affectedRowMask(state: LpExactState, columns: IntArray, meter: Mixed
 }
 
 // Adds the nonzero coefficients of every selected row to `rows` by ascending column.
-internal fun loadRowTerms(
+private fun loadRowTerms(
     state: LpExactState,
     rows: Array<ArrayList<LpRowBoundTerm>>,
     selected: BooleanArray,
@@ -159,16 +110,14 @@ internal fun loadRowTerms(
             meter.step()
             if (entry.number.value.isZero || !selected[entry.row]) continue
             meter.reserve(64L)
-            val integer = entry.number.exactLong()
-            val coefficient = if (integer == null) meter.read(entry.number.value) else entry.number.value
-            rows[entry.row].add(LpRowBoundTerm(column, coefficient, integer))
+            rows[entry.row].add(LpRowBoundTerm(column, meter.read(entry.number.value)))
         }
     }
 }
 
-internal data class RowEndpointSum(val value: BigFraction, val missing: Int, val strict: Int)
+private data class RowEndpointSum(val value: BigFraction, val missing: Int, val strict: Int)
 
-internal fun rowEndpointSum(
+private fun rowEndpointSum(
     state: LpExactState,
     terms: List<LpRowBoundTerm>,
     minimum: Boolean,
@@ -199,7 +148,7 @@ private fun rowEndpoint(state: LpExactState, term: LpRowBoundTerm, minimum: Bool
 
 // Projects the row onto each of its integral columns from both endpoint sums.
 @Suppress("LongParameterList")
-internal fun projectRowBounds(
+private fun projectRowBounds(
     state: LpExactState,
     row: Int,
     terms: List<LpRowBoundTerm>,
@@ -207,13 +156,10 @@ internal fun projectRowBounds(
     maximum: RowEndpointSum,
     meter: MixedCertificateMeter,
     completed: MutableList<LpRowBound>,
-    rhs: BigFraction = state.model.rhs(row).value,
-    companionRow: Int = -1,
-    definingRows: IntArray? = null,
 ) {
+    val rhs = state.model.rhs(row).value
     fun project(term: LpRowBoundTerm, sum: RowEndpointSum, minimizing: Boolean) {
-        projectRowBound(state, row, term, terms, sum, minimizing, meter, rhs, companionRow, definingRows)
-            ?.let(completed::add)
+        projectRowBound(state, row, term, terms, sum, minimizing, meter, rhs)?.let(completed::add)
     }
     for (term in terms) {
         meter.step()
@@ -233,8 +179,6 @@ private fun projectRowBound(
     minimum: Boolean,
     meter: MixedCertificateMeter,
     rhs: BigFraction,
-    companionRow: Int,
-    definingRows: IntArray?,
 ): LpRowBound? {
     val ownSide = rowEndpoint(state, term, minimum)
     if (sum.missing > if (ownSide == null) 1 else 0) return null
@@ -254,6 +198,5 @@ private fun projectRowBound(
     }
     val value = meter.read(residual * meter.read(term.coefficient.reciprocal()))
     meter.reserve(96L)
-    return LpRowBound(state, row, term.column, upper, value, strict, minimum, terms,
-        companionRow = companionRow, definingRows = definingRows)
+    return LpRowBound(state, row, term.column, upper, value, strict, minimum, terms)
 }

@@ -20,7 +20,6 @@ import com.eignex.klause.lp.engine.production
 import com.eignex.klause.lp.lp
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.realProblem
-import com.eignex.klause.realRow
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.stats.SolveStatsSink
@@ -36,41 +35,13 @@ import kotlin.test.assertTrue
 
 class LpBoundingMixedRowTest {
     @Test
-    fun `dense mixed row deductions should retract with a defining integer branch`() {
-        for (learn in listOf(false, true)) {
-            val problem = realProblem(
-                Linear(intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0),
-                Linear(intArrayOf(1), doubleArrayOf(-1.0), intArrayOf(1), doubleArrayOf(1.0), LinearOp.EQ, 0.0),
-                realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.GE, 0.75),
-                intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-                realLower = doubleArrayOf(0.0, 0.0),
-                realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
-            )
-            val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0, 1.0))
-            val session = PropagationSession(problem)
-            session.pinInt(1, 0)
-            val sink = SolveStatsSink(backend = "defined-row")
-            boundingEngine(problem, objective, sink).use { engine ->
-                engine.safePrune(session, 100.0, sink, learn = learn)
-                assertEquals(IntDomain(1, 1), session.intDomain(0))
-
-                session.popToLevel(0)
-                val result = engine.safePrune(session, 100.0, sink, learn = learn)
-
-                assertFalse(result.prune)
-                assertEquals(IntDomain(0, 1), session.intDomain(0))
-            }
-        }
-    }
-
-    @Test
     fun `learned mixed row implications should propagate when a supporting branch is revisited`() {
         for (learn in listOf(false, true)) {
             val problem = realProblem(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.25),
-                Linear(intArrayOf(1), doubleArrayOf(-1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.25),
+                Linear(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.25),
                 intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
                 realLower = doubleArrayOf(0.0),
+                realUpper = doubleArrayOf(0.25),
             )
             val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
             val session = PropagationSession(problem)
