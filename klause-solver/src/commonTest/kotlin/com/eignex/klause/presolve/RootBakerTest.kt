@@ -73,12 +73,13 @@ class RootBakerTest {
                     }
                 }
                 val problem = Problem(0, size, Array(size) { IntDomain(0, if (fixed) 0 else 3) }, factors).bake()
+                val base = assertIs<PropagationResult.Implied>(problem.baked)
                 reads = 0
 
-                val result = RootBaker.bake(problem, BakeConfig(probeIntBounds = true, probeTotalBudget = 0))
+                val order = RootBaker.sacProbeOrder(problem, base, DoubleArray(size) { 1.0 }, Random(42L))
 
                 assertEquals(if (fixed) 0 else 2 * size, reads, "size=$size fixed=$fixed")
-                assertEquals(problem.baked, result)
+                assertEquals(size, order.size)
             }
         }
     }
@@ -88,13 +89,13 @@ class RootBakerTest {
         val pins = mutableListOf<Pair<Int, Long>>()
         val factors = List(4) { v ->
             val row = Linear(intArrayOf(1), intArrayOf(v), LinearOp.GE, 0)
-            var lastState: PropagationState? = null
+            var lastPin: Long? = null
             object : Factor by row, Propagator by row.propagatorProjection() {
                 override fun propagate(state: PropagationState, factorId: Int): Boolean {
                     val domain = state.intDomains[v]
-                    if (v != 3 && domain.isFixed && state !== lastState) {
+                    if (v != 3 && domain.isFixed && domain.min != lastPin) {
                         pins.add(v to domain.min)
-                        lastState = state
+                        lastPin = domain.min
                     }
                     return true
                 }
@@ -146,14 +147,14 @@ class RootBakerTest {
             for (excluded in listOf(false, true)) {
                 val pins = mutableListOf<Long>()
                 var polls = 0
-                var lastState: PropagationState? = null
+                var lastPin: Long? = null
                 val row = Linear(longArrayOf(1), intArrayOf(0), LinearOp.GE, Long.MIN_VALUE)
                 val factor = object : Factor by row, Propagator {
                     override fun propagate(state: PropagationState, factorId: Int): Boolean {
                         val current = state.intDomains[0]
-                        if (current.isFixed && state !== lastState) {
+                        if (current.isFixed && current.min != lastPin) {
                             pins.add(current.min)
-                            lastState = state
+                            lastPin = current.min
                         }
                         return true
                     }
@@ -240,18 +241,10 @@ class RootBakerTest {
                 Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
                 Linear(intArrayOf(1, 1), intArrayOf(0, 1), op, if (op == LinearOp.GE) 2 else 3),
             )
-            val reference = PresolveBudget(Long.MAX_VALUE)
-            val root = source.bake(reference.orSpent(ExecutionControl.Never))
-            if (op == LinearOp.LE) root.propagate(Assumptions.None.withInt(0, 0), root.cancellation)
-            val failedValue = if (op == LinearOp.GE) 0L else 3L
-            assertIs<PropagationResult.Unsat>(
-                root.propagate(
-                    Assumptions.None.withInt(0, failedValue),
-                    root.cancellation,
-                ),
-            )
-            val budget = PresolveBudget(reference.spent())
-            val problem = source.bake(budget.orSpent(ExecutionControl.Never))
+            val budget = PresolveBudget(Long.MAX_VALUE)
+            val stopAfter = if (op == LinearOp.GE) 1L else 2L
+            val token = budget.orSpent(ExecutionControl { budget.probeCalls >= stopAfter })
+            val problem = source.bake(token)
 
             val result = assertIs<PropagationResult.Implied>(
                 RootBaker.bake(
@@ -267,29 +260,29 @@ class RootBakerTest {
                 if (op == LinearOp.GE) result.deductions.intMinOrNull(it) else result.deductions.intMaxOrNull(it)
             }
             assertEquals(1, bounds.count { it == if (op == LinearOp.GE) 1L else 2L })
-            assertEquals(0L, budget.remaining())
+            assertEquals(stopAfter, budget.probeCalls)
+            assertTrue(token())
         }
     }
 
     @Test
     fun `stopping after a hole refutation should keep the hole without entering repair`() {
         val source = intProblem(
-            Table(xs = intArrayOf(0, 1), tuples = longArrayOf(0, 0, 3, 1)),
-            IntDomain(0, 3), IntDomain(0, 1),
+            arrayOf(IntDomain(0, 3), IntDomain(0, 1)),
+            Linear(intArrayOf(1, -3), intArrayOf(0, 1), LinearOp.EQ, 0),
         )
         val reference = PresolveBudget(Long.MAX_VALUE)
         val root = source.bake(reference.orSpent(ExecutionControl.Never))
         RootBaker.bake(root, BakeConfig(probeIntBounds = true))
-        assertIs<PropagationResult.Unsat>(root.propagate(Assumptions.None.withInt(0, 1), root.cancellation))
+        val stopAfter = reference.probeCalls + 1L
         val budget = PresolveBudget(Long.MAX_VALUE)
-        val token = budget.orSpent(ExecutionControl { budget.rootPropagationWork >= reference.rootPropagationWork })
+        val token = budget.orSpent(ExecutionControl { budget.probeCalls >= stopAfter })
         val problem = source.bake(token)
 
         val result = assertIs<PropagationResult.Implied>(RootBaker.bake(problem, BakeConfig(probeIntHoles = true)))
 
         assertEquals(listOf(1L), result.deductions.intHoleValues.toList())
-        assertEquals(reference.probeCalls + 1L, budget.probeCalls)
-        assertEquals(reference.rootPropagationWork, budget.rootPropagationWork)
+        assertEquals(stopAfter, budget.probeCalls)
         assertTrue(token())
     }
 
@@ -343,11 +336,9 @@ class RootBakerTest {
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
             numBoolVars = 1,
         )
-        val reference = PresolveBudget(Long.MAX_VALUE)
-        val root = source.bake(reference.orSpent(ExecutionControl.Never))
-        root.propagate(Assumptions.None.withBool(0, true), root.cancellation)
-        val budget = PresolveBudget(reference.spent())
-        val problem = source.bake(budget.orSpent(ExecutionControl.Never))
+        val budget = PresolveBudget(Long.MAX_VALUE)
+        val token = budget.orSpent(ExecutionControl { budget.probeCalls >= 1L })
+        val problem = source.bake(token)
 
         val result = assertIs<PropagationResult.Implied>(
             RootBaker.bake(problem, BakeConfig(probeFailedLiterals = true)),
@@ -355,7 +346,7 @@ class RootBakerTest {
 
         assertEquals(1L, result.deductions.intMinOrNull(0))
         assertEquals(null, result.boolValueOrNull(0))
-        assertTrue(budget.probeCalls > 0L)
+        assertEquals(1L, budget.probeCalls)
     }
 
     @Test

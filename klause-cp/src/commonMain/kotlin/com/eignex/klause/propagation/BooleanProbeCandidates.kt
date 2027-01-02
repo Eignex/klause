@@ -7,7 +7,74 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.work.PollStride
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
+
+@InternalKlauseApi
+sealed interface RootProbeSession : AutoCloseable {
+    override fun close() {}
+
+    class Ready internal constructor(
+        val session: PropagationSession,
+        val accounting: ExecutionControl,
+        private val state: PropagationState,
+        private val meter: RootWorkAccounting?,
+    ) : RootProbeSession {
+        fun rootDeductions(assumptions: Assumptions): PropagationResult.Implied =
+            state.rootDeductions(assumptions, accounting)
+
+        override fun close() {
+            meter?.flush()
+        }
+    }
+
+    class Refuted(val result: PropagationResult.Unsat) : RootProbeSession
+    data object Cancelled : RootProbeSession
+}
+
+@InternalKlauseApi
+fun Problem.openRootProbeSession(
+    assumptions: Assumptions,
+    cancellation: ExecutionControl,
+    collectConflictFactors: Boolean = false,
+): RootProbeSession {
+    if (cancellation()) return RootProbeSession.Cancelled
+    val projection = PropagationProblem(this)
+    if (cancellation()) return RootProbeSession.Cancelled
+    val state = PropagationState(projection, assumptions, nativeSat = true)
+    state.cancelFloor = 0
+    state.trackExplanations = false
+    state.collectConflictFactors = collectConflictFactors
+    val accounting = if (cancellation.accounting != null) RootWorkAccounting(cancellation, state) else null
+    val control = accounting ?: cancellation
+    if (!state.seeded) {
+        accounting?.flush()
+        val unsat = state.bakedRootUnsat?.takeIf { state.conflictLevels == null }
+            ?: state.unsatFrom(state.conflictLevels ?: emptyIntArray())
+        return RootProbeSession.Refuted(unsat)
+    }
+    val conflict = state.runRootFixpoint(control, skipExpensiveBake = false)
+    if (conflict != null) {
+        accounting?.flush()
+        return RootProbeSession.Refuted(state.unsatFrom(conflict))
+    }
+    if (state.runCancelled || control()) {
+        accounting?.flush()
+        return RootProbeSession.Cancelled
+    }
+    state.markRootFixpointPrepared()
+    val session = PropagationSession.prepared(state, control, null).also { it.analyzeConflicts = false }
+    return RootProbeSession.Ready(session, control, state, accounting)
+}
+
+// Opens one reusable level-0 PropagationSession for root probing and flushes work accounting on exit.
+@InternalKlauseApi
+inline fun <T> Problem.withRootProbeSession(
+    assumptions: Assumptions,
+    cancellation: ExecutionControl,
+    collectConflictFactors: Boolean = false,
+    body: (RootProbeSession) -> T,
+): T = openRootProbeSession(assumptions, cancellation, collectConflictFactors).use(body)
 
 @InternalKlauseApi
 fun Problem.freeBooleanProbeCandidates(
@@ -57,6 +124,7 @@ fun Problem.freeBooleanProbeCandidates(
     return candidates.toIntArray()
 }
 
+// Probing sweep over [candidates] using one persistent PropagationSession instead of rebuilding state per literal.
 // A consumer that proved a failed positive literal can keep its implication without spending the second probe.
 // Returns the index of the first uncompleted candidate, or `candidates.size` when all finished.
 @InternalKlauseApi
@@ -66,19 +134,30 @@ inline fun Problem.sweepBooleanProbes(
     afterPositive: (Int, PropagationResult) -> Boolean,
     afterNegative: (Int, PropagationResult, PropagationResult) -> Unit,
 ): Int {
-    for (idx in candidates.indices) {
-        if (cancellation()) return idx
-        val variable = candidates[idx]
-        val positive = runRootPropagation(
-            this, Assumptions.None.withBool(variable, true), cancellation, skipExpensiveBake = false,
-        ) ?: return idx
-        if (!afterPositive(variable, positive)) continue
-        if (cancellation()) return idx
-        val negative = runRootPropagation(
-            this, Assumptions.None.withBool(variable, false), cancellation, skipExpensiveBake = false,
-        ) ?: return idx
-        afterNegative(variable, positive, negative)
-        if (cancellation()) return idx
+    if (candidates.isEmpty()) return 0
+    return withRootProbeSession(Assumptions.None, cancellation) { opened ->
+        when (opened) {
+            RootProbeSession.Cancelled -> 0
+            is RootProbeSession.Refuted -> {
+                if (afterPositive(candidates[0], opened.result)) candidates.size else candidates.size
+            }
+            is RootProbeSession.Ready -> {
+                val session = opened.session
+                val control = opened.accounting
+                for (idx in candidates.indices) {
+                    if (control()) return@withRootProbeSession idx
+                    val variable = candidates[idx]
+                    val positive = session.probeBoolImplied(variable, true) ?: return@withRootProbeSession idx
+                    if (positive !is PropagationResult.Unsat) session.popLast()
+                    if (!afterPositive(variable, positive)) continue
+                    if (control()) return@withRootProbeSession idx
+                    val negative = session.probeBoolImplied(variable, false) ?: return@withRootProbeSession idx
+                    if (negative !is PropagationResult.Unsat) session.popLast()
+                    afterNegative(variable, positive, negative)
+                    if (control()) return@withRootProbeSession idx + 1
+                }
+                candidates.size
+            }
+        }
     }
-    return candidates.size
 }

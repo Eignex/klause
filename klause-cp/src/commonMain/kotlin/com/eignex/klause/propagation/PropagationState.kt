@@ -1194,6 +1194,11 @@ class PropagationState private constructor(
 
     internal val rootFixpointStarted: Boolean get() = rootPreparationStarted
 
+    internal fun markRootFixpointPrepared() {
+        rootPreparationStarted = true
+        nativeRootFixpointPending = false
+    }
+
     @InternalKlauseApi
     fun advanceRootFixpoint(cancellation: ExecutionControl): IntArray? {
         nativeEngine?.let { return advanceNativeRootFixpoint(it, cancellation) }

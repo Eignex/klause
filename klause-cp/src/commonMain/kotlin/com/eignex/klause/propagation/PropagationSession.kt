@@ -1042,7 +1042,8 @@ class PropagationSession private constructor(
         trail.clear()
     }
 
-    internal var collectConflictFactors: Boolean
+    @InternalKlauseApi
+    var collectConflictFactors: Boolean
         get() = state.collectConflictFactors
         set(value) {
             state.collectConflictFactors = value
@@ -1073,6 +1074,10 @@ class PropagationSession private constructor(
     @InternalKlauseApi
     fun probeBool(v: Int, value: Boolean): PropagationResult? =
         probeFixpoint { pushBool(v, value, reportImplied = false) }
+
+    @InternalKlauseApi
+    fun probeBoolImplied(v: Int, value: Boolean): PropagationResult? =
+        probeFixpoint { pushBool(v, value, reportImplied = true) }
 
     @InternalKlauseApi
     fun probeInt(v: Int, value: Long): PropagationResult? =
@@ -1155,17 +1160,24 @@ class PropagationSession private constructor(
         return if (reportImplied) impliedSince(base) else PropagationResult.Implied.EMPTY
     }
 
-    @Suppress("ReturnCount")
     @InternalKlauseApi
-    fun excludeIntAtRoot(v: Int, value: Long): PropagationResult {
+    fun excludeIntAtRoot(v: Int, value: Long): PropagationResult =
+        applyAtRoot("root exclusions apply only at decision level 0") { state.excludeIntValue(v, value, null) }
+
+    @InternalKlauseApi
+    fun pinBoolAtRoot(v: Int, value: Boolean): PropagationResult =
+        applyAtRoot("root pins apply only at decision level 0") { state.pinBool(v, value, null) }
+
+    @Suppress("ReturnCount")
+    private inline fun applyAtRoot(levelMessage: String, mutate: () -> Boolean): PropagationResult {
         bakedUnsat?.let { return it }
-        check(decisionLevel == 0) { "root exclusions apply only at decision level 0" }
+        check(decisionLevel == 0) { levelMessage }
         recordScopedAssertion()
         val base = state.undoTop
         state.finiteWork.cancellation = cancellation
         state.finiteMutationInterruptible = true
         val kept = try {
-            state.excludeIntValue(v, value, null)
+            mutate()
         } catch (_: FinitePropagationInterrupted) {
             state.runCancelled = true
             return PropagationResult.Implied.EMPTY
