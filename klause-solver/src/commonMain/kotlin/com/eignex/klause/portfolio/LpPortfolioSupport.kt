@@ -160,10 +160,12 @@ class LpPortfolioSupport @InternalKlauseApi constructor(
 
     private fun isLinearMip(problem: BakedProblem): Boolean {
         var hasLinear = false
-        for (factor in problem.factors) when (factor) {
-            is Linear, is PseudoBoolean -> hasLinear = true
-            is Clause -> Unit
-            else -> return false
+        for (factor in problem.factors) {
+            when (factor) {
+                is Linear, is PseudoBoolean -> hasLinear = true
+                is Clause -> Unit
+                else -> return false
+            }
         }
         return hasLinear
     }

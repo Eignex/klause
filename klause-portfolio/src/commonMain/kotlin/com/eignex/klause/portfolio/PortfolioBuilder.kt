@@ -52,6 +52,7 @@ object PortfolioBuilder {
      * [lsObjective] is an optional per-move gradient view of a linear objective for local-search workers. Workers
      * call [onEvent] concurrently, so it must be thread-safe and cheap.
      */
+    @Suppress("TooGenericExceptionCaught")
     fun build(
         problem: BakedProblem,
         scenario: PortfolioScenario,

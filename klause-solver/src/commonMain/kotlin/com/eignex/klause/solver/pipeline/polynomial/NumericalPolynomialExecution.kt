@@ -727,13 +727,15 @@ private class NumericalPolynomialExecution(
                     readExternalIncumbent = ::currentExternalIncumbent,
                 )
                 if (objective != null) {
-                    PortfolioWorker.ofMinimize(label, arm, countsInstructions = false, resumable = { open() }) {
-                        _, _, _, _ -> error("$label runs by slice")
-                    }
+                    PortfolioWorker.ofMinimize(
+                        label, arm, countsInstructions = false, resumable = { open() },
+                        improvements = { _, _, _, _ -> error("$label runs by slice") },
+                    )
                 } else {
-                    PortfolioWorker.ofSolve(label, arm, countsInstructions = false, resumable = { BnbSolve(open()) }) {
-                        _, _ -> error("$label runs by slice")
-                    }
+                    PortfolioWorker.ofSolve(
+                        label, arm, countsInstructions = false, resumable = { BnbSolve(open()) },
+                        solve = { _, _ -> error("$label runs by slice") },
+                    )
                 }
             }
         }
