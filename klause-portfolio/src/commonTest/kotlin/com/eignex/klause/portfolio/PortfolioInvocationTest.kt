@@ -2,15 +2,24 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.Session
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
+import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
+import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.ExecutionScope
@@ -281,5 +290,20 @@ class PortfolioInvocationTest {
             boundEvidence,
         )
         parallelInv.use { assertEquals(listOf(0), parallelMat) }
+    }
+
+    @Test
+    fun `native witness verifier should require a native witness certificate`() {
+        val modelSource = boolProblem(1, Clause(intArrayOf(Lit.make(0, true))))
+        val identity = ModelIdentity.of(modelSource)
+        val binding = EngineInvocation(modelSource.testPlanView(), identity)
+        val verifier = nativeWitnessVerifier(binding, ExecutionControl.Never)
+        val sample = Sample(booleanArrayOf(true), LongArray(0))
+
+        assertIs<Verification.Indeterminate>(verifier.verify(Candidate(sample, null)))
+
+        sample.witnessCertificate =
+            EvidenceCertificate.published(CompletedEnginePublication.Witness(binding, sample, null))
+        assertIs<Verification.Accepted<*, *>>(verifier.verify(Candidate(sample, null)))
     }
 }
