@@ -29,8 +29,9 @@ class BlockedClauseEliminationTest {
             (listOf(clause(pos(0), pos(1))) + List(300) { clause(neg(0), neg(1)) }) to (1..300).toSet(),
         )
         for ((clauses, protected) in scans) {
-            val problem = Problem(302, 0, emptyArray(), listOf(clause(pos(301))) + clauses)
             for (finite in listOf(false, true)) {
+                val head = if (finite) clause(pos(301), pos(302)) else clause(pos(301))
+                val problem = Problem(303, 0, emptyArray(), listOf(head) + clauses)
                 val matrix = assertNotNull(
                     if (finite) {
                         PresolveMatrixCodec.loadFinite(problem.bake())
@@ -41,7 +42,9 @@ class BlockedClauseEliminationTest {
                 val budget = PresolveBudget(problem.factors.size * 10L + 500L)
                 val token = budget.orSpent(ExecutionControl.Never)
 
-                val result = BlockedClauseElimination.eliminateOnMatrix(matrix, matrix.newCursor(), protected, token)
+                val result = BlockedClauseElimination.eliminateOnMatrix(
+                    matrix, matrix.newCursor(), protected, token, isFinite = finite,
+                )
 
                 assertTrue(result.changed)
                 assertTrue(result.interrupted)
@@ -49,7 +52,7 @@ class BlockedClauseEliminationTest {
                 assertEquals(problem.factors.size - 1, matrix.liveSlotCount)
                 assertTrue(token())
                 assertTrue(budget.spent() >= budget.allowance)
-                val solved = BooleanArray(302) { it == 1 || it == 300 }
+                val solved = BooleanArray(303) { it == 1 || it == 300 }
                 val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
                 assertTrue(clausesHold(reduced.factors, solved))
                 matrix.composedRebuilds().rebuildInto(solved)
@@ -269,5 +272,30 @@ class BlockedClauseEliminationTest {
         )
         assertFalse(resumed.interrupted)
         assertTrue(matrix.isLive(clauses.size))
+    }
+
+    @Test
+    fun `finite blocked clause elimination keeps unit clauses while source eliminates them`() {
+        val problem = Problem(3, 0, emptyArray(), listOf(clause(pos(0)), clause(pos(1), pos(2))))
+        val passes = listOf(PresolvePass.ELIMINATE_BLOCKED_CLAUSES)
+
+        val finiteMatrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem.bake()))
+        val finiteRes = PresolvePass.ELIMINATE_BLOCKED_CLAUSES.applyMatrix(
+            finiteMatrix, MatrixPassState(true, passes), PresolveContext.EMPTY, ExecutionControl.Never,
+        )
+        assertTrue(finiteRes.changed)
+        assertTrue(finiteMatrix.isLive(0))
+        assertFalse(finiteMatrix.isLive(1))
+        val solved = BooleanArray(3) { it == 0 }
+        finiteMatrix.composedRebuilds().rebuildInto(solved)
+        assertTrue(clausesHold(problem.factors, solved))
+
+        val sourceMatrix = assertNotNull(PresolveMatrixCodec.load(problem))
+        val sourceRes = PresolvePass.ELIMINATE_BLOCKED_CLAUSES.applyMatrix(
+            sourceMatrix, MatrixPassState(false, passes), PresolveContext.EMPTY, ExecutionControl.Never,
+        )
+        assertTrue(sourceRes.changed)
+        assertFalse(sourceMatrix.isLive(0))
+        assertFalse(sourceMatrix.isLive(1))
     }
 }

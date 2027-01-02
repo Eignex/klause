@@ -42,10 +42,11 @@ internal class MatrixPassState(
 ) {
     val hasStrengthen = PresolvePass.STRENGTHEN_COEFFICIENTS in passes
     val hasDiophantine = PresolvePass.REDUCE_DIOPHANTINE in passes
+    val hasClauseSubsumption = PresolvePass.SUBSUME_CLAUSES in passes
 
     var recoveredIntegerStructure = false
     val sweepCursor = MatrixChangeCursor()
-    val parallelRows = MatrixParallelRows(skipClauses = PresolvePass.SUBSUME_CLAUSES in passes)
+    val parallelRows = MatrixParallelRows()
     val subsets = SubsetDomination()
     val subsetCursor = MatrixChangeCursor()
     val cliqueCursor = MatrixChangeCursor()
@@ -390,7 +391,11 @@ enum class PresolvePass(
         DERIVE_XOR_UNITS -> XorUnits.deriveOnMatrix(matrix, state.xorCursor, control)
 
         REMOVE_REDUNDANT -> {
-            val p12 = state.parallelRows.reconcile(matrix, control)
+            val p12 = state.parallelRows.reconcile(
+                matrix,
+                control,
+                skipClauses = state.hasClauseSubsumption && !state.clauseSubsumeState.interrupted,
+            )
             when {
                 p12.infeasible -> MatrixPassResult.REFUTED
                 p12.interrupted -> MatrixPassResult(changed = p12.changed, interrupted = true)
@@ -587,7 +592,7 @@ enum class PresolvePass(
         )
 
         ELIMINATE_BLOCKED_CLAUSES -> BlockedClauseElimination.eliminateOnMatrix(
-            matrix, state.bceCursor, ctx.objectiveBoolVars, control, state.bceResume,
+            matrix, state.bceCursor, ctx.objectiveBoolVars, control, state.bceResume, isFinite = state.isFinite,
         )
 
         MERGE_AMO_CLIQUES ->
