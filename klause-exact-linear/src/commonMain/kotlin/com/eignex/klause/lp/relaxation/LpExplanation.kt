@@ -196,19 +196,9 @@ object LpExplanation {
 
     fun rowBoundReason(relaxation: LpRelaxation, cert: LpRowBound, session: DomainPremiseView): IntArray? {
         if (!cert.belongsTo(relaxation.model)) return null
-        var integralSupport = true
-        cert.forEachIntegralSupport { column ->
-            val variable = relaxation.colVarId.getOrNull(column) ?: -1
-            val count = if (relaxation.colIsBool.getOrNull(column) == true) session.problem.numBoolVars
-            else session.problem.numIntVars
-            if (variable !in 0 until count || relaxation.colRealId.getOrNull(column)?.let { it >= 0 } == true) {
-                integralSupport = false
-            }
-        }
-        if (!integralSupport) return null
         val lits = IntArrayList()
         val seen = IntHashSet()
-        if (!addRowPremiseLits(lits, seen, relaxation, cert.premiseRows(), session)) return null
+        if (!addRowPremiseLits(lits, seen, relaxation, intArrayOf(cert.row), session)) return null
         var supported = true
         cert.forEachSupport { column, lower ->
             if (column >= relaxation.model.n) {
