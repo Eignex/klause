@@ -9,7 +9,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.factor.arithmetic.ReifiedSumPropagator
 import com.eignex.klause.propagation.factor.bool.ClausePropagator
 import com.eignex.klause.propagation.factor.bool.IndexedPresolveClausePropagator
-import com.eignex.klause.propagation.factor.global.AffineMatchingScratch
 import com.eignex.klause.propagation.factor.global.internals.HallReasonScratch
 import com.eignex.klause.propagation.factor.global.internals.ReginDirtyScratch
 import com.eignex.klause.propagation.factor.global.internals.ReginGraphScratch
@@ -33,6 +32,7 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.addExactOrNull
 import kotlin.math.abs
 
@@ -446,7 +446,7 @@ class PropagationState private constructor(
 
     internal var affineDistinctGraph: ReginGraphScratch? = null
 
-    internal var affineMatchingScratch: AffineMatchingScratch? = null
+    internal var affineFixedOwners: MutableLongIntMap? = null
 
     internal var tableBitsetScratch: TablePropagator.BitsetScratch? = null
     internal var hallReasonScratch: HallReasonScratch? = null

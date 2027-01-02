@@ -26,7 +26,6 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntIntMap
-import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.addExactOrNull
@@ -37,10 +36,6 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.subExactOrNull
 import com.eignex.util.numbers.toLongExact
-
-internal class AffineMatchingScratch {
-    val owners = MutableLongIntMap()
-}
 
 // Retain a representative source edge per id. Wide coordinates are reconstructed
 // from the factor only while comparing members of the same hash bucket.
@@ -299,145 +294,9 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
         return bounds(state, lo, hi, origin, (ceiling - origin).fitsLong())
     }
 
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     private fun filterFixed(state: PropagationState, singles: IntArrayList, shifts: LongArray?): Boolean {
-        val reasonCache = MutableIntObjectMap<IntArray>()
-        fun ownerReason(owner: Int): IntArray? {
-            if (state.currentLevel == 0) return null
-            val cached = reasonCache[owner]
-            if (cached != null) return if (cached === NO_AFFINE_FIXED_REASON) null else cached
-            val v = vars[owner]
-            val built = state.fixedHallReason(v, state.intDomains[v].min, state.undo.size, state.currentLevel)
-            reasonCache.put(owner, if (built.isEmpty()) NO_AFFINE_FIXED_REASON else built)
-            return if (built.isEmpty()) null else built
-        }
-
-        val wide = if (shifts == null && singles.size > 1) HashMap<BigInt, Int>() else null
-        val owners = if (singles.size > 1 && shifts != null) {
-            val scratch = state.affineMatchingScratch
-                ?: AffineMatchingScratch().also { state.affineMatchingScratch = it }
-            scratch.owners.also { it.clear() }
-        } else null
-        if (singles.size > 1) {
-            for (i in vars.indices) {
-                state.finiteWork.check()
-                val domain = state.intDomains[vars[i]]
-                if (!domain.isFixed) continue
-                val previous = putFixedOwner(i, domain.min, shifts, owners, wide)
-                if (previous >= 0) return fail(state, intArrayOf(previous, i), hall = true)
-            }
-            if (singles.size == vars.size) return true
-        }
-        var head = 0
-        if (singles.size > 1) {
-            val initialCount = singles.size
-            for (i in vars.indices) {
-                val domain = state.intDomains[vars[i]]
-                if (domain.isFixed) continue
-                if (!filterRowAgainstBatch(state, singles, initialCount, i, shifts, owners, wide, ::ownerReason)) {
-                    return false
-                }
-                val after = state.intDomains[vars[i]]
-                if (after.isFixed) {
-                    val previous = putFixedOwner(i, after.min, shifts, owners, wide)
-                    if (previous >= 0) return fail(state, intArrayOf(previous, i), hall = true)
-                    singles.add(i)
-                }
-            }
-            head = initialCount
-        }
-        while (head < singles.size) {
-            val owner = singles[head++]
-            val raw = state.intDomains[vars[owner]].min
-            val reason = ownerReason(owner)
-            for (i in vars.indices) {
-                state.checkFiniteWork()
-                if (i == owner) continue
-                val source = translatedSourceOrNull(raw, owner, i, shifts) ?: continue
-                if (source !in state.intDomains[vars[i]]) continue
-                if (!excludeFixed(state, i, source, owner, reason)) return false
-                val after = state.intDomains[vars[i]]
-                if (after.isFixed) {
-                    val previous = if (owners != null || wide != null) {
-                        putFixedOwner(i, after.min, shifts, owners, wide)
-                    } else -1
-                    if (previous >= 0) return fail(state, intArrayOf(previous, i), hall = true)
-                    singles.add(i)
-                }
-            }
-        }
-        return true
-    }
-
-    private fun putFixedOwner(
-        row: Int,
-        value: Long,
-        shifts: LongArray?,
-        owners: MutableLongIntMap?,
-        wide: HashMap<BigInt, Int>?,
-    ): Int = if (shifts == null) {
-        checkNotNull(wide).put(bigIntOf(value) + offsets[row], row) ?: -1
-    } else {
-        val translated = value + shifts[row]
-        val map = checkNotNull(owners)
-        val old = map.getOrDefault(translated, -1)
-        map.put(translated, row)
-        old
-    }
-
-    private fun translatedSourceOrNull(raw: Long, owner: Int, target: Int, shifts: LongArray?): Long? =
-        if (shifts == null) {
-            val translated = bigIntOf(raw) + offsets[owner] - offsets[target]
-            if (translated.fitsLong()) translated.toLongExact() else null
-        } else {
-            subExactOrNull(raw + shifts[owner], shifts[target])
-        }
-
-    @Suppress("LongParameterList")
-    private inline fun filterRowAgainstBatch(
-        state: PropagationState,
-        singles: IntArrayList,
-        initialCount: Int,
-        row: Int,
-        shifts: LongArray?,
-        owners: MutableLongIntMap?,
-        wide: HashMap<BigInt, Int>?,
-        ownerReason: (Int) -> IntArray?,
-    ): Boolean {
-        val domain = state.intDomains[vars[row]]
-        val span = domain.spanOrNull(initialCount.toLong())
-        if (span != null) {
-            span.forEachValue { source ->
-                state.finiteWork.check()
-                val owner = if (shifts == null) checkNotNull(wide)[bigIntOf(source) + offsets[row]] ?: -1
-                else checkNotNull(owners).getOrDefault(source + shifts[row], -1)
-                if (owner >= 0 && !excludeFixed(state, row, source, owner, ownerReason(owner))) return false
-            }
-            return true
-        }
-        for (k in 0 until initialCount) {
-            state.finiteWork.check()
-            val owner = singles[k]
-            if (row == owner) continue
-            val source = translatedSourceOrNull(state.intDomains[vars[owner]].min, owner, row, shifts) ?: continue
-            if (source in state.intDomains[vars[row]] &&
-                !excludeFixed(state, row, source, owner, ownerReason(owner))
-            ) return false
-        }
-        return true
-    }
-
-    private fun excludeFixed(
-        state: PropagationState,
-        row: Int,
-        source: Long,
-        owner: Int,
-        ownerReason: IntArray?,
-    ): Boolean {
-        if (!state.intDomains[vars[row]].isFixed &&
-            state.excludeIntValue(vars[row], source, ownerReason)
-        ) return true
-        return fail(state, intArrayOf(owner, row), hall = true)
+        val conflict = state.filterFixedDistinct(vars, singles, offsets = offsets, shifts = shifts) ?: return true
+        return fail(state, conflict, hall = true)
     }
 
     private fun bounds(
@@ -487,5 +346,3 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
             addExactOrNull(domains[i].min, shifts[i]) != null && addExactOrNull(domains[i].max, shifts[i]) != null
         }
 }
-
-private val NO_AFFINE_FIXED_REASON = IntArray(0)
