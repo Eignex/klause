@@ -53,6 +53,18 @@ class LpSolveNumericalTest {
     }
 
     @Test
+    fun `a refused numerical optimum stays undecided on source and working models`() {
+        val model = singleRealRowLp(doubleArrayOf(2.0), Relation.GE, 3.0) { addRealVar(0.0, 10.0, cost = 1.0) }
+        val context = LpSolveContext.finite(numerical = true)
+
+        for (source in listOf(model, model.authorityWorkingModel())) {
+            val result = solveAndCertify(source, context = context, floatAccept = { false })
+
+            assertEquals(LpVerdict.INDETERMINATE, result.verdict)
+        }
+    }
+
+    @Test
     fun `numerical refutations should require an infeasibility declared on the current model`() {
         val model = singleRealRowLp(doubleArrayOf(3.0), Relation.GE, 4.0) { addRealVar(0.0, 1.0) }
         val retained = model.authorityWorkingModel()
