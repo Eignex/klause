@@ -76,6 +76,7 @@ internal class SmtLibIncrementalBackend(
     private val termSortToSmtSort = HashMap<SmtTermSort.Datatype, SmtSort.Uninterpreted>()
     private val frames = arrayListOf(Frame())
     private var declaredLogic: String? = null
+    val isNonlinearLogic: Boolean get() = declaredLogic in NONLINEAR_LOGICS
     val isPureRealLogic: Boolean
         get() = declaredLogic?.let {
             it.endsWith("LRA") || it.endsWith("RDL") || it.endsWith("NRA")
