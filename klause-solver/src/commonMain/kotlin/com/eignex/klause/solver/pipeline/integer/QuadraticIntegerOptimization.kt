@@ -51,7 +51,6 @@ import com.eignex.klause.solver.pipeline.polynomial.QuadraticWorker
 import com.eignex.klause.solver.pipeline.polynomial.buildNonlinearIntegerLocalSearchModel
 import com.eignex.klause.solver.pipeline.polynomial.integerPins
 import com.eignex.klause.solver.pipeline.polynomial.localSearchObjective
-import com.eignex.klause.solver.pipeline.polynomial.quadraticAssumptions
 import com.eignex.klause.solver.pipeline.polynomial.searchEngine
 import com.eignex.klause.solver.pipeline.polynomial.searchParams
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -117,7 +116,7 @@ internal fun OpenTheoryPipeline.minimize(
         )
         if (!native.stopped) {
             val controls = params.polynomial
-            val assumptions = quadraticAssumptions(controls, engine)
+            val assumptions = controls.strategy.assumptions.snapshot()
             if (engine == FiniteEngine.FIXED || (engine != FiniteEngine.MIXED && cores == 1)) {
                 result = QuadraticIntegerOptimization(request.problem, objective, params, engine, sense, native,
                     request.preparedPlan, tuning = tuning).also { worker ->

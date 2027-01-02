@@ -5,7 +5,6 @@ import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.expandStrategyArms
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
@@ -41,7 +40,7 @@ internal class TranscendentalPortfolioInvocation(
         val plan = request.preparedPlan
         val completion = (plan.execution as? PreparedExecution.Transcendental)?.completion
         val identity = ModelIdentity.of(request.problem)
-        val binding = EngineInvocation(plan, identity, sourceAssumptions = params.strategy.assumptions(engine))
+        val binding = EngineInvocation(plan, identity, sourceAssumptions = params.strategy.assumptions)
         val scope = ArithmeticBudget(
             params.timeout.withAccounting(params.cancellation) or params.cancellation,
             params.maximumWork,
@@ -69,10 +68,9 @@ internal class TranscendentalPortfolioInvocation(
                     strategy = strategyParams.copy(
                         assumptions = binding.assumptions,
                         backtrack = slot.backtrack(strategyParams.backtrack).copy(
-                            assumptions = Assumptions.None,
                             maxInstructions = strategyParams.backtrack.maxInstructions?.let(slot::nativeAllowance),
                         ),
-                        localSearch = slot.localSearch(strategyParams.localSearch).copy(assumptions = Assumptions.None),
+                        localSearch = slot.localSearch(strategyParams.localSearch),
                         alnsIterations = slot.heuristicAllowance(strategyParams.alnsIterations.toLong()).toInt(),
                     ),
                 )

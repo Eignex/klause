@@ -1,10 +1,9 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.pipeline.solveSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -41,7 +40,7 @@ class SmtLibIteChainTest {
     private fun resultPerSelector(body: String): List<Long> = (SEL_LO..SEL_HI).map { v ->
         val parsed = admitSmt(model(body, "(assert (= s $v))"))
         val r = parsed.intVarNames.getValue("r")
-        val solved = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0L))
+        val solved = parsed.model.solveSource(BacktrackParams(randomSeed = 0L))
         assertIs<OpenTheoryResult.Sat>(solved, "no solution for s = $v").assignment.intValue(r).toLong()
     }
 

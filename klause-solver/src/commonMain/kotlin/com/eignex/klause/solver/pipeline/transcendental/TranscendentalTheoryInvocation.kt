@@ -59,9 +59,7 @@ internal fun TranscendentalTheoryParams.supportsInvocation(engine: FiniteEngine,
     ) return false
     if (heuristic && (local.onEvent != null || local.initialAssignment != null ||
             local.pooledIncumbents != null || local.lsObjective != null)) return false
-    val scopes = listOf(strategy.assumptions, complete.assumptions, local.assumptions)
-    if (scopes.any { !it.deductions.isEmpty }) return false
-    if (engine == FiniteEngine.MIXED && (!complete.assumptions.isEmpty || !local.assumptions.isEmpty)) return false
+    if (!strategy.assumptions.deductions.isEmpty) return false
     val budgets = listOfNotNull(nodeBudget, complete.nodeBudget, local.nodeBudget)
     return budgets.all { it === budgets.first() }
 }

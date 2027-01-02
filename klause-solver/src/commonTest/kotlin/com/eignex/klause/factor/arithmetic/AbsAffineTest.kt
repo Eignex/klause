@@ -23,7 +23,7 @@ import com.eignex.klause.solver.evidence.absSourceWitnessContext
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.linear.toSample
-import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.pipeline.solveSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -79,8 +79,7 @@ class AbsAffineTest : RuntimeInitializedTest() {
         )
         val context = assertNotNull(source.absSourceWitnessContext(LinearObjective(), ExecutionControl.Never))
 
-        val result = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source)
-            .solve(BacktrackParams(randomSeed = 0L)))
+        val result = assertIs<OpenTheoryResult.Sat>(source.solveSource(BacktrackParams(randomSeed = 0L)))
         val sample = result.assignment.toSample(source)
 
         assertEquals("9223372036854775808", result.assignment.intValue(0))

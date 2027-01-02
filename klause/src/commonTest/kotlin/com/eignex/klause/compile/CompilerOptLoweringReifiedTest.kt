@@ -9,6 +9,7 @@ import com.eignex.klause.factor.bool.GaussianXor
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.formats.json.JsonSchema
+import com.eignex.klause.formats.smtlib.solveSourceSample
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -37,8 +38,6 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.pipeline.solveSample
-import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
@@ -374,7 +373,7 @@ class CompilerOptLoweringReifiedTest {
         )
         assertEquals(0, completed.problem.factors.filterIsInstance<Reified>().size)
         assertIs<SolveResult.Sat>(
-            BacktrackSolver.source(compiled.problem).solveSample(BacktrackParams(randomSeed = 0L)),
+            compiled.problem.solveSourceSample(BacktrackParams(randomSeed = 0L)),
         )
     }
 

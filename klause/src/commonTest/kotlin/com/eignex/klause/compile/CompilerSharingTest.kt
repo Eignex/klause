@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.formats.smtlib.solveSource
 import com.eignex.klause.model.BoolExpr
 import com.eignex.klause.model.BoolRef
 import com.eignex.klause.model.BoolSpec
@@ -21,7 +22,6 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.plus
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.source
 import com.eignex.skema.SchemaDef
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -86,7 +86,7 @@ class CompilerSharingTest {
         val separate = compileWith(ContinuousRealExpr.Multiply(x, x))
         assertTrue(shared.factors.count { it is Product } < separate.factors.count { it is Product })
         for (problem in listOf(shared, separate)) {
-            val result = BacktrackSolver.source(problem).solve(BacktrackParams(randomSeed = 0L))
+            val result = problem.solveSource(BacktrackParams(randomSeed = 0L))
             val witness = assertIs<OpenTheoryResult.Sat>(result).assignment
             assertEquals(8.0, witness.realValue(1).toDouble())
             assertEquals(16.0, witness.realValue(2).toDouble())

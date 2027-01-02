@@ -64,7 +64,7 @@ object SmtLibMode : CliMode {
                 } else {
                     null
                 }
-                val active = createSession(path, context, sessionUse(context, prescan), stop, checks)
+                val active = createSession(path, context, usesPersistentSession(context, prescan), stop, checks)
                 session = active
                 context.withDiagnostic(active::diagnose) {
                     executeWithPrescan(active, reader, prescan) {
@@ -79,7 +79,7 @@ object SmtLibMode : CliMode {
                 } else {
                     "session interrupted"
                 }
-                val active = session ?: createSession(path, context, SmtSessionUse.NONE, stop, checks)
+                val active = session ?: createSession(path, context, persistent = false, stop, checks)
                 session = active
                 active.interrupt(reason)
             } finally {
@@ -112,7 +112,7 @@ object SmtLibMode : CliMode {
         private fun createSession(
             path: String,
             context: RunContext,
-            use: SmtSessionUse,
+            persistent: Boolean,
             stop: ExecutionControl,
             checks: SmtCheckTimes,
         ): SmtLibSession {
@@ -125,7 +125,7 @@ object SmtLibMode : CliMode {
                 openAppend = ::openSmtSessionAppend,
                 version = context.identity.version,
                 checks = checks,
-                persistent = use == SmtSessionUse.PERSIST,
+                persistent = persistent,
                 enumerates = context.options.allSolutions,
             )
             return session
@@ -252,33 +252,13 @@ object SmtLibMode : CliMode {
     )
 }
 
-// What the commands of a script ask of a session.
-@InternalKlauseApi
-enum class SmtScriptSessionKind {
-    // More than one check, a stack/reset command, an unsat core, or a script resource limit.
-    INCREMENTAL,
-
-    // At most one check, routed through the shared preparation and portfolio pipeline.
-    SINGLE_QUERY,
-}
-
-// The part of a run that a persistent session takes.
-@InternalKlauseApi
-enum class SmtSessionUse {
-    // The portfolio answers every check.
-    NONE,
-
-    // The session answers every check but those it cannot hold and those whose products it cannot settle.
-    PERSIST,
-}
-
 @InternalKlauseApi
 data class SmtScriptPrescan(
-    val kind: SmtScriptSessionKind,
+    val persistent: Boolean,
     val buffered: List<SExpr>,
     val parseError: Boolean = false,
 ) {
-    val reachedEnd: Boolean get() = kind == SmtScriptSessionKind.SINGLE_QUERY
+    val reachedEnd: Boolean get() = !persistent && !parseError
 }
 
 internal fun canUseIncrementalSession(context: RunContext): Boolean {
@@ -304,15 +284,20 @@ internal fun canUseIncrementalSession(context: RunContext): Boolean {
 
 // A script without a prescan may still ask anything, so its session persists.
 @InternalKlauseApi
-fun sessionUse(context: RunContext, prescan: SmtScriptPrescan?): SmtSessionUse = when {
-    !canUseIncrementalSession(context) -> SmtSessionUse.NONE
-    prescan == null || prescan.kind == SmtScriptSessionKind.INCREMENTAL -> SmtSessionUse.PERSIST
-    else -> SmtSessionUse.NONE
-}
+fun usesPersistentSession(context: RunContext, prescan: SmtScriptPrescan?): Boolean =
+    canUseIncrementalSession(context) && (prescan == null || prescan.persistent)
 
 // Stdin cannot be pre-scanned without blocking interactive or piped multi-query sessions.
 internal fun shouldPrescanSession(path: String, context: RunContext): Boolean =
     path != "-" && canUseIncrementalSession(context)
+
+private val INCREMENTAL_COMMANDS = setOf("push", "pop", "reset", "reset-assertions")
+private val START_MODE_ENDING_COMMANDS = setOf(
+    "check-sat", "check-sat-assuming", "set-logic", "declare-sort", "declare-sort-parameter", "define-sort",
+    "declare-const", "define-const", "declare-fun", "define-fun",
+    "define-fun-rec", "define-funs-rec", "declare-datatype", "declare-datatypes",
+    "assert", "minimize", "maximize",
+)
 
 @InternalKlauseApi
 fun prescanSession(
@@ -320,87 +305,47 @@ fun prescanSession(
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): SmtScriptPrescan {
     val buffered = ArrayList<SExpr>()
-    val state = SmtPrescanState()
+    var started = false
+    var checked = false
+    var unsatCores = false
+    var unsatAssumptions = false
+    var resourceLimit = 0L
     while (true) {
         if (cancellation.stoppedAfter()) throw CancellationException("SMT session interrupted")
         val expr = try {
             reader.readCommandOrNull()
         } catch (_: UnsupportedSmtException) {
-            return SmtScriptPrescan(SmtScriptSessionKind.INCREMENTAL, buffered, parseError = true)
-        } ?: return SmtScriptPrescan(SmtScriptSessionKind.SINGLE_QUERY, buffered)
+            return SmtScriptPrescan(persistent = true, buffered, parseError = true)
+        } ?: return SmtScriptPrescan(persistent = false, buffered)
         buffered.add(expr)
-        state.observe(expr)?.let { return SmtScriptPrescan(it, buffered) }
-    }
-}
-
-private class SmtPrescanState {
-    private var started = false
-    private var checked = false
-    private var produceUnsatCores = false
-    private var produceUnsatAssumptions = false
-    private var reproducibleResourceLimit = 0L
-
-    fun observe(expr: SExpr): SmtScriptSessionKind? {
-        val command = expr as? SExpr.SList ?: return null
-        val head = (command.items.firstOrNull() as? SExpr.Atom)?.text ?: return null
-        return when {
-            head in INCREMENTAL_COMMANDS -> SmtScriptSessionKind.INCREMENTAL
-            head == "set-option" -> observeSetOption(command)
-            head == "exit" && command.items.size == 1 -> SmtScriptSessionKind.SINGLE_QUERY
-            head in START_MODE_ENDING_COMMANDS && requiresSession(head) -> SmtScriptSessionKind.INCREMENTAL
-            else -> null
-        }
-    }
-
-    private fun requiresSession(head: String): Boolean {
-        started = true
-        if (produceUnsatCores || produceUnsatAssumptions) return true
-        return when (head) {
-            "check-sat", "check-sat-assuming" -> {
-                val repeated = checked
-                checked = true
-                repeated || reproducibleResourceLimit > 0L
+        val items = (expr as? SExpr.SList)?.items ?: continue
+        val head = (items.firstOrNull() as? SExpr.Atom)?.text ?: continue
+        when {
+            head in INCREMENTAL_COMMANDS -> return SmtScriptPrescan(persistent = true, buffered)
+            head == "exit" && items.size == 1 -> return SmtScriptPrescan(persistent = false, buffered)
+            head == "set-option" && items.size == 3 -> {
+                val key = (items[1] as? SExpr.Atom)?.text
+                val value = (items[2] as? SExpr.Atom)?.text
+                when (key) {
+                    ":produce-unsat-cores", ":produce-unsat-assumptions" -> when {
+                        value == "true" && started -> return SmtScriptPrescan(persistent = true, buffered)
+                        value == "true" || (value == "false" && !started) -> {
+                            if (key == ":produce-unsat-cores") unsatCores = value == "true"
+                            else unsatAssumptions = value == "true"
+                        }
+                    }
+                    ":reproducible-resource-limit" -> parseNonNegativeSmtLong(value)?.let { resourceLimit = it }
+                }
             }
-            else -> false
-        }
-    }
-
-    private fun observeSetOption(command: SExpr.SList): SmtScriptSessionKind? {
-        if (command.items.size != 3) return null
-        val key = (command.items[1] as? SExpr.Atom)?.text
-        val value = (command.items[2] as? SExpr.Atom)?.text
-        return when (key) {
-            ":produce-unsat-cores" -> updateStartBooleanOption(value) { produceUnsatCores = it }
-            ":produce-unsat-assumptions" -> updateStartBooleanOption(value) { produceUnsatAssumptions = it }
-            ":reproducible-resource-limit" -> {
-                parseNonNegativeSmtLong(value)?.let { reproducibleResourceLimit = it }
-                null
+            head in START_MODE_ENDING_COMMANDS -> {
+                started = true
+                if (unsatCores || unsatAssumptions) return SmtScriptPrescan(persistent = true, buffered)
+                if (head == "check-sat" || head == "check-sat-assuming") {
+                    if (checked || resourceLimit > 0L) return SmtScriptPrescan(persistent = true, buffered)
+                    checked = true
+                }
             }
-            else -> null
         }
-    }
-
-    private fun updateStartBooleanOption(value: String?, assign: (Boolean) -> Unit): SmtScriptSessionKind? = when {
-        value == "true" && started -> SmtScriptSessionKind.INCREMENTAL
-        value == "true" -> {
-            assign(true)
-            null
-        }
-        value == "false" && !started -> {
-            assign(false)
-            null
-        }
-        else -> null
-    }
-
-    private companion object {
-        private val INCREMENTAL_COMMANDS = setOf("push", "pop", "reset", "reset-assertions")
-        private val START_MODE_ENDING_COMMANDS = setOf(
-            "check-sat", "check-sat-assuming", "set-logic", "declare-sort", "declare-sort-parameter", "define-sort",
-            "declare-const", "define-const", "declare-fun", "define-fun",
-            "define-fun-rec", "define-funs-rec", "declare-datatype", "declare-datatypes",
-            "assert", "minimize", "maximize",
-        )
     }
 }
 

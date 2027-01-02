@@ -128,26 +128,20 @@ internal fun LinearSourceView.withLinearAssumptions(assumptions: Assumptions): L
     val boolPins = LinkedHashMap<Int, Boolean>()
     val intPins = LinkedHashMap<Int, Long>()
     var translated = Assumptions.None
-    fun pinBoolRef(ref: Int, value: Boolean): Boolean {
+    fun pinBool(ref: Int, value: Boolean): Boolean {
         val lit = Term.lit(ref)
         val pinned = if (Lit.isPositive(lit)) value else !value
-        val previous = boolPins.put(Lit.variable(lit), pinned)
-        return previous == null || previous == pinned
+        return boolPins.put(Lit.variable(lit), pinned).let { it == null || it == pinned }
     }
-    fun pinInt(id: Int, value: Long): Boolean {
-        val previous = intPins.put(id, value)
-        return previous == null || previous == value
-    }
+    fun pinInt(id: Int, value: Long): Boolean = intPins.put(id, value).let { it == null || it == value }
     fun discreteRef(col: Int): Int {
         require(col in columns.indices) { "linear column assumption $col out of bounds for ${columns.size} columns" }
-        val ref = columns[col]
-        require(!Term.isReal(ref)) { "column $col is continuous and cannot take a discrete assumption" }
-        return ref
+        return columns[col].also { require(!Term.isReal(it)) { "column $col is continuous" } }
     }
     assumptions.forEachBool { col, value ->
         val ref = discreteRef(col)
         if (Term.isBool(ref)) {
-            if (!pinBoolRef(ref, value)) return null
+            if (!pinBool(ref, value)) return null
         } else {
             val id = Term.intVar(ref)
             val bounds = model.intBounds
@@ -161,39 +155,29 @@ internal fun LinearSourceView.withLinearAssumptions(assumptions: Assumptions): L
     assumptions.forEachInt { col, value ->
         val ref = discreteRef(col)
         if (Term.isBool(ref)) {
-            if (value != 0L && value != 1L) return null
-            if (!pinBoolRef(ref, value == 1L)) return null
-        } else {
-            if (!pinInt(Term.intVar(ref), value)) return null
-        }
+            if ((value != 0L && value != 1L) || !pinBool(ref, value == 1L)) return null
+        } else if (!pinInt(Term.intVar(ref), value)) return null
     }
     for (i in d.intMinKeys.indices) {
         val ref = discreteRef(d.intMinKeys[i])
         val lo = d.intMinValues[i]
         if (Term.isBool(ref)) {
-            if (lo > 1L || (lo == 1L && !pinBoolRef(ref, true))) return null
-        } else {
-            translated = translated.withTightenedMin(Term.intVar(ref), lo)
-        }
+            if (lo > 1L || (lo == 1L && !pinBool(ref, true))) return null
+        } else translated = translated.withTightenedMin(Term.intVar(ref), lo)
     }
     for (i in d.intMaxKeys.indices) {
         val ref = discreteRef(d.intMaxKeys[i])
         val hi = d.intMaxValues[i]
         if (Term.isBool(ref)) {
-            if (hi < 0L || (hi == 0L && !pinBoolRef(ref, false))) return null
-        } else {
-            translated = translated.withTightenedMax(Term.intVar(ref), hi)
-        }
+            if (hi < 0L || (hi == 0L && !pinBool(ref, false))) return null
+        } else translated = translated.withTightenedMax(Term.intVar(ref), hi)
     }
     for (i in d.intHoleVarIds.indices) {
         val ref = discreteRef(d.intHoleVarIds[i])
         val hole = d.intHoleValues[i]
         if (Term.isBool(ref)) {
-            if (hole == 0L && !pinBoolRef(ref, true)) return null
-            if (hole == 1L && !pinBoolRef(ref, false)) return null
-        } else {
-            translated = translated.withIntHole(Term.intVar(ref), hole)
-        }
+            if ((hole == 0L && !pinBool(ref, true)) || (hole == 1L && !pinBool(ref, false))) return null
+        } else translated = translated.withIntHole(Term.intVar(ref), hole)
     }
     for ((id, value) in boolPins) translated = translated.withBool(id, value)
     for ((id, value) in intPins) translated = translated.withInt(id, value)
@@ -211,20 +195,17 @@ private fun Problem.withAssumptions(assumptions: Assumptions): Problem? {
     require(d.intSetKeys.isEmpty()) { "source session does not support integer set deductions" }
     val scoped = sourceLayout?.let { layout ->
         assumptions.forEachBool { id, _ ->
-            require(id in 0 until layout.declared) {
-                "Boolean assumption $id out of bounds for ${layout.declared} variables"
-            }
+            require(id in 0 until layout.declared) { "Boolean assumption $id out of bounds" }
         }
         NumberedBooleanScope(layout, assumptions).compact
     } ?: assumptions
     val extra = ArrayList<Factor>()
     scoped.forEachBool { id, value ->
-        require(id in 0 until numBoolVars) { "Boolean assumption $id out of bounds for $numBoolVars variables" }
+        require(id in 0 until numBoolVars) { "Boolean assumption $id out of bounds" }
         extra.add(Clause(intArrayOf(Lit.make(id, value))))
     }
     val tight = intBounds.tightening()
-    fun requireInt(id: Int) =
-        require(id in 0 until numIntVars) { "integer assumption $id out of bounds for $numIntVars variables" }
+    fun requireInt(id: Int) = require(id in 0 until numIntVars) { "integer assumption $id out of bounds" }
     scoped.forEachInt { id, value ->
         requireInt(id)
         tight.atLeast(id, value)
@@ -243,9 +224,10 @@ private fun Problem.withAssumptions(assumptions: Assumptions): Problem? {
         extra.add(Linear(longArrayOf(1L), intArrayOf(d.intHoleVarIds[i]), LinearOp.NE, d.intHoleValues[i]))
     }
     val rebounded = tight.build()?.let { bounds ->
-        for (v in 0 until numIntVars) {
-            if (bounds.hasLower(v) && bounds.hasUpper(v) && bounds.lower(v) > bounds.upper(v)) return null
+        val empty = (0 until numIntVars).any { v ->
+            bounds.hasLower(v) && bounds.hasUpper(v) && bounds.lower(v) > bounds.upper(v)
         }
+        if (empty) return null
         declaredIntDomains.rebounded(bounds) ?: return null
     } ?: declaredIntDomains
     val allFactors = if (extra.isEmpty()) factors else Array(factors.size + extra.size) { i ->

@@ -141,7 +141,6 @@ internal fun Problem.pipelineRoute(
     maximize: Boolean,
     boundCancellation: ExecutionControl,
     preparationCancellation: ExecutionControl,
-    polynomialCancellation: ExecutionControl = preparationCancellation,
     onLpStats: ((LpStats) -> Unit)? = null,
     routePureRealToTheory: Boolean = true,
     allowRealSelectors: Boolean = true,
@@ -194,7 +193,7 @@ internal fun Problem.pipelineRoute(
     if (spatialSource != null) {
         val plan = routed.preparePolynomialExecutionPlan(original = spatialSource, objective = objective,
             maximize = maximize, providers = providers, projections = selection.forEngineView(routed),
-            cancellation = polynomialCancellation)
+            cancellation = preparationCancellation)
         return if (plan.execution is PreparedExecution.Polynomial) {
             SourceProblemRoute.Polynomial(
                 plan.polynomialRequest(), PolynomialRouteForm.FACTOR_MODEL, objective, maximize,
@@ -211,8 +210,7 @@ internal fun Problem.pipelineRoute(
         val image = routed.withIntegerRealImages(boundsStop)
         if (image != null) {
             routeIntegerRealImage(
-                image, selection.forProblem(image), objective, maximize, realCost,
-                preparationCancellation, polynomialCancellation,
+                image, selection.forProblem(image), objective, maximize, realCost, preparationCancellation,
             )?.let { return it }
         }
     }
@@ -250,11 +248,7 @@ internal fun Problem.pipelineRoute(
         preferFinite = finiteCompletion,
         cancellation = preparationStop,
     )
-    val arithmeticStop = if (requiresPolynomial) {
-        polynomialCancellation
-    } else {
-        preparationStop
-    }
+    val arithmeticStop = preparationStop
     // Open-integer polynomial plans require the source's original factor identities, so drop inferred
     // float-choice replacements when polynomial completion is still needed.
     val preserveOriginalFactors = requiresPolynomial && !finiteIntegerRanges && withChoices != null
@@ -336,7 +330,6 @@ private fun Problem.routeIntegerRealImage(
     maximize: Boolean,
     realCost: Boolean,
     preparationCancellation: ExecutionControl,
-    polynomialCancellation: ExecutionControl,
 ): SourceProblemRoute? {
     // A real objective can approach an unattained boundary of a mixed product. Polynomial
     // optimization handles these limits and returns its witness directly in source coordinates.
@@ -348,7 +341,7 @@ private fun Problem.routeIntegerRealImage(
     }
     val prepared = image.prepareExecutionPlan(
         this, objective, maximize, preferFinite = !polynomial, projections.providers, projections,
-        if (polynomial) polynomialCancellation else preparationCancellation,
+        preparationCancellation,
     )
     if (prepared.execution is PreparedExecution.Polynomial) {
         return SourceProblemRoute.Polynomial(

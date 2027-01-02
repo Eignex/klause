@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
@@ -11,10 +11,11 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.source
-import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.pipeline.optimizeSource
+import com.eignex.klause.solver.pipeline.solveSource
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,7 +41,7 @@ class PolynomialRouteExecutionTest {
         )
         val assumptions = Assumptions(bools = mapOf(0 to true, 1 to false))
 
-        val result = BacktrackSolver.source(problem).solve(
+        val result = problem.solveSource(
             BacktrackParams(randomSeed = 0L, assumptions = assumptions),
         )
 
@@ -67,15 +68,20 @@ class PolynomialRouteExecutionTest {
         val assumptions = Assumptions(bools = mapOf(0 to true, 1 to false))
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
 
-        val result = BacktrackSolver.source(problem).optimize(
+        val result = problem.optimizeSource(
             objective,
             BacktrackParams(randomSeed = 0L, assumptions = assumptions),
-        ).result
+        ).answer
 
-        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result)
-        assertEquals(BigFraction.ZERO, optimum.incumbent.value.rational)
-        assertTrue(optimum.incumbent.sample.boolValue(0))
-        assertFalse(optimum.incumbent.sample.boolValue(1))
-        assertEquals(0L, optimum.incumbent.sample.intValue(0))
+        val optimum = assertIs<SourceAnswer.Optimal>(result)
+        val score = when (val value = optimum.value) {
+            is SourceValue.Rational -> value.value
+            is SourceValue.Algebraic -> assertIs<BigFraction>(value.value.rational)
+            else -> error("unexpected objective value: $value")
+        }
+        assertEquals(BigFraction.ZERO, score)
+        assertTrue(optimum.point.boolValue(0))
+        assertFalse(optimum.point.boolValue(1))
+        assertEquals("0", optimum.point.intValue(0))
     }
 }

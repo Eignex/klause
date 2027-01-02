@@ -3,11 +3,3 @@ public final class com/eignex/klause/formats/flatzinc/FlatZincSourceStateKt {
 	public static final fun prepareSourceExecution (Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;Lcom/eignex/klause/solver/source/SourceSetupRequest;Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/solver/source/PreparedSourceInvocation;
 }
 
-public final class com/eignex/klause/solver/pipeline/CompiledSourceStrategyKt {
-	public static final fun getCompiledSchema (Lcom/eignex/klause/solver/pipeline/SourceStrategy;)Lcom/eignex/klause/compile/CompiledSchema;
-	public static final fun source (Lcom/eignex/klause/backtrack/BacktrackSolver$Companion;Lcom/eignex/klause/compile/CompiledSchema;)Lcom/eignex/klause/solver/pipeline/SourceStrategy;
-	public static final fun source (Lcom/eignex/klause/backtrack/BacktrackSolver$Companion;Lcom/eignex/klause/schema/VariableSchema;)Lcom/eignex/klause/solver/pipeline/SourceStrategy;
-	public static final fun source (Lcom/eignex/klause/localsearch/LocalSearchSolver$Companion;Lcom/eignex/klause/compile/CompiledSchema;)Lcom/eignex/klause/solver/pipeline/SourceStrategy;
-	public static final fun source (Lcom/eignex/klause/localsearch/LocalSearchSolver$Companion;Lcom/eignex/klause/schema/VariableSchema;)Lcom/eignex/klause/solver/pipeline/SourceStrategy;
-}
-

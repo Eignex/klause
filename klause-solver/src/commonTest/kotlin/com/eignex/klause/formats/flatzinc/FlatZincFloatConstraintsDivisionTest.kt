@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.LinearOp
@@ -11,11 +10,12 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.pipeline.solveSample
-import com.eignex.klause.solver.pipeline.source
-import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.pipeline.optimizeSource
+import com.eignex.klause.solver.pipeline.solveSourceSample
 import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.solver.validation.acceptsPublished
 import com.eignex.klause.solver.validation.publishableSample
@@ -45,12 +45,13 @@ class FlatZincFloatConstraintsDivisionTest {
         val tId = program.floatVarsByName.getValue("t").varId
         val coefficients = DoubleArray(program.problem.numRealVars).also { it[tId] = 1.0 }
 
-        val execution = BacktrackSolver.source(program.problem)
-            .optimize(LinearObjective(realCoefficients = coefficients), BacktrackParams(randomSeed = 0L))
+        val execution = program.problem
+            .optimizeSource(LinearObjective(realCoefficients = coefficients), BacktrackParams(randomSeed = 0L))
 
-        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
-        val x = optimum.incumbent.sample.approximateRealValue(xId)
-        val t = optimum.incumbent.sample.approximateRealValue(tId)
+        val optimum = assertIs<SourceAnswer.Optimal>(execution.answer)
+        val sample = assertIs<OpenTheoryAssignment.Sampled>(optimum.point).sample
+        val x = sample.approximateRealValue(xId)
+        val t = sample.approximateRealValue(tId)
         assertTrue(x != 0.0, "divisor x must be nonzero, got $x")
         assertEquals(1.0, t, 1e-6)
     }
@@ -68,11 +69,12 @@ class FlatZincFloatConstraintsDivisionTest {
         val tId = program.floatVarsByName.getValue("t").varId
         val coefficients = DoubleArray(program.problem.numRealVars).also { it[tId] = 1.0 }
 
-        val execution = BacktrackSolver.source(program.problem)
-            .optimize(LinearObjective(realCoefficients = coefficients), BacktrackParams(randomSeed = 0L))
+        val execution = program.problem
+            .optimizeSource(LinearObjective(realCoefficients = coefficients), BacktrackParams(randomSeed = 0L))
 
-        val optimum = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
-        assertEquals(1.0, optimum.incumbent.sample.approximateRealValue(tId), 1e-6)
+        val optimum = assertIs<SourceAnswer.Optimal>(execution.answer)
+        val sample = assertIs<OpenTheoryAssignment.Sampled>(optimum.point).sample
+        assertEquals(1.0, sample.approximateRealValue(tId), 1e-6)
     }
 
     @Test
@@ -85,7 +87,7 @@ class FlatZincFloatConstraintsDivisionTest {
             """.trimIndent(),
         )
 
-        val result = BacktrackSolver.source(program.problem).solveSample(BacktrackParams(randomSeed = 0L))
+        val result = program.problem.solveSourceSample(BacktrackParams(randomSeed = 0L))
 
         assertIs<SolveResult.Unsat>(result)
     }

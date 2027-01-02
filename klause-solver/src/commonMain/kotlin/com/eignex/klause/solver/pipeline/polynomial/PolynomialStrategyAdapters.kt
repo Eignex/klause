@@ -57,10 +57,7 @@ internal class PolynomialStrategyAdapters(
         return PortfolioInvocationResources(1, 1, params.localSearch.randomSeed ?: 0,
             cancellation, budget, if (complete) setOf(0) else emptySet()).use { resources ->
             val slot = resources.slots.single()
-            val execution = if (complete) params.backtrack.withAssumptions(params.assumptions).assumptions
-            else params.localSearch.withAssumptions(params.assumptions).assumptions
-            val binding = EngineInvocation(plan, ModelIdentity.of(model.source), null,
-                params.assumptions, execution)
+            val binding = EngineInvocation(plan, ModelIdentity.of(model.source), null, params.assumptions)
             adapter(slot, params, binding).solve(engine)
         }
     }
@@ -141,15 +138,11 @@ internal class PolynomialStrategyAdapters(
         val armSpecs = expandStrategyArms(selected, parallelism, "exact-nra", lsArms)
         val factories = armSpecs.map { spec ->
             val strategy = spec.strategy
-            val executionAssumptions = if (strategy == ExecutionStrategy.COMPLETE) {
-                params.backtrack.withAssumptions(params.assumptions).assumptions
-            } else params.localSearch.withAssumptions(params.assumptions).assumptions
-            val workerBinding = EngineInvocation(plan, identity, null, params.assumptions, executionAssumptions)
             spec.factory(
-                workerBinding, executionAssumptions,
+                binding, params.assumptions,
                 startAfterIncumbent = engine == FiniteEngine.MIXED && strategy == ExecutionStrategy.ALNS,
             ) { slot ->
-                adapter(slot, params.forSlot(slot), workerBinding).worker(spec, slot)
+                adapter(slot, params.forSlot(slot), binding).worker(spec, slot)
             }
         }
         val sources = sourceFactories(armSpecs.maxOf { it.armId } + 1, binding)

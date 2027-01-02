@@ -44,13 +44,10 @@ class SourceSetupRequest private constructor(
     val boundCancellation: ExecutionControl,
     /** Original exact quadratic source objective, when the operation supplies one. */
     val quadraticObjective: QuadraticObjectiveSpec?,
-    internal val requiresQuadraticCompletion: Boolean = false,
     /** Opt into exact separation over an absolute-tolerance linear source's accepted set. */
     val linearToleranceEnvelope: Boolean = false,
     /** Score the caller minimizes over original source samples, when the operation supplies one. */
     val callerObjective: Objective? = null,
-    // Coordinate frame of the samples the score reads, for a caller holding a compiled schema.
-    internal val scoreFrame: Any? = null,
     // Exact discrete assumptions applied after linear source tolerance lowering.
     internal val linearAssumptions: Assumptions = Assumptions.None,
 ) {
@@ -106,35 +103,9 @@ class SourceSetupRequest private constructor(
         providers: FactorProjectionProviders = source.providers,
         cancellation: ExecutionControl = ExecutionControl.Never,
         boundCancellation: ExecutionControl = cancellation,
-    ) : this(source, engine, callerObjective, providers, cancellation, boundCancellation, scoreFrame = null)
-
-    @InternalKlauseApi
-    constructor(
-        source: SourceAttachment,
-        engine: FiniteEngine,
-        callerObjective: Objective,
-        providers: FactorProjectionProviders,
-        cancellation: ExecutionControl,
-        boundCancellation: ExecutionControl,
-        scoreFrame: Any?,
     ) : this(
         source, ExecutionOperation.OPTIMIZE, engine, null, false, providers, cancellation, boundCancellation, null,
-        callerObjective = callerObjective, scoreFrame = scoreFrame,
-    )
-
-    @InternalKlauseApi
-    constructor(
-        source: SourceAttachment,
-        engine: FiniteEngine,
-        quadraticObjective: QuadraticObjectiveSpec,
-        sense: ObjectiveSense,
-        providers: FactorProjectionProviders,
-        cancellation: ExecutionControl,
-        boundCancellation: ExecutionControl,
-        requiresQuadraticCompletion: Boolean,
-    ) : this(
-        source, ExecutionOperation.OPTIMIZE, engine, null, sense == ObjectiveSense.MAXIMIZE,
-        providers, cancellation, boundCancellation, quadraticObjective, requiresQuadraticCompletion,
+        callerObjective = callerObjective,
     )
 
     init {
@@ -178,20 +149,20 @@ class SourceSetupRequest private constructor(
         return SourceSetupRequest(
             source.withFactorProblem(bound.problem, references), operation, engine,
             bound.objective as? LinearObjective, maximize, providers, cancellation, boundCancellation,
-            quadraticObjective, requiresQuadraticCompletion, linearToleranceEnvelope, callerObjective, scoreFrame,
+            quadraticObjective, linearToleranceEnvelope, callerObjective, linearAssumptions,
         )
     }
 
     internal fun withSource(updated: SourceAttachment): SourceSetupRequest = SourceSetupRequest(
         updated, operation, engine, objective, maximize, providers,
-        cancellation, boundCancellation, quadraticObjective, requiresQuadraticCompletion, linearToleranceEnvelope,
-        callerObjective, scoreFrame, linearAssumptions,
+        cancellation, boundCancellation, quadraticObjective, linearToleranceEnvelope, callerObjective,
+        linearAssumptions,
     )
 
     internal fun withLinearAssumptions(assumptions: Assumptions): SourceSetupRequest = SourceSetupRequest(
         source, operation, engine, objective, maximize, providers,
-        cancellation, boundCancellation, quadraticObjective, requiresQuadraticCompletion, linearToleranceEnvelope,
-        callerObjective, scoreFrame, linearAssumptions.mergedWith(assumptions),
+        cancellation, boundCancellation, quadraticObjective, linearToleranceEnvelope, callerObjective,
+        linearAssumptions.mergedWith(assumptions),
     )
 
     internal fun withCertifiedProblem(problem: Problem): SourceSetupRequest =
@@ -223,16 +194,10 @@ object SourceSetup {
     fun prepare(request: SourceSetupRequest, onLpStats: (LpStats) -> Unit): PreparedSourceInvocation =
         selectPreparedRoute(request, onLpStats = onLpStats)
 
-    @InternalKlauseApi
-    fun prepare(request: SourceSetupRequest,
-        polynomialCancellation: ExecutionControl): PreparedSourceInvocation =
-        selectPreparedRoute(request, polynomialCancellation = polynomialCancellation)
-
     private fun selectPreparedRoute(
         request: SourceSetupRequest,
         stop: ExecutionControl = request.cancellation.encodingPreparationScope(),
         onLpStats: ((LpStats) -> Unit)? = null,
-        polynomialCancellation: ExecutionControl = request.cancellation,
     ): PreparedSourceInvocation {
         request.source.deferredSource?.let { deferred ->
             if (stop()) return request.declinedInvocation(stop, stopReason(stop))
@@ -250,7 +215,7 @@ object SourceSetup {
                         acc.withWitnessValidator(validator)
                     }
                     val resolvedRequest = resolveDeferredRequest(request, attached, prepared, stop)
-                    selectPreparedRoute(resolvedRequest, stop, onLpStats, polynomialCancellation)
+                    selectPreparedRoute(resolvedRequest, stop, onLpStats)
                         .withDeferred(prepared)
                 }
             }
@@ -289,13 +254,12 @@ object SourceSetup {
         }
         val projections = (problem as? BakedProblem)?.factorProjections
             ?.takeIf { it.providers === activeRequest.providers } ?: activeRequest.providers.prepare(problem)
-        val polynomialStop = polynomialCancellation.withPreparationStop(stop)
         val exactNormalization = activeRequest.maximize && activeRequest.objective?.let { objective ->
             objective.constant == Long.MIN_VALUE || objective.intCoefficientValues.any { it == Long.MIN_VALUE } ||
                 objective.boolWeightValues.any { it == Long.MIN_VALUE }
         } == true
         if (activeRequest.quadraticObjective != null || exactNormalization) {
-            return prepareFactorQuadratic(activeRequest, projections, polynomialStop, stop, onLpStats)
+            return prepareFactorQuadratic(activeRequest, projections, stop, onLpStats)
         }
         val weighted = activeRequest.source.weightedClauses?.let { source ->
             if (source.numOriginalBoolVars == problem.numBoolVars) source else WeightedClauseSource(
@@ -314,7 +278,6 @@ object SourceSetup {
             maximize = activeRequest.maximize,
             boundCancellation = activeRequest.boundCancellation,
             preparationCancellation = stop,
-            polynomialCancellation = polynomialStop,
             onLpStats = onLpStats,
             // A theory never completes a caller's score, so such a source stays finite wherever its leaves can.
             routePureRealToTheory = activeRequest.callerObjective == null && (
@@ -345,7 +308,6 @@ object SourceSetup {
             }
             return SourceSetupRequest(
                 attached, outer.engine, outer.callerObjective, outer.providers, stop, outer.boundCancellation,
-                outer.scoreFrame,
             )
         }
         val quadratic = ready.quadraticObjective ?: outer.quadraticObjective
@@ -353,7 +315,7 @@ object SourceSetup {
             return SourceSetupRequest(
                 attached, outer.engine, quadratic,
                 ready.sense ?: if (outer.maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE,
-                outer.providers, stop, outer.boundCancellation, outer.requiresQuadraticCompletion,
+                outer.providers, stop, outer.boundCancellation,
             )
         }
         val embedded = attached.embeddedObjectiveSense

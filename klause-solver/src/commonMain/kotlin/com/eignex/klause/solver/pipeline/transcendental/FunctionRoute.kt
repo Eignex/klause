@@ -12,7 +12,6 @@ import com.eignex.klause.solver.open.TranscendentalAssignment
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.openResult
-import com.eignex.klause.solver.pipeline.polynomial.quadraticResult
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.util.ExecutionControl
@@ -53,9 +52,7 @@ internal fun SourceRouteRun.executeFunctionRoute(route: SourceProblemRoute.Funct
     val result = optimizeTranscendental(
         route.request, params, engine, callbacks.onLinearIncumbent, validate, request.tuning,
     )
-    return if (invocation.request.requiresQuadraticCompletion) {
-        result.asQuadraticExecution(invocation).quadraticResult(invocation)
-    } else {
-        result.result.openResult(invocation, RouteWork.Transcendental(result.workSpent, result.representationDeclined))
-    }
+    return result.result.openResult(
+        invocation, RouteWork.Transcendental(result.workSpent, result.representationDeclined),
+    )
 }

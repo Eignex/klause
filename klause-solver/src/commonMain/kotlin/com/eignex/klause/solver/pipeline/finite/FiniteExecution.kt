@@ -187,7 +187,7 @@ internal fun FinitePipeline.solve(
     val scorer = request.shape.callerObjective?.let { score ->
         val mapping = preparation.sourceMapping
         check(mapping == null || mapping.guarantees.coversSource) { "presolve lost source points a score may prefer" }
-        sourceScorer(score, mapping, invocation?.request?.scoreFrame, numbering?.scope)
+        sourceScorer(score, mapping, numbering?.scope)
     }
     val allowComponents = request.toleranceCheck == null && lpSolveContext == request.lpSolveContext
     val execution = executeIndependent(
@@ -246,7 +246,7 @@ internal fun FinitePipeline.solve(
     return FiniteSolveResult(qualified.preparation, qualified.preparationElapsed, qualified.outcome,
         qualified.evidence.copy(
             bestScore = if (kept == null) execution.evidence.bestScore else request.shape.callerObjective?.let {
-                sourceScorer(it, mapping = null, frame = invocation?.request?.scoreFrame).evaluate(kept)
+                sourceScorer(it, mapping = null).evaluate(kept)
             },
             componentBound = execution.evidence.componentBound?.takeIf { boundsSource }?.let {
                 mapping?.objectiveAdjustment?.sourceValue(it) ?: it

@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
@@ -17,8 +16,7 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.presolve.linear.withFiniteFloatChoices
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.pipeline.solveSample
-import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.pipeline.solveSourceSample
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
@@ -391,7 +389,7 @@ class FlatZincFiniteFloatProductsTest {
             semantics = semantics,
         )
 
-        val result = BacktrackSolver.source(problem).solveSample(BacktrackParams(randomSeed = 0L))
+        val result = problem.solveSourceSample(BacktrackParams(randomSeed = 0L))
 
         assertIs<SolveResult.Sat>(result)
     }
@@ -402,7 +400,7 @@ class FlatZincFiniteFloatProductsTest {
     ).resolve()
 
     private fun FlatZincProgram.sample(): SolveResult =
-        BacktrackSolver.source(problem).solveSample(BacktrackParams(randomSeed = 0L))
+        problem.solveSourceSample(BacktrackParams(randomSeed = 0L))
 
     private fun assertSolution(expected: String, program: FlatZincProgram) {
         val assignment = assertIs<SolveResult.Sat>(program.sample()).assignment

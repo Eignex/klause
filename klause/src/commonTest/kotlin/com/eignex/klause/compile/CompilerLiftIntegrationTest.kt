@@ -51,7 +51,6 @@ import com.eignex.klause.schema.times
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.source
 import com.eignex.skema.SchemaDef
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
@@ -527,7 +526,7 @@ class CompilerLiftIntegrationTest {
                 "derived" to NamedConstraint(term gt IntRef("limit")),
             ),
         ).compile().problem
-        val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
+        val result = source.solveSource(BacktrackParams(randomSeed = 0L))
         val witness = assertIs<OpenTheoryResult.Sat>(result, term.toString()).assignment
         assertTrue(parseBigInt(witness.intValue(0)) > bigIntOf(Long.MAX_VALUE))
     }

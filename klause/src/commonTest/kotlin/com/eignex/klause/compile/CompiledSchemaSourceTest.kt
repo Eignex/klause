@@ -4,11 +4,11 @@ import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.formats.smtlib.solveSource
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.localsearch.LocalSearchParams
-import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.model.FloatLinearConstraint
 import com.eignex.klause.model.FloatSpec
@@ -24,10 +24,7 @@ import com.eignex.klause.schema.times
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.algebraicRealValue
-import com.eignex.klause.solver.pipeline.bindOriginalSample
 import com.eignex.klause.solver.pipeline.linear.toSample
-import com.eignex.klause.solver.pipeline.source
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.skema.SchemaDef
 import com.eignex.util.numbers.BigFraction
@@ -54,10 +51,10 @@ class CompiledSchemaSourceTest : RuntimeInitializedTest() {
             val compiled = schema.compile(semanticOverrides = SemanticOverrides(pinAbsentOptionalValues = pinAbsent))
             val helper = compiled.minimize(schema.x.value)
 
-            val result = assertIs<OpenTheoryResult.Sat>(LocalSearchSolver.source(compiled).solve(
-                LocalSearchParams(maxFlips = 1000, randomSeed = 17)))
-            val point = assertNotNull(compiled.problem.bindOriginalSample(
-                result.assignment.toSample(compiled.problem), ExecutionControl.Never))
+            val result = assertIs<OpenTheoryResult.Sat>(
+                compiled.problem.solveSource(LocalSearchParams(maxFlips = 1000, randomSeed = 17)),
+            )
+            val point = result.assignment.toSample(compiled.problem).withCoordinateFrame(compiled.problem)
 
             assertSame(compiled.problem, point.coordinateFrame)
             assertNull(compiled.decode(schema.x, point))
@@ -78,8 +75,7 @@ class CompiledSchemaSourceTest : RuntimeInitializedTest() {
             "square" to NamedConstraint((x * x) eq 0.25),
         )).compile()
 
-        val result = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(compiled)
-            .solve(BacktrackParams(randomSeed = 0L)))
+        val result = assertIs<OpenTheoryResult.Sat>(compiled.problem.solveSource(BacktrackParams(randomSeed = 0L)))
 
         val point = assertNotNull(result.assignment.algebraicRealValue(assertNotNull(compiled.sourceRealId(x)).index))
         assertEquals(0, AlgebraicArithmetic().signAt(RationalPolynomial.of(-1, 2), point))
@@ -94,9 +90,9 @@ class CompiledSchemaSourceTest : RuntimeInitializedTest() {
         ))
         val compiled = definition.compile()
         val other = definition.compile()
-        val original = assertNotNull(compiled.problem.bindOriginalSample(
-            Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.25),
-                listOf(BigFraction.ofLong(4).reciprocal())), ExecutionControl.Never))
+        val original = Sample(
+            booleanArrayOf(), longArrayOf(), doubleArrayOf(0.25), listOf(BigFraction.ofLong(4).reciprocal()),
+        ).withCoordinateFrame(compiled.problem)
         val unbound = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
         val privatePoint = unbound.withCoordinateFrame(compiled.problem)
 
@@ -105,22 +101,6 @@ class CompiledSchemaSourceTest : RuntimeInitializedTest() {
         assertEquals(1.0, compiled.decode(x, unbound))
         assertFailsWith<IllegalArgumentException> {
             compiled.decode(x, unbound.withCoordinateFrame(other.problem))
-        }
-    }
-
-    @Test
-    fun `a foreign compiled helper should reject before source execution`() {
-        val x = FloatHandle("x", 0.0, 1.0)
-        val definition = SchemaDef<SchemaEntry>(mapOf("x" to FloatSpec(0.0, 1.0)))
-        val first = definition.compile()
-        val second = definition.compile()
-        val objective = first.minimize(x).copy().negated()
-
-        for (strategy in listOf(BacktrackSolver.source(second),
-            LocalSearchSolver.source(second), BacktrackSolver.source(second.problem),
-            LocalSearchSolver.source(second.problem))) {
-            assertFailsWith<IllegalArgumentException> { strategy.optimize(objective) }
-            assertFailsWith<IllegalArgumentException> { strategy.optimizeOpen(objective) }
         }
     }
 

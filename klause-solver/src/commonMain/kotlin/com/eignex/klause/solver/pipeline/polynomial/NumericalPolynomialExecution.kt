@@ -160,7 +160,8 @@ internal fun executeNumericalPolynomial(
 
     val model = polynomial.resolvedModel()
     require(prepared.source === model.source) { "prepared numerical polynomial must match the resolved source" }
-    val backtrack = params.strategy.backtrack.withAssumptions(params.strategy.assumptions)
+    val assumptions = params.strategy.assumptions
+    val backtrack = params.strategy.backtrack.copy(assumptions = assumptions)
     val budget = nodeBudget ?: when (engine) {
         FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS -> params.strategy.localSearch.nodeBudget ?: backtrack.nodeBudget
         else -> params.strategy.nodeBudget
@@ -212,6 +213,7 @@ private class NumericalPolynomialExecution(
     } ?: DoubleArray(0)
     private val quadraticSource = invocation.linearSource?.takeIf { it.quadratic != null }
     private val factorQuadratic = invocation.factorQuadratic
+    private val assumptions = params.strategy.assumptions
 
     // The walk needs the reduced coordinates, including auxiliary products that the published witness omits.
     // Its exchange ranks restart points only. All source bounds still come from consider.
@@ -316,15 +318,13 @@ private class NumericalPolynomialExecution(
         val lsObjective = reducedObjective?.let { minimizedSearchObjective(it, invocation.maximizeSourceObjective) }
         val hasRebuilds = prepared.changed && !prepared.rebuild.isEmpty
         val retained = if (hasRebuilds) prepared.mapping.retainedCoordinates(stop) else null
-        val lsAssumptions = params.strategy.localSearch.withAssumptions(params.strategy.assumptions).assumptions
-        val graphAssumptions = if (engine.isWitnessOnly) lsAssumptions else backtrack.assumptions
         // Primary path: shared spatial branch-and-bound in BnbEngine (interleaves real-bound splits
         // with Boolean/integer splits without waiting for finite coordinates to be pinned).
         when (val built = SpatialBnbGraphBuilder.build(
             problem = reducedSource,
             objective = reducedObjective,
             maximize = invocation.maximizeSourceObjective,
-            assumptions = graphAssumptions,
+            assumptions = assumptions,
             view = quadraticSource?.view,
             quadratic = quadraticSource?.quadratic,
             functionReals = quadraticSource?.functionReals,
@@ -350,16 +350,13 @@ private class NumericalPolynomialExecution(
                     lpEngineTuning = tuning.lp.engine,
                     cutTuning = tuning.lp.cut,
                 )
-                fun makeChecker(
-                    targetBuild: SpatialBnbGraphBuild,
-                    checkAssumptions: Assumptions = backtrack.assumptions,
-                ) = SpatialWitnessChecker { point, _, checkStop ->
+                fun makeChecker(targetBuild: SpatialBnbGraphBuild) = SpatialWitnessChecker { point, _, checkStop ->
                     val rawSample = targetBuild.toSample(point, config.integralityTolerance)
                         ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
                     val sample = reconstruct(rawSample)
                         ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
                     if (discrete != null) {
-                        when (discrete.check(Candidate(sample, Unit), checkStop, checkAssumptions)) {
+                        when (discrete.check(Candidate(sample, Unit), checkStop, assumptions)) {
                             is Verification.Accepted -> Unit
                             is Verification.Rejected -> return@SpatialWitnessChecker if (discreteSource) {
                                 SpatialWitnessOutcome.Refuted
@@ -369,7 +366,7 @@ private class NumericalPolynomialExecution(
                             is Verification.Indeterminate ->
                                 return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
                         }
-                    } else if (!assumptionsAdmit(checkAssumptions, sample)) {
+                    } else if (!assumptionsAdmit(assumptions, sample)) {
                         return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
                     }
                     val reals = DoubleArray(model.source.numRealVars) { sample.approximateRealValue(it) }
@@ -397,12 +394,12 @@ private class NumericalPolynomialExecution(
                 fun makeLsCompletion(): CandidateCompletion = CandidateCompletion { rawSample, checkStop ->
                     val sample = reconstruct(rawSample) ?: return@CandidateCompletion Completion.Refuted()
                     if (discrete != null) {
-                        when (discrete.check(Candidate(sample, Unit), checkStop, lsAssumptions)) {
+                        when (discrete.check(Candidate(sample, Unit), checkStop, assumptions)) {
                             is Verification.Accepted -> Unit
                             is Verification.Rejected -> return@CandidateCompletion Completion.Refuted()
                             is Verification.Indeterminate -> return@CandidateCompletion Completion.Undecided()
                         }
-                    } else if (!assumptionsAdmit(lsAssumptions, sample)) {
+                    } else if (!assumptionsAdmit(assumptions, sample)) {
                         return@CandidateCompletion Completion.Refuted()
                     }
                     val reals = DoubleArray(model.source.numRealVars) { sample.approximateRealValue(it) }
@@ -487,13 +484,13 @@ private class NumericalPolynomialExecution(
                         reducedObjective = reducedObjective,
                         bnbBuild = null,
                         bakedFinite = baked,
-                        backtrack = backtrack.copy(assumptions = lsAssumptions),
+                        backtrack = backtrack,
                         config = config,
                         lsCompletion = makeLsCompletion(),
                         bnbChecker = null,
                         rayChecker = null,
                         alnsBuild = build,
-                        alnsChecker = { sub -> makeChecker(sub, lsAssumptions) },
+                        alnsChecker = ::makeChecker,
                         includeLs = false,
                     )
                 }
@@ -592,7 +589,7 @@ private class NumericalPolynomialExecution(
                             bnbChecker = checker,
                             rayChecker = rayChecker,
                             alnsBuild = build.takeIf { objective != null },
-                            alnsChecker = { sub -> makeChecker(sub, backtrack.assumptions) },
+                            alnsChecker = ::makeChecker,
                         )
                     }
                     val terminal = NumericalSpatialBnbSearch(
@@ -667,8 +664,6 @@ private class NumericalPolynomialExecution(
         alnsChecker: ((SpatialBnbGraphBuild) -> SpatialWitnessChecker)? = null,
         includeLs: Boolean = true,
     ): Boolean {
-        val sourceAssumptions = params.strategy.assumptions
-        val lsAssumptions = params.strategy.localSearch.withAssumptions(sourceAssumptions).assumptions
         val quadObjective = preparedPlan.quadraticObjective
         val quadSense = preparedPlan.quadraticSense
             ?: if (invocation.maximizeSourceObjective) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
@@ -677,11 +672,11 @@ private class NumericalPolynomialExecution(
         } else {
             ModelIdentity.of(model.source, objective)
         }
-        fun invocation(assumptions: Assumptions): EngineInvocation? = if (quadObjective != null) null else {
-            EngineInvocation(preparedPlan, identity, objective, sourceAssumptions, assumptions)
+        val engineInvocation = if (quadObjective != null) null else {
+            EngineInvocation(preparedPlan, identity, objective, assumptions)
         }
-        fun binding(invocation: EngineInvocation?, assumptions: Assumptions, provesResults: Boolean) =
-            if (invocation != null) SourceWorkerBinding(invocation, provesResults = provesResults)
+        fun binding(provesResults: Boolean) =
+            if (engineInvocation != null) SourceWorkerBinding(engineInvocation, provesResults = provesResults)
             else SourceWorkerBinding(
                 model = identity,
                 provesResults = provesResults,
@@ -690,9 +685,8 @@ private class NumericalPolynomialExecution(
                     checkNotNull(quadObjective), quadSense, assumptions,
                 ),
             )
-        val bnbInvocation = invocation(backtrack.assumptions)
-        val bnbBinding = binding(bnbInvocation, backtrack.assumptions, provesResults = true)
-        val lsBinding = binding(invocation(lsAssumptions), lsAssumptions, provesResults = false)
+        val bnbBinding = binding(provesResults = true)
+        val lsBinding = binding(provesResults = false)
         val baseSeed = params.strategy.localSearch.randomSeed ?: params.strategy.backtrack.randomSeed ?: 1L
         val factories = ArrayList<PortfolioArmFactory>()
         var armId = 0
@@ -783,7 +777,7 @@ private class NumericalPolynomialExecution(
                 val armIndex = armId++
                 val descriptor = PortfolioWorkerDescriptor(
                     lsLabel, armIndex, ArmFamily.LocalSearch, withInstructions = true, permitsSourceProofs = false,
-                    evidenceModel = identity, executionAssumptions = lsAssumptions,
+                    evidenceModel = identity, executionAssumptions = assumptions,
                 )
                 factories += PortfolioArmFactory(
                     preparedPlan.planView, armIndex, ArmFamily.LocalSearch, { lsBinding }, descriptor,
@@ -820,7 +814,7 @@ private class NumericalPolynomialExecution(
                         maxFlips = slotMaxMoves,
                         nodeBudget = lsBudget,
                         randomSeed = if (sequentialMixed) baseSeed else slot.seed,
-                        assumptions = lsAssumptions,
+                        assumptions = assumptions,
                         cancellation = stop,
                     )
                     if (lsObjective != null) {
@@ -831,7 +825,7 @@ private class NumericalPolynomialExecution(
                             countsInstructions = true,
                             resumable = {
                                 val seeds = walkSeeds?.takeIf {
-                                    lsAssumptions.isEmpty && lsAssumptions.deductions.isEmpty
+                                    assumptions.isEmpty && assumptions.deductions.isEmpty
                                 }
                                 val seed = if (seedOpening) seeds?.current() else null
                                 if (seed != null) {
@@ -872,7 +866,7 @@ private class NumericalPolynomialExecution(
                     startAfterIncumbent = deferUntilIncumbent,
                     permitsSourceProofs = false,
                     evidenceModel = identity,
-                    executionAssumptions = lsAssumptions,
+                    executionAssumptions = assumptions,
                 )
                 factories += PortfolioArmFactory(
                     preparedPlan.planView, armIndex, ArmFamily.Lns, { lsBinding }, descriptor,
@@ -948,7 +942,7 @@ private class NumericalPolynomialExecution(
             defaults.copy(probeSliceWork = tuning.bnb.spatialPreIncumbentPlungeLimit.toLong().coerceAtLeast(1L))
         } else defaults
         val evidence = PortfolioEvidence(identity, CandidateVerifier.trusting()).also { ev ->
-            if (bnbInvocation != null) ev.bindInvocation(bnbInvocation, stop)
+            if (engineInvocation != null) ev.bindInvocation(engineInvocation, stop)
         }
         val profile = problemProfileOf(lsProblem, optimizing = lsObjective != null)
         val portfolio = PortfolioInvocation(preparedPlan.planView, factories, controls, evidence) { workers ->

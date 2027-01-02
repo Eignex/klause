@@ -1,7 +1,6 @@
 package com.eignex.klause.theory
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
@@ -23,7 +22,7 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.linear.OpenExactNeighborhood
 import com.eignex.klause.solver.pipeline.linear.search
-import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.pipeline.solveSource
 import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.prepareExecutionPlan
@@ -119,7 +118,7 @@ class SelectionEncoderTest {
                 ),
             )
 
-            val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 100))
+            val result = source.solveSource(BacktrackParams(randomSeed = 0L, maxDecisions = 100))
 
             assertEquals(
                 expected.toString(),
@@ -141,7 +140,7 @@ class SelectionEncoderTest {
             ),
         )
 
-        val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 100))
+        val result = source.solveSource(BacktrackParams(randomSeed = 0L, maxDecisions = 100))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
