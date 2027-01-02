@@ -7,6 +7,7 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.rationalSample
+import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.resources.PROPAGATION_WORK_PER_NODE
@@ -35,6 +36,23 @@ import kotlin.time.TestTimeSource
 class SmtOpeningTurnTest {
     // A share of these decisions is the one that settles no pigeon script.
     private val oneDecision = SmtIncrementalQueryControls(maxDecisions = 4L)
+
+    @Test
+    fun `a single query with polymorphic declarations should reopen the reduced script`() {
+        val script = "(declare-sort-parameter A) (declare-const a A) " +
+            "(declare-fun f (A) A) (assert (= (f a) a)) (check-sat)"
+
+        val replies = repliesTo(script) { snapshot ->
+            val problem = snapshot.parse().admit()
+            when (problem.solveSource()) {
+                is OpenTheoryResult.Sat -> SmtSessionResult("sat")
+                is OpenTheoryResult.Unsat -> SmtSessionResult("unsat")
+                is OpenTheoryResult.Unknown -> SmtSessionResult("unknown")
+            }
+        }
+
+        assertEquals(listOf("sat"), replies)
+    }
 
     @Test
     fun `a query the opening turn settles should not be handed on`() {

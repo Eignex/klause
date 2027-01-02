@@ -76,7 +76,9 @@ internal fun deferredSmtSessionProblem(
         hasPolymorphicModel = reduction.polymorphicModel != null,
         semantics = semantics,
         embeddedObjectiveSense = sense,
-        opened = if (boundAssertions.isEmpty()) opened else null,
+        opened = opened?.takeIf {
+            boundAssertions.isEmpty() && reduction.polymorphicModel == null && it.isResumable
+        },
     )
     return SmtLibProblem(
         source = SourceAttachment(nativeSession, settings),
