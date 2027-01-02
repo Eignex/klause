@@ -2,13 +2,18 @@ package com.eignex.klause.backtrack.selector
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.intColumns
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solver.search.SearchBranchAttemptObserver
+import com.eignex.klause.solver.search.SearchContext
+import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.VarRef
 import kotlin.random.Random
 import kotlin.test.Test
@@ -61,5 +66,36 @@ class SmallestDomainTest {
 
         val sat = assertIs<SolveResult.Sat>(result)
         assertNotEquals(sat.assignment.intValue(0), sat.assignment.intValue(1))
+    }
+
+    @Test
+    fun `first-fail comparison selector should branch on smallest open comparison literal before higher-id binary`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(25, 118), IntDomain(0, 1)),
+            ComparisonClause(intArrayOf(1, 0), arrayOf(LinearOp.LE, LinearOp.EQ), longArrayOf(0L, 96L)),
+            ComparisonClause(intArrayOf(1, 0), arrayOf(LinearOp.LE, LinearOp.EQ), longArrayOf(0L, 25L)),
+        )
+        val firstDecisions = ArrayList<SearchDecision>()
+        val observer = object : SearchBranchAttemptObserver {
+            override fun onAttempt(decision: SearchDecision, context: SearchContext) = Unit
+
+            override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
+                if (firstDecisions.isEmpty()) firstDecisions.add(decision)
+            }
+        }
+
+        val sat = assertIs<SolveResult.Sat>(
+            BacktrackSolver(problem.bake()).solve(
+                BacktrackParams(
+                    randomSeed = 0L,
+                    variableSelector = FirstFailComparisonClauses(),
+                    valueSelector = IndomainMin,
+                    branchObserver = observer,
+                ),
+            ),
+        )
+
+        assertEquals(SearchDecision.IntAtMost(0, 25L), firstDecisions.single())
+        assertEquals(25L, sat.assignment.intValue(0))
     }
 }

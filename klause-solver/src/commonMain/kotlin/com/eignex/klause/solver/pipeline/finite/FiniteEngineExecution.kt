@@ -11,6 +11,7 @@ import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.engine.terminationReason
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.PreparedWeightedClauseObjective
@@ -39,6 +40,7 @@ import com.eignex.klause.portfolio.editing
 import com.eignex.klause.portfolio.of
 import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.PresolveClauseEliminator
+import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.MinimizeResult
@@ -74,6 +76,7 @@ import com.eignex.klause.theory.completion.DefaultContinuousLocalSupport
 import com.eignex.klause.theory.completion.LeafRealCompletion
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cleanupOnFailure
+import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -102,12 +105,30 @@ internal class FiniteExecutionRequest(
     val scorer: ObjectiveScorer? = null,
     // Searches the source brings itself, present only for a plain satisfaction request.
     val sourceArms: FiniteSourceArms? = null,
+    val substitutedBools: Bits? = sourceMapping?.substitutedBoolMask(problem.numBoolVars),
 ) {
     val enumerating: Boolean = allSolutions || (solutionCap ?: 1L) > 1L
 
     // Source acceptance scores the reconstructed source point; map it into this request's reduced objective
     // coordinates so every engine compares incumbents, cutoffs and LP bounds on one scale.
     val toleranceCheck: ((Sample) -> Boolean)? = toleranceCheck.adjustedFor(sourceMapping?.objectiveAdjustment)
+}
+
+private fun SourceMapping.substitutedBoolMask(numBoolVars: Int): Bits? {
+    if (numBoolVars <= 0) return null
+    var mask: Bits? = null
+    for (stage in stages) {
+        val sourceBools = stage.rebuild.sourceBoolVars ?: continue
+        for (step in stage.rebuild.steps) {
+            if (step is RebuildStep.IntegerFromLiteral && Lit.isPositive(step.literal)) {
+                val boolVar = Lit.variable(step.literal)
+                if (boolVar in sourceBools until numBoolVars) {
+                    (mask ?: Bits(numBoolVars).also { mask = it }).set(boolVar)
+                }
+            }
+        }
+    }
+    return mask
 }
 
 private fun ((Sample) -> Boolean)?.adjustedFor(adjustment: ObjectiveAdjustment?): ((Sample) -> Boolean)? {

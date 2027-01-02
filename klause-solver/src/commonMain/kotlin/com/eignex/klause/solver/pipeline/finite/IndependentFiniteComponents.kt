@@ -63,6 +63,7 @@ import com.eignex.klause.util.numeric.floorDouble
 import com.eignex.klause.util.rows.ToleranceRowScale
 import com.eignex.klause.util.work.ScanMeter
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -1185,6 +1186,17 @@ private fun FiniteExecutionRequest.child(
     } else {
         basePlan
     }
+    val blockSubstituted = substitutedBools?.let { parent ->
+        val vars = state.block.boolVars
+        var bits: Bits? = null
+        for (local in vars.indices) {
+            val global = vars[local]
+            if (global in 0 until parent.size && parent[global]) {
+                (bits ?: Bits(vars.size).also { bits = it }).set(local)
+            }
+        }
+        bits
+    }
     return FiniteExecutionRequest(
         baked, plan, settings, optimize, cost, state.searchHints, cancellation, childBudget,
         allSolutions = false, solutionCap = null, lpSolveContext = lpSolveContext,
@@ -1195,6 +1207,7 @@ private fun FiniteExecutionRequest.child(
         sourceBlockHints = state.blockHints,
         numericalRepairParams = repairParams?.copy(nodeBudget = childBudget),
         sourceArms = state.sourceArms,
+        substitutedBools = blockSubstituted,
     )
 }
 

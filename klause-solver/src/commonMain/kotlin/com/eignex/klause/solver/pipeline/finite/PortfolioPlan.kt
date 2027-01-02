@@ -3,6 +3,9 @@ package com.eignex.klause.solver.pipeline.finite
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.BacktrackRecipe
+import com.eignex.klause.backtrack.selector.FirstFailComparisonClauses
+import com.eignex.klause.backtrack.selector.IndomainMin
+import com.eignex.klause.backtrack.selector.IndomainMinSubstitutedTrue
 import com.eignex.klause.backtrack.toBacktrackParams
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
@@ -126,12 +129,26 @@ internal fun FinitePipeline.planPortfolio(request: FiniteExecutionRequest): Port
     } else {
         BtResolution(null, null)
     }
+    val subBools = request.substitutedBools
+    val btEdit: ((BacktrackParams) -> BacktrackParams)? = if (subBools == null) {
+        bt.edit
+    } else {
+        val prev = bt.edit
+        { p: BacktrackParams ->
+            val adjusted = if (p.variableSelector is FirstFailComparisonClauses && p.valueSelector === IndomainMin) {
+                p.copy(valueSelector = IndomainMinSubstitutedTrue(subBools))
+            } else {
+                p
+            }
+            prev?.invoke(adjusted) ?: adjusted
+        }
+    }
     if (mix == EngineMix.BACKTRACK && params[ExecutionOption.dryRunSolver] == true) {
         // The listing renders each arm as it would be built: the pinned or curated recipes, edited and budgeted.
         val budget = request.nodeBudget
-        val rebuilt = bt.edit != null || budget != null
+        val rebuilt = btEdit != null || budget != null
         val listed = bt.pool ?: if (rebuilt) BacktrackCatalog.factories(kind) else null
-        val pool = listed?.map { factory -> { factory().editing(bt.edit).spending(budget) } }
+        val pool = listed?.map { factory -> { factory().editing(btEdit).spending(budget) } }
         return PortfolioPlan.BacktrackDryRun(pool, kind)
     }
 
@@ -146,7 +163,7 @@ internal fun FinitePipeline.planPortfolio(request: FiniteExecutionRequest): Port
             lpCeiling = settings.lpConfig,
             lsPool = lsResolution.pool,
             btPool = bt.pool,
-            btEdit = bt.edit,
+            btEdit = btEdit,
             nodeBudget = request.nodeBudget,
             annotationArm = annotation?.copy(nodeBudget = request.nodeBudget),
             portfolioTuning = settings.executionOptions.tuning.portfolio,

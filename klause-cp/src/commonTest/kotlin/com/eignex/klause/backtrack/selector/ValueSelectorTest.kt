@@ -4,11 +4,13 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.VarRef
+import com.eignex.util.collections.Bits
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -66,5 +68,25 @@ class ValueSelectorTest {
             listOf(Long.MIN_VALUE, Long.MAX_VALUE),
             centeredDomainValues(extreme, boundsMidpoint(extreme)).toList(),
         )
+    }
+
+    @Test
+    fun `substituted binary selector should try true first only for substituted booleans`() {
+        val problem = Problem(2, 0, emptyArray(), emptyArray())
+        val substituted = Bits(2).apply { set(1) }
+
+        val first = BacktrackSolver(problem.bake()).enumerate(
+            BacktrackParams(
+                variableSelector = SmallestDomain,
+                valueSelector = IndomainMinSubstitutedTrue(substituted),
+                randomSeed = 0L,
+            ),
+        ).first()
+        val explicitMin = BacktrackSolver(problem.bake()).enumerate(
+            BacktrackParams(variableSelector = SmallestDomain, valueSelector = IndomainMin, randomSeed = 0L),
+        ).first()
+
+        assertEquals(listOf(false, true), first.bools.toList())
+        assertEquals(listOf(false, false), explicitMin.bools.toList())
     }
 }
