@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.engine.ResumableSolve
-import com.eignex.klause.engine.SearchAdvance
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticObjectiveSpec
@@ -29,16 +28,12 @@ internal class SmtSessionArm(
     private val script: SmtSessionScript,
     private val columns: SmtSessionColumns,
     private val objective: SmtScriptObjective? = null,
-    // A session that is ahead on the whole script. The first worker of this arm goes on with it.
-    private val opened: SmtLiveSession? = null,
     override val continuedShare: Boolean = true,
 ) : SourceSolveArm {
     override val label: String get() = "smt/session"
-    override val advance: SearchAdvance? get() = opened?.opening
 
     // The terms and clauses of a session on the whole script do not divide, so each block starts its own.
     override fun restrictedTo(blocks: List<SourceColumns>, stop: ExecutionControl): List<SourceSolveArm?> {
-        if (opened?.claim() == true) opened.close()
         val restricted = columns.restrictedTo(blocks)
         return script.dividedInto(restricted, stop).mapIndexed { block, commands ->
             commands?.let { SmtSessionArm({ commands }, restricted[block], continuedShare = continuedShare) }
@@ -46,7 +41,7 @@ internal class SmtSessionArm(
     }
 
     override fun open(params: TheoryParams, completion: SourcePointCompletion): ResumableSolve =
-        SmtSessionSearch(this, session(params), params, completion)
+        SmtSessionSearch(this, SmtLiveSession(script, params.nodeBudget), params, completion)
 
     override fun asksFor(affine: LinearObjective?, quadratic: QuadraticObjectiveSpec?, maximize: Boolean): Boolean =
         objective != null && objective == SmtScriptObjective(affine, quadratic, maximize)
@@ -55,10 +50,8 @@ internal class SmtSessionArm(
         params: TheoryParams,
         completion: SourcePointCompletion,
         pool: SourcePool,
-    ): SourceMinimization = SmtSessionMinimization(this, session(params), params, completion, pool)
-
-    private fun session(params: TheoryParams): SmtLiveSession =
-        opened?.takeIf { it.claim() } ?: SmtLiveSession(script, params.nodeBudget)
+    ): SourceMinimization =
+        SmtSessionMinimization(this, SmtLiveSession(script, params.nodeBudget), params, completion, pool)
 
     fun pointOf(backend: SmtLibIncrementalBackend, model: SmtTermModel): SourcePoint = SourcePoint(
         backend.valuesOf(columns.bools, SmtTermSort.Bool, model::boolValue) + backend.bitsOf(model),
@@ -103,19 +96,15 @@ internal inline fun <T> SmtLibIncrementalBackend.forEachValue(
     }
 }
 
-// Seats a session on [commands] as a worker, or goes on with [opened] if it paused on them. A session reads every
-// declaration with the meaning of the format, so it could call an objective unbounded that a caller has bounded.
-internal fun SmtLibProblem.withSessionArm(commands: List<SExpr>, opened: SmtLiveSession?): SmtLibProblem {
-    val hosted = source.hostsSolveArms && !semantics.hasOverrides
-    if (!hosted || opened?.isResumable == false) {
-        opened?.close()
-        return this
-    }
+// Seats a session on [commands] as a worker. A session reads every declaration with the meaning
+// of the format, so it could call an objective unbounded that a caller has bounded.
+internal fun SmtLibProblem.withSessionArm(commands: List<SExpr>): SmtLibProblem {
+    if (!source.hostsSolveArms || semantics.hasOverrides) return this
     val columns = SmtSessionColumns(boolVarNames, intVarNames, realVarNames, { wordColumns() })
     val objective = objective?.toLinearObjective()
     val asked = if (objective == null && quadraticObjective == null) null
     else SmtScriptObjective(objective, quadraticObjective, sense == ObjectiveSense.MAXIMIZE)
-    val arm = SmtSessionArm(smtSessionScript(commands), columns, asked, opened, continuedShare = !hasIntegerProducts)
+    val arm = SmtSessionArm(smtSessionScript(commands), columns, asked, continuedShare = !hasIntegerProducts)
     return copy(source = source.withSolveArms(listOf(arm)))
 }
 

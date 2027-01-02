@@ -12,6 +12,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 class SmtSessionArmRestrictionTest {
     @Test
@@ -38,6 +41,26 @@ class SmtSessionArmRestrictionTest {
         val arms = problem.armsOf(problem.bitColumns("y") + low, problem.bitColumns("z") + high)
 
         assertIs<SolveResult.Unsat>(assertNotNull(arms.first()).decide(ScriptedCompletion(emptyList())))
+    }
+
+    @Test
+    fun `a session should cut a step at its share and finish it in a later slice`() {
+        val clock = TestTimeSource()
+        var wait = 200.seconds
+        val passing = ExecutionControl {
+            clock += wait
+            wait = 0.seconds
+            false
+        }
+        val problem = admitSmt("(declare-const x Real) (declare-const y Real) (assert (>= (+ x y) 4)) " +
+            "(assert (<= (+ x (* 2 y)) 3)) (assert (<= (+ (* 2 x) y) 4))")
+        val limits = TheoryParams(cancellation = ExecutionControl.until(clock.markNow() + 1_000.seconds))
+        val completion = ScriptedCompletion(listOf(SourceCompletion.Withheld))
+        val worker = problem.source.solveArms.single().open(limits, completion)
+
+        assertNull(worker.runSlice(passing, Long.MAX_VALUE, -1L))
+
+        assertIs<SolveResult.Unsat>(worker.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L))
     }
 
     private fun SourceSolveArm.decide(

@@ -24,9 +24,6 @@ internal class SmtSessionHost(
     private val params: TheoryParams,
     private val completion: SourcePointCompletion,
 ) : AutoCloseable {
-    // A session that ran before this worker brings its own counts, which are reported there.
-    private val countsBefore = live.counts
-    private val workBefore = live.nodeWork
     private val decisions = SliceControl(
         ExecutionControl.Never,
         SliceBudget({ live.nodeWork }, { 0L }, ownsWorkDebt = false),
@@ -35,10 +32,8 @@ internal class SmtSessionHost(
     )
     val stop: ExecutionControl = params.cancellation or params.timeout or decisions.runEnd
 
-    // The end of the share of a session that had no opening turn. Its steps end there, as those of an opening turn do.
-    // A slice that starts later runs its steps to their end, so a long one is finished all the same.
-    private val shareEnd = if (live.opening != null) null
-    else (params.cancellation or params.timeout).shorten(LEADING_SEARCH_SHARE)
+    // Cut an initial long step at LEADING_SEARCH_SHARE so peer arms get a turn; later slices finish the step.
+    private val shareEnd = (params.cancellation or params.timeout).shorten(LEADING_SEARCH_SHARE)
     private var cut = ExecutionControl.Never
     private val limited = if (params.openWorkLimit == Long.MAX_VALUE) stop
     else stop or ExecutionControl { live.nodeWork >= params.openWorkLimit }
@@ -51,12 +46,12 @@ internal class SmtSessionHost(
 
     val outOfDecisions: Boolean get() = live.decisions >= params.maxDecisions
 
-    val work: Long get() = saturatedAdd(live.nodeWork - workBefore, completion.work)
+    val work: Long get() = saturatedAdd(live.nodeWork, completion.work)
 
-    val stats: SolveStats get() = (live.counts - countsBefore).solveStats
+    val stats: SolveStats get() = live.counts.solveStats
 
     fun beginSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long) {
-        cut = shareEnd?.takeUnless { it() } ?: ExecutionControl.Never
+        cut = shareEnd.takeUnless { it() } ?: ExecutionControl.Never
         began = TimeSource.Monotonic.markNow()
         this.sliceMillis = sliceMillis
         this.sliceNodes = sliceNodes

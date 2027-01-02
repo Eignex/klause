@@ -195,7 +195,7 @@ internal class PortfolioScheduler(
     }
 
     private fun probeOrder(worker: SchedulingArm): Int = when {
-        worker.leads && worker.continuedShare && worker.advance == null -> 0
+        worker.leads && worker.continuedShare -> 0
         !worker.auxiliaryProof && !worker.improvementOnly -> 1
         worker.auxiliaryProof -> 2
         else -> 3

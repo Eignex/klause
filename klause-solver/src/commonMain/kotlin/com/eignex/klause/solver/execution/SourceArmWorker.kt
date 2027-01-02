@@ -68,7 +68,6 @@ private fun SourceMinimization.outside(phase: PhaseCeiling?): SourceMinimization
 internal fun PortfolioWorker.leadingWith(arm: SourceSolveArm): PortfolioWorker = also {
     it.leads = true
     it.continuedShare = arm.continuedShare
-    it.advance = arm.advance
 }
 
 // The same worker in a minimizing portfolio, whose incumbents [pool] reads for the search.

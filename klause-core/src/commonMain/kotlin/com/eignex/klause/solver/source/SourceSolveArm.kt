@@ -3,7 +3,6 @@ package com.eignex.klause.solver.source
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
-import com.eignex.klause.engine.SearchAdvance
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -17,9 +16,6 @@ import com.eignex.util.numbers.BigInt
 interface SourceSolveArm {
     // Id for progress and telemetry.
     val label: String
-
-    // What this search spent on the source before its portfolio was built, or null when it starts there.
-    val advance: SearchAdvance? get() = null
 
     // Whether this search keeps a share of the portfolio run alongside peer engines before a solution is found.
     val continuedShare: Boolean get() = true

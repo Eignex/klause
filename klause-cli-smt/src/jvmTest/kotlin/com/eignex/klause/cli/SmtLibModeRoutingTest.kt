@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 
 class SmtLibModeRoutingTest {
     @Test
-    fun `a session should open every arithmetic and bitvector script with one check`() {
+    fun `single-check scripts route through the portfolio pipeline`() {
         val scripts = listOf(
             """
             (set-logic QF_LIA)
@@ -80,7 +80,7 @@ class SmtLibModeRoutingTest {
             val prescan = prescanSession(SExprReader(script.trimIndent()))
 
             assertEquals(SmtScriptSessionKind.SINGLE_QUERY, prescan.kind, script)
-            assertEquals(SmtSessionUse.OPEN, sessionUse(RunContext(), prescan), script)
+            assertEquals(SmtSessionUse.NONE, sessionUse(RunContext(), prescan), script)
             assertTrue(prescan.reachedEnd, script)
             assertFalse(prescan.parseError, script)
         }
