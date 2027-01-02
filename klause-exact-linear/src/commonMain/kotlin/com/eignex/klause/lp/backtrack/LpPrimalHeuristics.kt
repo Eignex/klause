@@ -326,6 +326,7 @@ internal class RootFeasibilityPump(
     private var pendingDistance: LinearObjective? = null
     private var step = 0
     private var restarts = 0
+    private var consecutiveInfeasible = 0
     private var retried = false
     var pending = true
         private set
@@ -415,7 +416,9 @@ internal class RootFeasibilityPump(
         var outcome = "PINNING_DECLINED"
         var failedPinning = false
         var accepted: Sample? = null
+        val infeasibleBefore = rootStep?.infeasibleCompletions ?: 0
         try {
+            var proposed = false
             if (!session.isUnsatAtRoot) {
                 val sample = engine.pinToward(session, relaxation) { col ->
                     pumpColTarget(relaxation, targets.first, targets.second, col)
@@ -423,6 +426,7 @@ internal class RootFeasibilityPump(
                 if (!session.probeCancelled) {
                     if (sample != null && !session.fixpointCancelled && !stop()) {
                         outcome = "PROPOSED"
+                        proposed = true
                         accepted = accept(sample)
                     }
                     failedPinning = sample == null && !session.fixpointCancelled
@@ -434,6 +438,12 @@ internal class RootFeasibilityPump(
             } else {
                 retried = false
                 pendingTargets = null
+                if (proposed) {
+                    consecutiveInfeasible = if ((rootStep?.infeasibleCompletions ?: 0) > infeasibleBefore) {
+                        consecutiveInfeasible + 1
+                    } else 0
+                    if (consecutiveInfeasible >= tuning.pumpMaxConsecutiveInfeasible) pending = false
+                }
                 if (failedPinning && components?.continueAfterFailedPinning(session, stop) == false) pending = false
             }
             return null
@@ -447,6 +457,7 @@ internal class RootFeasibilityPump(
 
     override fun close() {
         pending = false
+        rootStep?.restorePumpObjective()
         components?.close()
     }
 }
