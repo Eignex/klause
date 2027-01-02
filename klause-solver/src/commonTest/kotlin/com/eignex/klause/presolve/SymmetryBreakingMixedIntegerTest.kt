@@ -11,6 +11,7 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -117,9 +118,13 @@ class SymmetryBreakingMixedIntegerTest {
             realUpper = doubleArrayOf(10.0, 10.0),
         )
 
-        val outcome = PresolvePipeline.run(
-            problem, null, symConfig, solutionSetSensitive = false, presolveBudget = PresolveBudget(Long.MAX_VALUE),
+        val sourceBudget = PresolveBudget(Long.MAX_VALUE)
+        val prepared = PresolvePipeline.prepareSource(
+            problem, symConfig, presolveBudget = sourceBudget, finiteLane = true,
         )
+        assertEquals(0L, sourceBudget.spent())
+
+        val outcome = PresolvePipeline.run(prepared, null, symConfig, solutionSetSensitive = false)
         val added = outcome.problem.factors.drop(problem.factors.size)
         val symmetry = added.filterIsInstance<SymmetryHandling>().single()
 

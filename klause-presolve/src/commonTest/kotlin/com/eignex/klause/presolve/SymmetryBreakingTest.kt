@@ -591,4 +591,56 @@ class SymmetryBreakingTest {
             for (v in 6 until 12) assertFalse(find(u) == find(v))
         }
     }
+
+    @Test
+    fun `dense graphs should bail before loading the matrix when one round exceeds half the slice`() {
+        val n = 24
+        val problem = intProblem(
+            Array(n) { IntDomain(0, 10) },
+            *Array(n) { row ->
+                Linear(
+                    IntArray(n) { col -> if (col < 2) row + 1 else row * n + col + 1 },
+                    IntArray(n) { it },
+                    LinearOp.LE,
+                    50_000,
+                )
+            },
+        ).bake()
+        val tightBudget = PresolveBudget(200_000L)
+        val fundedBudget = PresolveBudget(2_000_000L)
+
+        val stopped = Presolver.run(problem, symConfig, PresolveContext(presolveBudget = tightBudget))
+        val funded = Presolver.run(problem, symConfig, PresolveContext(presolveBudget = fundedBudget))
+
+        assertTrue(stopped.passesFired.isEmpty())
+        assertTrue(funded.passesFired.isNotEmpty())
+        assertTrue(tightBudget.spent() < tightBudget.remaining())
+        assertTrue(tightBudget.spent() < fundedBudget.spent())
+    }
+
+    @Test
+    fun `loaded matrix symmetry breaking should bail early when one round exceeds half the slice`() {
+        val n = 24
+        val problem = intProblem(
+            Array(n) { IntDomain(0, 10) },
+            *Array(n) { row ->
+                Linear(
+                    IntArray(n) { col -> if (col < 2) row + 1 else row * n + col + 1 },
+                    IntArray(n) { it },
+                    LinearOp.LE,
+                    50_000,
+                )
+            },
+        ).bake()
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem))
+        val budget = PresolveBudget(200_000L)
+
+        val result = SymmetryBreaking.breakOnMatrix(
+            matrix, matrix.newCursor(), isFinite = true, control = budget.orSpent(ExecutionControl.Never),
+        )
+
+        assertFalse(result.changed)
+        assertTrue(result.interrupted)
+        assertTrue(budget.spent() < budget.remaining())
+    }
 }

@@ -92,6 +92,7 @@ private fun hasBinaryCandidate(problem: BakedProblem, cancellation: ExecutionCon
 // Unified direct-matrix round host used by both Presolver.runSource and Presolver.run.
 // Loads PresolveMatrix lazily at most once per session, runs every pass in place with per-pass
 // MatrixChangeCursors, and never rebuilds Problem or BakedProblem between passes.
+@Suppress("LongParameterList")
 private class MatrixRoundHost(
     private val problem: Problem,
     private val isFinite: Boolean,
@@ -101,6 +102,7 @@ private class MatrixRoundHost(
     private val finiteBase: BakedProblem? = null,
     config: PresolveConfig = PresolveConfig.DEFAULT,
     exactEqualityEchelon: ExactEqualityEchelon? = null,
+    private val deferSourceSymmetry: Boolean = false,
 ) : PresolveRoundEngine.RoundHost {
     private val tuning: PresolveTuning = config.tuning
     private val preserveClauses: Boolean = preservesClausalLane(config)
@@ -362,6 +364,12 @@ private class MatrixRoundHost(
     private fun hasDependentEqualitiesWork(): Boolean =
         state.exactEqualityEchelon != null || problem.semantics.relaxesRows(problem.numRealVars)
 
+    private fun skipsUnloadedSymmetry(pass: PresolvePass, token: ExecutionControl): Boolean =
+        matrix == null && !ctx.solutionSetSensitive &&
+            (pass == PresolvePass.BREAK_SYMMETRIES ||
+                (pass == PresolvePass.BREAK_OBJECTIVE_SYMMETRIES && !ctx.modelBreaksSymmetry)) &&
+            SymmetryBreaking.exceedsInitialRoundBudget(problem, tuning, token)
+
     override fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome {
         val token = (slice ?: ctx.cancellation).let { ctx.presolveBudget?.observeStops(it) ?: it }
         return ctx.presolveBudget.observeRoundPass(
@@ -371,7 +379,8 @@ private class MatrixRoundHost(
             ::currentSize,
             {
                 pass.namespaceEligible(problem) &&
-                    (isFinite || pass.sourceEligible(problem)) &&
+                    (isFinite || (pass.sourceEligible(problem) &&
+                        !(deferSourceSymmetry && pass == PresolvePass.BREAK_SYMMETRIES))) &&
                     (pass != PresolvePass.ELIMINATE_AFFINE_SINGLETONS || state.hasAffineWork(matrix, token)) &&
                     (pass != PresolvePass.MERGE_AMO_CLIQUES || !skipsClausalAmoMerge()) &&
                     (pass != PresolvePass.DROP_DEPENDENT_EQUALITIES || hasDependentEqualitiesWork())
@@ -393,6 +402,10 @@ private class MatrixRoundHost(
                 return@observeRoundPass PassOutcome.SKIPPED
             }
             if (token.presolveStopped()) return@observeRoundPass PassOutcome.UNCHANGED
+            if (skipsUnloadedSymmetry(pass, token)) {
+                invocation?.interrupted = true
+                return@observeRoundPass PassOutcome.INTERRUPTED
+            }
             val m = ensureMatrix(token) ?: return@observeRoundPass PassOutcome.INTERRUPTED
             if (invocation?.input?.occurrences == null) {
                 invocation.recordEntries(m.liveSlotCount.toLong() + m.liveTermCount)
@@ -532,7 +545,9 @@ object Presolver {
             .withPresolveBudget(presolveBudget)
             .withKeepBinaryComparisons(config.keepsBinaryComparisons(finiteLane))
         val phaseControl = presolveBudget?.orSpent(cancellation) ?: cancellation
-        val presolved = runSource(problem, config, context, phaseControl, exactEqualityEchelon)
+        val presolved = runSource(
+            problem, config, context, phaseControl, exactEqualityEchelon, deferSymmetry = finiteLane,
+        )
         val objective = presolved.objective ?: linearObjective
         val refitObjective = if (
             objective == null || objective.boolWeightValues.size >= presolved.problem.numBoolVars
@@ -559,6 +574,7 @@ object Presolver {
     }
 
     // Source passes operate on a single session-owned PresolveMatrix and materialize Problem once at exit.
+    @Suppress("LongParameterList")
     @InternalKlauseApi
     fun runSource(
         problem: Problem,
@@ -566,6 +582,7 @@ object Presolver {
         context: PresolveContext = PresolveContext.EMPTY,
         cancellation: ExecutionControl = ExecutionControl.Never,
         exactEqualityEchelon: ExactEqualityEchelon? = null,
+        deferSymmetry: Boolean = false,
     ): SourcePresolved {
         val passes = problemPasses(problem, config, context, PresolvePass.Capability.SOURCE)
         if (passes.isEmpty() || config.maxRounds == 0) return SourcePresolved(problem)
@@ -582,6 +599,7 @@ object Presolver {
             stop = stop,
             config = config,
             exactEqualityEchelon = exactEqualityEchelon,
+            deferSourceSymmetry = deferSymmetry,
         )
         val rounds = PresolveRoundEngine.run(
             passes,
