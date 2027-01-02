@@ -863,6 +863,21 @@ abstract class SimplexBasisKernel(
         }
     }
 
+    internal fun installArtificialBounds(allowBoxing: Boolean = true): Boolean {
+        if (artificialBounds.active) {
+            artificialBounds.clear()
+            repairNonbasicStatuses()
+        }
+        val ok = artificialBounds.install(model, numerical, this, tolerance, allowBoxing = allowBoxing) {
+            dualFeasible()
+        }
+        if (!ok) {
+            artificialBounds.clear()
+            repairNonbasicStatuses()
+        }
+        return ok
+    }
+
     protected fun dualFeasible(): Boolean =
         checkDualFeasibility(columnProducts(objectiveDuals()), 0, numVars, terminalPricing = false)
 

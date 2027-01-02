@@ -170,6 +170,72 @@ class DualSimplexPhaseSmallPivotTest {
     }
 
     @Test
+    fun `repeated updated basis small pivot drift should recover on each pivot`() {
+        val model = LpBuilder().apply {
+            val w1 = addRealVar(0.0, 10.0, cost = 0.0)
+            val y1 = addRealVar(0.0, 10.0, cost = 1e9)
+            val z1 = addRealVar(0.0, 10.0, cost = 1e-8)
+            val w2 = addRealVar(0.0, 10.0, cost = 0.0)
+            val y2 = addRealVar(0.0, 10.0, cost = 1e9)
+            val z2 = addRealVar(0.0, 10.0, cost = 1e-8)
+            addRealRow(intArrayOf(w1, z1), doubleArrayOf(1.0, 1.0), Relation.EQ, 2.0)
+            addRealRow(intArrayOf(w1, y1, z1), doubleArrayOf(0.5, 0.5, 0.5), Relation.GE, 1.5)
+            addRealRow(intArrayOf(w2, z2), doubleArrayOf(1.0, 1.0), Relation.EQ, 2.0)
+            addRealRow(intArrayOf(w2, y2, z2), doubleArrayOf(0.5, 0.5, 0.5), Relation.GE, 1.5)
+        }.build(Sense.MINIMIZE)
+        var driftHits = 0
+
+        perturbedSimplex(
+            model,
+            onBtran = { dense, updates ->
+                val first = abs(dense[0] - 0.5) < 1e-6 && abs(dense[1] - 1.0) < 1e-6
+                val second = abs(dense[2] - 0.5) < 1e-6 && abs(dense[3] - 1.0) < 1e-6
+                (updates > 0 && (first || second)).also { hit ->
+                    if (hit) {
+                        if (first) dense[1] += 1e-9 else dense[3] += 1e-9
+                        driftHits++
+                    }
+                }
+            },
+        ).use { solver ->
+            val result = assertNotNull(solver.solve())
+            assertTrue(driftHits >= 2)
+            assertTrue(result.optimal)
+            assertEquals(2e9, result.objective, 2.0)
+        }
+    }
+
+    @Test
+    fun `dual infeasible small pivot blocking a zero step should repair pricing and reach optimum`() {
+        val model = LpBuilder().apply {
+            val x1 = addRealVar(0.0, 10.0, cost = 2.0)
+            val y = addRealVar(0.0, 10.0, cost = 2.0)
+            val x2 = addRealVar(0.0, 10.0, cost = 2.0001)
+            addRealRow(intArrayOf(x1, y, x2), doubleArrayOf(1.0, 1.0, 1.0), Relation.GE, 5.0)
+            addRealRow(intArrayOf(x2, y), doubleArrayOf(1.0, 5e-8), Relation.GE, 1.0)
+        }.build(Sense.MINIMIZE)
+        var injectedHits = 0
+
+        perturbedSimplex(
+            model,
+            refactorUpdateLimit = 1,
+            onBtran = { dense, updates ->
+                (injectedHits < 3 && updates == 0 && abs(dense[0] + 2.0) < 1e-9 && dense[1] == 0.0).also { hit ->
+                    if (hit) {
+                        dense[0] = -2.0001
+                        injectedHits++
+                    }
+                }
+            },
+        ).use { solver ->
+            val result = assertNotNull(solver.solve())
+            assertEquals(3, injectedHits)
+            assertTrue(result.optimal)
+            assertEquals(10.0001, result.objective, 1e-5)
+        }
+    }
+
+    @Test
     fun `slack btran noise below negligible dual floor should not block numerical dual infeasibility`() {
         val model = infeasibleFreeParallelRowsWithInequalitySlackModel()
         var injectedOnFreshBasis = false
@@ -321,10 +387,12 @@ class DualSimplexPhaseSmallPivotTest {
     // and `onFtran` also receives the unit row of its right-hand side, or -1.
     private fun perturbedSimplex(
         model: LpModel,
+        refactorUpdateLimit: Int = LpEngineTuning.DEFAULT.defaultRefactorUpdateLimit,
         onBtran: (dense: DoubleArray, updates: Int) -> Boolean,
         onFtran: (dense: DoubleArray, unit: Int, updates: Int) -> Boolean = { _, _, _ -> false },
     ): RevisedSimplex = RevisedSimplex(
         model,
+        refactorUpdateLimit = refactorUpdateLimit,
         scalingOptions = LpScalingOptions(enabled = false),
         basisSolverFactory = { matrix ->
             val delegate = KotlinBasisSolver(matrix)

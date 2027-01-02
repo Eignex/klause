@@ -548,6 +548,21 @@ class DualSimplexPhaseTest {
     }
 
     @Test
+    fun `bound flips reaching target at accumulated capacity should match finishing predicate`() {
+        val model = LpBuilder().apply {
+            val cheap = IntArray(3) { addRealVar(0.0, 130.0000001, cost = -1.0) }
+            val pricey = addRealVar(0.0, 130.0000001, cost = -2.0)
+            addRealRow(intArrayOf(cheap[0], cheap[1], cheap[2], pricey), DoubleArray(4) { 1.0 }, Relation.EQ, 130.0)
+        }.build(Sense.MINIMIZE)
+
+        val result = solveUnscaled(model)
+
+        assertTrue(result.optimal)
+        assertEquals(-260.0, result.objective, 1e-5)
+        assertTrue(result.pivots <= 2)
+    }
+
+    @Test
     fun `cached fixed column presence should track bound adoptions and pops`() {
         val base = LpBuilder().apply {
             val cheap = addVar(0L, 10L, cost = 1L)
