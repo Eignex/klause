@@ -95,7 +95,11 @@ class PreparingMinimize(
         val pause = allowance.pause
         val sliceMillis = allowance.millis
         val sliceNodes = allowance.nodes
-        val admitted = budget.begin(sliceMillis, sliceNodes)
+        val admitted = budget.begin(
+            sliceMillis,
+            sliceNodes,
+            carryDebt = sliceMillis == Long.MAX_VALUE || globalToken.workScheduled,
+        )
         repaidWork = budget.repaidWork
         if (!admitted) {
             slicePreparationOnly = true
