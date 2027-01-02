@@ -156,6 +156,34 @@ abstract interface com.eignex.klause.lp/RelaxationBuilder { // com.eignex.klause
     open fun statesBothBounds(kotlin/IntArray): kotlin/Boolean // com.eignex.klause.lp/RelaxationBuilder.statesBothBounds|statesBothBounds(kotlin.IntArray){}[0]
 }
 
+final class com.eignex.klause.lp.bounding/LpBacktrackConfig : com.eignex.klause.backtrack/BacktrackRelaxationConfig { // com.eignex.klause.lp.bounding/LpBacktrackConfig|null[0]
+    constructor <init>(com.eignex.klause.lp.bounding/LpConfig? = ..., com.eignex.klause.lp.bounding/LpPlan = ..., com.eignex.klause.lp.cut/CutExchange? = ...) // com.eignex.klause.lp.bounding/LpBacktrackConfig.<init>|<init>(com.eignex.klause.lp.bounding.LpConfig?;com.eignex.klause.lp.bounding.LpPlan;com.eignex.klause.lp.cut.CutExchange?){}[0]
+
+    final val cutExchange // com.eignex.klause.lp.bounding/LpBacktrackConfig.cutExchange|{}cutExchange[0]
+        final fun <get-cutExchange>(): com.eignex.klause.lp.cut/CutExchange? // com.eignex.klause.lp.bounding/LpBacktrackConfig.cutExchange.<get-cutExchange>|<get-cutExchange>(){}[0]
+    final val exchangesExternalState // com.eignex.klause.lp.bounding/LpBacktrackConfig.exchangesExternalState|{}exchangesExternalState[0]
+        final fun <get-exchangesExternalState>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpBacktrackConfig.exchangesExternalState.<get-exchangesExternalState>|<get-exchangesExternalState>(){}[0]
+    final val isActive // com.eignex.klause.lp.bounding/LpBacktrackConfig.isActive|{}isActive[0]
+        final fun <get-isActive>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpBacktrackConfig.isActive.<get-isActive>|<get-isActive>(){}[0]
+    final val lpConfig // com.eignex.klause.lp.bounding/LpBacktrackConfig.lpConfig|{}lpConfig[0]
+        final fun <get-lpConfig>(): com.eignex.klause.lp.bounding/LpConfig? // com.eignex.klause.lp.bounding/LpBacktrackConfig.lpConfig.<get-lpConfig>|<get-lpConfig>(){}[0]
+    final val lpPlan // com.eignex.klause.lp.bounding/LpBacktrackConfig.lpPlan|{}lpPlan[0]
+        final fun <get-lpPlan>(): com.eignex.klause.lp.bounding/LpPlan // com.eignex.klause.lp.bounding/LpBacktrackConfig.lpPlan.<get-lpPlan>|<get-lpPlan>(){}[0]
+    final val permitsCumulativeUnarySubsets // com.eignex.klause.lp.bounding/LpBacktrackConfig.permitsCumulativeUnarySubsets|{}permitsCumulativeUnarySubsets[0]
+        final fun <get-permitsCumulativeUnarySubsets>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpBacktrackConfig.permitsCumulativeUnarySubsets.<get-permitsCumulativeUnarySubsets>|<get-permitsCumulativeUnarySubsets>(){}[0]
+
+    final fun component1(): com.eignex.klause.lp.bounding/LpConfig? // com.eignex.klause.lp.bounding/LpBacktrackConfig.component1|component1(){}[0]
+    final fun component2(): com.eignex.klause.lp.bounding/LpPlan // com.eignex.klause.lp.bounding/LpBacktrackConfig.component2|component2(){}[0]
+    final fun component3(): com.eignex.klause.lp.cut/CutExchange? // com.eignex.klause.lp.bounding/LpBacktrackConfig.component3|component3(){}[0]
+    final fun copy(com.eignex.klause.lp.bounding/LpConfig? = ..., com.eignex.klause.lp.bounding/LpPlan = ..., com.eignex.klause.lp.cut/CutExchange? = ...): com.eignex.klause.lp.bounding/LpBacktrackConfig // com.eignex.klause.lp.bounding/LpBacktrackConfig.copy|copy(com.eignex.klause.lp.bounding.LpConfig?;com.eignex.klause.lp.bounding.LpPlan;com.eignex.klause.lp.cut.CutExchange?){}[0]
+    final fun describe(): kotlin/String // com.eignex.klause.lp.bounding/LpBacktrackConfig.describe|describe(){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.lp.bounding/LpBacktrackConfig.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.lp.bounding/LpBacktrackConfig.hashCode|hashCode(){}[0]
+    final fun runtimeHandle(): com.eignex.klause.backtrack/BacktrackRelaxationHandle // com.eignex.klause.lp.bounding/LpBacktrackConfig.runtimeHandle|runtimeHandle(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.lp.bounding/LpBacktrackConfig.toString|toString(){}[0]
+    final fun withoutExternalState(): com.eignex.klause.backtrack/BacktrackRelaxationConfig? // com.eignex.klause.lp.bounding/LpBacktrackConfig.withoutExternalState|withoutExternalState(){}[0]
+}
+
 final class com.eignex.klause.lp.bounding/LpConfig { // com.eignex.klause.lp.bounding/LpConfig|null[0]
     constructor <init>(com.eignex.klause.lp.bounding/LpEmphasis = ..., kotlin.collections/Map<com.eignex.klause.lp.bounding/LpTechnique, kotlin/Boolean> = ..., com.eignex.klause.lp.relaxation/LpSourcePreparation? = ...) // com.eignex.klause.lp.bounding/LpConfig.<init>|<init>(com.eignex.klause.lp.bounding.LpEmphasis;kotlin.collections.Map<com.eignex.klause.lp.bounding.LpTechnique,kotlin.Boolean>;com.eignex.klause.lp.relaxation.LpSourcePreparation?){}[0]
 
@@ -400,7 +428,16 @@ final object com.eignex.klause.lp/BuiltInRelaxationProjectionProvider : com.eign
     final fun select(com.eignex.klause.ir/Factor): com.eignex.klause.lp/RelaxationProjection? // com.eignex.klause.lp/BuiltInRelaxationProjectionProvider.select|select(com.eignex.klause.ir.Factor){}[0]
 }
 
+final val com.eignex.klause.lp.bounding/cutExchange // com.eignex.klause.lp.bounding/cutExchange|@com.eignex.klause.backtrack.BacktrackParams{}cutExchange[0]
+    final fun (com.eignex.klause.backtrack/BacktrackParams).<get-cutExchange>(): com.eignex.klause.lp.cut/CutExchange? // com.eignex.klause.lp.bounding/cutExchange.<get-cutExchange>|<get-cutExchange>@com.eignex.klause.backtrack.BacktrackParams(){}[0]
+final val com.eignex.klause.lp.bounding/lpConfig // com.eignex.klause.lp.bounding/lpConfig|@com.eignex.klause.backtrack.BacktrackParams{}lpConfig[0]
+    final fun (com.eignex.klause.backtrack/BacktrackParams).<get-lpConfig>(): com.eignex.klause.lp.bounding/LpConfig? // com.eignex.klause.lp.bounding/lpConfig.<get-lpConfig>|<get-lpConfig>@com.eignex.klause.backtrack.BacktrackParams(){}[0]
+final val com.eignex.klause.lp.bounding/lpPlan // com.eignex.klause.lp.bounding/lpPlan|@com.eignex.klause.backtrack.BacktrackParams{}lpPlan[0]
+    final fun (com.eignex.klause.backtrack/BacktrackParams).<get-lpPlan>(): com.eignex.klause.lp.bounding/LpPlan // com.eignex.klause.lp.bounding/lpPlan.<get-lpPlan>|<get-lpPlan>@com.eignex.klause.backtrack.BacktrackParams(){}[0]
 final val com.eignex.klause.lp/relaxation // com.eignex.klause.lp/relaxation|@com.eignex.klause.projection.FactorProjectionProviders{}relaxation[0]
     final fun (com.eignex.klause.projection/FactorProjectionProviders).<get-relaxation>(): com.eignex.klause.lp/RelaxationProjectionProvider? // com.eignex.klause.lp/relaxation.<get-relaxation>|<get-relaxation>@com.eignex.klause.projection.FactorProjectionProviders(){}[0]
 
+final fun (com.eignex.klause.backtrack/BacktrackParams).com.eignex.klause.lp.bounding/lpParams(): com.eignex.klause.lp.bounding/LpParams // com.eignex.klause.lp.bounding/lpParams|lpParams@com.eignex.klause.backtrack.BacktrackParams(){}[0]
+final fun (com.eignex.klause.backtrack/BacktrackParams).com.eignex.klause.lp.bounding/withLp(com.eignex.klause.lp.bounding/LpConfig? = ..., com.eignex.klause.lp.bounding/LpPlan = ..., com.eignex.klause.lp.cut/CutExchange? = ...): com.eignex.klause.backtrack/BacktrackParams // com.eignex.klause.lp.bounding/withLp|withLp@com.eignex.klause.backtrack.BacktrackParams(com.eignex.klause.lp.bounding.LpConfig?;com.eignex.klause.lp.bounding.LpPlan;com.eignex.klause.lp.cut.CutExchange?){}[0]
+final fun (com.eignex.klause.backtrack/BacktrackSolver.Companion).com.eignex.klause.lp.bounding/withLp(com.eignex.klause.propagation/BakedProblem): com.eignex.klause.backtrack/BacktrackSolver // com.eignex.klause.lp.bounding/withLp|withLp@com.eignex.klause.backtrack.BacktrackSolver.Companion(com.eignex.klause.propagation.BakedProblem){}[0]
 final fun (com.eignex.klause.projection/FactorProjectionProviders).com.eignex.klause.lp/withRelaxation(com.eignex.klause.lp/RelaxationProjectionProvider): com.eignex.klause.projection/FactorProjectionProviders // com.eignex.klause.lp/withRelaxation|withRelaxation@com.eignex.klause.projection.FactorProjectionProviders(com.eignex.klause.lp.RelaxationProjectionProvider){}[0]

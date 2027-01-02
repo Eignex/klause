@@ -1,14 +1,11 @@
 package com.eignex.klause.lp.bounding
 
-import com.eignex.klause.lp.certificationObserver
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.lp.engine.ExactLpNumber
-import com.eignex.klause.lp.engine.LpCertificationObserver
-import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpDeductionCertificate
 import com.eignex.klause.lp.engine.LpPhaseTimer
+import com.eignex.klause.lp.engine.LpSolveObserver
 import com.eignex.klause.lp.engine.LpSolvePhase
-import com.eignex.klause.lp.engine.acceptNullable
 import com.eignex.klause.lp.engine.exactBits
 import com.eignex.klause.lp.engine.exactBounds
 import com.eignex.klause.lp.engine.exactConstant
@@ -42,15 +39,16 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.nextUp
 
-internal fun SolveStatsSink.observeBoundPrune(
-    observer: LpCertificationObserver = lp.certificationObserver(LpRoute.NODE),
+@InternalKlauseApi
+fun SolveStatsSink.observeBoundPrune(
+    observer: LpSolveObserver = lp.solveObserver(LpRoute.NODE),
 ) {
     lp.observePrune()
-    LpClaim.BOUND.consumed(observer)
+    observeClaimConsumed(observer, "BOUND")
 }
 
 internal inline fun observeNodeFixing(sink: SolveStatsSink, phase: LpSolvePhase, body: () -> Boolean): Boolean {
-    val timer = LpPhaseTimer(sink.lp.certificationObserver(LpRoute.NODE), phase)
+    val timer = LpPhaseTimer(sink.lp.solveObserver(LpRoute.NODE), phase)
     val before = sink.lp.fixed.read().sum
     var returned = false
     var conflict = false
@@ -76,7 +74,8 @@ internal inline fun observeNodeFixing(sink: SolveStatsSink, phase: LpSolvePhase,
 // An inexpressible reason falls back to a reason-less level-local tightening. Returns true when a domain
 // empties.
 @Suppress("LongParameterList", "CyclomaticComplexMethod")
-internal fun LpEngine.applySparseReducedCostFixing(
+@InternalKlauseApi
+fun LpEngine.applySparseReducedCostFixing(
     relaxation: LpRelaxation,
     cert: LpDeductionCertificate,
     session: PropagationSession,
@@ -89,7 +88,7 @@ internal fun LpEngine.applySparseReducedCostFixing(
     objectiveCeiling: BigFraction? = null,
 ): Boolean {
     if (cancellation.pollStop() ) return false
-    if ( !cert.belongsTo(relaxation.model, sink.lp.certificationObserver(LpRoute.NODE))) return false
+    if ( !cert.belongsTo(relaxation.model, sink.lp.solveObserver(LpRoute.NODE))) return false
     val sourceRange = if (numericalDeductions && !(learn && objectiveVar >= 0 && objectiveAscending)) {
         null
     } else {
@@ -133,7 +132,7 @@ internal fun LpEngine.applySparseReducedCostFixing(
     }
     val reasonSupport = reasonVariable?.let { variable ->
         reducedCostFixingReasons(relaxation, cert, session, variable, checkNotNull(improvingMax.floorLongOrNull()),
-            sink.lp.certificationObserver(LpRoute.NODE))
+            sink.lp.solveObserver(LpRoute.NODE))
             .also { sink.observeReason("FIXING", it != null) }
     }
     val canLearn = reasonSupport != null
@@ -272,7 +271,8 @@ internal fun LpEngine.singleObjectiveCeiling(
 // minimizing endpoint, the value being bounded, and stays a premise payload until analysis reads it, so the node
 // allocates no bound atom for a fixing no conflict reaches. The endpoints are read off the certificate's node model
 // when the support is collected, so a reason read later cites the bounds the certificate used.
-internal class ReducedCostFixingReasons(
+@InternalKlauseApi
+class ReducedCostFixingReasons(
     private val session: PropagationSession,
     private val owners: IntArray,
     private val literals: IntArray,
@@ -324,13 +324,14 @@ private class FixingSupport : PremiseSink {
 // cutoff becomes the bound `x ≤ ⌊(improvingMax − c) / a⌋`, which must already hold. A negative [objectiveVar]
 // leaves the cutoff to the held cutoff row, a root fact the caller has checked implies `objective ≤ improvingMax`.
 // Null when some premise cannot be named; the deduction may still apply locally.
-internal fun reducedCostFixingReasons(
+@InternalKlauseApi
+fun reducedCostFixingReasons(
     relaxation: LpRelaxation,
     cert: LpDeductionCertificate,
     session: PropagationSession,
     objectiveVar: Int,
     improvingMax: Long,
-    observer: LpCertificationObserver? = null,
+    observer: LpSolveObserver? = null,
 ): ReducedCostFixingReasons? {
     if (!cert.belongsTo(relaxation.model, observer)) return null
     val support = FixingSupport()
@@ -361,7 +362,8 @@ internal fun LpEngine.permitsIntegralObjectiveCutoff(cert: LpDeductionCertificat
     return numericalDeductions || rows.isNotEmpty() || problem.numRealVars > 0
 }
 
-internal fun LpEngine.sourceObjectiveRange(relaxation: LpRelaxation): LongRange? {
+@InternalKlauseApi
+fun LpEngine.sourceObjectiveRange(relaxation: LpRelaxation): LongRange? {
     val model = relaxation.model
     if (!model.finiteExactInput() || !model.hasIntegralObjective()) return null
     val source = model.exactState?.model
@@ -412,7 +414,8 @@ internal fun LpEngine.sourceObjectiveRange(relaxation: LpRelaxation): LongRange?
     return minimum.toLong()..maximum.toLong()
 }
 
-internal fun enclosingCutoff(bound: Double): BigFraction? {
+@InternalKlauseApi
+fun enclosingCutoff(bound: Double): BigFraction? {
     if (!bound.isFinite()) return null
     // Wide Long incumbents can share a Double bin; its upper neighbor encloses every such source value.
     return BigFraction.ofDouble(if (abs(bound) >= MAX_EXACT_INTEGER_DOUBLE) bound.nextUp() else bound)

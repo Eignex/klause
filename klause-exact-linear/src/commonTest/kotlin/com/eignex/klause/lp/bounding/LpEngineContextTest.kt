@@ -142,6 +142,8 @@ class LpEngineContextTest {
                 LinearObjective(realCoefficients = costs),
                 LpParams(lpPlan = LpPlan(bounding = true, realResidual = true)),
                 SolveStatsSink(backend = "leaf-unbounded"),
+                LpSolveContext.Production,
+                exactCertifier = ExactLpCertifier(LpSolveContext.Production),
             )
 
             val leaf = engine.use { it.leafCertify(PropagationSession(problem)) }
@@ -162,7 +164,8 @@ class LpEngineContextTest {
             val context = LpSolveContext(certificationPolicy = decline, numericalDeductions = numerical)
             LpEngine(problem, LinearObjective(realCoefficients = doubleArrayOf(0.0)),
                 LpParams(lpPlan = LpPlan(bounding = true, realResidual = true)),
-                SolveStatsSink("numerical-leaf-refutation"), context).use { engine ->
+                SolveStatsSink("numerical-leaf-refutation"), context,
+                exactCertifier = ExactLpCertifier(context)).use { engine ->
                 val result = engine.leafCertify(PropagationSession(problem), toleranceCheck = { true })
 
                 assertEquals(if (numerical) LpVerdict.INFEASIBLE else LpVerdict.INDETERMINATE, result.verdict)
@@ -178,12 +181,15 @@ class LpEngineContextTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(2.0),
         )
+        val context =
+            LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false }, numericalDeductions = true)
         val engine = LpEngine(
             problem,
             LinearObjective(realCoefficients = doubleArrayOf(1.0)),
             LpParams(lpPlan = LpPlan(bounding = true, realResidual = true)),
             SolveStatsSink(backend = "leaf-tolerance"),
-            LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false }, numericalDeductions = true),
+            context,
+            exactCertifier = ExactLpCertifier(context),
         )
 
         val leaf = engine.use { it.leafCertify(PropagationSession(problem), toleranceCheck = { true }) }

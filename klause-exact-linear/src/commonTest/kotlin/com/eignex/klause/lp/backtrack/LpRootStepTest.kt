@@ -9,6 +9,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.bounding.ExactLpCertifier
 import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpBoundingTuning
 import com.eignex.klause.lp.bounding.LpEffort
@@ -195,9 +196,11 @@ class LpRootStepTest {
         )
         val params = LpParams(lpPlan = LpPlan(bounding = true, cuts = true))
             .withTuning(LpTuning(bounding = LpBoundingTuning(ladderFloor = LpEffort.BOUND)))
+        val context = LpSolveContext(numericalDeductions = false)
         LpEngine(
             problem, LinearObjective(intCoefficients = longArrayOf(1, 1)), params, SolveStatsSink("exact-root-step"),
-            LpSolveContext(numericalDeductions = false),
+            context,
+            exactCertifier = ExactLpCertifier(context),
         ).use { engine ->
             val bounds = ArrayList<Double>()
             assertNotNull(LpRootStep.open(engine, ExecutionControl.Never)).use {

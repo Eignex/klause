@@ -1,5 +1,6 @@
 package com.eignex.klause.theory
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.arithmetic.difference.isDifferenceFactor
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
@@ -16,8 +17,12 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.PolynomialRealFormula
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.lowering.literalFormula
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
+import com.eignex.klause.projection.FactorProjectionProviders
+import com.eignex.klause.projection.PreparedFactorProjections
+import com.eignex.klause.propagation.attachedFactorProjections
 import com.eignex.klause.theory.qflra.exactTheoryOwnable
 
 /** Built-in encoders for every factor kind, with exact, guarded and finite-conditioned semantics. */
@@ -84,3 +89,10 @@ object BuiltInEncoderProvider : EncoderProvider {
         return null
     }
 }
+
+internal val defaultEncoderProviders: FactorProjectionProviders =
+    FactorProjectionProviders.Empty.withKeyedRole(encoderRoleBinding(BuiltInEncoderProvider, builtIn = true))
+
+@InternalKlauseApi
+fun Problem.selectedEncoderProjections(): PreparedFactorProjections =
+    attachedFactorProjections() ?: defaultEncoderProviders.prepare(this)

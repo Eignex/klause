@@ -1,45 +1,34 @@
 package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.lp.certificationObserver
 import com.eignex.klause.lp.cut.CutContext
 import com.eignex.klause.lp.cut.SourceCut
 import com.eignex.klause.lp.cut.orNull
 import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ComponentLpSolverCapability
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
-import com.eignex.klause.lp.engine.FarkasRoute
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.FloatNodeView
-import com.eignex.klause.lp.engine.LpCertificationObserver
-import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpComponentRefutation
 import com.eignex.klause.lp.engine.LpDeductionCertificate
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPhaseMetrics
 import com.eignex.klause.lp.engine.LpSolveMetrics
+import com.eignex.klause.lp.engine.LpSolveObserver
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.TableauCutSolver
-import com.eignex.klause.lp.engine.acceptNullable
 import com.eignex.klause.lp.engine.authoritativeModel
-import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
-import com.eignex.klause.lp.engine.certifyLpFarkas
-import com.eignex.klause.lp.engine.checkedLpConflict
-import com.eignex.klause.lp.engine.checkedLpWitness
 import com.eignex.klause.lp.engine.exactBits
+import com.eignex.klause.lp.engine.floatFarkasRay
 import com.eignex.klause.lp.engine.hasIntegralObjective
 import com.eignex.klause.lp.engine.lowerBoundAsDouble
 import com.eignex.klause.lp.engine.lpConditioning
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.newPersistentLpSolver
 import com.eignex.klause.lp.engine.newTableauCutSolver
-import com.eignex.klause.lp.engine.nodeDualCertificate
-import com.eignex.klause.lp.engine.numericalRefutationRay
 import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.primal.LpPrimalTuning
 import com.eignex.klause.lp.primal.LpRoundingMode
@@ -68,10 +57,12 @@ import kotlin.math.nextUp
 import kotlin.math.round
 
 // The smallest value `≥ lb` congruent to `r` modulo `g` (`g ≥ 1`, `0 ≤ r < g`).
-internal fun roundUpToResidue(lb: Long, g: Long, r: Long): Long? =
+@InternalKlauseApi
+fun roundUpToResidue(lb: Long, g: Long, r: Long): Long? =
     addExactOrNull(lb, (r - lb.mod(g)).mod(g))
 
-internal fun LpEngine.dualSimplex(
+@InternalKlauseApi
+fun LpEngine.dualSimplex(
     model: LpModel,
     cancellation: ExecutionControl,
     workLimit: Long = nodeWorkBudget(),
@@ -93,7 +84,8 @@ internal fun LpEngine.dualSimplex(
 // model installs separate exact authority; other models use a bounded fresh solve, the only one that
 // reads warm hints. Replacement cleanup must preserve arbitrary solve and close failures.
 @Suppress("TooGenericExceptionCaught", "ThrowsCount")
-internal fun LpEngine.solveNode(
+@InternalKlauseApi
+fun LpEngine.solveNode(
     model: LpModel,
     warm: Basis?,
     cancellation: ExecutionControl,
@@ -150,7 +142,8 @@ internal fun LpEngine.solveNode(
 
 // Reads the cost off the engine rather than the result: a dual-unbounded or non-convergent solve has
 // no result, and every `observeSolve` must pair with exactly one charge.
-internal fun LpEngine.observeNodeCost(sink: SolveStatsSink, metrics: LpSolveMetrics) {
+@InternalKlauseApi
+fun LpEngine.observeNodeCost(sink: SolveStatsSink, metrics: LpSolveMetrics) {
     sink.lp.observeEngineCost(LpRoute.NODE, metrics)
     noteSolveOps(metrics.workOps)
 }
@@ -279,13 +272,13 @@ private fun LpEngine.solveSelectedCuts(
         observeCutFill(it.luMaxFill, tightened.model.m)
         return LpCutOutcome.Solved(tightened, it)
     }
-    if (lpCounterResults.read(tightened.model, solveContext.certificationPolicy)?.witness != null) return previous
+    if (exactCertifier?.hasCounterWitness(tightened.model) == true) return previous
     val floatRay = attempt.first.infeasibleRay ?: return previous
     val ray = infeasibilityRay(tightened.model, floatRay, sink) ?: return previous
     recordPruneBound(Double.POSITIVE_INFINITY)
     sink.lp.observeInfeasiblePrune()
     observeCutRayUse(tightened, ray)
-    LpClaim.CONTRADICTION.consumed(sink.lp.certificationObserver(LpRoute.NODE))
+    observeClaimConsumed(sink.lp.solveObserver(LpRoute.NODE), "CONTRADICTION")
     return LpCutOutcome.Pruned(if (learn) learnedClause(tightened, ray, session, sink) else null)
 }
 
@@ -294,7 +287,7 @@ private fun LpHintSink.recordPoint(engine: LpEngine, relaxation: LpRelaxation, r
         val permitted = engine.componentGuidanceEvidence.permitsPoint(
             engine.hasComponentHintIncumbent(), result.optimal,
         ) { points, refutations, use ->
-            val observer = engine.sink.lp.certificationObserver(LpRoute.NODE)
+            val observer = engine.sink.lp.solveObserver(LpRoute.NODE)
             observer.observePhase(LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, "COMPONENT_GUIDANCE_POINTS", 0L,
                 steps = points))
             observer.observePhase(LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, "COMPONENT_GUIDANCE_REFUTATIONS", 0L,
@@ -367,7 +360,7 @@ fun LpEngine.sparseSafePrune(
                 if (ray != null) {
                     recordPruneBound(Double.POSITIVE_INFINITY)
                     sink.lp.observeInfeasiblePrune()
-                    LpClaim.CONTRADICTION.consumed(sink.lp.certificationObserver(LpRoute.NODE))
+                    observeClaimConsumed(sink.lp.solveObserver(LpRoute.NODE), "CONTRADICTION")
                     hints?.recordInfeasible()
                     val clause = if (learn) {
                         learnedClause(filter.relaxation, ray, session, sink)
@@ -405,7 +398,9 @@ fun LpEngine.sparseSafePrune(
     val strictSourceCheck = strictSource && scopedNodeAllowance() == null
     if (strictSourceCheck) {
         sink.lp.observeSolve()
-        strictSourcePrune(relaxation, session, bound, sink, cancellation, learn)?.let { return it }
+        exactCertifier?.strictSourcePrune(this, relaxation, session, bound, sink, cancellation, learn)?.let {
+            return it
+        }
     }
     val attempted = solveNode(model, warm, cancellation,
         queryAdmission = queryAdmissionFor(session, strictSource))
@@ -425,7 +420,7 @@ fun LpEngine.sparseSafePrune(
     }
     if (floatResult == null) observeNodeWorkStop(simplex)
     val result = floatResult ?: run {
-        if (lpCounterResults.read(model, solveContext.certificationPolicy)?.witness != null) {
+        if (exactCertifier?.hasCounterWitness(model) == true) {
             return LpNodeOutcome(false, null)
         }
         // A dual-unbounded termination is only a candidate infeasibility until its ray is confirmed.
@@ -449,7 +444,7 @@ fun LpEngine.sparseSafePrune(
             observeCutRayUse(relaxation, ray)
             recordPruneBound(Double.POSITIVE_INFINITY)
             sink.lp.observeInfeasiblePrune()
-            LpClaim.CONTRADICTION.consumed(sink.lp.certificationObserver(LpRoute.NODE))
+            observeClaimConsumed(sink.lp.solveObserver(LpRoute.NODE), "CONTRADICTION")
             hints?.recordInfeasible()
             // A ray citing an auxiliary column or unbacked non-global row prunes reason-less.
             val clause = if (learn) learnedClause(relaxation, ray, session, sink, localRay) else null
@@ -569,7 +564,7 @@ fun LpEngine.sparseSafePrune(
     } else null
     val numerical = nodeView?.let {
         FloatDeductionCertificate.of(
-            boundRel.model, boundRes.duals, sink.lp.certificationObserver(LpRoute.NODE), it,
+            boundRel.model, boundRes.duals, sink.lp.solveObserver(LpRoute.NODE), it,
             feasibilityTolerance = solveContext.feasibilityTolerance,
             onWork = { work -> noteNodeOverhead(work) },
         )
@@ -588,26 +583,13 @@ fun LpEngine.sparseSafePrune(
         }
         numerical
     } else if ((learn && canPropagate) || canFix) {
-        solveContext.certificationPolicy.acceptNullable(
-            LpCertifier.INTEGER,
-            nodeDualCertificate(
-                boundRel.model, boundRes.duals, cancellation, sink.lp.certificationObserver(LpRoute.NODE),
-                eliminateContinuousObjective = !canPrune && objectiveCeiling != null,
-                onAdditionalCertificate = if (canFix && !(isLpTree && problem.numRealVars == 0)) {
-                    { additionalCertificates.add(it) }
-                } else null,
-                requireIntegerPrimary = isLpTree && problem.numRealVars == 0,
-                tuning = solveContext.tuning,
-            ),
-        ).also {
-            sink.lp.observeCertification(
-                certified = it != null,
-                continuousDecline = it == null && boundRel.model.hasContinuous,
-                numericDecline = it == null && !boundRel.model.hasContinuous,
-                rationalFallback = it?.usesRationalArithmetic() == true,
-                rows = boundRel.model.m,
-            )
-        }
+        exactCertifier?.nodeDualCertificate(
+            boundRel.model, boundRes.duals, cancellation,
+            eliminateContinuousObjective = !canPrune && objectiveCeiling != null,
+            requireIntegerPrimary = isLpTree && problem.numRealVars == 0,
+            additionalOut = if (canFix && !(isLpTree && problem.numRealVars == 0)) additionalCertificates else null,
+            sink = sink,
+        )
     } else {
         null
     }
@@ -660,12 +642,12 @@ fun LpEngine.sparseSafePrune(
         // Neither the float safe bound nor the integer-multiplier bound dominates, so take the tighter.
         // The certificate is already computed, so only the O(nnz) float safe bound runs here.
         noteNodeOverhead(boundRel.model.extent() * LpNodeOverhead.GUIDANCE)
-        val lower = certifiedTightObjectiveLowerBound(
+        val lower = exactCertifier?.tightObjectiveLowerBound(
             boundRel.model,
             boundRes.duals,
             cert,
-            sink.lp.certificationObserver(LpRoute.NODE),
-            solveContext.certificationPolicy,
+            sink,
+            LpRoute.NODE,
         )
         if (lower == null) {
             return LpNodeOutcome(false, optimalBasis)
@@ -700,7 +682,7 @@ fun LpEngine.sparseSafePrune(
         }
         if (rounded != null) {
             val reason = if (learn && cert != null && exactFloor != null && rounded == lpFloor) {
-                LpExplanation.objectiveBoundReason(boundRel, cert, session, sink.lp.certificationObserver(LpRoute.NODE))
+                LpExplanation.objectiveBoundReason(boundRel, cert, session, sink.lp.solveObserver(LpRoute.NODE))
                     .also { sink.observeReason("OBJECTIVE", it != null) }
             } else {
                 null
@@ -737,7 +719,8 @@ fun LpEngine.sparseSafePrune(
     }
     if (canFix && cert != null) for ((index, candidate) in additionalCertificates.withIndex()) {
         if (cancellation.pollStop()) return LpNodeOutcome(false, optimalBasis)
-        val additional = solveContext.certificationPolicy.acceptNullable(LpCertifier.INTEGER, candidate) ?: continue
+        val additional = if (numericalDeductions) candidate else exactCertifier?.acceptAdditionalCertificate(candidate)
+            ?: continue
         val phase = if (index == 0) LpSolvePhase.NODE_SECONDARY_FIXING else LpSolvePhase.NODE_TERTIARY_FIXING
         if (observeNodeFixing(sink, phase) {
                 applySparseReducedCostFixing(boundRel, additional, session, fixingBound, sink, objectiveVar,
@@ -811,7 +794,7 @@ fun LpEngine.sparseCertifiedPrune(
     if (cancellation.pollStop()) return LpNodeOutcome(false, null)
     if (numericalDeductions) {
         val cert = FloatDeductionCertificate.of(
-            relaxation.model, result.duals, sink.lp.certificationObserver(LpRoute.NODE),
+            relaxation.model, result.duals, sink.lp.solveObserver(LpRoute.NODE),
             feasibilityTolerance = solveContext.feasibilityTolerance,
             cancellation = cancellation,
             onWork = { work -> noteNodeOverhead(work) },
@@ -823,7 +806,7 @@ fun LpEngine.sparseCertifiedPrune(
         return LpNodeOutcome(true, null, kind = LpPruneKind.BOUND)
     }
     val lb = objectiveLowerBound(
-        relaxation.model, result.duals, sink.lp.certificationObserver(LpRoute.NODE), charged = true,
+        relaxation.model, result.duals, LpRoute.NODE, charged = true,
     )
         ?: return LpNodeOutcome(false, null)
     val cutoff = sourceObjectiveCutoff(relaxation, bound) ?: return LpNodeOutcome(false, null)
@@ -837,69 +820,9 @@ fun LpEngine.sparseCertifiedPrune(
     }
 }
 
-// Exact solve for a relaxation with strict rows: prunes on an exact infeasibility verdict or a lower bound
-// reaching the cutoff; null defers to the float path.
-private fun LpEngine.strictSourcePrune(
-    relaxation: LpRelaxation,
-    session: PropagationSession,
-    bound: Double,
-    sink: SolveStatsSink,
-    cancellation: ExecutionControl,
-    learn: Boolean,
-): LpNodeOutcome? {
-    val model = relaxation.model
-    val exact = model.authoritativeModel() ?: return null
-    if (cancellation.pollStop()) return LpNodeOutcome(false, null)
-    nodeUsesTrail = true
-    if (cpAdapter.currentModel !== model) {
-        if (!propagator.install(model, exact)) return null
-        cpAdapter.localModel()
-    }
-    val result = try {
-        propagator.solve(cancellation, claim = LpClaim.BOUND)
-    } finally {
-        observeNodeCost(sink, propagator.lastMetrics)
-    } ?: return null
-    if (cancellation.pollStop()) return LpNodeOutcome(false, null)
-    result.witness?.let { witness ->
-        checkedLpWitness(model, witness.primal)?.let {
-            lpCounterResults.remember(
-                model,
-                CertifiedLpResult(null, null, it),
-                solveContext.certificationPolicy,
-            )
-        }
-    }
-    if (result.verdict == com.eignex.klause.lp.engine.LpVerdict.INFEASIBLE) {
-        // Every original row and live bound remains a premise when transformed support is unavailable.
-        val conflict = result.rationalConflict
-        if (conflict != null && !checkedLpConflict(model, conflict)) return null
-        recordPruneBound(Double.POSITIVE_INFINITY)
-        sink.lp.observeInfeasiblePrune()
-        LpClaim.CONTRADICTION.consumed(sink.lp.certificationObserver(LpRoute.NODE))
-        return LpNodeOutcome(
-            true,
-            null,
-            if (learn) {
-                LpExplanation.premiseClauseForRows(relaxation, IntArray(model.m) { it }, session)
-            } else {
-                null
-            },
-            kind = LpPruneKind.STRICT,
-        )
-    }
-    val lower = result.lowerBound
-    val cutoff = if (sourceObjectiveRange(relaxation) != null) enclosingCutoff(bound) else null
-    if (lower != null && cutoff != null && lower + BigFraction.ofLong(relaxation.objectiveConstant) >= cutoff) {
-        recordPruneBound((lower + BigFraction.ofLong(relaxation.objectiveConstant)).floorDouble())
-        sink.observeBoundPrune()
-        return LpNodeOutcome(true, null, kind = LpPruneKind.STRICT)
-    }
-    return null
-}
-
 // Charges an exact pass over the model to `engine`: the certificates below work in rationals.
-internal fun LpModel.alsoCharged(engine: LpEngine): LpModel =
+@InternalKlauseApi
+fun LpModel.alsoCharged(engine: LpEngine): LpModel =
     also { engine.noteNodeOverhead(extent() * LpNodeOverhead.EXACT) }
 
 internal val LpEngine.numericalDeductions: Boolean get() = solveContext.numericalDeductions
@@ -907,16 +830,16 @@ internal val LpEngine.numericalDeductions: Boolean get() = solveContext.numerica
 internal fun LpEngine.objectiveLowerBound(
     model: LpModel,
     duals: DoubleArray,
-    observer: LpCertificationObserver?,
+    route: LpRoute = LpRoute.ROOT,
     charged: Boolean = false,
 ): Double? = if (numericalDeductions) {
     FloatDeductionCertificate.of(
-        model, duals, observer, feasibilityTolerance = solveContext.feasibilityTolerance,
+        model, duals, sink.lp.solveObserver(route), feasibilityTolerance = solveContext.feasibilityTolerance,
         onWork = { work -> noteNodeOverhead(work) },
     )?.roundedLowerBound
 } else {
-    certifiedTightObjectiveLowerBound(
-        if (charged) model.alsoCharged(this) else model, duals, observer, solveContext.certificationPolicy,
+    exactCertifier?.tightObjectiveLowerBound(
+        if (charged) model.alsoCharged(this) else model, duals, null, sink, route,
     )
 }
 
@@ -962,7 +885,7 @@ private fun LpEngine.boundPrune(
 ): LpNodeOutcome {
     val held = heldObjectiveCutoff
     if (!learn || held.isNaN()) return LpNodeOutcome(true, null, kind = LpPruneKind.BOUND)
-    val observer = sink.lp.certificationObserver(LpRoute.NODE)
+    val observer = sink.lp.solveObserver(LpRoute.NODE)
     val proved = cert?.objectiveBoundCeil(relaxation.objectiveConstant)
     val reason = when {
         cert == null -> null.also { sink.observeDeduction("BOUND_REASON_UNCERTIFIED") }
@@ -975,23 +898,15 @@ private fun LpEngine.boundPrune(
 
 // An empty numerical ray refutes the node without a combination a learned clause can cite.
 internal fun LpEngine.infeasibilityRay(model: LpModel, floatRay: DoubleArray, sink: SolveStatsSink): LongArray? {
-    if (numericalDeductions) return numericalRefutationRay(
+    if (numericalDeductions) return floatFarkasRay(
         model, floatRay, feasibilityTolerance = solveContext.feasibilityTolerance, tuning = solveContext.tuning,
-    )
-    return solveContext.certificationPolicy.acceptNullable(
-        LpCertifier.EXACT_FARKAS,
-        certifyLpFarkas(model.alsoCharged(this), floatRay, onRoute = {
-            sink.lp.observeFarkasRoute(
-                it == FarkasRoute.RECONSTRUCTED,
-                it == FarkasRoute.ROUNDED,
-                it == FarkasRoute.NONE,
-            )
-        }, observer = sink.lp.certificationObserver(LpRoute.NODE), tuning = solveContext.tuning),
-    )
+        citeOnly = true,
+    ) ?: LongArray(0)
+    return exactCertifier?.certifyFarkas(this, model, floatRay, sink)
 }
 
 private fun SolveStatsSink.observeDeduction(outcome: String) =
-    lp.certificationObserver(LpRoute.NODE).observePhase(LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, outcome, 0L))
+    lp.solveObserver(LpRoute.NODE).observePhase(LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, outcome, 0L))
 
 internal fun SolveStatsSink.observeReason(kind: String, kept: Boolean) =
     observeDeduction("${kind}_REASON_${if (kept) "KEPT" else "WITHHELD"}")

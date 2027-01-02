@@ -207,7 +207,7 @@ class LpBoundingContinuousTest {
             val objective = signedObjective(sign)
             val published = ArrayList<Double>()
 
-            val result = BacktrackSolver(problem.bake()).minimize(
+            val result = BacktrackSolver.withExactLp(problem.bake()).minimize(
                 objective,
                 BacktrackParams(
                     randomSeed = 1L,

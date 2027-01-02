@@ -9,9 +9,10 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.linear.ExactOrderedTerms
 import com.eignex.klause.ir.linear.asFraction
 import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.bounding.LpEffortProfile
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
+import com.eignex.klause.lp.bounding.solve
+import com.eignex.klause.lp.bounding.solvePartialConflict
 import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationObserver
@@ -80,11 +81,6 @@ class IncrementalLiraComponent : SearchComponent,
         LpPropagator(
             policy = object : LpSearchPolicy {
                 override val eagerAssertionScopes: Boolean get() = false
-            },
-            effort = {
-                LpEffortProfile(
-                    continuation = solveContext.continuationLimits,
-                )
             },
             solveContext = solveContext,
             cancellation = lpStop,

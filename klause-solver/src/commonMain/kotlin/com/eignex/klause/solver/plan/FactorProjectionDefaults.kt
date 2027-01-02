@@ -32,7 +32,7 @@ private val DEFAULT_PROJECTION_PROVIDERS: FactorProjectionProviders = FactorProj
         RelaxationProjectionRole to relaxationRoleBinding(BuiltInRelaxationProjectionProvider),
     ),
     keyedRoles = mapOf(
-        EncoderProjectionRole to encoderRoleBinding(BuiltInEncoderProvider),
+        EncoderProjectionRole to encoderRoleBinding(BuiltInEncoderProvider, builtIn = true),
     ),
 )
 
@@ -51,7 +51,7 @@ fun FactorProjectionProviders(
     .withRole(propagationRoleBinding(propagation))
     .withRole(scoringRoleBinding(scoring))
     .withRole(relaxationRoleBinding(relaxation))
-    .withKeyedRole(encoderRoleBinding(encoder, encodingTargets))
+    .withKeyedRole(encoderRoleBinding(encoder, encodingTargets, builtIn = encoder === BuiltInEncoderProvider))
 
 internal fun Problem.selectedFactorProjections(): PreparedFactorProjections =
     attachedFactorProjections() ?: DEFAULT_PROJECTION_PROVIDERS.prepare(this)

@@ -15,6 +15,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.ExactLpCertifier
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
@@ -495,13 +496,21 @@ class LpDeclineDisciplineTest {
         LpParams(lpPlan = plan),
         SolveStatsSink("decline-consumer"),
         harness.context,
+        exactCertifier = ExactLpCertifier(harness.context),
     )
 
     private fun productionEngine(
         problem: Problem,
         objective: LinearObjective,
         plan: LpPlan = LpPlan(bounding = true),
-    ): LpEngine = LpEngine(problem, objective, LpParams(lpPlan = plan), SolveStatsSink("positive-control"))
+    ): LpEngine = LpEngine(
+        problem,
+        objective,
+        LpParams(lpPlan = plan),
+        SolveStatsSink("positive-control"),
+        LpSolveContext.Production,
+        exactCertifier = ExactLpCertifier(LpSolveContext.Production),
+    )
 
     private val unitObjective = LinearObjective(intCoefficients = longArrayOf(1L))
 

@@ -2,19 +2,17 @@ package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpPremises
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
-import com.eignex.klause.lp.engine.LpCertificationObserver
-import com.eignex.klause.lp.engine.LpClaim
+import com.eignex.klause.lp.engine.LpBoundConflict
 import com.eignex.klause.lp.engine.LpComponentAdmission
 import com.eignex.klause.lp.engine.LpExactState
-import com.eignex.klause.lp.engine.LpExactSupport
 import com.eignex.klause.lp.engine.LpFloatAllowance
+import com.eignex.klause.lp.engine.LpFloatSolveContext
 import com.eignex.klause.lp.engine.LpLayoutRemap
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpNumericalDirectionalBounds
@@ -24,19 +22,15 @@ import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpScopedMetrics
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
+import com.eignex.klause.lp.engine.LpSolveObserver
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpStructuralColumn
 import com.eignex.klause.lp.engine.adaptedTo
-import com.eignex.klause.lp.engine.solve
-import com.eignex.klause.lp.engine.solvePartialConflict
 import com.eignex.klause.lp.engine.strongerThan
-import com.eignex.klause.lp.engine.support
 import com.eignex.klause.lp.relaxation.LpCutEdit
 import com.eignex.klause.lp.relaxation.LpSourceCompaction
 import com.eignex.klause.lp.relaxation.LpSourceEdit
-import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomPremise
@@ -62,7 +56,6 @@ data class LpEffortProfile(
     val trackDegeneracy: Boolean = false,
     val maxRows: Int = Int.MAX_VALUE,
     val pricing: LpPricingOptions = LpPricingOptions(),
-    val continuation: ExactContinuationLimits = ExactContinuationLimits(),
     val componentSplit: Boolean = false,
     val componentAdmission: LpComponentAdmission? = null,
     val monolithicPreparationWork: Long? = null,
@@ -102,9 +95,9 @@ data class LpPremisedBound(
 class LpPropagator(
     private val policy: LpSearchPolicy,
     private val effort: () -> LpEffortProfile = { LpEffortProfile() },
-    private val solveContext: LpSolveContext = LpSolveContext.Production,
-    private val cancellation: ExecutionControl = ExecutionControl.Never,
-    private val certificationObserver: LpCertificationObserver? = null,
+    val solveContext: LpFloatSolveContext = LpFloatSolveContext.Production,
+    val cancellation: ExecutionControl = ExecutionControl.Never,
+    val certificationObserver: LpSolveObserver? = null,
     // Each bound edit costs the scoped solver a pass over the model's columns; the engine charges it as LP work.
     private val onEdit: (Long) -> Unit = {},
     private val queryWorkAllowance: () -> Long? = { null },
@@ -131,7 +124,8 @@ class LpPropagator(
             model, column, split, allowance, null, token, directions, retainDeductions, observe,
         )
 
-    private var proofContext: SearchContext? = null
+    var proofContext: SearchContext? = null
+        private set
     private var modelKey: Any? = null
 
     private var closed = false
@@ -161,31 +155,27 @@ class LpPropagator(
         return active.side.premises?.let { SearchAtomPremise.All(listOf(premise, it.asPremise())) } ?: premise
     }
 
-    fun explainConflict(support: LpExactSupport?, context: SearchContext): SearchExplanation? {
+    fun explainBoundConflict(conflict: LpBoundConflict, context: SearchContext): SearchExplanation? {
         val current = state ?: return null
-        if (support == null || support.state !== current || proofContext !== context || context.cancelled()) return null
+        if (proofContext !== context || context.cancelled()) return null
         val leaves = ArrayList<SearchAtomPremise>()
-        for ((row, metadata) in support.rows) {
-            if (row !in 0 until current.model.m || current.model.row(row) != metadata ||
-                !current.rows.row(row).active
-            ) {
-                return null
-            }
+        val row = conflict.column - current.model.n
+        if (row >= 0) {
+            if (row >= current.model.m || !current.rows.row(row).active) return null
+            val metadata = current.model.row(row)
             if (!metadata.global) leaves += metadata.premises.asPremise()
         }
-        for (cited in support.sides) {
+        for (cited in listOf(conflict.lower, conflict.upper)) {
             if (cited.column !in 0 until current.model.numVars) return null
             val active = current.activeSide(cited.column, cited.upper) ?: return null
             if (active.side != cited.side || active.witness != cited.witness) return null
-            leaves += if (active.witness < 0L) {
-                SearchAtomPremise.All(emptyList())
-            } else {
-                boundPremise(active.witness)
-            }
+            leaves += if (active.witness < 0L) SearchAtomPremise.All(emptyList()) else boundPremise(active.witness)
             cited.side.premises?.let { leaves += it.asPremise() }
         }
         return context.explainAtoms(SearchAtomPremise.All(leaves))
     }
+
+    fun premisesOf(premises: ExactLpPremises?): SearchAtomPremise = premises.asPremise()
 
     private fun ExactLpPremises?.asPremise(): SearchAtomPremise {
         if (this == null || boundEntries().isNotEmpty() || literalEntries().isEmpty()) {
@@ -489,39 +479,8 @@ class LpPropagator(
             current.solveFloat(initialWarm, queryToken, allowance).also { solved = true }
         }
 
-    fun solve(
-        token: ExecutionControl = cancellation,
-        claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
-        boundTarget: BigFraction? = null,
-        strictMarginColumn: Int = -1,
-        allowBoundReconstruction: Boolean = true,
-    ): CertifiedLpResult? =
-        solveOwned {
-            val profile = effort()
-            it.solve(
-                token = if (token === cancellation) cancellation else cancellation or token,
-                continuationLimits = profile.continuation,
-                observer = certificationObserver,
-                claim = claim,
-                boundTarget = boundTarget,
-                strictMarginColumn = strictMarginColumn,
-                allowBoundReconstruction = allowBoundReconstruction,
-            ).also { solved = true }
-        }
-
-    fun solvePartialConflict(
-        token: ExecutionControl = cancellation,
-        strictMarginColumn: Int = -1,
-        allowBoundReconstruction: Boolean = true,
-    ): CertifiedLpResult? =
-        solveOwned {
-            it.solvePartialConflict(
-                token = if (token === cancellation) cancellation else cancellation or token,
-                strictMarginColumn = strictMarginColumn,
-                observer = certificationObserver,
-                allowBoundReconstruction = allowBoundReconstruction,
-            ).also { solved = true }
-        }
+    fun <T> solveOwnedExact(action: (LpScopedSolver) -> T): T? =
+        solveOwned { action(it).also { solved = true } }
 
     private inline fun <T> solveOwned(
         prepareToken: ExecutionControl? = null,
@@ -611,8 +570,8 @@ class LpPropagator(
         val result = policy.propagate(context)
         if (result !is ComponentResult.Consistent) return result
         val current = state ?: return result
-        val support = current.conflict?.support(current) ?: return result
-        return ComponentResult.Conflict(explainConflict(support, context))
+        val conflict = current.conflict ?: return result
+        return ComponentResult.Conflict(explainBoundConflict(conflict, context))
     }
 
     override fun check(context: SearchContext): ComponentCheck =

@@ -19,7 +19,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class LpPrimalHeuristicsSharedTest {
+class LpPrimalHeuristicsTest {
     @Test
     fun `pinTowardLp rounds discrete coordinates according to rounding mode`() {
         val problem = Problem.of(

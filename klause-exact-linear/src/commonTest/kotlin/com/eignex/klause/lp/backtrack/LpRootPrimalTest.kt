@@ -45,7 +45,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class LpPrimalHeuristicsTest {
+class LpRootPrimalTest {
     @Test
     fun `the pump should change an integral rounding the consumer declines`() {
         for (coefficient in listOf(1L, -1L)) {

@@ -17,7 +17,7 @@ import com.eignex.klause.intColumns
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.lp.bounding.withLp
+import com.eignex.klause.lp.bounding.withExactLp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
@@ -103,7 +103,7 @@ class PortfolioLanesTest {
             PortfolioWorker.of(
                 "backtrack#$index",
                 index,
-                BacktrackSolver.withLp(problem).session(),
+                BacktrackSolver.withExactLp(problem).session(),
                 BacktrackParams(randomSeed = 0L),
                 objective,
             )

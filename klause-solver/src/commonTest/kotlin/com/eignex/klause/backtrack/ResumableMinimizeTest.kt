@@ -28,6 +28,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.withExactLp
 import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -75,7 +76,7 @@ class ResumableMinimizeTest : RuntimeInitializedTest() {
         val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
         val params = BacktrackParams(randomSeed = 0L, toleranceCheck = FiniteSourceAcceptance({ false }, true))
 
-        val result = BacktrackSolver.withLp(problem).resumable(objective, params).use { search ->
+        val result = BacktrackSolver.withExactLp(problem).resumable(objective, params).use { search ->
             search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 50_000L) { }
         }
 

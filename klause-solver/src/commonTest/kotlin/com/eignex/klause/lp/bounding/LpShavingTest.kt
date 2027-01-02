@@ -245,12 +245,14 @@ class LpShavingTest {
                 }
             }
         }
+        val context = LpSolveContext(factory)
         val bounds = LpEngine(
             problem,
             LinearObjective(),
             LpParams(lpPlan = LpPlan(bounding = true)),
             SolveStatsSink(backend = "prebake-reuse"),
-            LpSolveContext(factory),
+            context,
+            exactCertifier = ExactLpCertifier(context),
         ).use { it.rootLpBoundsNoBake(ExecutionControl.Never) }
 
         assertTrue(opened > 0)
@@ -289,12 +291,14 @@ class LpShavingTest {
         }
         val unfundedParams = LpParams(lpPlan = LpPlan(bounding = true))
             .withTuning(LpTuning(bounding = LpBoundingTuning(minNodeWorkOps = 1L, initialNodeWorkOps = 1L)))
+        val context = LpSolveContext(factory)
         val unfundedBounds = LpEngine(
             problem,
             LinearObjective(),
             unfundedParams,
             SolveStatsSink(backend = "prebake-unfunded"),
-            LpSolveContext(factory),
+            context,
+            exactCertifier = ExactLpCertifier(context),
         ).use { it.rootLpBoundsNoBake(ExecutionControl.Never) }
         val unfundedSolves = solves
 
@@ -304,7 +308,8 @@ class LpShavingTest {
             LinearObjective(),
             LpParams(lpPlan = LpPlan(bounding = true)),
             SolveStatsSink(backend = "prebake-funded"),
-            LpSolveContext(factory),
+            context,
+            exactCertifier = ExactLpCertifier(context),
         ).use { it.rootLpBoundsNoBake(ExecutionControl.Never) }
         val fundedSolves = solves
 

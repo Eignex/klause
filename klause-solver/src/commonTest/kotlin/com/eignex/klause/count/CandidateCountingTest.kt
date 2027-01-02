@@ -5,7 +5,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
-import com.eignex.klause.lp.backtrack.LpBacktrackRelaxationProvider
+import com.eignex.klause.lp.bounding.exactLpBacktrackRelaxationProvider
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.coreguided.CoreGuidedSolver
@@ -156,7 +156,7 @@ class CandidateCountingTest {
     @Test
     fun `core guided session should preserve LP relaxation for scoped counts`() {
         val model = tripledRealProblem(IntDomain(1, 2), numBoolVars = 2).bake()
-        val solver = CoreGuidedSolver(model, relaxation = LpBacktrackRelaxationProvider(LpSolveContext.Production))
+        val solver = CoreGuidedSolver(model, relaxation = exactLpBacktrackRelaxationProvider(LpSolveContext.Production))
 
         solver.session().use { session ->
             session.push(Assumptions(bools = mapOf(1 to true)))

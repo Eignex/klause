@@ -258,7 +258,8 @@ class LpBoundingMixedRowTest {
         }
         val params = LpParams(lpPlan = LpPlan(bounding = true), cancellation = ExecutionControl { cancelled })
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
-        LpEngine(problem, objective, params, sink, LpSolveContext(factory)).use { engine ->
+        val context = LpSolveContext(factory)
+        LpEngine(problem, objective, params, sink, context, exactCertifier = ExactLpCertifier(context)).use { engine ->
             val result = engine.leafCertify(session)
 
             assertTrue(cancelled)

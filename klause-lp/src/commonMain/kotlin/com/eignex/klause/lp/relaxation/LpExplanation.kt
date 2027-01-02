@@ -7,13 +7,12 @@ import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.FloatRayColumnLookup
-import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpDeductionCertificate
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpSolveObserver
 import com.eignex.klause.lp.engine.exactBounds
-import com.eignex.klause.lp.engine.integerFarkasRay
-import com.eignex.klause.lp.engine.integerRayColumnCombination
+import com.eignex.klause.lp.engine.forEachRationalColumn
 import com.eignex.klause.lp.engine.toCutPremises
 import com.eignex.klause.solver.search.DomainPremiseView
 import com.eignex.klause.solver.search.PremiseSink
@@ -180,7 +179,7 @@ object LpExplanation {
         relaxation: LpRelaxation,
         cert: LpDeductionCertificate,
         session: DomainPremiseView,
-        observer: LpCertificationObserver? = null,
+        observer: LpSolveObserver? = null,
     ): IntArray? {
         val lits = IntArrayList()
         val seen = IntHashSet()
@@ -194,7 +193,7 @@ object LpExplanation {
     }
 
     /**
-     * Nogood for an exact integer Farkas [ray] ([integerFarkasRay]): columns with `ρ·A_j > 0` cite their
+     * Nogood for an exact integer Farkas [ray]: columns with `ρ·A_j > 0` cite their
      * upper bound, those with `ρ·A_j < 0` their lower bound, plus the recorded premises of ray-weighted
      * non-global rows. Together they contradict the rows, so `⋁ ¬(premise)` follows from the problem alone.
      */
@@ -239,7 +238,33 @@ object LpExplanation {
 
     private fun rayColumnSign(model: LpModel, ray: LongArray, column: Int, dot: Int128): Int? {
         if (model.exactState != null || model.doubleView != null) {
-            return model.integerRayColumnCombination(column, ray, dot).signum()
+            if (column >= model.n) return ray[column - model.n].compareTo(0L)
+            val source = model.exactState?.model
+            if (source != null) {
+                val entries = source.columnEntries(column)
+                dot.clear()
+                var overflow = false
+                for (index in entries.indices) {
+                    val entry = entries[index]
+                    val weight = ray[entry.row]
+                    if (weight == 0L) continue
+                    val value = entry.number.exactLong() ?: run {
+                        overflow = true
+                        break
+                    }
+                    dot.addProduct(weight, value)
+                    if (dot.overflow) {
+                        overflow = true
+                        break
+                    }
+                }
+                if (!overflow) return if (dot.hi == 0L && dot.lo == 0L) 0 else if (dot.isNonNegative()) 1 else -1
+            }
+            var sum = BigFraction.ZERO
+            model.forEachRationalColumn(column) { row, coefficient ->
+                if (ray[row] != 0L) sum += BigFraction.ofLong(ray[row]) * coefficient
+            }
+            return sum.signum()
         }
         dot.clear()
         model.forEachInColumn(column) { row, value -> dot.addProduct(ray[row], value) }
@@ -308,7 +333,7 @@ object LpExplanation {
         relaxation: LpRelaxation,
         cert: LpDeductionCertificate,
         session: DomainPremiseView,
-        observer: LpCertificationObserver? = null,
+        observer: LpSolveObserver? = null,
     ): Boolean {
         if (!cert.belongsTo(relaxation.model, observer)) return false
         val integralRows = cert.integralObjectiveRows()

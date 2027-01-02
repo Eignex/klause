@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.backtrack
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.bnb.BnbBoundChange
 import com.eignex.klause.lp.bnb.BnbNodeLpDriver
 import com.eignex.klause.lp.bnb.BnbPrimalLpScope
@@ -47,7 +48,8 @@ import kotlin.time.TimeSource
 // One root relaxation held across slices: solved, cut, read for the root bound, then searched for an incumbent near
 // its optimum. Its LP and cut rows survive a slice that ends inside any of these stages, because the first slices of
 // a portfolio are shorter than the root work of a large model.
-internal class LpRootStep private constructor(
+@InternalKlauseApi
+class LpRootStep private constructor(
     private val engine: LpEngine,
     private val relaxer: CpToLpRelaxation,
     private val lifetime: ExecutionControl,
@@ -390,6 +392,7 @@ internal class LpRootStep private constructor(
         driver.close()
     }
 
+    @InternalKlauseApi
     companion object {
         // Null when the model has no linear relaxation to work on. The assembly runs to its end whatever the slice, so
         // that a slice shorter than it still makes progress; `lifetime` stops it.

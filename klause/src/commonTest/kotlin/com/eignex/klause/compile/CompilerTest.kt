@@ -8,7 +8,7 @@ import com.eignex.klause.localsearch.FixedCadenceRestart
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.lp.bounding.LpAutoConfig
-import com.eignex.klause.lp.bounding.withLp
+import com.eignex.klause.lp.bounding.withExactLp
 import com.eignex.klause.model.BoolRef
 import com.eignex.klause.model.BoolSpec
 import com.eignex.klause.model.CardinalityExpr
@@ -77,7 +77,7 @@ class CompilerTest {
             ),
         ).compile()
 
-        val result = BacktrackSolver.withLp(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0))
+        val result = BacktrackSolver.withExactLp(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0))
         val sample = assertIs<SolveResult.Sat>(result).assignment
 
         val exactId = requireNotNull(compiled.sourceRealId(FloatHandle("exact", 0.0, 1.0))).index

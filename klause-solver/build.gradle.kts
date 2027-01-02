@@ -14,7 +14,7 @@ kotlin {
         api(project(":klause-localsearch"))
         api(project(":klause-portfolio"))
         api(project(":klause-lp"))
-        api(project(":klause-exact-linear"))
+        implementation(project(":klause-exact-linear"))
         implementation(project(":klause-simplex"))
         implementation(project(":klause-simplex-exact"))
         implementation(project(":klause-numerical"))

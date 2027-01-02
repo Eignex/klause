@@ -6,6 +6,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.lpPlan
+import com.eignex.klause.lp.bounding.withExactLp
 import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
@@ -212,7 +213,7 @@ class ResumableMinimizeMixedRoundingTest {
         params: BacktrackParams,
     ): Sample {
         val offered = ArrayList<Sample>()
-        BacktrackSolver(problem).resumable(objective, params).use { search ->
+        BacktrackSolver.withExactLp(problem).resumable(objective, params).use { search ->
             search.runSlice(ExecutionControl.Never, 1000L, 100_000L) { offered += it.sample }
         }
         return offered.single()

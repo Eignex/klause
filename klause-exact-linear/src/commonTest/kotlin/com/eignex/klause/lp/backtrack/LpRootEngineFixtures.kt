@@ -5,6 +5,7 @@ import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.ExactLpCertifier
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
@@ -30,7 +31,7 @@ internal fun probingEngine(
     plan: LpPlan = probePlan,
     allowance: () -> Long? = { null },
 ) = LpEngine(problem, objective, LpParams(lpPlan = plan), SolveStatsSink(backend), context,
-    nodeWorkAllowance = allowance)
+    nodeWorkAllowance = allowance, exactCertifier = ExactLpCertifier(context))
 
 internal fun LpEngine.boundRoot() {
     assertTrue(prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))

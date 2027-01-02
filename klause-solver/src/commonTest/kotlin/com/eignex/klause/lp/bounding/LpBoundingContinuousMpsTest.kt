@@ -55,7 +55,9 @@ class LpBoundingContinuousMpsTest {
                 },
             )
             val params = LpParams(lpPlan = LpPlan(bounding = true))
-            LpEngine(compiled.model, objective, params, sink, context).use { engine ->
+            LpEngine(compiled.model, objective, params, sink, context, exactCertifier = ExactLpCertifier(context)).use {
+                    engine
+                ->
                 val relaxer = assertNotNull(engine.lpRelaxer)
 
                 assertEquals(8L, compiled.objectiveScale)

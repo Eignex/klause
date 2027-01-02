@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.backtrack
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bound.linearLowerBound
 import com.eignex.klause.ir.Problem
@@ -51,7 +52,8 @@ import kotlin.random.Random
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
-internal fun LpEngine.lpRoundingProbe(
+@InternalKlauseApi
+fun LpEngine.lpRoundingProbe(
     objective: LinearObjective,
     cancellation: ExecutionControl,
     initial: Sample? = null,
@@ -170,7 +172,10 @@ internal fun LpEngine.lpRoundingProbe(
                 return null
             }
             val sample = session.withProbeInvocation(cancellation) {
-                pinToward(session, relaxation, rounding) { col ->
+                pinTowardLp(
+                    problem, session, relaxation, rounding,
+                    integralityTolerance = lpIntegralityTolerance(solveContext.feasibilityTolerance),
+                ) { col ->
                     if (col !in relaxation.colVarId.indices) {
                         null
                     } else if (seed == null) {
@@ -272,22 +277,6 @@ private fun RootRoundingStage.next(): RootRoundingStage? = when (this) {
     RootRoundingStage.DOWN -> null
 }
 
-// Pins most-confident variables first, each with pinIntTowardLp's two-sided fallback, so a non-null result is
-// a discrete search leaf. Continuous feasibility remains the caller's completion duty.
-internal fun LpEngine.pinToward(
-    session: PropagationSession,
-    relaxation: LpRelaxation,
-    rounding: LpRoundingMode = LpRoundingMode.NEAREST,
-    targetOf: (col: Int) -> Double?,
-): Sample? = pinTowardLp(
-    problem = problem,
-    session = session,
-    relaxation = relaxation,
-    rounding = rounding,
-    integralityTolerance = lpIntegralityTolerance(solveContext.feasibilityTolerance),
-    targetOf = targetOf,
-)
-
 // Feasibility pump for when root rounding fails: alternate between an LP solution and its rounding,
 // re-solving under an L1-distance objective toward the rounding. The distance is linear only for targets at
 // a declared bound, so interior integer targets are omitted; this only steers, since a returned sample is a
@@ -296,7 +285,8 @@ internal fun LpEngine.pinToward(
 //
 // Fischetti, Glover and Lodi, "The feasibility pump", Math. Program. 104, 2005,
 // https://doi.org/10.1007/s10107-004-0570-3
-internal fun LpEngine.lpFeasibilityPump(
+@InternalKlauseApi
+fun LpEngine.lpFeasibilityPump(
     objective: LinearObjective,
     cancellation: ExecutionControl,
     initial: Sample? = null,
@@ -305,7 +295,8 @@ internal fun LpEngine.lpFeasibilityPump(
 ): Sample? = RootFeasibilityPump(this, objective, initial, tuning).use { it.advance(cancellation, accept) }
 
 // Resumable feasibility pump held across slices while root primal work pauses at a slice boundary.
-internal class RootFeasibilityPump(
+@InternalKlauseApi
+class RootFeasibilityPump(
     private val engine: LpEngine,
     private val objective: LinearObjective,
     initial: Sample? = null,
@@ -420,7 +411,10 @@ internal class RootFeasibilityPump(
         try {
             var proposed = false
             if (!session.isUnsatAtRoot) {
-                val sample = engine.pinToward(session, relaxation) { col ->
+                val sample = pinTowardLp(
+                    problem, session, relaxation,
+                    integralityTolerance = lpIntegralityTolerance(engine.solveContext.feasibilityTolerance),
+                ) { col ->
                     pumpColTarget(relaxation, targets.first, targets.second, col)
                 }
                 if (!session.probeCancelled) {

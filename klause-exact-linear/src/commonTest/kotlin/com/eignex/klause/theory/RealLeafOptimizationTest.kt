@@ -21,6 +21,7 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.withExactLp
 import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
@@ -141,7 +142,7 @@ class RealLeafOptimizationTest {
         for (sign in listOf(1.0, -1.0)) {
             val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, sign, -sign))
 
-            val result = BacktrackSolver.withLp(oppositeMagnitudes.bake())
+            val result = BacktrackSolver.withExactLp(oppositeMagnitudes.bake())
                 .minimize(objective, BacktrackParams(randomSeed = 0L))
 
             assertEquals(0.0, assertIs<MinimizeResult.Optimal>(result).objective, "sign $sign")
@@ -153,7 +154,7 @@ class RealLeafOptimizationTest {
         for (sign in listOf(1.0, -1.0)) {
             val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, sign))
 
-            val result = BacktrackSolver.withLp(membership(0.0, 0.5, 1.0).bake())
+            val result = BacktrackSolver.withExactLp(membership(0.0, 0.5, 1.0).bake())
                 .minimize(objective, BacktrackParams(randomSeed = 0L))
 
             val optimum = assertIs<MinimizeResult.Optimal>(result)
@@ -171,7 +172,7 @@ class RealLeafOptimizationTest {
         )
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0, 0.0))
 
-        val result = BacktrackSolver.withLp(source.bake()).minimize(objective, BacktrackParams(randomSeed = 0L))
+        val result = BacktrackSolver.withExactLp(source.bake()).minimize(objective, BacktrackParams(randomSeed = 0L))
 
         assertEquals(0.0, assertIs<MinimizeResult.Optimal>(result).objective)
     }
@@ -188,7 +189,7 @@ class RealLeafOptimizationTest {
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
 
         val results = listOf(IndomainMin, IndomainMax).associateWith { selector ->
-            BacktrackSolver.withLp(source).minimize(
+            BacktrackSolver.withExactLp(source).minimize(
                 objective, BacktrackParams(randomSeed = 0L, valueSelector = selector),
             )
         }
@@ -236,7 +237,7 @@ class RealLeafOptimizationTest {
 
     @Test
     fun `minimization should refute a leaf whose relaxation holds but no member does`() {
-        val result = BacktrackSolver.withLp(membership(0.0, 1.0).bake())
+        val result = BacktrackSolver.withExactLp(membership(0.0, 1.0).bake())
             .minimize(LinearObjective(realCoefficients = doubleArrayOf(0.0, 1.0)), BacktrackParams(randomSeed = 0L))
 
         assertIs<MinimizeResult.Infeasible>(result)
@@ -474,7 +475,7 @@ class RealLeafOptimizationTest {
         var paused = false
         var slices = 0
 
-        ResumableMinimize(BacktrackSolver.withLp(oppositeMagnitudes.bake()), objective, params).use { search ->
+        ResumableMinimize(BacktrackSolver.withExactLp(oppositeMagnitudes.bake()), objective, params).use { search ->
             while (terminal == null && slices++ < 512) {
                 terminal = search.runSlice(ExecutionControl.Never, 60_000L, 1L) {}
                 paused = paused || search.leafOptimizationPending
@@ -490,10 +491,13 @@ class RealLeafOptimizationTest {
         val problem = membership(0.0, 1.0).bake()
         val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 1.0))
         val counted = PollStop()
-        BacktrackSolver.withLp(problem).minimize(objective, BacktrackParams(randomSeed = 0L, cancellation = counted))
+        BacktrackSolver.withExactLp(problem).minimize(
+            objective,
+            BacktrackParams(randomSeed = 0L, cancellation = counted),
+        )
 
         val results = listOf(counted.polls / 4, counted.polls / 2, counted.polls * 3 / 4).map { firing ->
-            BacktrackSolver.withLp(problem).minimize(objective, BacktrackParams(
+            BacktrackSolver.withExactLp(problem).minimize(objective, BacktrackParams(
                 randomSeed = 0L,
                 cancellation = PollStop(firing),
             ))

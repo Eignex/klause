@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.lp.bounding.withExactLp
 import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
@@ -27,7 +28,7 @@ class ElementRealTest {
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
 
-        val result = BacktrackSolver.withLp(source.bake()).minimize(
+        val result = BacktrackSolver.withExactLp(source.bake()).minimize(
             LinearObjective(realCoefficients = doubleArrayOf(-1.0)),
             BacktrackParams(randomSeed = 0),
         )
