@@ -340,10 +340,11 @@ private fun smtLongExpr(value: Long): SExpr =
     if (value < 0L) smtForm("-", SExpr.Atom(value.toString().removePrefix("-"))) else SExpr.Atom(value.toString())
 
 private fun smtRationalExpr(value: SemanticRational): SExpr {
-    val numerator = if (value.numerator.signum() < 0) {
-        smtForm("-", SExpr.Atom(value.numerator.abs().toString()))
+    val text = value.numerator.toString()
+    val numerator = if (text.startsWith('-')) {
+        smtForm("-", SExpr.Atom(text.substring(1)))
     } else {
-        SExpr.Atom(value.numerator.toString())
+        SExpr.Atom(text)
     }
     return smtForm("/", numerator, SExpr.Atom(value.denominator.toString()))
 }
