@@ -93,6 +93,9 @@ internal class SmtLiveSession(
     // What this session spent before a portfolio took it over, if it ran by then.
     var opening: SearchAdvance? = null
 
+    // The limits of the whole solve, which bound what the session may take before a portfolio runs.
+    var allowance = SmtIncrementalQueryControls()
+
     // Whether the session holds an answer of its own, which another thread may ask while a turn runs.
     @Volatile
     var isSettled = false

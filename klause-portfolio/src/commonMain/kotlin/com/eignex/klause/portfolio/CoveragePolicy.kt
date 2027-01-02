@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.engine.CONTINUED_SEARCH_SHARE
 import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.stats.LpStats
 import kotlin.time.Duration.Companion.milliseconds

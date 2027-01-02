@@ -107,7 +107,7 @@ class SmtOpeningTurnTest {
             "(assert (= (bvmul x y) (_ bv15 512))) (check-sat)"
         var declinedLowering = false
 
-        val replies = repliesTo(script, SmtIncrementalQueryControls(maxDecisions = 16L)) { snapshot ->
+        val replies = repliesTo(script, SmtIncrementalQueryControls(maxDecisions = 6L)) { snapshot ->
             val outcome = snapshot.parse().prepare(ProblemSettings())
             val declined = assertIs<DeferredSourceOutcome.Declined>(outcome)
             assertEquals(TerminationReason.RepresentationDeclined, declined.reason)
@@ -182,6 +182,37 @@ class SmtOpeningTurnTest {
             assertEquals(SmtLiveState.Over, live.advance(ExecutionControl.Never) { false })
 
             assertTrue(live.isRefuted)
+        }
+    }
+
+    @Test
+    fun `a paused session should settle its script beside a long lowering`() {
+        val script = pigeonScript(pigeons = 4, holes = 3)
+        SmtLiveSession(smtSessionScript(SExprReader(script).readAll())).use { live ->
+            live.takeOpeningTurn(SmtIncrementalQueryControls(), SmtProbeLimits(maxDecisions = 1L))
+            assertTrue(live.isResumable)
+
+            val stopped = live.beside(ExecutionControl.workScheduled(), ExecutionControl.Never) { stop ->
+                (1..10_000).any { stop.stoppedAfter(PROPAGATION_WORK_PER_NODE) }
+            }
+
+            assertTrue(stopped)
+            assertTrue(live.isRefuted)
+        }
+    }
+
+    @Test
+    fun `a paused session should leave a short lowering most of the work`() {
+        val script = pigeonScript(pigeons = 7, holes = 6)
+        SmtLiveSession(smtSessionScript(SExprReader(script).readAll())).use { live ->
+            live.takeOpeningTurn(SmtIncrementalQueryControls(), SmtProbeLimits(maxDecisions = 1L))
+
+            val stopped = live.beside(ExecutionControl.workScheduled(), ExecutionControl.Never) { stop ->
+                stop.stoppedAfter(live.work)
+            }
+
+            assertFalse(stopped)
+            assertTrue(live.isResumable)
         }
     }
 

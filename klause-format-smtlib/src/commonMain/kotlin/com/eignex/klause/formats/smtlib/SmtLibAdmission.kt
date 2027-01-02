@@ -42,6 +42,21 @@ internal fun prepareSmtDocument(
     boundCancellation: ExecutionControl,
     semantics: EffectiveSourceSemantics,
     session: SmtLiveSession? = null,
+): DeferredSourceOutcome = if (session == null) {
+    lowerSmtDocument(commands, settings, cancellation, boundCancellation, semantics, session = null)
+} else {
+    session.beside(cancellation, boundCancellation) { stop ->
+        lowerSmtDocument(commands, settings, stop, boundCancellation, semantics, session)
+    }
+}
+
+private fun lowerSmtDocument(
+    commands: List<SExpr>,
+    settings: ProblemSettings,
+    cancellation: ExecutionControl,
+    boundCancellation: ExecutionControl,
+    semantics: EffectiveSourceSemantics,
+    session: SmtLiveSession?,
 ): DeferredSourceOutcome {
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     return try {

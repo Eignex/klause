@@ -13,6 +13,7 @@ class SmtSessionSnapshot internal constructor(
 ) {
     // Read before a portfolio goes on with the session.
     private val openingCounts = session?.counts
+    private val opening = session?.opening
 
     private var parent: NodeBudget? = null
     private var share: NodeBudget? = null
@@ -40,7 +41,7 @@ class SmtSessionSnapshot internal constructor(
     val openingStatistics: List<Pair<String, String>>
         get() {
             val counts = openingCounts ?: return emptyList()
-            val advance = session?.opening ?: return emptyList()
+            val advance = opening ?: return emptyList()
             return listOf(
                 "openingMs" to (advance.nanos / 1_000_000L).toString(),
                 "openingNodes" to counts.decisions.toString(),

@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.engine.CONTINUED_SEARCH_SHARE
 import com.eignex.klause.engine.SearchAdvance
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.stats.LpPhaseStats

@@ -17,6 +17,7 @@ internal fun SmtLiveSession.takeOpeningTurn(
     limits: SmtProbeLimits = SmtProbeLimits.Handoff,
 ) {
     val began = TimeSource.Monotonic.markNow()
+    allowance = controls
     val end = controls.cancellation.shorten(LEADING_SEARCH_SHARE)
     val nodesLeft = controls.nodeBudget?.let { (it.limit - it.spent).coerceAtLeast(0L) } ?: Long.MAX_VALUE
     val maxBudgetNodes = if (nodesLeft == 0L) 0L else shareOf(nodesLeft)
