@@ -29,6 +29,7 @@ import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.adaptedTo
+import com.eignex.klause.lp.engine.floatRayRefutes
 import com.eignex.klause.lp.engine.probeColumn
 import com.eignex.klause.lp.primal.LpDiveScope
 import com.eignex.klause.lp.primal.LpDiveStep
@@ -116,6 +117,7 @@ class BnbNodeLpDriver(
 
     var lastFloatRecession: FloatLpRecession? = null
         private set
+    private var lastInfeasibleRay: DoubleArray? = null
 
     var probeLpWork: Long = 0L
         private set
@@ -264,6 +266,7 @@ class BnbNodeLpDriver(
     ): Pair<LpFloatTermination?, FloatLpResult?> {
         val resuming = hasPendingFloat(node)
         if (!resuming) clearPendingFloat()
+        lastInfeasibleRay = null
         val reuseLive = !resuming && liveBasisReusable && (
             lastSolvedNode === node ||
                 (node.parent != null && lastSolvedNode === node.parent) ||
@@ -301,12 +304,13 @@ class BnbNodeLpDriver(
         lastSolvedNode = node.takeIf { solvedClean }
         liveBasisReusable = solvedClean
         lastFloatRecession = attempt?.first?.floatRecession
+        lastInfeasibleRay = attempt?.first?.infeasibleRay
         return term to attempt?.second
     }
 
-    // Solve the currently synced node LP. When live retained LU factors fail numerically, refactorize a saved `warm`
-    // basis before falling back to a single cold start. Returns the last attempt with the pivots of all attempts, or
-    // `paused = true` when preempted mid-LP with state kept.
+    // Solve the currently synced node LP. When live retained LU factors fail numerically or return an unrefuted
+    // infeasibility candidate, refactorize a saved `warm` basis before falling back to a single cold start. Returns
+    // the last attempt with the pivots of all attempts, or `paused = true` when preempted mid-LP with state kept.
     @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
     fun solveNodeFloat(
         node: BnbNode,
@@ -342,6 +346,12 @@ class BnbNodeLpDriver(
             return solved
         }
 
+        fun infeasibleRefuted(): Boolean {
+            val ray = lastInfeasibleRay ?: return false
+            val model = solver.state.ownerWorkingModel() ?: return false
+            return floatRayRefutes(model, ray, stop, solver.context.feasibilityTolerance)
+        }
+
         fun failed(term: LpFloatTermination?): Boolean = when (term) {
             LpFloatTermination.OPTIMAL_CANDIDATE,
             LpFloatTermination.INFEASIBLE_CANDIDATE,
@@ -353,31 +363,42 @@ class BnbNodeLpDriver(
             else -> true
         }
 
+        fun checkUnrefutedWarm(term: LpFloatTermination?): Boolean =
+            lastUsedWarm && term == LpFloatTermination.INFEASIBLE_CANDIDATE && !infeasibleRefuted()
+
         fun canRetry(): Boolean = !stop() && (pause == null || !pause())
 
         var solved = attempt(warm)
         if (hasPendingFloat(node)) return NodeLpSolveOutcome(null, null, pivots, paused = true)
+        var unrefutedWarm = checkUnrefutedWarm(solved.first)
 
-        if (lastUsedLive && warm != null && canRetry() && failed(solved.first)) {
+        if (lastUsedLive && warm != null && canRetry() && (failed(solved.first) || unrefutedWarm)) {
             forgetLiveBasis()
             solver.discardRetainedBasis()
             solved = attempt(warm)
             if (hasPendingFloat(node)) return NodeLpSolveOutcome(null, null, pivots, paused = true)
+            unrefutedWarm = checkUnrefutedWarm(solved.first)
         }
 
-        if (lastUsedWarm && canRetry() && failed(solved.first)) {
+        if (lastUsedWarm && canRetry() && (failed(solved.first) || unrefutedWarm)) {
             forgetLiveBasis()
             solver.discardRetainedBasis()
             solved = attempt(null)
             if (hasPendingFloat(node)) return NodeLpSolveOutcome(null, null, pivots, paused = true)
+            unrefutedWarm = false
         }
 
-        val basisDiscarded = failed(solved.first)
+        val basisDiscarded = failed(solved.first) || unrefutedWarm
         if (basisDiscarded) {
             forgetLiveBasis()
             solver.discardRetainedBasis()
         }
-        return NodeLpSolveOutcome(solved.first, solved.second, pivots, basisDiscarded = basisDiscarded)
+        val finalTerm = if (unrefutedWarm) {
+            if (stop()) LpFloatTermination.CANCELLED else LpFloatTermination.NUMERICAL
+        } else {
+            solved.first
+        }
+        return NodeLpSolveOutcome(finalTerm, solved.second, pivots, basisDiscarded = basisDiscarded)
     }
 
     // Probe `x[column] <= floorValue` and `x[column] >= floorValue + 1` via float dual simplex capped at
@@ -530,6 +551,7 @@ class BnbNodeLpDriver(
         pendingFloatNode = null
         pendingFloatUsedLive = false
         pendingFloatUsedWarm = false
+        lastInfeasibleRay = null
     }
 
     // Charges one bounded step to `probeLpWork` and answers whether it left factors the next step can start from.
