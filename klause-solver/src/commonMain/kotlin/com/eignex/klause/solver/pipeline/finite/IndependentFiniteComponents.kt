@@ -1186,13 +1186,13 @@ private fun FiniteExecutionRequest.child(
     } else {
         basePlan
     }
-    val blockSubstituted = substitutedBools?.let { parent ->
+    fun projectMask(parent: Bits?): Bits? = parent?.let {
         val vars = state.block.bools
         var bits: Bits? = null
         for (local in vars.indices) {
             val global = vars[local]
-            if (global in 0 until parent.size && parent[global]) {
-                (bits ?: Bits(vars.size).also { bits = it }).set(local)
+            if (global in 0 until it.size && it[global]) {
+                (bits ?: Bits(vars.size).also { b -> bits = b }).set(local)
             }
         }
         bits
@@ -1207,7 +1207,8 @@ private fun FiniteExecutionRequest.child(
         sourceBlockHints = state.blockHints,
         numericalRepairParams = repairParams?.copy(nodeBudget = childBudget),
         sourceArms = state.sourceArms,
-        substitutedBools = blockSubstituted,
+        substitutedBools = projectMask(substitutedBools),
+        expandedBools = projectMask(expandedBools),
     )
 }
 

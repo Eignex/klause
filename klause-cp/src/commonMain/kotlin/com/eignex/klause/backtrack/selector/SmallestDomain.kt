@@ -2,6 +2,10 @@ package com.eignex.klause.backtrack.selector
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.factor.arithmetic.ComparisonClause
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.propagation.PropagationResult
@@ -12,6 +16,7 @@ import com.eignex.klause.solver.search.IntConflictLiteralBuffer
 import com.eignex.klause.solver.search.IntLiteralOpenPredicate
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.Bits
 import kotlin.random.Random
 
 /**
@@ -25,29 +30,66 @@ object SmallestDomain : VariableSelector {
         session.highestOpenVariable(boolScore = { 2L.inv() }) { session.intDomain(it).valueCount.inv() }
 }
 
-// First-fail extended with binary comparison choices from undecided `ComparisonClause` factors, so folding
-// reified comparison indicators keeps those size-2 decisions available to first-fail search.
+// First-fail extended for presolved models: branches on binary literals of undecided `ComparisonClause`
+// factors and defers expansion-added equality indicators (`b <-> (x == v)`) while their integer `x` is open.
 @InternalKlauseApi
-class FirstFailComparisonClauses : VariableSelector, IntConflictLiteralSelector, SelectorNeeds, SelectorConfigKeyed {
+class FirstFailComparisonClauses(
+    private val deferredBools: Bits? = null,
+) : VariableSelector, IntConflictLiteralSelector, SelectorNeeds, SelectorConfigKeyed {
     private var clauses: Array<ComparisonClause> = emptyArray()
     private var clauseMinVar: IntArray = emptyIntArray()
+    private var deferredOwnerInt: IntArray? = null
 
-    override fun fresh(): VariableSelector = FirstFailComparisonClauses()
-    override fun configKey(): Any = FirstFailComparisonClauses::class
+    override fun fresh(): VariableSelector = FirstFailComparisonClauses(deferredBools)
+    override fun configKey(): Any = FirstFailComparisonClauses::class to deferredBools
     override val supportsIntConflictLiterals: Boolean get() = clauses.isNotEmpty()
 
-    override fun onSessionAttached(session: PropagationSession) {
+    override fun onSessionCreated(session: PropagationSession) {
         val found = session.problem.factors.filterIsInstance<ComparisonClause>()
         if (found.isEmpty()) {
             clauses = emptyArray()
             clauseMinVar = emptyIntArray()
-            return
+        } else {
+            clauses = found.sortedBy { it.vars.min() }.toTypedArray()
+            clauseMinVar = IntArray(clauses.size) { clauses[it].vars.min() }
         }
-        clauses = found.sortedBy { it.vars.min() }.toTypedArray()
-        clauseMinVar = IntArray(clauses.size) { clauses[it].vars.min() }
+        deferredOwnerInt = deferredBools?.let { buildDeferredOwners(session, it) }
     }
 
-    override fun pick(session: PropagationSession, rng: Random): VarRef? = SmallestDomain.pick(session, rng)
+    override fun onSessionAttached(session: PropagationSession) = Unit
+
+    override fun pick(session: PropagationSession, rng: Random): VarRef? {
+        val owners = deferredOwnerInt ?: return SmallestDomain.pick(session, rng)
+        var bestBool = -1
+        var deferredBool = -1
+        var bestInt = -1
+        var bestIntCount = Long.MAX_VALUE
+        session.forEachOpenVariable(
+            onBool = { b ->
+                val owner = if (b < owners.size) owners[b] else -1
+                if (owner >= 0 && !session.intDomain(owner).isFixed) {
+                    if (deferredBool < 0) deferredBool = b
+                } else if (bestBool < 0) {
+                    bestBool = b
+                }
+            },
+            onInt = { v ->
+                if (bestBool < 0) {
+                    val count = session.intDomain(v).valueCount
+                    if (bestInt < 0 || count < bestIntCount) {
+                        bestInt = v
+                        bestIntCount = count
+                    }
+                }
+            },
+        )
+        return when {
+            bestBool >= 0 -> VarRef.Bool(bestBool)
+            bestInt >= 0 -> VarRef.IntVar(bestInt)
+            deferredBool >= 0 -> VarRef.Bool(deferredBool)
+            else -> null
+        }
+    }
 
     override fun pickBranch(
         session: PropagationSession,
@@ -56,7 +98,7 @@ class FirstFailComparisonClauses : VariableSelector, IntConflictLiteralSelector,
         out: IntBranchChoice,
         openPredicate: IntLiteralOpenPredicate,
     ): IntBranchChoice? {
-        val bestVar = SmallestDomain.pick(session, rng) ?: return null
+        val bestVar = pick(session, rng) ?: return null
         if (!allowIntLiterals || clauses.isEmpty() || bestVar is VarRef.Bool) return out.setVariable(bestVar)
         val bestIsBinary = session.intDomain(bestVar.varId).valueCount == 2L
         return pickComparisonLiteral(session, bestVar.varId, bestIsBinary, out, openPredicate)
@@ -116,6 +158,30 @@ class FirstFailComparisonClauses : VariableSelector, IntConflictLiteralSelector,
     ) = Unit
 
     override fun onCommitIntLiteral(varId: Int, isEq: Boolean, threshold: Long, preferFirst: Boolean) = Unit
+}
+
+private fun buildDeferredOwners(session: PropagationSession, deferredBools: Bits): IntArray? {
+    val numBools = minOf(session.numBoolVars, deferredBools.size)
+    if (numBools <= 0) return null
+    val owners = IntArray(numBools) { -1 }
+    val constrained = Bits(numBools)
+    for (factor in session.problem.factors) {
+        when (factor) {
+            is Linear -> if (factor.isReifiedIntegerRow && factor.vars.size == 1 && factor.op == LinearOp.EQ) {
+                val b = factor.activatorBoolVar
+                if (b in 0 until numBools && deferredBools[b]) owners[b] = factor.vars[0]
+            }
+            is PseudoBoolean, is Cardinality, is Clause -> {
+                for (b in factor.boolVars) if (b in 0 until numBools && deferredBools[b]) constrained.set(b)
+            }
+            else -> Unit
+        }
+    }
+    var any = false
+    for (b in 0 until numBools) {
+        if (owners[b] >= 0 && constrained[b]) any = true else owners[b] = -1
+    }
+    return if (any) owners else null
 }
 
 private fun isComparisonClauseEntailed(session: PropagationSession, clause: ComparisonClause): Boolean {

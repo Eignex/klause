@@ -130,13 +130,20 @@ internal fun FinitePipeline.planPortfolio(request: FiniteExecutionRequest): Port
         BtResolution(null, null)
     }
     val subBools = request.substitutedBools
-    val btEdit: ((BacktrackParams) -> BacktrackParams)? = if (subBools == null) {
+    val expBools = request.expandedBools
+    val btEdit: ((BacktrackParams) -> BacktrackParams)? = if (subBools == null && expBools == null) {
         bt.edit
     } else {
         val prev = bt.edit
         { p: BacktrackParams ->
-            val adjusted = if (p.variableSelector is FirstFailComparisonClauses && p.valueSelector === IndomainMin) {
-                p.copy(valueSelector = IndomainMinSubstitutedTrue(subBools))
+            val adjusted = if (p.variableSelector is FirstFailComparisonClauses) {
+                val varSel = if (expBools != null) FirstFailComparisonClauses(expBools) else p.variableSelector
+                val valSel = if (subBools != null && p.valueSelector === IndomainMin) {
+                    IndomainMinSubstitutedTrue(subBools)
+                } else {
+                    p.valueSelector
+                }
+                p.copy(variableSelector = varSel, valueSelector = valSel)
             } else {
                 p
             }

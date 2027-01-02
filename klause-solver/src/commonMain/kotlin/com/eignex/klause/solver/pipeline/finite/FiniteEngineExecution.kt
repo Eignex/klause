@@ -106,6 +106,7 @@ internal class FiniteExecutionRequest(
     // Searches the source brings itself, present only for a plain satisfaction request.
     val sourceArms: FiniteSourceArms? = null,
     val substitutedBools: Bits? = sourceMapping?.substitutedBoolMask(problem.numBoolVars),
+    val expandedBools: Bits? = sourceMapping?.expandedBoolMask(problem.numBoolVars, substitutedBools),
 ) {
     val enumerating: Boolean = allSolutions || (solutionCap ?: 1L) > 1L
 
@@ -119,12 +120,28 @@ private fun SourceMapping.substitutedBoolMask(numBoolVars: Int): Bits? {
     var mask: Bits? = null
     for (stage in stages) {
         val sourceBools = stage.rebuild.sourceBoolVars ?: continue
+        val limit = minOf(stage.target.numBoolVars, numBoolVars)
         for (step in stage.rebuild.steps) {
             if (step is RebuildStep.IntegerFromLiteral && Lit.isPositive(step.literal)) {
                 val boolVar = Lit.variable(step.literal)
-                if (boolVar in sourceBools until numBoolVars) {
+                if (boolVar in sourceBools until limit) {
                     (mask ?: Bits(numBoolVars).also { mask = it }).set(boolVar)
                 }
+            }
+        }
+    }
+    return mask
+}
+
+private fun SourceMapping.expandedBoolMask(numBoolVars: Int, substituted: Bits?): Bits? {
+    if (numBoolVars <= 0) return null
+    var mask: Bits? = null
+    for (stage in stages) {
+        val sourceBools = stage.rebuild.sourceBoolVars ?: continue
+        val limit = minOf(stage.target.numBoolVars, numBoolVars)
+        for (boolVar in sourceBools until limit) {
+            if (substituted?.get(boolVar) != true) {
+                (mask ?: Bits(numBoolVars).also { mask = it }).set(boolVar)
             }
         }
     }
