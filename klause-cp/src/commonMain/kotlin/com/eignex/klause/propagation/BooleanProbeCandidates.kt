@@ -11,28 +11,6 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 
 @InternalKlauseApi
-sealed interface RootProbeSession : AutoCloseable {
-    override fun close() {}
-
-    class Ready internal constructor(
-        val session: PropagationSession,
-        val accounting: ExecutionControl,
-        private val state: PropagationState,
-        private val meter: RootWorkAccounting?,
-    ) : RootProbeSession {
-        fun rootDeductions(assumptions: Assumptions): PropagationResult.Implied =
-            state.rootDeductions(assumptions, accounting)
-
-        override fun close() {
-            meter?.flush()
-        }
-    }
-
-    class Refuted(val result: PropagationResult.Unsat) : RootProbeSession
-    data object Cancelled : RootProbeSession
-}
-
-@InternalKlauseApi
 fun Problem.openRootProbeSession(
     assumptions: Assumptions,
     cancellation: ExecutionControl,
