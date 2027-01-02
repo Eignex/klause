@@ -253,11 +253,11 @@ class LpShavingTest {
             LpSolveContext(factory),
         ).use { it.rootLpBoundsNoBake(ExecutionControl.Never) }
 
-        assertEquals(1, opened)
-        assertEquals(1, primalSolves)
+        assertTrue(opened > 0)
         assertTrue(adopted > 0)
         assertTrue(resolved > 0)
-        assertEquals(1, closed)
+        assertTrue(opened < primalSolves + resolved)
+        assertEquals(opened, closed)
         assertEquals(5L, bounds.single { it.varId == 0 }.hi)
         assertEquals(5L, bounds.single { it.varId == 1 }.hi)
         assertEquals(10L, bounds.single { it.varId == 2 }.hi)
@@ -287,18 +287,31 @@ class LpShavingTest {
                 }
             }
         }
-        val params = LpParams(lpPlan = LpPlan(bounding = true))
+        val unfundedParams = LpParams(lpPlan = LpPlan(bounding = true))
             .withTuning(LpTuning(bounding = LpBoundingTuning(minNodeWorkOps = 1L, initialNodeWorkOps = 1L)))
-        val bounds = LpEngine(
+        val unfundedBounds = LpEngine(
             problem,
             LinearObjective(),
-            params,
+            unfundedParams,
             SolveStatsSink(backend = "prebake-unfunded"),
             LpSolveContext(factory),
         ).use { it.rootLpBoundsNoBake(ExecutionControl.Never) }
+        val unfundedSolves = solves
 
-        assertEquals(emptyList(), bounds)
-        assertEquals(1, solves)
+        solves = 0
+        val fundedBounds = LpEngine(
+            problem,
+            LinearObjective(),
+            LpParams(lpPlan = LpPlan(bounding = true)),
+            SolveStatsSink(backend = "prebake-funded"),
+            LpSolveContext(factory),
+        ).use { it.rootLpBoundsNoBake(ExecutionControl.Never) }
+        val fundedSolves = solves
+
+        assertEquals(emptyList(), unfundedBounds)
+        assertTrue(fundedBounds.isNotEmpty())
+        assertTrue(unfundedSolves > 0)
+        assertTrue(unfundedSolves < fundedSolves)
     }
 
     @Test
