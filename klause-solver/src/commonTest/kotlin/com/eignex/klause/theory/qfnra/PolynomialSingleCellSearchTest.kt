@@ -224,6 +224,19 @@ class PolynomialSingleCellSearchTest {
     }
 
     @Test
+    fun `a fixed coordinate conflict cites the fixing equation and the rejected inequality`() {
+        val x = Polynomial.variable(0)
+        val atoms = listOf(
+            PolynomialAtom(arithmetic.subtract(x, constant(1)), PolynomialRelation.EQ),
+            PolynomialAtom(arithmetic.power(x, 2), PolynomialRelation.LE),
+        )
+
+        val outcome = search(atoms, fixed = mapOf(0 to BigFraction.ONE))
+
+        assertEquals(setOf(0, 1), assertNotNull(outcome.conflictCoreAtoms).toSet())
+    }
+
+    @Test
     fun `cooperative cancellation charges work and withholds incomplete refutations`() {
         val source = unprobedSource("(assert (and (= (+ (* x0 x0) (* x1 x1)) 1) (= (* x0 x1) 1)))")
         val complete = assertIs<QfNraResult.Unsatisfiable>(source.solve())
@@ -654,13 +667,16 @@ class PolynomialSingleCellSearchTest {
         assertTrue(algebraic.sign(assignment.realValue(2)) < 0)
     }
 
-    private fun search(atoms: List<PolynomialAtom>): PolynomialSingleCellSearch {
+    private fun search(
+        atoms: List<PolynomialAtom>,
+        fixed: Map<Int, BigFraction> = emptyMap(),
+    ): PolynomialSingleCellSearch {
         val formula = PolynomialFormula.conjunction(atoms, arithmetic)
         val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
         val work = QfNraWork(QfNraParams())
         val searchArithmetic = PolynomialArithmetic(work)
         return prepareSingleCellCadSearch(
-            formula, region, 2, searchArithmetic, AlgebraicArithmetic(searchArithmetic), work, emptyMap(),
+            formula, region, 2, searchArithmetic, AlgebraicArithmetic(searchArithmetic), work, fixed,
         ).complete()
     }
 
