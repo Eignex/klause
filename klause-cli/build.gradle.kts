@@ -206,6 +206,11 @@ fun recordCache(taskName: String, directory: String, cases: List<List<String>>) 
     // Training runs tiny smoke cases; cap the heap and clear inherited JVM option env vars so the training JVM
     // and its `-XX:AOTMode=create` child do not each reserve a multi-gigabyte build heap in constrained containers.
     jvmArgs(cliTierJvmOpt, aotModulesJvmOpt, aotLogJvmOpt, "-Xmx512m")
+    // JDK-8388703: archived adapters can contain instructions unavailable on the destination CPU.
+    // Keep linked classes in the distribution and let each JVM generate its own method adapters.
+    if (javaFeatureVersion(javaHome) == 25) {
+        jvmArgs("-XX:+UnlockDiagnosticVMOptions", "-XX:-AOTAdapterCaching")
+    }
     jvmArgumentProviders += CommandLineArgumentProvider {
         listOf("-XX:AOTCacheOutput=${cache.get().asFile.absolutePath}")
     }
