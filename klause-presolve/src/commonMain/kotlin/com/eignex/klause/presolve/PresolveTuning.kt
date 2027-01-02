@@ -145,6 +145,11 @@ data class PresolveTuning(
     // Compact factor expansion: factors exceeding these caps stay unexpanded with their native propagators.
     val maxExpandedBins: Int = 64,
     val compactExpansionTableCap: Long = 65_536L,
+    // Maximum share (1/N) of a symmetry invocation's remaining work budget that one initial
+    // Weisfeiler-Leman port-hashing round may cost. Initial refinement needs multiple rounds plus
+    // generator search, so graphs exceeding this bail early as interrupted before copying factors
+    // or building incidence; larger explicit or unlimited presolve budgets lift the cap.
+    val symmetryInitialRoundDivisor: Long = 2L,
 ) {
     init {
         TuningBounds.nonNegative(maxPresolveRounds, "maxPresolveRounds")
@@ -175,6 +180,7 @@ data class PresolveTuning(
         TuningBounds.positive(subSumMaxScale, "subSumMaxScale")
         TuningBounds.nonNegative(maxExpandedBins, "maxExpandedBins")
         TuningBounds.nonNegative(compactExpansionTableCap, "compactExpansionTableCap")
+        TuningBounds.positive(symmetryInitialRoundDivisor, "symmetryInitialRoundDivisor")
     }
 
     // Derived 1/4 share of [domainCarveSpanCap] (1024 at default) for affine residue partner carving, preserving

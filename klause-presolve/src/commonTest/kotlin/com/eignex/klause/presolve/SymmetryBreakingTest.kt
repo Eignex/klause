@@ -21,6 +21,7 @@ import com.eignex.klause.lowering.Automaton
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
@@ -590,5 +591,31 @@ class SymmetryBreakingTest {
         for (u in 0 until 6) {
             for (v in 6 until 12) assertFalse(find(u) == find(v))
         }
+    }
+
+    @Test
+    fun `dense asymmetric graphs should bail before initial refinement when a single round exceeds half the slice`() {
+        val n = 24
+        val factors = List(n) { row ->
+            Linear(IntArray(n) { col -> row * n + col + 1 }, IntArray(n) { it }, LinearOp.LE, 50_000)
+        }
+        val problem = Problem(0, n, Array(n) { IntDomain(0, 10) }, factors).bake()
+
+        val pipelineBudget = PresolveBudget(200_000L)
+        Presolver.run(problem, symConfig, PresolveContext(presolveBudget = pipelineBudget))
+        assertEquals(PresolveInvocationOutcome.INTERRUPTED, pipelineBudget.invocations.single().outcome)
+        assertTrue(pipelineBudget.spent() < 1_000L)
+
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem))
+        val matrixBudget = PresolveBudget(200_000L)
+        val matrixResult = SymmetryBreaking.breakOnMatrix(
+            matrix, matrix.newCursor(), isFinite = true, control = matrixBudget.orSpent(ExecutionControl.Never),
+        )
+        assertTrue(matrixResult.interrupted)
+        assertTrue(matrixBudget.spent() < 1_000L)
+
+        val fundedBudget = PresolveBudget(2_000_000L)
+        Presolver.run(problem, symConfig, PresolveContext(presolveBudget = fundedBudget))
+        assertEquals(PresolveInvocationOutcome.COMPLETE_MISS, fundedBudget.invocations.single().outcome)
     }
 }
