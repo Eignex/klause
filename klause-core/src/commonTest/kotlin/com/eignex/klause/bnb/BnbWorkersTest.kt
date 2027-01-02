@@ -72,6 +72,35 @@ class BnbWorkersTest {
     }
 
     @Test
+    fun `a single lane should resume the paused child before its older sibling`() {
+        val visits = ArrayList<Int>()
+        BnbWorkers<BnbTheoryAdapter>(BnbConfig(), scope = null) { _, _ ->
+            object : BnbTheoryAdapter {
+                override val integralObjective = false
+                override fun syncToNode(node: BnbNode, stop: ExecutionControl) = BnbPropagationOutcome.Consistent()
+
+                override fun beforeEvaluation(node: BnbNode, stop: ExecutionControl): BnbBranch? =
+                    if (node.depth > 0) null else BnbBranch(
+                        List(2) { BnbBranchChild(adapterState = it, preferred = it == 1) }, BnbBranchSource.ADAPTER,
+                    )
+
+                override fun evaluateNode(
+                    node: BnbNode, stop: ExecutionControl, shouldPause: (() -> Boolean)?,
+                ): BnbNodeEvaluation {
+                    visits += node.adapterState as Int
+                    return if (visits.size == 1) BnbNodeEvaluation.Paused() else BnbNodeEvaluation.Refuted()
+                }
+            }
+        }.use { frontier ->
+            val engine = frontier.openLane().engine
+            assertNull(engine.runSlice(ExecutionControl.Never))
+            assertIs<BnbTerminal.Infeasible>(engine.runSlice(ExecutionControl.Never))
+        }
+
+        assertEquals(listOf(1, 1, 0), visits)
+    }
+
+    @Test
     fun `a paused child retains its owner and blocks exhaustion after its sibling closes`() {
         val closed = AtomicCells.newLongArray(2)
         var owner: BnbTheoryAdapter? = null

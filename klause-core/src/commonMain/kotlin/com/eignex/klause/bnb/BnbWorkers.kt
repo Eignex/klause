@@ -47,9 +47,8 @@ class BnbWorkers<A : BnbNodeAdapter>(
         check(!closed && owned.size < (scope?.parallelism ?: 1))
         val adapter = create(owned.size, owned.firstOrNull()?.adapter) ?: return null
         cleanupOnFailure({ (adapter as? AutoCloseable)?.close() }) {
-            val engine = BnbEngine(
-                adapter, config, shared.pseudocosts, clock, shared, retainPausedNode = scope != null,
-            )
+            // A pause that returned the node to the heap would leave its dive for the oldest open branch.
+            val engine = BnbEngine(adapter, config, shared.pseudocosts, clock, shared, retainPausedNode = true)
             return Lane(adapter, engine).also { owned.add(it) }
         }
     }
