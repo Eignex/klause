@@ -58,52 +58,61 @@ internal fun hasUnexplainableHoleGap(state: PropagationState, variable: Int): Bo
         history.eagerHallMembership() == null
 }
 
+internal fun PropagationState.fixedOwnerReason(owner: Int, premises: IntArray): IntArray? {
+    if (premises.isNotEmpty()) return explainHallDomains(this, intArrayOf(owner), premises)
+    work += 1L
+    finiteWork.check()
+    val reason = fixedHallReason(owner, intDomains[owner].min, undo.size, currentLevel)
+    return if (reason.isEmpty() && currentLevel == 0) null else reason
+}
+
 // Reason that hall is confined to the union of its domains: per variable, its bound lifted to the nearest value
 // outside the union and each hole the union lacks. Holes inside the union and variables outside hall play no part.
 internal fun hallReason(state: PropagationState, hall: IntArray, premises: IntArray): IntArray? {
+    if (hall.size == 1 && premises.isEmpty() && state.intDomains[hall[0]].isFixed) {
+        return state.fixedOwnerReason(hall[0], premises)
+    }
+    return explainHallDomains(state, hall, premises)
+}
+
+private fun explainHallDomains(state: PropagationState, hall: IntArray, premises: IntArray): IntArray? {
     val now = state.undo.size
-    val reason = if (hall.size == 1 && premises.isEmpty() && state.intDomains[hall[0]].isFixed) {
-        state.work += 1L
-        state.finiteWork.check()
-        state.fixedHallReason(hall[0], state.intDomains[hall[0]].min, now, state.currentLevel)
-    } else {
-        state.withHallScratch {
-            for (x in hall) {
+    val reason = state.withHallScratch {
+        for (x in hall) {
+            state.work += 1L
+            state.finiteWork.check()
+            state.intDomains[x].values.forEachValue {
                 state.work += 1L
                 state.finiteWork.check()
-                state.intDomains[x].values.forEachValue {
-                    state.work += 1L
-                    state.finiteWork.check()
-                    values.add(it)
-                }
+                values.add(it)
             }
-            val holes = HallHoles(state, now, this)
-            for (x in hall) {
-                state.work += 1L
-                state.finiteWork.check()
-                val d = state.intDomains[x]
-                val root = state.rootDomains[x]
-                if (d === root) continue
-                var lo = d.min
-                while (lo > root.min && root.lower(lo) in values) {
-                    state.work += 1L
-                    state.finiteWork.check()
-                    lo = root.lower(lo)
-                }
-                if (lo > root.min) holes.citeBound(x, true, lo, d.min, state.currentLevel)
-                var hi = d.max
-                while (hi < root.max && root.higher(hi) in values) {
-                    state.work += 1L
-                    state.finiteWork.check()
-                    hi = root.higher(hi)
-                }
-                if (hi < root.max) holes.citeBound(x, false, hi, d.max, state.currentLevel)
-                if (d.holeCount == 0L) continue
-                citeHallHoles(state, x, holes)
-            }
-            premises.forEach { add(it) }
-            holes.finish()
         }
+        val holes = HallHoles(state, now, this)
+        for (x in hall) {
+            state.work += 1L
+            state.finiteWork.check()
+            val d = state.intDomains[x]
+            val root = state.rootDomains[x]
+            if (d === root) continue
+            var lo = d.min
+            while (lo > root.min && root.lower(lo) in values) {
+                state.work += 1L
+                state.finiteWork.check()
+                lo = root.lower(lo)
+            }
+            if (lo > root.min) holes.citeBound(x, true, lo, d.min, state.currentLevel)
+            var hi = d.max
+            while (hi < root.max && root.higher(hi) in values) {
+                state.work += 1L
+                state.finiteWork.check()
+                hi = root.higher(hi)
+            }
+            if (hi < root.max) holes.citeBound(x, false, hi, d.max, state.currentLevel)
+            if (d.holeCount == 0L) continue
+            citeHallHoles(state, x, holes)
+        }
+        premises.forEach { add(it) }
+        holes.finish()
     }
     return if (reason.isEmpty() && state.currentLevel == 0) null else reason
 }

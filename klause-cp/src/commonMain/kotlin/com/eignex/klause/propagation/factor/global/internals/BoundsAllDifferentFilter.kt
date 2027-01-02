@@ -79,7 +79,7 @@ internal fun filterFixedDistinctness(
         var failure: IntArray? = null
         fixed.forEach { value, owner ->
             if (failure == null && owner != variable && value in domain &&
-                !state.excludeIntValue(variable, value, hallReason(state, intArrayOf(owner), premises))
+                !state.excludeIntValue(variable, value, state.fixedOwnerReason(owner, premises))
             ) {
                 failure = intArrayOf(owner, variable)
             }

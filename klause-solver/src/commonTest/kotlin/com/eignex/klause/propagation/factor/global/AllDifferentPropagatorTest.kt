@@ -576,6 +576,20 @@ class AllDifferentPropagatorTest {
     }
 
     @Test
+    fun `a fixed batch can force an exempt value on a reordered operand`() {
+        val problem = intProblem(
+            AllDifferent(intArrayOf(3, 0, 1, 2), exceptSet = longArrayOf(0)),
+            IntDomain(0, 2), IntDomain(0, 1), IntDomain(2, 3), IntDomain(0, 2),
+        )
+
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "reordered batch") { s ->
+            s.setInt(3, 0) && s.setInt(0, 1)
+        }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
+    }
+
+    @Test
     fun `cascading fixed values should settle forced chains with sound reasons`() {
         val problem = intProblem(
             AllDifferent(intArrayOf(0, 1, 2, 3)),
