@@ -18,6 +18,8 @@ import com.eignex.klause.presolve.structural.RedundantConstraints
 import com.eignex.klause.presolve.structural.StructuralReduction
 import com.eignex.klause.presolve.structural.SubsetDomination
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.stats.PresolveInvocationOutcome
+import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.util.ExecutionControl
 
 @InternalKlauseApi
@@ -42,10 +44,11 @@ internal class MatrixPassState(
 ) {
     val hasStrengthen = PresolvePass.STRENGTHEN_COEFFICIENTS in passes
     val hasDiophantine = PresolvePass.REDUCE_DIOPHANTINE in passes
+    val hasClauseSubsumption = PresolvePass.SUBSUME_CLAUSES in passes
 
     var recoveredIntegerStructure = false
     val sweepCursor = MatrixChangeCursor()
-    val parallelRows = MatrixParallelRows(skipClauses = PresolvePass.SUBSUME_CLAUSES in passes)
+    val parallelRows = MatrixParallelRows()
     val subsets = SubsetDomination()
     val subsetCursor = MatrixChangeCursor()
     val cliqueCursor = MatrixChangeCursor()
@@ -390,7 +393,15 @@ enum class PresolvePass(
         DERIVE_XOR_UNITS -> XorUnits.deriveOnMatrix(matrix, state.xorCursor, control)
 
         REMOVE_REDUNDANT -> {
-            val p12 = state.parallelRows.reconcile(matrix, control)
+            val clauseSubsumeInterrupted = state.clauseSubsumeState.interrupted ||
+                (state.isFinite && control.presolveBudget()?.invocations?.lastOrNull {
+                    it.pass == SUBSUME_CLAUSES.id && it.lane == PresolveLane.SOURCE
+                }?.outcome == PresolveInvocationOutcome.INTERRUPTED)
+            val p12 = state.parallelRows.reconcile(
+                matrix,
+                control,
+                skipClauses = state.hasClauseSubsumption && !clauseSubsumeInterrupted,
+            )
             when {
                 p12.infeasible -> MatrixPassResult.REFUTED
                 p12.interrupted -> MatrixPassResult(changed = p12.changed, interrupted = true)
@@ -587,7 +598,7 @@ enum class PresolvePass(
         )
 
         ELIMINATE_BLOCKED_CLAUSES -> BlockedClauseElimination.eliminateOnMatrix(
-            matrix, state.bceCursor, ctx.objectiveBoolVars, control, state.bceResume,
+            matrix, state.bceCursor, ctx.objectiveBoolVars, control, state.bceResume, isFinite = state.isFinite,
         )
 
         MERGE_AMO_CLIQUES ->

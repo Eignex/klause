@@ -8,12 +8,14 @@ import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
-// Resumable queue and scan cursor retained across interrupted clause-subsumption rounds on one PresolveMatrix.
+// Resumable width-bucketed queue and scan cursor retained across interrupted clause-subsumption rounds
+// on one PresolveMatrix. Processing shorter clauses first ensures unit and binary clauses simplify
+// wider clauses before budget stops, rather than depending on raw slot order.
 internal class ClauseSubsumptionState {
     var initialScanNextSlot: Int = 0
     var initialScanDone: Boolean = false
-    val queue = IntArrayDeque()
-    val inQueue = DynamicBits()
+    val queues = Array(CLAUSE_SUBSUMPTION_WIDTH_BUCKETS) { IntArrayDeque() }
+    var queuedBucket: ByteArray = ByteArray(0)
     val needsReverse = DynamicBits()
 
     var activeSlot: Int = -1
@@ -68,18 +70,42 @@ internal class ClauseSubsumptionState {
         sigClauses = sigClauses.copyOf(next)
     }
 
+    private fun ensureQueuedCapacity(slot: Int) {
+        if (slot < queuedBucket.size) return
+        val oldSize = queuedBucket.size
+        val next = maxOf(16, slot + 1, oldSize * 2)
+        queuedBucket = queuedBucket.copyOf(next)
+        queuedBucket.fill(NO_BUCKET, oldSize, next)
+    }
+
     val hasPending: Boolean
         get() = !initialScanDone ||
             (pendingTouched != null && pendingTouchedIdx < pendingTouched!!.size) ||
-            queue.isNotEmpty()
+            nextBucket() >= 0
 
-    fun enqueue(slot: Int, reverse: Boolean = false) {
-        while (inQueue.size <= slot) inQueue.add(false)
+    fun nextBucket(): Int {
+        for (b in 0 until CLAUSE_SUBSUMPTION_WIDTH_BUCKETS) {
+            if (queues[b].isNotEmpty()) return b
+        }
+        return -1
+    }
+
+    fun isCurrentEntry(slot: Int, bucket: Int): Boolean =
+        slot < queuedBucket.size && queuedBucket[slot].toInt() == bucket
+
+    fun clearQueued(slot: Int) {
+        if (slot < queuedBucket.size) queuedBucket[slot] = NO_BUCKET
+    }
+
+    fun enqueue(slot: Int, width: Int, reverse: Boolean = false) {
+        ensureQueuedCapacity(slot)
         while (needsReverse.size <= slot) needsReverse.add(false)
         if (reverse) needsReverse.set(slot, true)
-        if (inQueue[slot]) return
-        inQueue.set(slot, true)
-        queue.addLast(slot)
+        val bucket = (width - 1).coerceIn(0, CLAUSE_SUBSUMPTION_WIDTH_BUCKETS - 1)
+        val cur = queuedBucket[slot].toInt()
+        if (cur != NO_BUCKET.toInt() && cur <= bucket) return
+        queuedBucket[slot] = bucket.toByte()
+        queues[bucket].addLast(slot)
     }
 
     fun beginActive(slot: Int, clause: Clause, checkReverse: Boolean) {
@@ -147,19 +173,22 @@ internal class ClauseSubsumptionState {
         clearMatch()
     }
 
-    fun skip(slot: Int) {
-        if (slot < inQueue.size) inQueue.set(slot, false)
-        if (slot < needsReverse.size) needsReverse.set(slot, false)
-        advance()
+    fun skip(bucket: Int, slot: Int) {
+        if (isCurrentEntry(slot, bucket)) {
+            queuedBucket[slot] = NO_BUCKET
+            if (slot < needsReverse.size) needsReverse.set(slot, false)
+        }
+        advance(bucket)
     }
 
-    fun advance() {
+    fun advance(bucket: Int) {
         clearActive()
-        if (queue.isNotEmpty()) queue.removeFirst()
+        if (queues[bucket].isNotEmpty()) queues[bucket].removeFirst()
     }
 
     companion object {
         internal const val NO_FLIP = -1
+        private const val NO_BUCKET: Byte = -1
     }
 }
 
@@ -203,10 +232,17 @@ internal object OriginalClauseSubsumption {
 
         var changed = false
         val matchOutcome = MatchOutcome()
-        while (state.queue.isNotEmpty() && !work.isStopped) {
-            val slot = state.queue[0]
+        while (!work.isStopped) {
+            val bucket = state.nextBucket()
+            if (bucket < 0) break
+            val slot = state.queues[bucket][0]
+            if (!state.isCurrentEntry(slot, bucket)) {
+                if (!work.visit()) break
+                state.advance(bucket)
+                continue
+            }
             val clauseObj = eligibleClauseOrNull(matrix, slot)
-            val slotSig = ensureSignature(matrix, state, slot)
+            val slotSig = if (clauseObj != null) ensureSignature(state, slot, clauseObj) else 0L
             val checkReverse = slot < state.needsReverse.size && state.needsReverse[slot]
             val resumingThisSlot = state.activeSlot == slot &&
                 state.activeClauseRef === clauseObj &&
@@ -214,19 +250,19 @@ internal object OriginalClauseSubsumption {
             if (!resumingThisSlot) {
                 if (!work.visit()) break
                 if (clauseObj == null || slotSig == 0L) {
-                    state.skip(slot)
+                    state.skip(bucket, slot)
                     continue
                 }
                 state.beginActive(slot, clauseObj, checkReverse)
                 if (!checkReverse && clauseObj.literals.size == 1 &&
                     matrix.occurrences.boolDegree(Lit.variable(clauseObj.literals[0])) <= 1
                 ) {
-                    state.skip(slot)
+                    state.skip(bucket, slot)
                     continue
                 }
             }
             val clause = checkNotNull(clauseObj).literals
-            val prep = prepareActiveSlot(matrix, state, slot, clause, work)
+            val prep = prepareActiveSlot(matrix, state, bucket, slot, clause, work)
             if (prep == SCAN_PAUSED) break
             if (prep == SCAN_SLOT_REPLACED) continue
 
@@ -242,12 +278,10 @@ internal object OriginalClauseSubsumption {
                 SCAN_PAUSED -> break
                 SCAN_SLOT_REPLACED -> {
                     if (slot < state.needsReverse.size) state.needsReverse.set(slot, false)
-                    state.advance()
+                    state.advance(bucket)
                 }
                 else -> {
-                    if (slot < state.inQueue.size) state.inQueue.set(slot, false)
-                    if (slot < state.needsReverse.size) state.needsReverse.set(slot, false)
-                    state.advance()
+                    state.skip(bucket, slot)
                 }
             }
         }
@@ -273,7 +307,11 @@ internal object OriginalClauseSubsumption {
             while (state.initialScanNextSlot < totalSlots) {
                 if (!work.visit()) return false
                 val slot = state.initialScanNextSlot++
-                if (ensureSignature(matrix, state, slot) != 0L) state.enqueue(slot)
+                val clause = eligibleClauseOrNull(matrix, slot)
+                if (clause != null) {
+                    ensureSignature(state, slot, clause)
+                    state.enqueue(slot, clause.literals.size)
+                }
             }
             state.initialScanDone = true
             matrix.syncCursor(cursor)
@@ -301,7 +339,11 @@ internal object OriginalClauseSubsumption {
         while (state.pendingTouchedIdx < touched.size) {
             if (!work.visit()) return false
             val slot = touched[state.pendingTouchedIdx++]
-            if (ensureSignature(matrix, state, slot) != 0L) state.enqueue(slot, reverse = true)
+            val clause = eligibleClauseOrNull(matrix, slot)
+            if (clause != null) {
+                ensureSignature(state, slot, clause)
+                state.enqueue(slot, clause.literals.size, reverse = true)
+            }
         }
         state.pendingTouched = null
         state.pendingTouchedIdx = 0
@@ -313,6 +355,7 @@ internal object OriginalClauseSubsumption {
     private fun prepareActiveSlot(
         matrix: PresolveMatrix,
         state: ClauseSubsumptionState,
+        bucket: Int,
         slot: Int,
         clause: IntArray,
         work: Work,
@@ -336,7 +379,7 @@ internal object OriginalClauseSubsumption {
             state.activeLitIdx = state.rarestBestIdx
             // Always re-check live degree before skipping in case external edits happened mid-scan.
             if (occ.boolDegree(Lit.variable(clause[state.rarestBestIdx])) <= 1) {
-                state.skip(slot)
+                state.skip(bucket, slot)
                 return SCAN_SLOT_REPLACED
             }
         }
@@ -481,6 +524,10 @@ internal object OriginalClauseSubsumption {
 
     private fun ensureSignature(matrix: PresolveMatrix, state: ClauseSubsumptionState, slot: Int): Long {
         val clause = eligibleClauseOrNull(matrix, slot) ?: return 0L
+        return ensureSignature(state, slot, clause)
+    }
+
+    private fun ensureSignature(state: ClauseSubsumptionState, slot: Int, clause: Clause): Long {
         state.ensureSigCapacity(slot)
         if (state.sigClauses[slot] === clause) return state.sigs[slot]
         val sig = signature(clause.literals)
@@ -500,7 +547,7 @@ internal object OriginalClauseSubsumption {
         if (flipped == NO_FLIP) {
             matrix.tombstone(slot, ExecutionControl.Never)
             if (slot < state.sigClauses.size) state.sigClauses[slot] = null
-            if (slot < state.inQueue.size) state.inQueue.set(slot, false)
+            state.clearQueued(slot)
             return true
         }
         val shortened = IntArray(target.size - 1)
@@ -520,9 +567,9 @@ internal object OriginalClauseSubsumption {
         state.ensureSigCapacity(slot)
         state.sigs[slot] = signature(shortened)
         state.sigClauses[slot] = nextClause
-        // The active head slot is about to be popped by `advance`, so re-enqueue it at the tail.
-        if (isHead && slot < state.inQueue.size) state.inQueue.set(slot, false)
-        state.enqueue(slot)
+        // The active head slot is about to be popped by `advance`, so re-enqueue it at the tail of its new bucket.
+        if (isHead) state.clearQueued(slot)
+        state.enqueue(slot, shortened.size)
         return true
     }
 

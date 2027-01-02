@@ -70,6 +70,10 @@ internal const val COMPACT_EXPANSION_WORK_WEIGHT: Long = 4L
 // funding matrix growth directly from the presolve work budget.
 internal const val PROBE_LIFT_WORK_WEIGHT: Long = 32L
 
+// Queue width buckets in OriginalClauseSubsumption: unit, binary, and ternary clauses follow the 3-literal
+// inline-short matchShort path, and clauses wider than 3 share the final overflow bucket.
+internal const val CLAUSE_SUBSUMPTION_WIDTH_BUCKETS: Int = 4
+
 // Every heuristic tuning constant of presolve, carried on PresolveConfig so lab sweeps can override
 // individual values via .copy(...) without touching defaults or adding public options.
 @Suppress("LongParameterList")

@@ -24,6 +24,7 @@ internal object BlockedClauseElimination {
         objectiveBoolVars: Set<Int> = emptySet(),
         control: ExecutionControl = ExecutionControl.Never,
         resume: ClauseSweepResume = ClauseSweepResume(),
+        isFinite: Boolean = false,
     ): MatrixPassResult {
         if (matrix.infeasible) return MatrixPassResult.UNCHANGED
         matrix.resultWithoutPass(
@@ -46,6 +47,8 @@ internal object BlockedClauseElimination {
                 stopped = { work.stopped },
                 analyze = { slot ->
                     val literals = clauseLiterals(slot) ?: return@scan null
+                    // Keep unit fixings visible to finite search and propagation.
+                    if (isFinite && literals.size == 1) return@scan null
                     // The coordinator prepares only postings actually requested, in literal order.
                     val blocking = blockingLiteral(slot, literals, scope.eligible, marks, work) { variable ->
                         matrix.liveBoolSlots(variable, control)

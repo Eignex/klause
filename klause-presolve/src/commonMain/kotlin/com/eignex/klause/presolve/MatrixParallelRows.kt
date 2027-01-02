@@ -51,6 +51,7 @@ internal class MatrixParallelRows(private val skipClauses: Boolean = false) {
     private var owner: MatrixChangeLog? = null
     private var pending: Batch? = null
     private var needsRebuild = false
+    private var clausesSkipped = false
     private val edits = ArrayList<Edit>()
     private val additions = ArrayList<MatrixRow>()
     private val floatingRewrites = ArrayList<Edit>()
@@ -85,6 +86,7 @@ internal class MatrixParallelRows(private val skipClauses: Boolean = false) {
         shallowMulti.clear()
         indexedSlots.clear()
         cursor.reset()
+        clausesSkipped = false
         clearBatch()
     }
 
@@ -137,6 +139,7 @@ internal class MatrixParallelRows(private val skipClauses: Boolean = false) {
     fun reconcile(
         matrix: PresolveMatrix,
         control: ExecutionControl = ExecutionControl.Never,
+        skipClauses: Boolean = this.skipClauses,
     ): MatrixPassResult {
         if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
         if (control.presolveStopped()) return MatrixPassResult.INTERRUPTED
@@ -145,12 +148,15 @@ internal class MatrixParallelRows(private val skipClauses: Boolean = false) {
         PresolveScan(control).use { scan ->
             if (scan.poll()) return MatrixPassResult.INTERRUPTED
             val log = matrix.changeLog
-            if (owner !== log || needsRebuild || (pending != null && log.hasPendingSlots(cursor))) {
+            if (owner !== log || needsRebuild || (clausesSkipped && !skipClauses) ||
+                (pending != null && log.hasPendingSlots(cursor))
+            ) {
                 clearIndices()
                 owner = log
             }
-            if (skipClauseOnly(matrix)) {
+            if (skipClauseOnly(matrix, skipClauses)) {
                 clearIndices()
+                clausesSkipped = true
                 matrix.syncCursor(cursor)
                 return MatrixPassResult.UNCHANGED
             }
@@ -160,7 +166,7 @@ internal class MatrixParallelRows(private val skipClauses: Boolean = false) {
                 Batch(slots, first).also { pending = it }
             }
             val committed = matrix.runTransaction(scan) {
-                if (!indexBatch(matrix, batch, scan)) return@runTransaction null
+                if (!indexBatch(matrix, batch, scan, skipClauses)) return@runTransaction null
                 val reconciled = reconcileBuckets(matrix, batch, scan)
                 if (matrix.infeasible) {
                     needsRebuild = true
@@ -176,11 +182,16 @@ internal class MatrixParallelRows(private val skipClauses: Boolean = false) {
         }
     }
 
-    private fun skipClauseOnly(matrix: PresolveMatrix): Boolean =
+    private fun skipClauseOnly(matrix: PresolveMatrix, skipClauses: Boolean): Boolean =
         skipClauses && matrix.source.numBoolVars > 0 &&
             matrix.liveRowCount == 0 && matrix.liveNonLinearCount == matrix.liveClauseCount
 
-    private fun indexBatch(matrix: PresolveMatrix, batch: Batch, scan: PresolveScan): Boolean {
+    private fun indexBatch(
+        matrix: PresolveMatrix,
+        batch: Batch,
+        scan: PresolveScan,
+        skipClauses: Boolean,
+    ): Boolean {
         // Remove all obsolete duplicate keys before a replacement can match one of them.
         while (batch.retract < batch.slots.size) {
             if (scan.poll()) return false
@@ -189,7 +200,7 @@ internal class MatrixParallelRows(private val skipClauses: Boolean = false) {
         while (batch.next < batch.slots.size) {
             if (scan.poll()) return false
             val slot = batch.slots[batch.next]
-            if (matrix.isLive(slot) && !indexLiveSlot(matrix, slot, scan)) {
+            if (matrix.isLive(slot) && !indexLiveSlot(matrix, slot, scan, skipClauses)) {
                 retractSlot(slot)
                 return false
             }
@@ -386,6 +397,7 @@ internal class MatrixParallelRows(private val skipClauses: Boolean = false) {
         matrix: PresolveMatrix,
         slot: Int,
         scan: PresolveScan,
+        skipClauses: Boolean,
     ): Boolean {
         val row = matrix.readRow(slot, scan)
         if (row != null) {
@@ -394,6 +406,7 @@ internal class MatrixParallelRows(private val skipClauses: Boolean = false) {
         val factor = matrix.factorOrNull(slot) ?: return true
         // Clauses never enter linear buckets; when clause subsumption is active it handles exact duplicates.
         if (skipClauses && factor is Clause && matrix.source.numBoolVars > 0) {
+            clausesSkipped = true
             scan.charge(1L)
             return true
         }

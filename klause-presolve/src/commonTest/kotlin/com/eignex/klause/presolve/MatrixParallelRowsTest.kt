@@ -544,4 +544,53 @@ class MatrixParallelRowsTest {
         assertEquals(64, dedupedMatrix.liveClauseCount)
         assertTrue(skippedBudget.spent() < dedupedBudget.spent())
     }
+
+    @Test
+    fun `remove redundant pass deduplicates clauses after clause subsumption is interrupted`() {
+        val clauses = List(64) { i -> Clause(intArrayOf(pos(2 * i), pos(2 * i + 1))) } +
+            Clause(intArrayOf(pos(0), pos(1)))
+        val problem = Problem(128, 0, emptyArray(), clauses)
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
+        val state = MatrixPassState(false, listOf(PresolvePass.REMOVE_REDUNDANT, PresolvePass.SUBSUME_CLAUSES))
+
+        val initial = PresolvePass.REMOVE_REDUNDANT.applyMatrix(
+            matrix, state, PresolveContext.EMPTY, ExecutionControl.Never,
+        )
+        assertFalse(initial.changed)
+        assertEquals(clauses.size, matrix.liveClauseCount)
+
+        val interrupted = PresolvePass.SUBSUME_CLAUSES.applyMatrix(
+            matrix, state, PresolveContext.EMPTY, PresolveBudget(10L).orSpent(ExecutionControl.Never),
+        )
+        assertTrue(interrupted.interrupted)
+        assertEquals(clauses.size, matrix.liveClauseCount)
+
+        val fallback = PresolvePass.REMOVE_REDUNDANT.applyMatrix(
+            matrix, state, PresolveContext.EMPTY, ExecutionControl.Never,
+        )
+        assertTrue(fallback.changed)
+        assertEquals(64, matrix.liveClauseCount)
+    }
+
+    @Test
+    fun `finite remove redundant pass deduplicates clauses after interrupted source clause subsumption`() {
+        val clauses = List(64) { i -> Clause(intArrayOf(pos(2 * i), pos(2 * i + 1))) } +
+            Clause(intArrayOf(pos(0), pos(1)))
+        val problem = Problem(128, 0, emptyArray(), clauses)
+        val budget = PresolveBudget(100_000L)
+        Presolver.runSource(
+            problem,
+            PresolveConfig.parse("off,+clause-subsume"),
+            PresolveContext(presolveBudget = budget),
+            cancellation = budget.slice(600L),
+        )
+
+        val finiteMatrix = assertNotNull(PresolveMatrixCodec.load(problem))
+        val finiteState = MatrixPassState(true, listOf(PresolvePass.REMOVE_REDUNDANT, PresolvePass.SUBSUME_CLAUSES))
+        val res = PresolvePass.REMOVE_REDUNDANT.applyMatrix(
+            finiteMatrix, finiteState, PresolveContext.EMPTY, budget.orSpent(ExecutionControl.Never),
+        )
+        assertTrue(res.changed)
+        assertEquals(64, finiteMatrix.liveClauseCount)
+    }
 }
