@@ -3,10 +3,10 @@ eignexPublish.description.set("FlatZinc and MiniZinc OZN parsers and solution wr
 kotlin {
     sourceSets.commonMain.dependencies {
         api(project(":klause-core"))
-        implementation(project(":klause-polynomial"))
     }
     sourceSets.commonTest.dependencies {
         implementation(project(":klause-cp"))
+        implementation(project(":klause-polynomial"))
         implementation(project(":klause-test-fixtures"))
     }
 }

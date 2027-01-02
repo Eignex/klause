@@ -2,8 +2,11 @@ package com.eignex.klause.util.numeric
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.TWO_POW_63
 import com.eignex.klause.util.real.RationalInterval
+import com.eignex.klause.util.work.ArithmeticInterrupted
+import com.eignex.klause.util.work.ArithmeticResourceLimit
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.nextDown
 import kotlin.math.nextUp
@@ -165,4 +168,25 @@ val AlgebraicReal.guideDouble: Double
 val AlgebraicReal.approximateDouble: Double get() = when (val rounding = binaryRounding()) {
     is BinaryRounding.Determined -> rounding.value
     is BinaryRounding.Split -> rounding.approximate
+}
+
+// Narrow this root under `control` through its backing algebraic session until `nearestDouble` settles.
+@InternalKlauseApi
+fun AlgebraicReal.narrowToNearestDouble(control: ExecutionControl): AlgebraicReal {
+    if (nearestDouble != null) return this
+    val session = arithmeticFactory?.open(control) ?: return this
+    var current = this
+    try {
+        while (true) {
+            val split = (current.binaryRounding() as? BinaryRounding.Split)?.at ?: break
+            val next = session.splitAt(current, split)
+            if (next.interval == current.interval) break
+            current = next
+        }
+    } catch (_: ArithmeticInterrupted) {
+        // Keep the narrowest interval reached before the stop.
+    } catch (_: ArithmeticResourceLimit) {
+        // Keep the narrowest interval reached before the representation limit.
+    }
+    return current
 }
