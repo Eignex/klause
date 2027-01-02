@@ -9,11 +9,14 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.NumberedBooleanScope
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.util.numbers.BigFraction
 
 /**
  * Incremental assumption stack over a [SourceSetupRequest] executed through [SourceSetup].
@@ -73,7 +76,8 @@ class SourceSession internal constructor(
         require(executionRequest.invocation === invocation) {
             "execution request must use the session's prepared invocation"
         }
-        return SourceSetup.execute(executionRequest.withAssumptions(residual), callbacks)
+        val numbered = if (base.request.source.factorProblem?.sourceLayout != null) effective else Assumptions.None
+        return SourceSetup.execute(executionRequest.withAssumptions(residual, numbered), callbacks)
     }
 
     /** Release retained session state; idempotent. */
@@ -133,8 +137,16 @@ private fun SourceSetupRequest.withAssumptions(assumptions: Assumptions): Source
 private fun Problem.withAssumptions(assumptions: Assumptions): Problem? {
     val d = assumptions.deductions
     require(d.intSetKeys.isEmpty()) { "source session does not support integer set deductions" }
+    val scoped = sourceLayout?.let { layout ->
+        assumptions.forEachBool { id, _ ->
+            require(id in 0 until layout.declared) {
+                "Boolean assumption $id out of bounds for ${layout.declared} variables"
+            }
+        }
+        NumberedBooleanScope(layout, assumptions).compact
+    } ?: assumptions
     val extra = ArrayList<Factor>()
-    assumptions.forEachBool { id, value ->
+    scoped.forEachBool { id, value ->
         require(id in 0 until numBoolVars) { "Boolean assumption $id out of bounds for $numBoolVars variables" }
         extra.add(Clause(intArrayOf(Lit.make(id, value))))
     }
@@ -177,25 +189,59 @@ private fun Problem.withAssumptions(assumptions: Assumptions): Problem? {
 private fun LinearSourceProblem.withAssumptions(assumptions: Assumptions): LinearSourceProblem? {
     val d = assumptions.deductions
     require(d.intHoleVarIds.isEmpty() && d.intSetKeys.isEmpty()) { "linear sources require bound assumptions" }
+    val tolerance = semantics.effective.feasibilityTolerance?.takeUnless { it.isExact }
+    val absolute = tolerance?.absolute?.fraction() ?: BigFraction.ZERO
+    val relative = tolerance?.relative?.fraction() ?: BigFraction.ZERO
     val vars = variableValues.toMutableList()
+    fun acceptedRange(col: Int): Pair<BigFraction?, BigFraction?> {
+        val v = vars[col]
+        fun widened(side: SemanticRational?, upper: Boolean): BigFraction? = side?.fraction()?.let {
+            if (tolerance == null) return@let it
+            val slack = maxOf(absolute, relative * it.abs())
+            val relaxed = if (upper) it + slack else it - slack
+            if (!v.integer) relaxed else if (upper) relaxed.floor() else relaxed.ceil()
+        }
+        var lo = widened(v.lower, upper = false)
+        var hi = widened(v.upper, upper = true)
+        if (col in binaryColumns) {
+            lo = maxOf(lo ?: BigFraction.ZERO, BigFraction.ZERO)
+            hi = minOf(hi ?: BigFraction.ONE, BigFraction.ONE)
+        }
+        return lo to hi
+    }
     fun tighten(col: Int, lo: SemanticRational?, hi: SemanticRational?): Boolean {
         require(col in vars.indices) { "linear column assumption $col out of bounds for ${vars.size} columns" }
         val v = vars[col]
         require(v.integer) { "column $col is continuous and cannot take a discrete assumption" }
+        val (accLo, accHi) = acceptedRange(col)
+        val loFrac = lo?.fraction()
+        val hiFrac = hi?.fraction()
+        if (loFrac != null && accHi != null && loFrac > accHi) return false
+        if (hiFrac != null && accLo != null && hiFrac < accLo) return false
+        if (loFrac != null && hiFrac != null && loFrac > hiFrac) return false
         val curLo = v.lower
         val curHi = v.upper
-        val nextLo = if (lo != null && (curLo == null || lo > curLo)) lo else curLo
-        val nextHi = if (hi != null && (curHi == null || hi < curHi)) hi else curHi
-        if (nextLo != null && nextHi != null && nextLo > nextHi) return false
+        var nextLo = if (lo != null && (curLo == null || lo > curLo)) lo else curLo
+        var nextHi = if (hi != null && (curHi == null || hi < curHi)) hi else curHi
+        if (nextLo != null && nextHi != null && nextLo > nextHi) {
+            // Preserve a tolerance-admitted integer bound whose unrelaxed declaration sits slightly inside the pin.
+            if (lo != null && accHi != null && lo.fraction() <= accHi) {
+                nextHi = hi?.let { minOf(it, accHi.semantic()) } ?: accHi.semantic()
+            }
+            if (hi != null && accLo != null && hi.fraction() >= accLo) {
+                nextLo = lo?.let { maxOf(it, accLo.semantic()) } ?: accLo.semantic()
+            }
+            if (nextLo > nextHi) return false
+        }
         vars[col] = v.copy(lower = nextLo, upper = nextHi)
         return true
     }
     assumptions.forEachBool { col, value ->
         require(col in vars.indices) { "Boolean assumption $col out of bounds for ${vars.size} columns" }
         val v = vars[col]
+        val (accLo, accHi) = acceptedRange(col)
         require(
-            col in binaryColumns ||
-                (v.integer && v.lower == SemanticRational.ofLong(0L) && v.upper == SemanticRational.ofLong(1L)),
+            col in binaryColumns || (v.integer && accLo == BigFraction.ZERO && accHi == BigFraction.ONE),
         ) { "Boolean assumption $col requires a binary linear column" }
         val rat = SemanticRational.ofLong(if (value) 1L else 0L)
         if (!tighten(col, rat, rat)) return null

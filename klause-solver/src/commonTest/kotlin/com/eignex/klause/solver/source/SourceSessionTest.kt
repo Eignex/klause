@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.source
 
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.formats.flatzinc.SolveDirective
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
@@ -172,5 +173,62 @@ class SourceSessionTest {
         session.close()
         assertFailsWith<IllegalStateException> { session.push(Assumptions.None) }
         assertFailsWith<IllegalStateException> { session.solve() }
+    }
+
+    @Test
+    fun `compacted dimacs source session maps source coordinates and preserves free variable pins`() {
+        val dimacs = Dimacs.parse("p cnf 3 1\n3 0\n")
+        val setup = SourceSetupRequest(
+            SourceAttachment(dimacs, ProblemSettings()),
+            ExecutionOperation.SATISFY,
+            FiniteEngine.MIXED,
+        )
+
+        SourceSetup.openSession(setup).use { session ->
+            session.push(Assumptions(bools = mapOf(0 to true, 1 to false)))
+            val sat = assertIs<SourceAnswer.Satisfied>(session.solve().answer)
+            assertEquals(true, sat.point.boolValue(0))
+            assertEquals(false, sat.point.boolValue(1))
+            assertEquals(true, sat.point.boolValue(2))
+
+            assertEquals(SourceAnswer.Infeasible, session.solve(Assumptions(bools = mapOf(2 to false))).answer)
+
+            session.pop()
+            assertIs<SourceAnswer.Satisfied>(session.solve().answer)
+        }
+    }
+
+    @Test
+    fun `numerical mps source session respects feasibility tolerance on near-integer bounds`() {
+        val mps = Mps.parse(
+            """
+            NAME TOL
+            ROWS
+             N OBJ
+            COLUMNS
+             MARKER 'MARKER' 'INTORG'
+             x OBJ -1
+             MARKER 'MARKER' 'INTEND'
+            BOUNDS
+             LO BND x 0
+             UP BND x 0.99999999
+            ENDATA
+            """.trimIndent(),
+        )
+        val xCol = mps.variables.indexOfFirst { it.name == "x" }
+        val setup = SourceSetupRequest(
+            SourceAttachment(mps, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.MIXED,
+            maximize = mps.sense == ObjectiveSense.MAXIMIZE,
+        )
+
+        SourceSetup.openSession(setup).use { session ->
+            val pinnedOne = assertIs<SourceAnswer.Optimal>(
+                session.solve(Assumptions(bools = mapOf(xCol to true))).answer,
+            )
+            assertEquals(SourceValue.Rational(BigFraction.of(-1L, 1L)), pinnedOne.value)
+            assertEquals(SourceAnswer.Infeasible, session.solve(Assumptions(ints = mapOf(xCol to 2L))).answer)
+        }
     }
 }

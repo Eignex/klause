@@ -29,6 +29,9 @@ internal fun SourceRouteRun.executeFiniteRoute(): SourceExecutionResult {
     val finite = request.finiteRequest?.invoke(shape)
         ?: throw PipelineConfigException("finite source execution requires its typed finite controls")
     require(finite.shape === shape) { "finite execution belongs to a different source invocation" }
+    if (!request.numberedAssumptions.isEmpty) {
+        finite.sourceAssumptions = finite.sourceAssumptions.mergedWith(request.numberedAssumptions)
+    }
     invocation.requireFiniteExecution(finite.shape, finite.engine, finite.operation)
     onScope?.invoke(
         finite.cancellation or ExecutionControl { finite.deadlineExceeded() },

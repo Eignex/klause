@@ -49,9 +49,14 @@ class SourceExecutionRequest private constructor(
     internal val tuning: EngineTuning = EngineTuning.DEFAULT,
     // Whether the search the source brings itself runs beside the engines.
     internal val sourceArm: Boolean = true,
+    // Source-order Boolean pins preserved across compact numbered lifting.
+    internal val numberedAssumptions: Assumptions = Assumptions.None,
 ) {
-    internal fun withAssumptions(assumptions: Assumptions): SourceExecutionRequest {
-        if (assumptions.isEmpty && assumptions.deductions.isEmpty) return this
+    internal fun withAssumptions(
+        assumptions: Assumptions,
+        numbered: Assumptions = Assumptions.None,
+    ): SourceExecutionRequest {
+        if (assumptions.isEmpty && assumptions.deductions.isEmpty && numbered.isEmpty) return this
         val nextTheory = theory.copy(assumptions = theory.assumptions.mergedWith(assumptions))
         val nextPoly = polynomial.copy(
             strategy = polynomial.strategy.copy(assumptions = polynomial.strategy.assumptions.mergedWith(assumptions)),
@@ -71,6 +76,7 @@ class SourceExecutionRequest private constructor(
         return SourceExecutionRequest(
             invocation, finiteRequest, nextTheory, nextPoly, cores, presolveConfig, presolveCancellation,
             presolveBudget, nextInt, nextTrans, nodeBudget, policy, prepareOnly, tuning, sourceArm,
+            numberedAssumptions.mergedWith(numbered),
         )
     }
 
@@ -83,7 +89,7 @@ class SourceExecutionRequest private constructor(
                 it.copy(polynomial = it.polynomial.copy(cancellation = it.polynomial.cancellation or stop))
             },
             transcendental?.let { it.copy(cancellation = it.cancellation or stop) }, nodeBudget, policy,
-            prepareOnly, tuning, sourceArm)
+            prepareOnly, tuning, sourceArm, numberedAssumptions)
     }
 
     /**
