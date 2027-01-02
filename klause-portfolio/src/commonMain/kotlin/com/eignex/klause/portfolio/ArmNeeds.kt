@@ -1,17 +1,12 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.WeightedClauseSource
-import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.bounding.LpAutoConfig
-import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.bounding.LpEmphasis
-import com.eignex.klause.lp.bounding.LpPlan
-import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.presolve.binaryChannelLiteral
 import com.eignex.klause.propagation.BakedProblem
@@ -19,26 +14,17 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
-import com.eignex.klause.theory.completion.hasFixedLinearRows
-import com.eignex.klause.theory.selectedEncoderProjections
-import com.eignex.klause.util.ExecutionControl
 
-internal fun RelaxationTier.toLpEmphasis(): LpEmphasis = when (this) {
-    RelaxationTier.CONSERVATIVE -> LpEmphasis.CONSERVATIVE
-    RelaxationTier.DEFAULT -> LpEmphasis.DEFAULT
-    RelaxationTier.AGGRESSIVE -> LpEmphasis.AGGRESSIVE
-}
-
-internal fun ProblemFacts.Companion.of(
+@InternalKlauseApi
+fun ProblemFacts.Companion.of(
     problem: BakedProblem,
     profile: ProblemProfile,
-    lpCeiling: LpConfig,
+    relaxation: PortfolioRelaxationSupport = PortfolioRelaxationSupport.None,
     objective: LinearObjective? = null,
     weighted: WeightedClauseSource? = null,
     // A caller's score replaces both costs, and leaves a relaxation that can only refute.
     scorer: ObjectiveScorer? = null,
     observer: ((String, WorkerEligibility) -> Unit)? = null,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
 ): ProblemFacts {
     val linear = objective.takeIf { scorer == null && weighted == null }
     val weightedClauses = scorer == null && weighted != null && weighted.numSoftClauses > 0
@@ -55,7 +41,7 @@ internal fun ProblemFacts.Companion.of(
         linearObjective = scorer == null,
         singleContinuousLeaf = scorer == null && profile.problemClass == ProblemClass.Continuous &&
             problem.numBoolVars == 0 && problem.numIntVars == 0 && problem.numRealVars > 0 &&
-            problem.selectedEncoderProjections().hasFixedLinearRows(ExecutionControl.Never) == true,
+            relaxation.hasSingleContinuousLeaf(problem),
         binaryIntegers = binary,
         binaryEqualityObjective = (binary && problem.hasBinaryEqualityObjective(linear)) ||
             binarySource?.let {
@@ -95,14 +81,6 @@ internal fun ProblemFacts.Companion.of(
                     factor.xs.all { problem.rootIntDomain(it).spanOrNull(32L) != null }
             },
         realColumns = problem.numRealVars > 0,
-        relaxation = { tier ->
-            LpAutoConfig.resolve(
-                problem,
-                LpConfig(tier.toLpEmphasis()).cappedUnder(lpCeiling),
-                LpPlan(),
-                linear,
-                lpTuning,
-            ).hasDefaultNumericalSettings().not()
-        },
+        relaxation = { tier -> relaxation.enablesRelaxation(problem, tier, linear) },
     )
 }

@@ -13,9 +13,7 @@ import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioArmFactory
-import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioIncumbents
-import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioTerminalCheck
 import com.eignex.klause.portfolio.PortfolioTerminalPublication
@@ -25,6 +23,7 @@ import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.StrategyArmSpec
 import com.eignex.klause.portfolio.expandStrategyArms
 import com.eignex.klause.portfolio.problemProfileOf
+import com.eignex.klause.portfolio.routePortfolio
 import com.eignex.klause.portfolio.routePortfolioPolicy
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
@@ -154,12 +153,18 @@ internal class QuadraticPortfolioInvocation(
         }
         val profile = (plan.originalSource as? Problem)?.let { problemProfileOf(it, optimizing = true) }
             ?: ProblemProfile(ProblemClass.Open, optimizing = true, wide = true, scheduling = false)
-        val invocation = PortfolioInvocation(plan.planView, factories,
-            PortfolioInvocationControls(parallelism = if (engine == FiniteEngine.FIXED) 1 else cores,
+        val invocation = routePortfolio(
+            plan.planView,
+            factories,
+            PortfolioInvocationControls(
+                parallelism = if (engine == FiniteEngine.FIXED) 1 else cores,
                 seed = params.strategy.localSearch.randomSeed ?: 1L,
                 cancellation = native.polynomial,
                 nodeBudget = params.strategy.nodeBudget,
-                reseedStaleThreshold = 0), PortfolioEvidence(identity, CandidateVerifier { candidate ->
+                reseedStaleThreshold = 0,
+            ),
+            identity,
+            CandidateVerifier { candidate ->
                 val sample = candidate.assignment
                 val publication = sample.witnessCertificate?.quadraticPublication as? QuadraticWitnessPublication
                 if (publication == null) {
@@ -168,7 +173,8 @@ internal class QuadraticPortfolioInvocation(
                     QuadraticIncumbent(sample, publication.incumbent.value),
                     AlgebraicArithmetic(PolynomialArithmetic(verification, limits)),
                 ).refusal() ?: Verification.Accepted(candidate)
-            })) { routePortfolioPolicy(it, profile) }
+            },
+        ) { routePortfolioPolicy(it, profile) }
         val scalar = invocation.use {
             it.minimize(native.polynomial, null, incumbents,
                 PortfolioTerminalCheck { worker, search ->

@@ -17,6 +17,7 @@ import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioBuilder
 import com.eignex.klause.portfolio.PortfolioScenario
+import com.eignex.klause.portfolio.withLp
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
@@ -154,7 +155,7 @@ class BinaryColumnSubstitutionObjectiveTest {
         val outcome = PresolvePipeline.run(source, original, config, false)
         val objective = checkNotNull(outcome.objective)
         val problem = outcome.problem.bake()
-        val workers = PortfolioBuilder.build(problem, PortfolioScenario.sequential(Kind.COP), objective)
+        val workers = PortfolioBuilder.build(problem, PortfolioScenario.sequential(Kind.COP).withLp(), objective)
         try {
             assertFalse(workers.any { it.label == "bt/core-guided" })
         } finally {
@@ -162,7 +163,7 @@ class BinaryColumnSubstitutionObjectiveTest {
         }
         val noLpWorkers = PortfolioBuilder.build(
             problem,
-            PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = LpConfig.OFF),
+            PortfolioScenario.sequential(Kind.COP).withLp(LpConfig.OFF),
             objective,
         )
         try {

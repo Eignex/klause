@@ -13,6 +13,7 @@ import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioScenario
+import com.eignex.klause.portfolio.lpCeiling
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.util.ExecutionControl

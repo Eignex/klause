@@ -12,6 +12,7 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioBuilder
 import com.eignex.klause.portfolio.PortfolioScenario
+import com.eignex.klause.portfolio.withLp
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Sample
@@ -103,7 +104,7 @@ class SourceSearchAdmissionTest {
             val annotation = hints.toBacktrackParams(preparation.problem.numBoolVars, preparation.problem.numIntVars)
 
             val workers = PortfolioBuilder.build(preparation.executableProblem(),
-                PortfolioScenario.sequential(Kind.COP).copy(annotationArm = annotation, lpCeiling = LpConfig.OFF),
+                PortfolioScenario.sequential(Kind.COP).withLp(LpConfig.OFF).copy(annotationArm = annotation),
                 preparation.objective)
 
             try {

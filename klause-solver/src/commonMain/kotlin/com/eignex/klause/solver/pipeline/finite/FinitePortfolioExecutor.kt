@@ -3,8 +3,6 @@ package com.eignex.klause.solver.pipeline.finite
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.WeightedClauseSource
-import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.portfolio.BacktrackArm
@@ -12,30 +10,31 @@ import com.eignex.klause.portfolio.DEFAULT_MAX_SLICE_WORK
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LINEAR_MIP_LP_SHARE
+import com.eignex.klause.portfolio.LpPortfolioSupport
 import com.eignex.klause.portfolio.MAXSAT_CORE_SHARE
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioBuilder
 import com.eignex.klause.portfolio.PortfolioDiagnostics
-import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioExecutor
 import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioInvocationPolicy
+import com.eignex.klause.portfolio.PortfolioRelaxationSupport
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PreparedSourceHints
 import com.eignex.klause.portfolio.ProblemFacts
-import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.automaticLocalSearch
 import com.eignex.klause.portfolio.binaryIntegers
 import com.eignex.klause.portfolio.continuousMajority
 import com.eignex.klause.portfolio.isLinearBnbModel
 import com.eignex.klause.portfolio.of
 import com.eignex.klause.portfolio.problemProfileOf
+import com.eignex.klause.portfolio.routePortfolio
 import com.eignex.klause.portfolio.scoreVerifier
+import com.eignex.klause.portfolio.withLp
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
@@ -92,122 +91,81 @@ internal fun FinitePipeline.portfolioExecutor(
         val cost = WeightedClauseObjective(source)
         PortfolioIncumbents.exact { sample -> cost.evaluateExact(sample, cancellation) }
     }
+    val resolvedScenario = when (val support = scenario.relaxation) {
+        PortfolioRelaxationSupport.None -> scenario.withLp(lpTuning = tuning.lp)
+        is LpPortfolioSupport ->
+            if (support.lpTuning == tuning.lp) scenario else scenario.withLp(support.lpCeiling, tuning.lp)
+        else -> scenario
+    }
     val repairArm = numericalRepair?.let {
-        NumericalRepairArm.admit(problem, scenario, objective, it, cancellation, tuning, onEvent)
+        NumericalRepairArm.admit(problem, resolvedScenario, objective, it, cancellation, tuning, onEvent)
     }
-    val buildScenario = if (presolveBtEdit == null) {
-        scenario
-    } else {
-        scenario.copy(btEdit = composeBtEdit(presolveBtEdit, scenario.btEdit))
-    }
-    val finiteFactories = PortfolioBuilder.factories(
-        problem, buildScenario, objective, null, null, onEvent,
-        profile, sourceHints,
-        weightedSource = weightedSource,
-        weightedCancellation = cancellation,
-        scorer = scorer,
-        localSearchTuning = tuning.localSearch,
-        backtrackTuning = tuning.backtrack,
-        lpTuning = tuning.lp,
-    ).map { factory ->
-        PortfolioArmFactory(preparedPlan.planView, factory.armId, factory.family, binding = { worker ->
-            SourceWorkerBinding(
-                EngineInvocation(
-                    preparedPlan,
-                    identity,
-                    minimized,
-                    executionAssumptions = worker.executionAssumptions ?: Assumptions.None,
-                ),
-                sharingInvocation = binding,
-                provesResults = worker.permitsSourceProofs,
-            )
-        }, descriptor = factory.descriptor) { slot ->
-            factory.materialize(slot.index, slot.baseSeed, slot.nodeBudget)
-        }
-    }
+    val buildScenario = presolveBtEdit?.let {
+        resolvedScenario.copy(btEdit = composeBtEdit(it, resolvedScenario.btEdit))
+    } ?: resolvedScenario
+    val finiteFactories = PortfolioBuilder.armFactories(
+        problem, buildScenario, binding, objective, null, null, onEvent, profile, sourceHints,
+        weightedSource = weightedSource, weightedCancellation = cancellation, scorer = scorer,
+        localSearchTuning = tuning.localSearch, backtrackTuning = tuning.backtrack,
+    )
     val roster = finiteFactories + listOfNotNull(repairArm?.factory(preparedPlan, finiteFactories.size))
     // A continuous LP has one root and no branch for another copy of the same recipe to steal.
-    val rootOnly = scenario.cores > 1 && profile.problemClass == ProblemClass.Continuous &&
-        (scenario.btPool?.size ?: 1) == 1 && isLinearBnbModel(problem) &&
+    val rootOnly = resolvedScenario.cores > 1 && profile.problemClass == ProblemClass.Continuous &&
+        (resolvedScenario.btPool?.size ?: 1) == 1 && isLinearBnbModel(problem) &&
         !problem.statesRealChoices() && roster.singleLpRecipe()
     val engines = if (rootOnly) roster.take(1) else roster
     val sourceFactories = sourceArms?.invoke(engines.size, binding).orEmpty()
-    val singleLane = rootOnly || (scenario.automaticLocalSearch && profile.problemClass == ProblemClass.Continuous &&
-        engines.size == 1)
-    return PortfolioInvocation(
+    val singleLane = rootOnly ||
+        (resolvedScenario.automaticLocalSearch && profile.problemClass == ProblemClass.Continuous && engines.size == 1)
+    return routePortfolio(
         preparedPlan.planView,
         engines + sourceFactories,
         PortfolioInvocationControls(
-            parallelism = if (singleLane) 1 else scenario.cores, workerSeed = scenario.seed,
-            cancellation = cancellation,
-            nodeBudget = scenario.nodeBudget,
-            baseSliceWork = scenario.sliceWork, maxSliceWork = scenario.maxSliceWork,
+            parallelism = if (singleLane) 1 else resolvedScenario.cores, workerSeed = resolvedScenario.seed,
+            cancellation = cancellation, nodeBudget = resolvedScenario.nodeBudget,
+            baseSliceWork = resolvedScenario.sliceWork, maxSliceWork = resolvedScenario.maxSliceWork,
             explicitMaxSliceWork = tuning.portfolio.explicitMaxSliceWork ||
-                scenario.maxSliceWork != DEFAULT_MAX_SLICE_WORK,
-            sliceGrowth = scenario.sliceGrowth, phaseRetention = scenario.phaseRetention,
-            reseedStaleThreshold = scenario.reseedStaleThreshold,
-            reproducible = scenario.reproducible,
-            onProgress = if (scenario.reportPortfolioProgress) { event ->
+                resolvedScenario.maxSliceWork != DEFAULT_MAX_SLICE_WORK,
+            sliceGrowth = resolvedScenario.sliceGrowth, phaseRetention = resolvedScenario.phaseRetention,
+            reseedStaleThreshold = resolvedScenario.reseedStaleThreshold, reproducible = resolvedScenario.reproducible,
+            onProgress = if (resolvedScenario.reportPortfolioProgress) { event ->
                 onEvent?.invoke("portfolio", SearchEvent.PortfolioDiagnostic(event))
             } else null,
-            diagnostics = scenario.diagnosticWorkLimit?.let { limit ->
-                PortfolioDiagnostics(limit, scenario.seed) { event ->
+            diagnostics = resolvedScenario.diagnosticWorkLimit?.let { limit ->
+                PortfolioDiagnostics(limit, resolvedScenario.seed) { event ->
                     onEvent?.invoke("portfolio", SearchEvent.PortfolioDiagnostic(event))
                 }
             },
         ),
-        PortfolioEvidence(identity, when {
+        identity,
+        when {
             weightedSource != null -> finiteWitnessVerifier(problem, null, cancellation)
             scorer != null -> scoreVerifier(scorer)
             else -> CandidateVerifier.trusting()
-        }).bindInvocation(binding, cancellation),
-        objective,
-        onFault,
-        optimizationIncumbents = weightedIncumbents ?: repairArm?.incumbents,
+        },
+        binding, objective, onFault, optimizationIncumbents = weightedIncumbents ?: repairArm?.incumbents,
     ) { workers ->
         val arms = workers.map { it.backtrackArm }
-        val facts = ProblemFacts.of(
-            problem, profile, scenario.lpCeiling, objective, weightedSource, scorer, lpTuning = tuning.lp,
-        )
-        val wholeRun = clausalProofShares(scenario, profile, arms).orElse {
-            maxSatCoreShares(scenario, profile, workers).orElse {
+        val facts = ProblemFacts.of(problem, profile, resolvedScenario.relaxation, objective, weightedSource, scorer)
+        val wholeRun = clausalProofShares(resolvedScenario, profile, arms).orElse {
+            maxSatCoreShares(resolvedScenario, profile, workers).orElse {
                 linearMipLpShares(
-                    scenario,
-                    profile,
-                    facts,
-                    arms,
-                    problem.continuousMajority,
-                    problem.binaryIntegers,
+                    resolvedScenario, profile, facts, arms, problem.continuousMajority, problem.binaryIntegers,
                 )
             }
         }
         val finitePre = if (wholeRun.isEmpty()) {
             continuousLpShares(
-                scenario,
-                profile,
-                arms,
-                objective,
-                problem.continuousMajority,
-                problem.binaryIntegers,
+                resolvedScenario, profile, arms, objective, problem.continuousMajority, problem.binaryIntegers,
             ).orElse { booleanIncumbentShares(workers) }
-        } else {
-            DoubleArray(0)
-        }
-        val reservedPre = repairArm?.reserve(workers, finitePre) ?: finitePre
-        val probes = if (scenario.engine == EngineMix.MIXED && scenario.kind == Kind.COP &&
-            scenario.btPool == null && scenario.lsPool == null && profile.realColumns &&
-            !facts.mixedIntegerLinear && !scenario.explicitArms
-        ) {
-            workers.indices.filter { arm -> arms[arm] == BacktrackArm.LpDefault }.toSet()
-        } else {
-            emptySet()
-        }
+        } else DoubleArray(0)
+        val probes = if (resolvedScenario.engine == EngineMix.MIXED && resolvedScenario.kind == Kind.COP &&
+            resolvedScenario.btPool == null && resolvedScenario.lsPool == null && profile.realColumns &&
+            !facts.mixedIntegerLinear && !resolvedScenario.explicitArms
+        ) workers.indices.filter { arms[it] == BacktrackArm.LpDefault }.toSet() else emptySet()
         PortfolioInvocationPolicy(
-            profile,
-            shares = wholeRun,
-            preIncumbentShares = reservedPre,
-            reserveBeforeIncumbentOnly = false,
-            probes = probes,
+            profile, wholeRun, repairArm?.reserve(workers, finitePre) ?: finitePre,
+            reserveBeforeIncumbentOnly = false, probes = probes,
         )
     }
 }
@@ -275,7 +233,7 @@ internal fun continuousLpShares(
 ): DoubleArray {
     if (continuousMajority && !binaryIntegers) return DoubleArray(0)
     if (objective?.realCoefficientValues?.any { it != 0.0 } != true) return DoubleArray(0)
-    if (!LpConfig.AUTO.cappedUnder(scenario.lpCeiling).resolved(LpTechnique.BOUNDING)) return DoubleArray(0)
+    if (!scenario.relaxation.boundingEnabled) return DoubleArray(0)
     if (scenario.kind != Kind.COP || scenario.engine != EngineMix.MIXED ||
         !profile.realColumns || scenario.btPool != null || scenario.lsPool != null
     ) {
@@ -318,7 +276,7 @@ internal fun linearMipLpShares(
     }
     if (!facts.integerLinear && !facts.mixedIntegerLinear && !facts.pseudoBooleanLinear) return DoubleArray(0)
     if (facts.mixedIntegerLinear && continuousMajority && !binaryIntegers) return DoubleArray(0)
-    if (!LpConfig.AUTO.cappedUnder(scenario.lpCeiling).resolved(LpTechnique.BOUNDING)) return DoubleArray(0)
+    if (!scenario.relaxation.boundingEnabled) return DoubleArray(0)
     return soloShare(arms.size, arms.indexOf(BacktrackArm.LpDefault), LINEAR_MIP_LP_SHARE)
 }
 

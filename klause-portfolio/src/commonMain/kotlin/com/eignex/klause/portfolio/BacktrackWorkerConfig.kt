@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.BacktrackSolver
@@ -10,17 +11,6 @@ import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.bounding.LpAutoConfig
-import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.bounding.LpEffort
-import com.eignex.klause.lp.bounding.LpTechnique
-import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
-import com.eignex.klause.lp.bounding.lpConfig
-import com.eignex.klause.lp.bounding.lpPlan
-import com.eignex.klause.lp.bounding.withLp
-import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.presolve.PresolveClauseEliminator
 import com.eignex.klause.solution.Sample
@@ -33,19 +23,17 @@ import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.stats.SharingChannel
-import com.eignex.klause.theory.requiresRealCompletionSearch
-import com.eignex.klause.theory.statesRealChoices
 
 // The recipe owns the search config; this adapter owns only the run-time wiring (shared pools, bound
 // pruning, event sink).
-internal data class BacktrackWorkerConfig(
+@InternalKlauseApi
+data class BacktrackWorkerConfig(
     val recipe: BacktrackRecipe,
     private val toleranceCheck: ((Sample) -> Boolean)? = null,
     private val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
     private val numericalLp: Boolean = false,
     private val optimalityGap: OptimalityGap? = null,
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) : WorkerConfig {
 
     val arm: BacktrackArm? get() = recipe.arm
@@ -58,14 +46,19 @@ internal data class BacktrackWorkerConfig(
     ): PortfolioWorker {
         val problem = site.problem
         val index = site.index
+        val relaxation = site.relaxation
         val evidenceModel = ModelIdentity.of(problem, objective)
         lateinit var worker: PortfolioWorker
         val matchedPools = site.poolsFor(evidenceModel)
         val workerLabel = "bt/$label"
-        var params = recipe.build(site.seed + 1000L + index, site.eventsFrom(workerLabel))
+        var params = relaxation.applyRelaxation(
+            recipe.build(site.seed + 1000L + index, site.eventsFrom(workerLabel)), recipe.arm,
+        )
         // The gap is in the portfolio's objective units, which only a worker on the pooled model shares.
-        params = params.copy(toleranceCheck = toleranceCheck,
-            optimalityGap = optimalityGap?.takeIf { objective != null && matchedPools?.identity != null })
+        params = params.copy(
+            toleranceCheck = toleranceCheck,
+            optimalityGap = optimalityGap?.takeIf { objective != null && matchedPools?.identity != null },
+        )
         if (recipe.arm == BacktrackArm.CoreGuided) {
             val coreParams = params
             val core = CoreGuidedWorkerConfig(
@@ -73,7 +66,6 @@ internal data class BacktrackWorkerConfig(
                 coreRefinement = coreRefinement,
                 numericalLp = numericalLp,
                 backtrackTuning = backtrackTuning,
-                lpTuning = lpTuning,
             ) { coreParams }
             return core.materialize(site, objective, lsObjective).also { it.backtrackArm = recipe.arm }
         }
@@ -86,10 +78,8 @@ internal data class BacktrackWorkerConfig(
                 ),
             )
         }
-        (matchedPools?.cuts as? SharedCutPool)?.let {
-            params = params.withLp(
-                cutExchange = PoolCutExchange(it, origin = index, tally = matchedPools.contributions, meter = meter),
-            )
+        if (matchedPools?.cuts != null) {
+            params = relaxation.attachCutExchange(params, matchedPools.cuts, index, matchedPools.contributions, meter)
         }
         if (objective != null) {
             matchedPools?.bounds?.let { bounds ->
@@ -140,31 +130,11 @@ internal data class BacktrackWorkerConfig(
         }
         // The arm searches as an LP-guided tree where the node LPs represent the whole model: every node solves its LP
         // without an allowance, and no restart discards the open nodes that carry the floor.
-        val treeLpConfig = params.lpConfig
-        val lpTree = treeLpConfig != null &&
-            treeLpConfig.resolved(LpTechnique.BOUNDING) &&
-            params.componentFactory == null &&
-            !problem.requiresRealCompletionSearch() &&
-            !problem.statesRealChoices() &&
-            isLinearBnbModel(problem) &&
-            (recipe.arm == BacktrackArm.LpDefault || recipe.arm == BacktrackArm.LpAggressive) &&
-            LpAutoConfig.resolve(problem, treeLpConfig, params.lpPlan, objective, lpTuning).bounding
-        if (lpTree) {
-            params = params.withLp(lpPlan = params.lpPlan.copy(boundMaxOpsPerNode = 0L, lpWorkBudgetFraction = 0.0))
-                .copy(emaRestart = false, adaptiveRestart = false, lubyRestartBase = null)
-        }
-        val searchTuning = if (lpTree) {
-            lpTuning.copy(bounding = lpTuning.bounding.copy(
-                ladderFloor = LpEffort.BOUND,
-                // An LP stopped early leaves its node without a bound or a branching point.
-                minNodeWorkOps = lpTuning.bounding.maxNodeWorkOps,
-            ))
-        } else {
-            lpTuning
-        }
-        worker = sessionWorker(site, workerLabel, matchedPools, params, objective, searchTuning)
-        worker.lpTree = lpTree
-        worker.sharing = sharingOf(matchedPools, objective, params)
+        val treeParams = relaxation.lpTreeParams(problem, params, recipe.arm, objective)
+        if (treeParams != null) params = treeParams
+        worker = sessionWorker(site, workerLabel, matchedPools, params, objective, treeParams != null)
+        worker.lpTree = treeParams != null
+        worker.sharing = sharingOf(matchedPools, objective, params, relaxation)
         return worker.bind(evidenceModel, matchedPools, meter, params, objective != null)
     }
 
@@ -174,7 +144,9 @@ internal data class BacktrackWorkerConfig(
         val problem = site.problem
         val pools = site.pools
         val workerLabel = "bt/$label"
-        val built = recipe.build(site.seed + 1000L + site.index, site.eventsFrom(workerLabel))
+        val built = site.relaxation.applyRelaxation(
+            recipe.build(site.seed + 1000L + site.index, site.eventsFrom(workerLabel)), recipe.arm,
+        )
         if (recipe.arm == BacktrackArm.CoreGuided || built.objectiveGuidedValues) {
             rejectScore()
         }
@@ -189,7 +161,7 @@ internal data class BacktrackWorkerConfig(
                 solutionPhasing = true,
             )
         }
-        worker = sessionWorker(site, workerLabel, pools, params, scorer)
+        worker = sessionWorker(site, workerLabel, pools, params, scorer, lpTree = false)
         return worker.bind(identity, pools, meter, params, optimizing = true)
     }
 
@@ -199,13 +171,14 @@ internal data class BacktrackWorkerConfig(
         pools: SharedPools?,
         params: BacktrackParams,
         objective: Objective?,
-        searchTuning: LpTuning = lpTuning,
+        lpTree: Boolean,
     ): PortfolioWorker {
-        val context = LpSolveContext.forProblem(site.problem, numericalLp, tuning = lpTuning.engine)
-        val solver = BacktrackSolver.withLp(
-            site.problem, context, pools?.nativeProjection, backtrackTuning, searchTuning,
+        val solver = BacktrackSolver(
+            site.problem,
+            nativeProjection = pools?.nativeProjection,
+            tuning = backtrackTuning,
+            relaxation = site.relaxation.relaxationProvider(site.problem, numericalLp, lpTree, site.realArithmetic),
             clauseEliminator = PresolveClauseEliminator,
-            realArithmetic = site.realArithmetic,
         )
         solver.sharedPropagationIndexes = pools?.propagationIndexes
         val scored = objective is ObjectiveScorer
@@ -238,6 +211,7 @@ internal data class BacktrackWorkerConfig(
         it.backtrackArm = recipe.arm
     }
 
+    @InternalKlauseApi
     companion object {
         fun byLabel(label: String): BacktrackWorkerConfig = BacktrackWorkerConfig(BacktrackCatalog.byLabel(label))
 
@@ -250,7 +224,8 @@ internal data class BacktrackWorkerConfig(
 // Linear and Boolean-linear models (with or without symmetry breaking) are represented by the node LPs once
 // conditional rows bind and disequalities split, while `PropagationSession` enforces symmetry handling and
 // forwards orbital fixings to the node LP.
-internal fun isLinearBnbModel(problem: Problem): Boolean =
+@InternalKlauseApi
+fun isLinearBnbModel(problem: Problem): Boolean =
     (problem.factors.isEmpty() || problem.factors.any { it !is SymmetryHandling }) && problem.factors.all { factor ->
         when (factor) {
             is Linear -> factor.realVars.isEmpty() || factor.hasClosedRows
@@ -265,49 +240,34 @@ private val Linear.hasClosedRows: Boolean
         it.strict || it.relation == LinearOp.NE
     }
 
-// Whether this arm runs a cut separator, the only source of cuts it publishes: the plan's own cut or circuit
-// rounds, or a config whose emphasis and overrides admit them for the relaxation to switch on.
-private fun BacktrackParams.separatesCuts(): Boolean {
-    val config = lpConfig
-    return lpPlan.cuts || lpPlan.circuit ||
-        (config != null && (config.resolved(LpTechnique.CUTS) || config.resolved(LpTechnique.CIRCUIT)))
-}
-
 // What a complete arm contributes through `pools`. A core-guided arm passes no `params`: it exchanges neither cuts
 // nor variable bounds.
-internal fun sharingOf(
+@InternalKlauseApi
+fun sharingOf(
     pools: SharedPools?,
     objective: LinearObjective?,
     params: BacktrackParams?,
+    relaxation: PortfolioRelaxationSupport = PortfolioRelaxationSupport.None,
 ): Set<Contribution> = buildSet {
     if (pools?.clauses != null) add(Contribution.Clause)
-    if (pools?.cuts != null && params?.separatesCuts() == true) add(Contribution.Cut)
+    if (pools?.cuts != null && params != null && relaxation.separatesCuts(params)) add(Contribution.Cut)
     if (pools?.bounds != null && objective != null) add(Contribution.Floor)
     if (pools?.varBounds != null && objective != null && params != null) add(Contribution.Bound)
 }
 
 // Each slot builds fresh selectors. Apply the LP ceiling to the edited plan, then give the worker its allowance.
-internal fun BacktrackRecipe.withOverrides(
-    ceiling: LpConfig? = null,
+@InternalKlauseApi
+fun BacktrackRecipe.withOverrides(
+    relaxation: PortfolioRelaxationSupport = PortfolioRelaxationSupport.None,
     budget: NodeBudget? = null,
     edit: ((BacktrackParams) -> BacktrackParams)? = null,
 ): BacktrackRecipe {
-    if (ceiling == null && budget == null && edit == null) return this
+    if (relaxation === PortfolioRelaxationSupport.None && budget == null && edit == null) return this
     return BacktrackRecipe(origin, label) { seed, onEvent ->
         val fresh = build(seed, onEvent)
-        val edited = edit?.invoke(fresh) ?: fresh
-        val capped = if (ceiling == null) edited else edited.capLp(ceiling)
+        val edited = edit?.invoke(if (fresh.relaxation == null) relaxation.applyRelaxation(fresh, arm) else fresh)
+            ?: fresh
+        val capped = relaxation.applyRelaxation(edited, arm)
         if (budget == null) capped else capped.copy(nodeBudget = budget)
-    }
-}
-
-// Non-LP arms stay off, but an explicit preparation policy still reaches their raw LP plans.
-private fun BacktrackParams.capLp(ceiling: LpConfig): BacktrackParams {
-    val intended = lpConfig
-    val prep = ceiling.sourcePreparation
-    return when {
-        intended != null -> withLp(lpConfig = intended.cappedUnder(ceiling))
-        prep == null || lpPlan.hasDefaultNumericalSettings() -> this
-        else -> withLp(lpPlan = lpPlan.copy(sourcePreparation = prep))
     }
 }

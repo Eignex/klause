@@ -1,27 +1,14 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
-import com.eignex.klause.config.pipelineConfigError
-import com.eignex.klause.engine.SearchEvent
-import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
-import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.bounding.lpConfig
-import com.eignex.klause.lp.bounding.lpPlan
-import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.objective.IncrementalObjective
-import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.stats.ProblemClass
-import com.eignex.klause.util.ExecutionControl
 
 /**
  * A point in the portfolio configuration space: compute width ([cores]), pool size ([arms]), [kind] and
@@ -45,9 +32,8 @@ data class PortfolioScenario(
     val engine: EngineMix,
     /** Base RNG seed; each worker offsets it. */
     val seed: Long = 0L,
-    /** The LP ceiling (`--lp`) each backtrack LP arm is capped under. `LpConfig.AGGRESSIVE` with no overrides
-     *  leaves the arms uncapped. */
-    val lpCeiling: LpConfig = LpConfig.AGGRESSIVE,
+    /** Optional LP-relaxation and continuous-completion capability hook for LP-bearing and continuous arms. */
+    val relaxation: PortfolioRelaxationSupport = PortfolioRelaxationSupport.None,
     /** Source tolerance semantics for the arms' continuous completion; see [BacktrackParams.toleranceCheck]. */
     val toleranceCheck: ((Sample) -> Boolean)? = null,
     /** Optional override of the local-search arm pool as per-arm factories; `null` uses the curated pool. */
@@ -61,8 +47,8 @@ data class PortfolioScenario(
      *  selector diversity; a backtrack pool of ≥ 2 arms gives it the last slot, so the leading complete recipe
      *  keeps slot 0. Ignored when [btPool] overrides the pool. */
     val annotationArm: BacktrackParams? = null,
-    /** Whether the backtrack arms share globally valid LP cuts through a [SharedCutPool]. Sound either way,
-     *  since only global cuts cross arms. */
+    /** Whether the backtrack arms share globally valid LP cuts when [relaxation] supplies a cut store. Sound
+     *  either way, since only global cuts cross arms. */
     val shareCuts: Boolean = true,
     /**
      * Work a sequential-portfolio arm's first segment may spend, in charged node-equivalents.
@@ -163,10 +149,12 @@ data class PortfolioScenario(
     }
 }
 
-internal val PortfolioScenario.automaticLocalSearch: Boolean
+@InternalKlauseApi
+val PortfolioScenario.automaticLocalSearch: Boolean
     get() = engine == EngineMix.LOCAL_SEARCH && !explicitArms && lsPool == null
 
-internal class PortfolioArmPlan(
+@InternalKlauseApi
+class PortfolioArmPlan(
     val arms: List<WorkerConfig>,
     val firstSolutionCount: Int,
     val roles: List<ArmRole?>,
@@ -175,7 +163,8 @@ internal class PortfolioArmPlan(
 )
 
 // A mixed pool is a roster seated by role; a single-engine pool is the prefix of that engine's rank.
-internal object PortfolioComposition {
+@InternalKlauseApi
+object PortfolioComposition {
 
     // The curated ranks keep only the arms the model offers the needs of. A pool the caller chose outright, an
     // injected one or a single-engine mix, is built as asked, so a model it cannot run is declined rather than
@@ -187,7 +176,7 @@ internal object PortfolioComposition {
 
     // A curated mixed optimization pool larger than its initial active roster searches for its first solution with
     // that prefix, leaving at least `cores` non-core arms active in parallel runs.
-    internal fun plan(scenario: PortfolioScenario, facts: ProblemFacts): PortfolioArmPlan {
+    fun plan(scenario: PortfolioScenario, facts: ProblemFacts): PortfolioArmPlan {
         val seated = seated(scenario, facts)
         val deferred = scenario.engine == EngineMix.MIXED && scenario.kind == Kind.COP &&
             scenario.lsPool == null && scenario.btPool == null
@@ -233,7 +222,7 @@ internal object PortfolioComposition {
             EngineMix.BACKTRACK -> btArms(scenario, count, facts)
             EngineMix.MIXED -> mixedArms(scenario, facts)
             EngineMix.ALNS -> AlnsWorkerConfig.diverse(count, scenario.nodeBudget).map {
-                SeatedArm(it.withConnectedRepairLp(scenario.lpCeiling), ArmRole.NeighbourhoodImprovement)
+                SeatedArm(it.withConnectedRepairRelaxation(scenario.relaxation), ArmRole.NeighbourhoodImprovement)
             }
         }
     }
@@ -279,7 +268,7 @@ internal object PortfolioComposition {
     private fun PortfolioScenario.backtrack(
         recipe: BacktrackRecipe,
         edit: ((BacktrackParams) -> BacktrackParams)? = btEdit,
-    ) = BacktrackWorkerConfig(recipe.withOverrides(lpCeiling, nodeBudget, edit))
+    ) = BacktrackWorkerConfig(recipe.withOverrides(relaxation, nodeBudget, edit))
 
     private fun annotation(scenario: PortfolioScenario): BacktrackWorkerConfig? {
         val params = scenario.annotationArm ?: return null
@@ -305,11 +294,7 @@ internal object PortfolioComposition {
             (clausal || facts.profile.problemClass == ProblemClass.PseudoBoolean) && !facts.profile.optimizing
         // Root cut harvesting spends a satisfaction arm's first slice before node refutation.
         return { params ->
-            val rootParams = if (params.lpConfig == null) {
-                params
-            } else {
-                params.withLp(lpPlan = params.lpPlan.copy(rootCutHarvest = false))
-            }
+            val rootParams = scenario.relaxation.disableRootCutHarvest(params)
             val defaults = if (boundedRoot) {
                 rootParams.boundedRootMaintenance(
                     warmupWork = if (clausal) 4096L else 0L,
@@ -408,7 +393,7 @@ internal object PortfolioComposition {
         if (scenario.cores >= scenario.arms || !facts.offersAll(AlnsWorkerConfig.NEEDS)) return null
         val arm = RosterCandidate(ArmRole.NeighbourhoodImprovement) {
             AlnsWorkerConfig(nodeBudget = scenario.nodeBudget)
-                .withConnectedRepairLp(scenario.lpCeiling)
+                .withConnectedRepairRelaxation(scenario.relaxation)
         }
         return RosterRank(listOf(arm), repeating = emptyList())
     }

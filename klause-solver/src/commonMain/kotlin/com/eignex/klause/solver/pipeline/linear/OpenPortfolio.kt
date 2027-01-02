@@ -29,7 +29,6 @@ import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.DEFAULT_RESEED_STALE_THRESHOLD
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioArmFactory
-import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
@@ -41,10 +40,11 @@ import com.eignex.klause.portfolio.PortfolioWorkerDescriptor
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SearchSessionClauseBridge
 import com.eignex.klause.portfolio.SharedClausePool
-import com.eignex.klause.portfolio.SourceWorkerBinding
+import com.eignex.klause.portfolio.armFactory
 import com.eignex.klause.portfolio.kind
 import com.eignex.klause.portfolio.neighborhoodAlnsWorker
 import com.eignex.klause.portfolio.problemProfileOf
+import com.eignex.klause.portfolio.routePortfolio
 import com.eignex.klause.portfolio.routePortfolioPolicy
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.result.MinimizeResult
@@ -150,9 +150,8 @@ internal class OpenPortfolio(
         if (factories.isEmpty()) return incompleteOpenExecution(objective, TerminationReason.Unsupported)
         val verifier = openWitnessVerifier(sourceModel, objective, context, stop, preparedPlan,
             theoryParams.nodeBudget, tuning.lp, usePreparedProjections = !neighborhoodOnly)
-        val evidence = PortfolioEvidence(identity, verifier).bindInvocation(binding, stop)
-        val portfolio = PortfolioInvocation(
-            preparedPlan.planView, factories, controls(stop), evidence, policy = ::policy,
+        val portfolio = routePortfolio(
+            preparedPlan.planView, factories, controls(stop), identity, verifier, binding, policy = ::policy,
         )
         if (objective == null) {
             val result = portfolio.use { it.solve(cancellation) }
@@ -197,7 +196,7 @@ internal class OpenPortfolio(
         } else null
         return buildList {
             if (request != null) {
-                add(binding.arm(0, ArmFamily.Backtrack) { slot ->
+                add(binding.armFactory(0, ArmFamily.Backtrack) { slot ->
                     val worker = if (minimizer == null) theoryWorker(request, slot, clausePool)
                     else descentWorker(minimizer, slot, minimizer.objective)
                     worker.bindEvidence(identity)
@@ -205,7 +204,7 @@ internal class OpenPortfolio(
             }
             sourceArms.forEachIndexed { i, arm ->
                 val id = firstSourceArm + i
-                add(binding.arm(id, ArmFamily.Backtrack) { slot ->
+                add(binding.armFactory(id, ArmFamily.Backtrack) { slot ->
                     val params = theoryParams.forWorker(slot)
                     val worker = if (objective == null) {
                         sourceArmWorker(arm, id, params, presolve) { invocation ->
@@ -314,15 +313,6 @@ internal class OpenPortfolio(
     private fun decide(request: OpenTheoryRequest, params: TheoryParams): OpenTheoryResult =
         (OpenTheoryPipeline.execute(request, params, FiniteEngine.FIXED, 1, null, tuning)
             as OpenTheoryExecution.Satisfy).result
-
-    private fun EngineInvocation.arm(
-        id: Int,
-        family: ArmFamily,
-        descriptor: PortfolioWorkerDescriptor? = null,
-        create: (PortfolioWorkerSlot) -> PortfolioWorker,
-    ) = PortfolioArmFactory(preparedPlan, id, family,
-        binding = { SourceWorkerBinding(this, provesResults = it.permitsSourceProofs) },
-        descriptor = descriptor, create = create)
 
     private fun theoryWorker(
         request: OpenTheoryRequest,
@@ -463,7 +453,7 @@ internal class OpenPortfolio(
         stop: ExecutionControl,
     ): PortfolioArmFactory {
         val label = "alns/exact-neighborhood"
-        return binding.arm(
+        return binding.armFactory(
             armId, ArmFamily.Lns,
             descriptor = if (neighborhoodOnly) null else PortfolioWorkerDescriptor(
                 label = label,
@@ -538,7 +528,7 @@ internal class OpenPortfolio(
         val recipes = LocalSearchCatalog.diverse(profile.kind, armCount, profile)
         return recipes.mapIndexed { i, recipe ->
             val label = "ls/${recipe.label}"
-            binding.arm(
+            binding.armFactory(
                 firstArm + i, ArmFamily.LocalSearch,
                 descriptor = PortfolioWorkerDescriptor(
                     label = label,

@@ -16,6 +16,7 @@ import com.eignex.klause.portfolio.LINEAR_MIP_LP_SHARE
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.ProblemFacts
+import com.eignex.klause.portfolio.withLp
 import com.eignex.klause.portfolio.withOverrides
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
@@ -40,7 +41,7 @@ import kotlin.test.assertTrue
 class PortfolioPlanTest {
     private val satisfaction = PortfolioScenario.sequential(Kind.CSP)
     private val clausal = ProblemProfile(ProblemClass.Sat, optimizing = false, wide = false, scheduling = false)
-    private val optimization = PortfolioScenario.sequential(Kind.COP)
+    private val optimization = PortfolioScenario.sequential(Kind.COP).withLp()
     private val mixedInteger =
         ProblemProfile(ProblemClass.MixedInteger, optimizing = true, wide = false, scheduling = false)
     private val lpIdentities = listOf(BacktrackArm.SatOptimized, BacktrackArm.LpDefault, null)

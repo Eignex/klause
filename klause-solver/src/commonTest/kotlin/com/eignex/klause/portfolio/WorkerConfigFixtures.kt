@@ -10,8 +10,9 @@ internal fun WorkerConfig.materializeAlone(
     pools: SharedPools? = null,
     seed: Long = 0L,
     definitionalSweep: DefinitionalSweep? = null,
+    relaxation: PortfolioRelaxationSupport = LpPortfolioSupport(),
 ): PortfolioWorker = materialize(
-    WorkerSite(problem, index = 0, armId = 0, seed, definitionalSweep, pools = pools),
+    WorkerSite(problem, index = 0, armId = 0, seed, definitionalSweep, pools = pools, relaxation = relaxation),
     objective,
     lsObjective = null,
 )

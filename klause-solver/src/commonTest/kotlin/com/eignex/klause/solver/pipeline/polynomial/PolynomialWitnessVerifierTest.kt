@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.portfolio.nativeWitnessVerifier
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
@@ -74,5 +75,5 @@ class PolynomialWitnessVerifierTest {
     }
 
     private fun verify(consumer: EngineInvocation, point: Sample) =
-        polynomialWitnessVerifier(consumer, ExecutionControl.Never).verify(Candidate(point, null))
+        nativeWitnessVerifier(consumer, ExecutionControl.Never).verify(Candidate(point, null))
 }

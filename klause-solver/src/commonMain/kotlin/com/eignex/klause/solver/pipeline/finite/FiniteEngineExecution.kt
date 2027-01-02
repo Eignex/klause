@@ -29,11 +29,14 @@ import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LINEAR_MIP_COP_DEFAULT_ARMS
 import com.eignex.klause.portfolio.LocalSearchCatalog
+import com.eignex.klause.portfolio.LpPortfolioSupport
 import com.eignex.klause.portfolio.PB_CSP_DEFAULT_ARMS
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.ProblemFacts
 import com.eignex.klause.portfolio.ResumableBlock
+import com.eignex.klause.portfolio.arm
+import com.eignex.klause.portfolio.lpCeiling
 import com.eignex.klause.portfolio.of
 import com.eignex.klause.portfolio.withOverrides
 import com.eignex.klause.presolve.ObjectiveAdjustment
@@ -746,12 +749,14 @@ private fun backtrackDryRun(
     val solver = BacktrackSolver.withLp(
         problem, lpSolveContext, clauseEliminator = PresolveClauseEliminator,
     )
+    val lpSupport = LpPortfolioSupport()
     return FiniteSolveOutcome.DryRun(
         heading = "solver dry-run: ${recipes.size} backtrack arm(s)",
         lines = buildList {
             for (recipe in recipes) {
                 add("  ${recipe.label}:")
-                solver.describe(recipe.build(0L, null)).lines().forEach { add("    $it") }
+                val params = lpSupport.applyRelaxation(recipe.build(0L, null), recipe.arm)
+                solver.describe(params).lines().forEach { add("    $it") }
             }
         },
     )

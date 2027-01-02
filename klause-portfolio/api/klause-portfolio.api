@@ -30,6 +30,15 @@ public final class com/eignex/klause/portfolio/AttributedImprovement {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/eignex/klause/portfolio/BacktrackCatalog {
+	public static final field INSTANCE Lcom/eignex/klause/portfolio/BacktrackCatalog;
+	public final fun byLabel (Ljava/lang/String;)Lcom/eignex/klause/backtrack/BacktrackRecipe;
+	public final fun factories (Lcom/eignex/klause/portfolio/Kind;)Ljava/util/List;
+	public final fun labels ()Ljava/util/List;
+	public final fun labels (Lcom/eignex/klause/portfolio/Kind;)Ljava/util/List;
+	public final fun ranked (Lcom/eignex/klause/portfolio/Kind;)Ljava/util/List;
+}
+
 public final class com/eignex/klause/portfolio/EngineMix : java/lang/Enum {
 	public static final field ALNS Lcom/eignex/klause/portfolio/EngineMix;
 	public static final field BACKTRACK Lcom/eignex/klause/portfolio/EngineMix;
@@ -75,6 +84,12 @@ public final class com/eignex/klause/portfolio/Portfolio$Companion {
 	public static synthetic fun thompson$default (Lcom/eignex/klause/portfolio/Portfolio$Companion;Ljava/util/List;IJDJJDIJJDLcom/eignex/klause/stats/ProblemProfile;Lcom/eignex/klause/portfolio/WitnessCheck;Lkotlin/jvm/functions/Function1;[DJLcom/eignex/klause/portfolio/PortfolioDiagnostics;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/portfolio/Portfolio;
 }
 
+public final class com/eignex/klause/portfolio/PortfolioBuilder {
+	public static final field INSTANCE Lcom/eignex/klause/portfolio/PortfolioBuilder;
+	public final fun build (Lcom/eignex/klause/propagation/BakedProblem;Lcom/eignex/klause/portfolio/PortfolioScenario;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/objective/IncrementalObjective;Lcom/eignex/klause/localsearch/DefinitionalSweep;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/stats/ProblemProfile;)Ljava/util/List;
+	public static synthetic fun build$default (Lcom/eignex/klause/portfolio/PortfolioBuilder;Lcom/eignex/klause/propagation/BakedProblem;Lcom/eignex/klause/portfolio/PortfolioScenario;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/objective/IncrementalObjective;Lcom/eignex/klause/localsearch/DefinitionalSweep;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/stats/ProblemProfile;ILjava/lang/Object;)Ljava/util/List;
+}
+
 public final class com/eignex/klause/portfolio/PortfolioDiagnostics {
 	public fun <init> (JJLkotlin/jvm/functions/Function1;)V
 	public synthetic fun <init> (JJLkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -93,6 +108,97 @@ public abstract interface class com/eignex/klause/portfolio/PortfolioExecutor : 
 public final class com/eignex/klause/portfolio/PortfolioExecutor$DefaultImpls {
 	public static synthetic fun minimize$default (Lcom/eignex/klause/portfolio/PortfolioExecutor;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/result/MinimizeResult;
 	public static synthetic fun solve$default (Lcom/eignex/klause/portfolio/PortfolioExecutor;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/result/SolveResult;
+}
+
+public abstract interface class com/eignex/klause/portfolio/PortfolioRelaxationSupport {
+	public fun getBoundingEnabled ()Z
+}
+
+public final class com/eignex/klause/portfolio/PortfolioRelaxationSupport$DefaultImpls {
+	public static fun getBoundingEnabled (Lcom/eignex/klause/portfolio/PortfolioRelaxationSupport;)Z
+}
+
+public final class com/eignex/klause/portfolio/PortfolioRelaxationSupport$None : com/eignex/klause/portfolio/PortfolioRelaxationSupport {
+	public static final field INSTANCE Lcom/eignex/klause/portfolio/PortfolioRelaxationSupport$None;
+	public fun getBoundingEnabled ()Z
+}
+
+public final class com/eignex/klause/portfolio/PortfolioScenario {
+	public static final field Companion Lcom/eignex/klause/portfolio/PortfolioScenario$Companion;
+	public static final field DEFAULT_ARMS I
+	public static final field DEFAULT_SLICE_WORK J
+	public fun <init> (IILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JLcom/eignex/klause/portfolio/PortfolioRelaxationSupport;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/backtrack/BacktrackParams;ZJDILcom/eignex/klause/solver/resources/NodeBudget;ZZJDLjava/lang/Long;ZLcom/eignex/klause/meta/coreguided/CoreRefinementMode;JZZZLcom/eignex/klause/solver/objective/OptimalityGap;Z)V
+	public synthetic fun <init> (IILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JLcom/eignex/klause/portfolio/PortfolioRelaxationSupport;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/backtrack/BacktrackParams;ZJDILcom/eignex/klause/solver/resources/NodeBudget;ZZJDLjava/lang/Long;ZLcom/eignex/klause/meta/coreguided/CoreRefinementMode;JZZZLcom/eignex/klause/solver/objective/OptimalityGap;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component10 ()Lkotlin/jvm/functions/Function1;
+	public final fun component11 ()Lcom/eignex/klause/backtrack/BacktrackParams;
+	public final fun component12 ()Z
+	public final fun component13 ()J
+	public final fun component14 ()D
+	public final fun component15 ()I
+	public final fun component16 ()Lcom/eignex/klause/solver/resources/NodeBudget;
+	public final fun component17 ()Z
+	public final fun component18 ()Z
+	public final fun component19 ()J
+	public final fun component2 ()I
+	public final fun component20 ()D
+	public final fun component21 ()Ljava/lang/Long;
+	public final fun component22 ()Z
+	public final fun component23 ()Lcom/eignex/klause/meta/coreguided/CoreRefinementMode;
+	public final fun component24 ()J
+	public final fun component25 ()Z
+	public final fun component26 ()Z
+	public final fun component27 ()Z
+	public final fun component28 ()Lcom/eignex/klause/solver/objective/OptimalityGap;
+	public final fun component29 ()Z
+	public final fun component3 ()Lcom/eignex/klause/portfolio/Kind;
+	public final fun component4 ()Lcom/eignex/klause/portfolio/EngineMix;
+	public final fun component5 ()J
+	public final fun component6 ()Lcom/eignex/klause/portfolio/PortfolioRelaxationSupport;
+	public final fun component7 ()Lkotlin/jvm/functions/Function1;
+	public final fun component8 ()Ljava/util/List;
+	public final fun component9 ()Ljava/util/List;
+	public final fun copy (IILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JLcom/eignex/klause/portfolio/PortfolioRelaxationSupport;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/backtrack/BacktrackParams;ZJDILcom/eignex/klause/solver/resources/NodeBudget;ZZJDLjava/lang/Long;ZLcom/eignex/klause/meta/coreguided/CoreRefinementMode;JZZZLcom/eignex/klause/solver/objective/OptimalityGap;Z)Lcom/eignex/klause/portfolio/PortfolioScenario;
+	public static synthetic fun copy$default (Lcom/eignex/klause/portfolio/PortfolioScenario;IILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JLcom/eignex/klause/portfolio/PortfolioRelaxationSupport;Lkotlin/jvm/functions/Function1;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/backtrack/BacktrackParams;ZJDILcom/eignex/klause/solver/resources/NodeBudget;ZZJDLjava/lang/Long;ZLcom/eignex/klause/meta/coreguided/CoreRefinementMode;JZZZLcom/eignex/klause/solver/objective/OptimalityGap;ZILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioScenario;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAnnotationArm ()Lcom/eignex/klause/backtrack/BacktrackParams;
+	public final fun getArms ()I
+	public final fun getBtEdit ()Lkotlin/jvm/functions/Function1;
+	public final fun getBtPool ()Ljava/util/List;
+	public final fun getCompanionActiveMillis ()J
+	public final fun getCoreRefinement ()Lcom/eignex/klause/meta/coreguided/CoreRefinementMode;
+	public final fun getCores ()I
+	public final fun getDiagnosticWorkLimit ()Ljava/lang/Long;
+	public final fun getEarlyCoreAdmission ()Z
+	public final fun getEngine ()Lcom/eignex/klause/portfolio/EngineMix;
+	public final fun getExplicitArms ()Z
+	public final fun getKind ()Lcom/eignex/klause/portfolio/Kind;
+	public final fun getLsPool ()Ljava/util/List;
+	public final fun getMaxSliceWork ()J
+	public final fun getNodeBudget ()Lcom/eignex/klause/solver/resources/NodeBudget;
+	public final fun getNumericalLp ()Z
+	public final fun getOptimalityGap ()Lcom/eignex/klause/solver/objective/OptimalityGap;
+	public final fun getPhaseRetention ()D
+	public final fun getRelaxation ()Lcom/eignex/klause/portfolio/PortfolioRelaxationSupport;
+	public final fun getReportLsPhaseTimes ()Z
+	public final fun getReportLsResiduals ()Z
+	public final fun getReportPortfolioProgress ()Z
+	public final fun getReproducible ()Z
+	public final fun getReseedStaleThreshold ()I
+	public final fun getSeed ()J
+	public final fun getShareCuts ()Z
+	public final fun getSliceGrowth ()D
+	public final fun getSliceWork ()J
+	public final fun getToleranceCheck ()Lkotlin/jvm/functions/Function1;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/portfolio/PortfolioScenario$Companion {
+	public final fun parallel (ILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JI)Lcom/eignex/klause/portfolio/PortfolioScenario;
+	public static synthetic fun parallel$default (Lcom/eignex/klause/portfolio/PortfolioScenario$Companion;ILcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JIILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioScenario;
+	public final fun sequential (Lcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JI)Lcom/eignex/klause/portfolio/PortfolioScenario;
+	public static synthetic fun sequential$default (Lcom/eignex/klause/portfolio/PortfolioScenario$Companion;Lcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JIILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioScenario;
 }
 
 public final class com/eignex/klause/portfolio/PortfolioWorker : java/lang/AutoCloseable {
