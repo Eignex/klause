@@ -6,8 +6,6 @@ internal fun runCli(args: Array<String>): Int = runCli(args, MIP_PROFILE)
 
 internal fun acceptedCli(vararg args: String): String = acceptedCli(MIP_PROFILE, *args)
 
-internal fun refusedCli(vararg args: String): String = refusedCli(MIP_PROFILE, *args)
-
 internal fun solveSource(suffix: String, text: String, vararg args: String): String =
     solveSource(MIP_PROFILE, suffix, text, *args)
 

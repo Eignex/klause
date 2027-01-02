@@ -166,7 +166,12 @@ class SmtLibSessionCliTest {
             val output = acceptedCli(source.absolutePath)
 
             assertEquals("\"last\"", output.trim())
-            assertEquals("existing\n\"first\"\n", destination.readText())
+            val expectedLog = """
+                existing
+                "first"
+
+            """.trimIndent()
+            assertEquals(expectedLog, destination.readText())
         } finally {
             source.delete()
             destination.delete()

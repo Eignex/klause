@@ -34,7 +34,7 @@ class MiniZincModeOutputTest(
         val third = BigFraction.ofLong(3).reciprocal()
         val sample = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(third.toDouble()), listOf(third))
         val rendered = if (ozn) {
-            OznApplier("float: x; output [\"x = \", show(x), \";\\n\"];").render(program, sample)
+            OznApplier("""float: x; output ["x = ", show(x), ";\n"];""").render(program, sample)
         } else writeFlatZincSolution(program, sample)
         val output = MiniZincOutput(sourceSemantics = program.semantics, floatSource = true)
 

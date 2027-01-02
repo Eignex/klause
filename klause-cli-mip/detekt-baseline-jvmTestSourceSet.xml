@@ -1,0 +1,72 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>StringShouldBeRawString:AmplNlModeTest.kt:AmplNlModeTest$"\n4 2\nb\n$bound\nk0\nJ1 1\n0 1\n"</ID>
+    <ID>StringShouldBeRawString:AmplNlModeTest.kt:AmplNlModeTest$"\nb\n$bound\n"</ID>
+    <ID>StringShouldBeRawString:AmplNlModeTest.kt:AmplNlModeTest$"o1\no2\no44\nv0\no44\nv0\no44\no2\nn2\nv0"</ID>
+    <ID>StringShouldBeRawString:AmplNlModeTest.kt:AmplNlModeTest$"o2\no0\nn1\no44\n$negated\no79\n$argument"</ID>
+    <ID>StringShouldBeRawString:AmplNlModeTest.kt:AmplNlModeTest$"o48\nn1\no64\n2\nn1\nn0\nn1\nv0"</ID>
+    <ID>StringShouldBeRawString:AmplNlModeTest.kt:AmplNlModeTest$"o48\no35\no22\nv0\nn1\nn-0\nn0\nn-0"</ID>
+    <ID>StringShouldBeRawString:CliModeMpsTest.kt:CliModeMpsTest$"NAME T\nROWS\n N COST\n L R1\nCOLUMNS\n" + " MARKER 'MARKER' 'INTORG'\n" + " x COST -1.0 R1 1.0\n" + " MARKER 'MARKER' 'INTEND'\n" + "RHS\n RHS R1 5.0\nBOUNDS\n LI BND x 0\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:LinearSourceSessionTest.kt:LinearSourceSessionTest$"ROWS\n N COST\n E R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1 R -1\n" + " M1 'MARKER' 'INTEND'\n X R 1\nRHS\n RHS R 0\nBOUNDS\n BV B I\n LO B X 0\nENDATA"</ID>
+    <ID>StringShouldBeRawString:LinearSourceSessionTest.kt:LinearSourceSessionTest$"ROWS\n N COST\nCOLUMNS\n X COST 0.1\n Y COST 0.2\nBOUNDS\n FR B X\n FR B Y\nENDATA"</ID>
+    <ID>StringShouldBeRawString:LpModeTest.kt:LpModeTest$"{\"schema\":\"lp-row-scale-v1\",\"base\":2,\"exponents\":{\"0\":-12,\"1\":5}}"</ID>
+    <ID>StringShouldBeRawString:MpsModeLoadingTest.kt:MpsModeLoadingTest$" M0 'MARKER' 'INTORG'\n X DEF -3\n M1 'MARKER' 'INTEND'\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeLoadingTest.kt:MpsModeLoadingTest$"NAME T\nOBJSENSE\n $sense\nROWS\n N COST\n G R\nCOLUMNS\n" + " M0 'MARKER' 'INTORG'\n I R -1\n M1 'MARKER' 'INTEND'\n" + " X COST 0.5 R 1\nBOUNDS\n LI B I 3\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeLoadingTest.kt:MpsModeLoadingTest$"NAME T\nROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" + " I COST 1 R -1\n M1 'MARKER' 'INTEND'\n X COST 1.0000000000000000001 R 1\n" + "BOUNDS\n LI B I 0\n LO B X 0.1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeLoadingTest.kt:MpsModeLoadingTest$"NAME T\nROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" + " I COST 1 R -1\n M1 'MARKER' 'INTEND'\n X R 1\n" + "BOUNDS\n LI B I 0\n LO B X 0.1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeLoadingTest.kt:MpsModeLoadingTest$"NAME T\nROWS\n N COST\nCOLUMNS\n X COST -1\n" + "BOUNDS\n UP B X 0.1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeLoadingTest.kt:MpsModeLoadingTest$"OBJSENSE\n MAX\nROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" + " I COST 1\n M1 'MARKER' 'INTEND'\nBOUNDS\n LI B I 0\n UI B I 2\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeLoadingTest.kt:MpsModeLoadingTest$"ROWS\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 1\n" + " M1 'MARKER' 'INTEND'\nRHS\n RHS R 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsModeLoadingTest.kt:MpsModeLoadingTest$"ROWS\n N COST\n E DEF\nCOLUMNS\n" + (if (realFirst) real + integer else integer + real) + "RHS\n RHS DEF 2\nBOUNDS\n BV B X\n FR B Z\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeLoadingTest.kt:MpsModeLoadingTest$"ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 1\nRHS\n RHS R 0.1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeLoadingTest.kt:MpsModeLoadingTest$"ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 1\nRHS\n RHS R 100\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeLoadingTest.kt:MpsModeLoadingTest$"ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 1\nRHS\n RHS R 1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeLoadingTest.kt:MpsModeLoadingTest$"ROWS\n N COST\n E R\nCOLUMNS\n X COST 1 R 3.0000000000000001\nRHS\n RHS R 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsModeLoadingTest.kt:MpsModeLoadingTest$"ROWS\n N COST\n E R\nCOLUMNS\n X R 1\n Y R -1\nRHS\n RHS R 0\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeLoadingTest.kt:MpsModeLoadingTest$"ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R -0.1\n" + " M1 'MARKER' 'INTEND'\n X COST 0.1 R 1\nRHS\n RHS R 0.2\n" + "BOUNDS\n LI B I 0\n UI B I 1\n LO B X 0.1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeLoadingTest.kt:MpsModeLoadingTest$"ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R -1\n" + " M1 'MARKER' 'INTEND'\n X COST $coefficient R 1\n" + "BOUNDS\n LI B I 0\n LO B X 0.1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeLoadingTest.kt:MpsModeLoadingTest$"ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R -1\n" + " M1 'MARKER' 'INTEND'\n X COST 1 R 1\nBOUNDS\n LI B I 3\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeLoadingTest.kt:MpsModeLoadingTest$"ROWS\n N COST\n G R\nCOLUMNS\n X COST 0.1 R 0.1\n" + "RHS\n RHS R 0.3 COST -0.05\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeLoadingTest.kt:MpsModeLoadingTest$"ROWS\n N COST\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" + " I COST 0\n X COST 1 R 1\n M1 'MARKER' 'INTEND'\nRHS\n RHS R 2\n" + "BOUNDS\n FX B I 1\n LI B X 0\nINDICATORS\n IF R I 1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeLoadingTest.kt:MpsModeLoadingTest$"ROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1\n M1 'MARKER' 'INTEND'\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsModeLoadingTest.kt:MpsModeLoadingTest$"ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA"</ID>
+    <ID>StringShouldBeRawString:MpsModeLoadingTest.kt:MpsModeLoadingTest$"ROWS\n N COST\nCOLUMNS\n X COST 1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeOptimalityGapTest.kt:MpsModeOptimalityGapTest$(if (maximize) "OBJSENSE\n MAX\n" else "") + "ROWS\n N COST\n G R1\n G R2\n G R3\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" + " X1 COST ${sign}1.1 R1 1\n X1 R3 1\n X2 COST ${sign}1 R1 1\n X2 R2 1\n" + " X3 COST ${sign}1 R2 1\n X3 R3 1\n M1 'MARKER' 'INTEND'\nRHS\n RHS R1 1 R2 1\n RHS R3 1\n" + "BOUNDS\n UP B X1 1\n UP B X2 1\n UP B X3 1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"NAME T\nOBJSENSE\n $sense\nROWS\n N COST\n G LOWER\n L UPPER\n" + "COLUMNS\n X COST 1 LOWER 3\n X UPPER 3\nRHS\n RHS LOWER 1 UPPER 2\n" + "BOUNDS\n FR B X\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"NAME T\nROWS\n N COST\n G R\nCOLUMNS\n" + " M0 'MARKER' 'INTORG'\n I R -1\n M1 'MARKER' 'INTEND'\n" + " X COST 0.5 R 1\nBOUNDS\n LI B I 3\n LO B X 3\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"OBJSENSE\n MAX\nROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" + " I COST 1\n M1 'MARKER' 'INTEND'\nBOUNDS\n LI B I 0\n UI B I 2\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n E R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R 0\n" + " M1 'MARKER' 'INTEND'\n X R 10000000000000000\n X R 1\n X R -10000000000000000\n" + "RHS\n RHS R 1\nBOUNDS\n FX B I 0\n FR B X\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n E R\nCOLUMNS\n X R 3e10\nRHS\n RHS R 1e10\nBOUNDS\n UP B X 1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\n E EMPTY\n G FLOOR\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 1\n" + " M1 'MARKER' 'INTEND'\n R FLOOR 1\nRHS\n B EMPTY 5e-8\nBOUNDS\n FX B X 10\n" + " UP B R 1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\n E R\nCOLUMNS\n X COST 0.1 R 3\nRHS\n RHS R 1\n" + "BOUNDS\n LO B X 0.1\n UP B X 1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\n E R\nRHS\n RHS R 0 COST 0.3\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\n G A\n L B\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 0\n" + " M1 'MARKER' 'INTEND'\n X A 1 B 1\nRHS\n RHS A 0.2 B 0.1\n" + "BOUNDS\n FX BN I 1\n LO BN X 0\n UP BN X 1\n" + "INDICATORS\n IF A I 1\n IF B I 1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\n G R\n L S\nCOLUMNS\n X COST 1 R 3e10 S 3e10\n" + "RHS\n RHS R 1e10 S 2e10\nBOUNDS\n UP B X 1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1 R -1\n" + " M1 'MARKER' 'INTEND'\n X COST 1.0000000000000000001 R 1\n" + "BOUNDS\n LI B I 0\n UP B I 10\n LO B X 0.1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1 R 1\n" + " M1 'MARKER' 'INTEND'\n X COST -1 R 1\nRHS\n RHS R 1\nBOUNDS\n UP B I 3\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I COST 1 R 1\n" + " M1 'MARKER' 'INTEND'\n X COST 1 R 1\nRHS\n RHS R 5\nBOUNDS\n UP B I 3\n UP B X 1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I R -0.1\n" + " M1 'MARKER' 'INTEND'\n X COST 0.1 R 1\nRHS\n RHS R 0.2\n" + "BOUNDS\n LI B I 0\n UI B I 1\n LO B X 0.1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" + " I COST 0\n M1 'MARKER' 'INTEND'\n X COST 1 R 1\nRHS\n RHS R 2\n" + "BOUNDS\n LI B I 0\n LO B X 0\nINDICATORS\n IF R I 0\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\n G R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" + " I COST 1 R 1\n M1 'MARKER' 'INTEND'\n X R 1\n" + "BOUNDS\n LI B I 0\n FR B X\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\n G R\nCOLUMNS\n M0 MARKER INTORG\n Y COST 1 R 1\n M1 MARKER INTEND\n" + " X COST 1 R 3e10\nRHS\n RHS R 10000001000\nBOUNDS\n UP B X 0.3333333333333333\n" + " UP B Y 1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\n G R\nCOLUMNS\n X COST 0\nRHS\n RHS R 0.00000005\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\n G R\nCOLUMNS\n X COST 0\nRHS\n RHS R 1\n" + "BOUNDS\n FR B X\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 10\nRHS\n RHS R 1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 1\n Y COST 1 R 1e-20\nRHS\n RHS R 0.1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 1e-400\n" + "RHS\n RHS R 0.1\nBOUNDS\n UP B X 1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 3\nRHS\n RHS R 1\n" + "BOUNDS\n UP B X 1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 3e10\nRHS\n RHS R 1e10\nBOUNDS\n UP B X 1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\n L R\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" + " I COST 0\n X COST 1 R 1\n M1 'MARKER' 'INTEND'\nRHS\n RHS R 2\n" + "BOUNDS\n FX B I 1\n LI B X 0\nINDICATORS\n IF R I 1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\n L R\nCOLUMNS\n X COST -1 R 0.1\n Y COST 0 R 1\nRHS\n RHS R 0.3\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\nCOLUMNS\n X COST 1\nBOUNDS\n LO B X 1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n N COST\nCOLUMNS\n X COST 1\nBOUNDS\n UP B X 1\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"ROWS\n$costRow G FLOOR\n L CEILING\nCOLUMNS\n M0 'MARKER' 'INTORG'\n I $integerTerms\n" + " M1 'MARKER' 'INTEND'\n R FLOOR 1 CEILING 1\n$costTerm" + "RHS\n RHS FLOOR $lower CEILING $upper\nBOUNDS\n FX B I $fixedInteger\nENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeTest.kt:MpsModeTest$"c feasibilityRowScale={\"schema\":\"mps-row-scale-v1\",\"base\":2,\"exponents\":{\"R\":-35}}"</ID>
+    <ID>StringShouldBeRawString:MpsModeUnboundedStatusTest.kt:MpsModeUnboundedStatusTest$"ROWS\n N COST\n${coefficients}ENDATA\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeUnboundedStatusTest.kt:MpsModeUnboundedStatusTest.Companion$" E R\nCOLUMNS\n X R 0.1\n Y R 0.2\n Z COST -1 R -0.3\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeUnboundedStatusTest.kt:MpsModeUnboundedStatusTest.Companion$" G R\nCOLUMNS\n X COST -1 R 0.1\n Y COST 0 R 1\nRHS\n RHS R 0.3\n"</ID>
+    <ID>StringShouldBeRawString:MpsModeUnboundedStatusTest.kt:MpsModeUnboundedStatusTest.Companion$" G R\nCOLUMNS\n X COST -1 R 0.5\n Y COST 0 R 1\nRHS\n RHS R 0.5\n"</ID>
+  </CurrentIssues>
+</SmellBaseline>
