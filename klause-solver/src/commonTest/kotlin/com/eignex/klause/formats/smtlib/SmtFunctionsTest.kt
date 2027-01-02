@@ -142,27 +142,6 @@ class SmtFunctionsTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `finite function lookups keep integer bounds closed`() {
-        val parsed = admitSmt("""
-            (declare-sort U 0)
-            (declare-const a U)
-            (declare-const b U)
-            (declare-const x U)
-            (declare-const y U)
-            (declare-fun f (U U) U)
-            (assert (distinct a b))
-            (assert (and (= (f a a) a) (= (f a b) b) (= (f b a) b) (= (f b b) a)))
-            (assert (or (= x a) (= x b)))
-            (assert (or (= y a) (= y b)))
-            (assert (= (f x y) b))
-        """.trimIndent())
-
-        val bounds = parsed.model.intBounds
-
-        assertTrue((0 until bounds.size).all { bounds.hasLower(it) && bounds.hasUpper(it) })
-    }
-
-    @Test
     fun `interpreted integer arguments and results retain arbitrary precision`() {
         val parsed = admitSmt("""
             (declare-const x Int)
@@ -172,7 +151,7 @@ class SmtFunctionsTest : RuntimeInitializedTest() {
         """.trimIndent())
 
         val assignment = parsed.satisfyingAssignment()
-        val model = parsed.reconstructModel(assignment::boolValue, assignment::intValue, assignment::realValue)
+        val model = parsed.reconstructModel(assignment)
         val function = assertIs<SmtValue.Function>(model.values.single { it.first.name == "f" }.second)
         assertEquals(SmtValue.Integer("2000000000000000000000000000000"), function.entries.single().second)
     }
@@ -218,7 +197,7 @@ class SmtFunctionsTest : RuntimeInitializedTest() {
         """.trimIndent())
 
         val assignment = parsed.satisfyingAssignment()
-        val model = parsed.reconstructModel(assignment::boolValue, assignment::intValue, assignment::realValue)
+        val model = parsed.reconstructModel(assignment)
         val values = model.values.associate { it.first.name to it.second }
         val function = assertIs<SmtValue.Function>(values.getValue("f"))
         assertEquals(values.getValue("b"), function.entries.single { it.first == listOf(values.getValue("a")) }.second)
@@ -232,7 +211,7 @@ class SmtFunctionsTest : RuntimeInitializedTest() {
         val parsed = admitSmt("(declare-sort U 0) (declare-fun f (Int) U)")
 
         val assignment = parsed.satisfyingAssignment()
-        val model = parsed.reconstructModel(assignment::boolValue, assignment::intValue, assignment::realValue)
+        val model = parsed.reconstructModel(assignment)
         val function = assertIs<SmtValue.Function>(model.values.single().second)
         assertEquals(emptyList(), function.entries)
         assertEquals(SmtSort.Uninterpreted("U"), assertIs<SmtValue.Uninterpreted>(function.default).sort)

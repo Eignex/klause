@@ -2,6 +2,7 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.evidence.SourceEvidenceCheck
+import com.eignex.klause.solver.open.NativeSessionAssignment
 import com.eignex.klause.solver.source.SourceWitnessValidator
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
@@ -397,10 +398,15 @@ fun SmtLibProblem.withSourceWitnessValidation(): SmtLibProblem {
     if (sourceChecks.isEmpty()) return this
     val validator = SourceWitnessValidator { assignment, cancellation ->
         try {
-            withSmtModelValues(this, assignment::boolValue, assignment::intValue,
-                { assignment.smtRealValue(it, cancellation) },
-                cancellation, { assignment.smtExactRealValue(it, cancellation) }) { values, checkpoint ->
-                checkSmtSource(this, values, checkpoint)
+            if (assignment is NativeSessionAssignment) {
+                val values = (assignment.payload as SmtSessionWitness).values(cancellation)
+                checkSmtSource(this, values) { values.checkpoint() }
+            } else {
+                withSmtModelValues(this, assignment::boolValue, assignment::intValue,
+                    { assignment.smtRealValue(it, cancellation) },
+                    cancellation, { assignment.smtExactRealValue(it, cancellation) }) { values, checkpoint ->
+                    checkSmtSource(this, values, checkpoint)
+                }
             }
             SourceEvidenceCheck.Checked
         } catch (_: SmtSourceWitnessRejected) {

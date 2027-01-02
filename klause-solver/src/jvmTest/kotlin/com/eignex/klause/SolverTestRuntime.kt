@@ -11,6 +11,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.formats.smtlib.admitSmt
+import com.eignex.klause.formats.smtlib.solveSource
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.OpenIntBounds
@@ -117,8 +118,8 @@ internal object SolverTestRuntime {
         val source = admitSmt(
             "(declare-const x Int) (declare-fun f (Int) Int) " +
                 "(assert (= x 1)) (assert (= (f x) 2))",
-        ).model
-        check(BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L)) is OpenTheoryResult.Sat)
+        )
+        check(source.solveSource() is OpenTheoryResult.Sat)
         val wide = admitSmt(
             "(declare-const x Int) (assert (= x 9223372036854775808))",
         ).model

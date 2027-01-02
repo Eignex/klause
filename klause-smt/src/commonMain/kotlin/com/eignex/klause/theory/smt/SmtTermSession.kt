@@ -67,12 +67,10 @@ import kotlin.coroutines.cancellation.CancellationException
  *
  * @param cancellation Session-wide cancellation and work-accounting control.
  * @param recorder Takes the Booleans, columns, clauses, rows and products of the session in place of its search. Such a
- *   session only lowers terms over Booleans, words, numbers, free sorts, arrays, datatypes and uninterpreted functions.
- *   It states every word operation in full, leaves the congruence of its functions and all that arrays and datatypes
- *   hold to its caller, and answers no query.
+ *   session only lowers terms over Booleans, words and numbers. It states every word operation in full, leaves the
+ *   congruence of partial arithmetic operations to its caller, and answers no query.
  * @param eagerWordClauses The clauses that may state words at once. Past them an operation or equality is stated when
  *   the search needs it.
- * @param datatypeLayout Lays out the datatype sorts that the terms of a recording session reach.
  * @param learnedClauseLimit Retained non-permanent learned-clause cap applied at restart boundaries.
  * @param lowConflictClauseGrowth Clause-count growth within one run that triggers a low-conflict restart.
  * @param realTolerance Slack of the relations between reals that a recording session states.
@@ -81,7 +79,6 @@ class SmtTermSession @InternalKlauseApi constructor(
     cancellation: ExecutionControl,
     private val recorder: ProblemRecorder?,
     private val eagerWordClauses: Long = SmtTuning.EAGER_BV_CLAUSE_BUDGET,
-    datatypeLayout: ((SmtTermSort.Datatype) -> SmtDatatypeLayout)? = null,
     private val learnedClauseLimit: Int = SmtTuning.LEARNED_CLAUSE_LIMIT,
     lowConflictClauseGrowth: Int = SmtTuning.LOW_CONFLICT_RESTART_CLAUSE_GROWTH,
     private val realTolerance: SourceTolerance? = null,
@@ -141,26 +138,10 @@ class SmtTermSession @InternalKlauseApi constructor(
     private val functionSymbols = ArrayList<FunctionEntry>()
     private val functionApps = HashMap<Int, ArrayList<Pair<List<SmtTerm>, SmtTerm>>>()
 
-    // Of a recording session: the result of each application by its symbol and the values of its arguments, the terms
-    // of each free sort that own an identity column, the words that an equality compared, and the gates by operands and
-    // operator.
+    // Of a recording session: the result of each partial-operation application by its symbol and argument values, and
+    // the gates by operands and operator.
     private val recordedResults = HashMap<Pair<Int, List<Any>>, SmtTerm>()
-    private val identities = LinkedHashMap<SmtTermSort, ArrayList<SmtTerm>>()
-    private val comparedWords = ArrayList<ComparedWords>()
     private val recordedGates = HashMap<List<Int>, Int>()
-
-    // The arrays and the datatypes of a recording session.
-    @InternalKlauseApi
-    val recordedArrays = SmtRecordedArrays()
-
-    @InternalKlauseApi
-    val recordedDatatypes = SmtRecordedDatatypes(datatypeLayout) {
-        chargeStep()
-    }
-
-    // The divisions of a recording session by a number.
-    @InternalKlauseApi
-    val recordedDivisions = ArrayList<SmtDivision>()
 
     private val arraySelectEntries = ArrayList<SmtArraySelectEntry>()
     private val arrayStoreEntries = ArrayList<SmtArrayStoreEntry>()
@@ -284,10 +265,6 @@ class SmtTermSession @InternalKlauseApi constructor(
         functionSymbols.clear()
         functionApps.clear()
         recordedResults.clear()
-        identities.clear()
-        comparedWords.clear()
-        recordedArrays.clear()
-        recordedDatatypes.clear()
         arraySelectEntries.clear()
         arrayStoreEntries.clear()
         datatypeDeclarations.clear()
@@ -347,19 +324,12 @@ class SmtTermSession @InternalKlauseApi constructor(
             }
 
             is SmtTermSort.Uninterpreted, is SmtTermSort.Array -> {
-                if (recorder != null && sort is SmtTermSort.Array) {
-                    recordedArrays.add(registerTerm(sort), SmtArrayNode.Free)
-                } else if (recorder != null) {
-                    // The caller raises the bound once it knows how many values the sort needs.
-                    val identity = AffineForm.singleInt(addIntColumn(BIG_ZERO, BIG_ZERO))
-                    linearTerm(sort, identity).also { identities.getOrPut(sort) { ArrayList() }.add(it) }
-                } else {
-                    registerTerm(sort, ccNode = cc.addConstant(sortId))
-                }
+                check(recorder == null) { "a recording session holds no $sort constants" }
+                registerTerm(sort, ccNode = cc.addConstant(sortId))
             }
 
             is SmtTermSort.Datatype -> {
-                if (recorder != null) return recordedDatatype(sort)
+                check(recorder == null) { "a recording session holds no datatype constants" }
                 require(datatypes.isDatatypeSort(sortId)) { "undeclared datatype sort $sort" }
                 val node = cc.addConstant(sortId)
                 datatypes.registerTerm(node, sortId, userTerm = true)
@@ -367,18 +337,6 @@ class SmtTermSession @InternalKlauseApi constructor(
             }
         }
     }
-
-    private fun recordedDatatype(sort: SmtTermSort.Datatype): SmtTerm {
-        val layout = recordedDatatypes.layoutOf(sort)
-        if (!layout.isEnumeration) return recordedDatatypes.add(registerTerm(sort), layout, constructor = -1).term
-        if (layout.constantCount == 1) return enumerated(sort, 0)
-        val last = bigIntOf(layout.constantCount - 1L)
-        return linearTerm(sort, AffineForm.singleInt(addIntColumn(BIG_ZERO, last)))
-    }
-
-    // The value of an enumeration that a constructor stands for.
-    private fun enumerated(sort: SmtTermSort.Datatype, constructor: Int): SmtTerm =
-        linearTerm(sort, AffineForm.constant(BigFraction.of(constructor.toLong(), 1L), isReal = false))
 
     /** Declare a fresh uninterpreted function symbol. */
     fun declareFun(
@@ -600,9 +558,6 @@ class SmtTermSession @InternalKlauseApi constructor(
         distinctness.assertRootDistinct(args)
     }
 
-    internal val hasRecordedTheory: Boolean
-        get() = functionSymbols.isNotEmpty() || recordedArrays.nodes.isNotEmpty() || recordedDatatypes.isDeclared
-
     internal fun refuteRoot() {
         rootUnsat = true
     }
@@ -720,27 +675,11 @@ class SmtTermSession @InternalKlauseApi constructor(
         return SmtLinearForm(affine.columns(), affine.coefficients(), affine.constant)
     }
 
-    // The terms of each free sort that own an identity column, a choice between two others included.
-    @InternalKlauseApi
-    val identityTerms: Map<SmtTermSort, List<SmtTerm>> get() = identities
-
     // The applications in an order that has the arguments of each before it.
     @InternalKlauseApi
     fun recordedApplications(): List<SmtApplication> = functionApps.flatMap { (id, applications) ->
         applications.map { (arguments, result) -> SmtApplication(functionSymbols[id].symbol, arguments, result) }
     }.sortedBy { it.result.id }
-
-    // Takes note that a statement of the caller makes two words differ.
-    @InternalKlauseApi
-    fun recordDifferentWords(lhs: SmtTerm, rhs: SmtTerm) {
-        comparedWords.add(ComparedWords(bvLiterals(lhs), bvLiterals(rhs), trueLit xor 1))
-    }
-
-    // The words that were compared since the first function or array was declared, with the literal of their equality.
-    @InternalKlauseApi
-    fun forEachComparedWords(action: (left: IntArray, right: IntArray, equal: Int) -> Unit) {
-        for (words in comparedWords) action(words.left, words.right, words.equal)
-    }
 
     @InternalKlauseApi
     fun constantRationalOrNull(term: SmtTerm): BigFraction? {
@@ -904,29 +843,7 @@ class SmtTermSession @InternalKlauseApi constructor(
     private fun recordedValue(term: SmtTerm): Any = when (term.sort) {
         SmtTermSort.Bool -> termBoolLit[term.id]
         is SmtTermSort.BitVector -> bvLiterals(term).asList()
-        is SmtTermSort.Array -> term.id
         else -> termAffine[term.id]?.let { it.terms to it.constant } ?: term.id
-    }
-
-    // Whether the lowering alone shows that two terms of one sort differ in every model.
-    private fun recordedApart(left: SmtTerm, right: SmtTerm): Boolean = when (left.sort) {
-        SmtTermSort.Bool -> termBoolLit[left.id] == (termBoolLit[right.id] xor 1)
-        is SmtTermSort.BitVector -> {
-            val leftBits = bvLiterals(left)
-            val rightBits = bvLiterals(right)
-            leftBits.indices.any { leftBits[it] == (rightBits[it] xor 1) }
-        }
-        is SmtTermSort.Array -> false
-        else -> {
-            val first = recordedDatatypes.nodeOrNull(left)?.constructor
-            val second = recordedDatatypes.nodeOrNull(right)?.constructor
-            if (first != null && second != null) {
-                first >= 0 && second >= 0 && first != second
-            } else {
-                val difference = requireNotNull(termAffine[left.id]) - requireNotNull(termAffine[right.id])
-                difference.terms.isEmpty() && difference.constant != BigFraction.ZERO
-            }
-        }
     }
 
     /** Boolean negation. */
@@ -1055,22 +972,11 @@ class SmtTermSession @InternalKlauseApi constructor(
             }
             return registerTerm(thenBranch.sort, bits = outBits)
         }
-        if (thenBranch.sort == SmtTermSort.Int || thenBranch.sort is SmtTermSort.Datatype) {
+        if (thenBranch.sort == SmtTermSort.Int) {
             val whenTrue = termAffine[thenBranch.id]
             val whenFalse = termAffine[elseBranch.id]
             if (whenTrue != null && whenFalse != null && whenTrue.terms.isEmpty() && whenFalse.terms.isEmpty()) {
                 return choiceOfConstants(thenBranch.sort, c, whenTrue.constant, whenFalse.constant)
-            }
-        }
-        if (recorder != null && recordedDatatypes.nodeOrNull(thenBranch) != null) {
-            return recordedChoice(condition, thenBranch, elseBranch)
-        }
-        if (recorder != null && thenBranch.sort is SmtTermSort.Array) {
-            return recordedArrays.shared(listOf("ite", c, thenBranch.id, elseBranch.id)) {
-                val form = SmtArrayNode.Chosen(
-                    condition, recordedArrays.nodeOf(thenBranch), recordedArrays.nodeOf(elseBranch),
-                )
-                recordedArrays.add(registerTerm(thenBranch.sort), form)
             }
         }
         val result = declareConst(".ite.${termSorts.size}", thenBranch.sort)
@@ -1101,18 +1007,6 @@ class SmtTermSession @InternalKlauseApi constructor(
         return linearTerm(sort, chosen + AffineForm.constant(zero, isReal = false))
     }
 
-    // A term of its own. Its caller states which branch it equals.
-    private fun recordedChoice(condition: SmtTerm, whenTrue: SmtTerm, whenFalse: SmtTerm): SmtTerm =
-        recordedDatatypes.shared(listOf("ite", termBoolLit[condition.id], whenTrue.id, whenFalse.id)) {
-            val result = declareConst(".ite", whenTrue.sort)
-            val constructor = recordedDatatypes.nodeOf(whenTrue).constructor
-            if (constructor == recordedDatatypes.nodeOf(whenFalse).constructor) {
-                recordedDatatypes.nodeOf(result).constructor = constructor
-            }
-            recordedDatatypes.choices.add(SmtRecordedDatatypes.Choice(result, condition, whenTrue, whenFalse))
-            result
-        }
-
     // The two clauses leave no leaf where the Boolean is open, so the column and the Boolean agree in every model.
     internal fun indicatorColumn(variable: Int): Int {
         val known = indicators.columnOf(variable)
@@ -1139,10 +1033,6 @@ class SmtTermSession @InternalKlauseApi constructor(
         checkOpen()
         require(lhs.sort == rhs.sort) { "equality sorts differ: ${lhs.sort} vs ${rhs.sort}" }
         if (lhs.id == rhs.id) return boolConst(true)
-        if (recorder != null && lhs.sort is SmtTermSort.Array) {
-            return recordedArrays.equality(lhs, rhs) { declareConst(".equal", SmtTermSort.Bool) }
-        }
-        if (recorder != null && recordedDatatypes.nodeOrNull(lhs) != null) return recordedEquality(lhs, rhs)
         if (recorder != null && haveLinearForms(lhs, rhs)) {
             val difference = requireNotNull(termAffine[lhs.id]) - requireNotNull(termAffine[rhs.id])
             if (difference.terms.isEmpty()) return boolConst(constantSign(lhs.sort, difference.constant) == 0)
@@ -1175,15 +1065,7 @@ class SmtTermSession @InternalKlauseApi constructor(
                     bvDomain.equalityAtom(search, ccA, ccB)
                         ?: failed("failed to allocate shared bitvector equality literal")
                 } else {
-                    val bitsA = bvLiterals(lhs)
-                    val bitsB = bvLiterals(rhs)
-                    val equal = bvBitsEqualTerm(bitsA, bitsB)
-                    val hasTheory = functionSymbols.isNotEmpty() || recordedArrays.nodes.isNotEmpty() ||
-                        recordedDatatypes.isDeclared
-                    if (recorder != null && hasTheory) {
-                        comparedWords.add(ComparedWords(bitsA, bitsB, termBoolLit[equal.id]))
-                    }
-                    return equal
+                    return bvBitsEqualTerm(bvLiterals(lhs), bvLiterals(rhs))
                 }
             }
 
@@ -1201,82 +1083,6 @@ class SmtTermSession @InternalKlauseApi constructor(
         }
         return boolTerm(lit)
     }
-
-    // Two terms with known fields are equal when those are. Any others are compared by their numbers, and the caller
-    // states what that entails.
-    private fun recordedEquality(lhs: SmtTerm, rhs: SmtTerm): SmtTerm {
-        val comparisons = ArrayList<SmtTerm>()
-        val pending = arrayListOf(lhs to rhs)
-        val seen = HashSet<Pair<Int, Int>>()
-        while (pending.isNotEmpty()) {
-            chargeStep()
-            val (left, right) = pending.removeAt(pending.lastIndex)
-            if (left.id == right.id || !seen.add(left.id to right.id)) continue
-            val first = recordedDatatypes.nodeOrNull(left)
-            val second = recordedDatatypes.nodeOrNull(right)
-            if (first == null || second == null) {
-                comparisons.add(eq(left, right))
-            } else if (recordedApart(left, right)) {
-                return boolConst(false)
-            } else if (first.comparesByFields && second.comparesByFields) {
-                pending += first.ownFields().zip(second.ownFields())
-            } else {
-                comparisons += recordedDatatypes.comparison(first, second) {
-                    eq(datatypeNumber(first), datatypeNumber(second))
-                }
-            }
-        }
-        return and(comparisons)
-    }
-
-    // The number that stands for the value of a node. The caller sets the bounds of its column.
-    @InternalKlauseApi
-    fun datatypeNumber(node: SmtDatatypeNode): SmtTerm = node.number
-        ?: declareBoundedIntConst(BIG_ZERO, BIG_ZERO).also {
-            node.number = it
-            recordedDatatypes.numbers.add(node to it)
-        }
-
-    // The truth of [node] having the constructor.
-    @InternalKlauseApi
-    fun datatypeTester(node: SmtDatatypeNode, constructor: Int): SmtTerm {
-        if (node.constructor >= 0) return boolConst(node.constructor == constructor)
-        node.testers[constructor]?.let { return it }
-        val constant = node.layout.numberOf(constructor)
-        val truth = if (constant >= 0) {
-            eq(datatypeNumber(node), intConst(constant.toLong()))
-        } else {
-            val band = node.layout.bands.indexOf(constructor)
-            and(listOf(reaches(node, band), not(reaches(node, band + 1))))
-        }
-        node.testers[constructor] = truth
-        return truth
-    }
-
-    // The truth of the number of [node] being in a band or past it.
-    private fun reaches(node: SmtDatatypeNode, band: Int): SmtTerm {
-        val layout = node.layout
-        return when {
-            band == layout.bands.size -> boolConst(false)
-            band == 0 && layout.constantCount == 0 -> boolConst(true)
-            band == 0 && layout.constantCount == 1 -> not(datatypeTester(node, layout.firstConstant))
-            else -> node.reached.getOrPut(band) {
-                val number = datatypeNumber(node)
-                if (band == 0) ge(number, intConst(layout.constantCount.toLong()))
-                else declareConst(".band", SmtTermSort.Bool).also {
-                    recordedDatatypes.thresholds.add(SmtRecordedDatatypes.Threshold(layout, number, band, it))
-                }
-            }
-        }
-    }
-
-    // The term that stands for a field of [node], which is an arbitrary value when the node has another constructor.
-    @InternalKlauseApi
-    fun datatypeField(node: SmtDatatypeNode, position: SmtDatatypePosition): SmtTerm =
-        node.fields.getOrPut(position) {
-            val field = node.layout.constructors[position.constructor].fields[position.field]
-            declareConst(field.name, field.sort)
-        }
 
     /** Pairwise distinctness over two or more terms of the same sort. */
     fun distinct(args: List<SmtTerm>): SmtTerm {
@@ -1374,8 +1180,8 @@ class SmtTermSession @InternalKlauseApi constructor(
     /** Extensional array read `select(array, index)`. */
     fun select(array: SmtTerm, index: SmtTerm): SmtTerm {
         checkOpen()
+        check(recorder == null) { "a recording session holds no arrays" }
         val arraySort = arraySortOf("select", array, index)
-        if (recorder != null) return recordedSelect(array, index, arraySort.element)
         internSortId(arraySort)
         val arrNode = ensureCcNode(array)
         val idxNode = ensureCcNode(index)
@@ -1388,15 +1194,10 @@ class SmtTermSession @InternalKlauseApi constructor(
     /** Extensional array update `store(array, index, value)`. */
     fun store(array: SmtTerm, index: SmtTerm, value: SmtTerm): SmtTerm {
         checkOpen()
+        check(recorder == null) { "a recording session holds no arrays" }
         val arraySort = arraySortOf("store", array, index)
         require(value.sort == arraySort.element) {
             "store value sort mismatch: expected ${arraySort.element}, got ${value.sort}"
-        }
-        if (recorder != null) {
-            return recordedArrays.shared(listOf("store", array.id, recordedValue(index), recordedValue(value))) {
-                val form = SmtArrayNode.Stored(recordedArrays.nodeOf(array), index, value)
-                recordedArrays.add(registerTerm(arraySort), form)
-            }
         }
         internSortId(arraySort)
         val arrNode = ensureCcNode(array)
@@ -1406,43 +1207,6 @@ class SmtTermSession @InternalKlauseApi constructor(
         val term = wrapCcTerm(ccNode, arraySort)
         arrayStoreEntries.add(SmtArrayStoreEntry(result = term, base = array, index = index, value = value))
         return term
-    }
-
-    // The element is a term of its own unless the stores of [array] settle it. Its caller states what it equals.
-    private fun recordedSelect(array: SmtTerm, index: SmtTerm, elementSort: SmtTermSort): SmtTerm {
-        val value = recordedValue(index)
-        var node = recordedArrays.nodeOf(array)
-        while (true) {
-            chargeStep()
-            val form = node.form
-            if (form is SmtArrayNode.Constant) return form.element
-            if (form !is SmtArrayNode.Stored) break
-            if (recordedValue(form.index) == value) return form.value
-            if (!recordedApart(form.index, index)) break
-            node = form.base
-        }
-        return recordedArrays.shared(listOf("select", node.term.id, value)) {
-            if (elementSort is SmtTermSort.Array) {
-                internSortId(elementSort)
-                recordedArrays.add(registerTerm(elementSort), SmtArrayNode.Selected(node, index))
-            } else {
-                declareConst(".select", elementSort).also {
-                    recordedArrays.reads.add(SmtArraySelectEntry(result = it, array = node.term, index = index))
-                }
-            }
-        }
-    }
-
-    // The array that holds [element] at every index.
-    @InternalKlauseApi
-    fun constantArray(sort: SmtTermSort.Array, element: SmtTerm): SmtTerm {
-        checkOpen()
-        check(recordsClauses) { "a searching session holds no constant array" }
-        require(element.sort == sort.element) { "constant array expects ${sort.element}, got ${element.sort}" }
-        internSortId(sort)
-        return recordedArrays.shared(listOf("const", sort, recordedValue(element))) {
-            recordedArrays.add(registerTerm(sort), SmtArrayNode.Constant(element))
-        }
     }
 
     /** True when [sort] has been registered via [declareDatatypes]. */
@@ -1489,11 +1253,9 @@ class SmtTermSession @InternalKlauseApi constructor(
 
     // The sort id of a declared datatype with one of its constructors.
     private fun constructorOf(sort: SmtTermSort.Datatype, constructorIndex: Int): Pair<Int, SmtDatatypeConstructor> {
-        val constructors = if (recorder != null) {
-            recordedDatatypes.layoutOf(sort).constructors
-        } else {
-            sortIds[sort]?.let { datatypeDeclarations[it] }?.constructors ?: error("undeclared datatype sort $sort")
-        }
+        check(recorder == null) { "a recording session holds no datatypes" }
+        val constructors = sortIds[sort]?.let { datatypeDeclarations[it] }?.constructors
+            ?: error("undeclared datatype sort $sort")
         require(constructorIndex in constructors.indices) {
             "constructor index $constructorIndex out of bounds for $sort"
         }
@@ -1516,35 +1278,10 @@ class SmtTermSession @InternalKlauseApi constructor(
                 "argument $i of '${ctor.name}' expects ${ctor.fields[i].sort}, got ${args[i].sort}"
             }
         }
-        if (recorder != null) return recordedConstruct(sort, constructorIndex, args)
         val ccArgs = IntArray(args.size) { ensureCcNode(args[it]) }
         val ccNode = datatypes.addConstructor(sortId, constructorIndex, ccArgs)
         return wrapCcTerm(ccNode, sort)
     }
-
-    private fun recordedConstruct(sort: SmtTermSort.Datatype, constructor: Int, args: List<SmtTerm>): SmtTerm {
-        val layout = recordedDatatypes.layoutOf(sort)
-        if (layout.isEnumeration) return enumerated(sort, constructor)
-        return recordedDatatypes.shared(listOf("construct", sort, constructor, args.map(::recordedValue))) {
-            val node = recordedDatatypes.add(registerTerm(sort), layout, constructor)
-            for ((index, arg) in args.withIndex()) node.fields[SmtDatatypePosition(constructor, index)] = arg
-            if (args.isEmpty()) node.number = intConst(layout.numberOf(constructor).toLong())
-            node.isGround = args.all(::isGround)
-            node.term
-        }
-    }
-
-    private fun isGround(term: SmtTerm): Boolean = when (term.sort) {
-        SmtTermSort.Bool -> Lit.variable(termBoolLit[term.id]) == Lit.variable(trueLit)
-        is SmtTermSort.BitVector ->
-            requireNotNull(termBits[term.id]).allBits { Lit.variable(it) == Lit.variable(trueLit) }
-        is SmtTermSort.Array -> false
-        else -> recordedDatatypes.nodeOrNull(term)?.isGround ?: requireNotNull(termAffine[term.id]).terms.isEmpty()
-    }
-
-    // The selections that the script makes, of a recording session those that may read another constructor.
-    @InternalKlauseApi
-    val selectedFields: List<SmtDatatypeSelectorEntry> get() = datatypeSelectorEntries
 
     /** Apply selector [fieldIndex] of constructor [constructorIndex] to datatype term [arg]. */
     fun selectField(arg: SmtTerm, constructorIndex: Int, fieldIndex: Int): SmtTerm =
@@ -1566,18 +1303,10 @@ class SmtTermSession @InternalKlauseApi constructor(
             "field index $fieldIndex out of bounds for constructor '${ctor.name}'"
         }
         val field = ctor.fields[fieldIndex]
-        val resultTerm = if (recorder != null) {
-            val node = recordedDatatypes.nodeOf(arg)
-            val position = SmtDatatypePosition(constructorIndex, fieldIndex)
-            val held = datatypeField(node, position)
-            if (isMatched || node.constructor == constructorIndex || !node.selected.add(position)) return held
-            held
-        } else {
-            val argNode = ensureCcNode(arg)
-            wrapCcTerm(
-                datatypes.addSelector(sortId, constructorIndex, fieldIndex, argNode, userTerm = true), field.sort,
-            )
-        }
+        val argNode = ensureCcNode(arg)
+        val resultTerm = wrapCcTerm(
+            datatypes.addSelector(sortId, constructorIndex, fieldIndex, argNode, userTerm = true), field.sort,
+        )
         datatypeSelectorEntries.add(
             SmtDatatypeSelectorEntry(
                 result = resultTerm,
@@ -1597,10 +1326,6 @@ class SmtTermSession @InternalKlauseApi constructor(
         val dtSort = arg.sort as? SmtTermSort.Datatype
             ?: error("isConstructor expects Datatype sort, got ${arg.sort}")
         val (sortId) = constructorOf(dtSort, constructorIndex)
-        if (recorder != null) {
-            val node = recordedDatatypes.nodeOrNull(arg) ?: return eq(arg, enumerated(dtSort, constructorIndex))
-            return datatypeTester(node, constructorIndex)
-        }
         val argNode = ensureCcNode(arg)
         val directCtor = datatypes.constructorIndexOf(argNode, sortId)
         if (directCtor >= 0) return boolConst(directCtor == constructorIndex)
@@ -2303,9 +2028,8 @@ class SmtTermSession @InternalKlauseApi constructor(
     }
 
     // The model of a recording session at one point of its recorded problem, whose columns are read by their numbers.
-    // Terms of a free sort have the same value exactly when their identities are equal, and so do compared terms of a
-    // datatype and their numbers. A witness comes after the lowering is over, so this also answers once the session is
-    // closed, and to several threads.
+    // A witness comes after the lowering is over, so this also answers once the session is closed, and to several
+    // threads.
     @InternalKlauseApi
     fun recordedModel(
         booleans: BooleanArray,
@@ -2318,93 +2042,32 @@ class SmtTermSession @InternalKlauseApi constructor(
         fun realValue(termId: Int): SmtModelReal = realValues.getOrPut(termId) {
             requireNotNull(termAffine[termId]).evaluate(integers, reals)
         }
-        val nodes = IntArray(termSorts.size) { -1 }
-        val representatives = IntArrayList()
-        val sorts = IntArrayList()
-        for ((sort, terms) in identities) {
-            val nodeOfIdentity = HashMap<BigFraction, Int>()
-            for (term in terms) {
-                val node = representatives.size
-                nodes[term.id] = node
-                val identity = integerValue(term.id)
-                representatives.add(nodeOfIdentity.getOrPut(identity) { node })
-                sorts.add(sortIds.getValue(sort))
-            }
-        }
-        fun valueOf(term: SmtTerm): Any = when (term.sort) {
-            SmtTermSort.Bool -> booleans.truth(termBoolLit[term.id])
-            is SmtTermSort.BitVector -> booleans.bitString(requireNotNull(termBits[term.id]))
-            SmtTermSort.Real -> realValue(term.id)
-            else -> integerValue(term.id)
-        }
-        val datatypeValues = recordedDatatypes.values({ integerValue(it.id).num.toLong() }, ::valueOf)
-        val valueClasses = HashMap<Int, SmtDatatypeValue>()
-        val classOfValue = HashMap<Any, Int>()
-        fun addDatatypeTerm(termId: Int, key: Any, value: SmtDatatypeValue) {
-            val node = representatives.size
-            nodes[termId] = node
-            representatives.add(classOfValue.getOrPut(key) { node.also { valueClasses[it] = value } })
-            sorts.add(sortIds.getValue(value.layout.sort))
-        }
-        for (node in recordedDatatypes.nodes) {
-            val value = datatypeValues.getValue(node.resolved())
-            addDatatypeTerm(node.term.id, value, value)
-        }
-        if (recordedDatatypes.isDeclared) {
-            for ((termId, sort) in termSorts.withIndex()) {
-                if (sort !is SmtTermSort.Datatype || termAffine[termId] == null) continue
-                val constructor = integerValue(termId).num.toLong().toInt()
-                val value = SmtDatatypeValue(recordedDatatypes.layoutOf(sort), constructor)
-                addDatatypeTerm(termId, sort to constructor, value)
-            }
-        }
-        val asked = functionApps.values.flatMap { applications ->
-            applications.flatMap { (arguments, result) -> arguments + result }
-        } + recordedDatatypes.nodes.flatMap { it.fields.values }
-        val contents = recordedArrays.contents(asked, holds = { booleans.truth(termBoolLit[it.id]) }) { term ->
-            recordedDatatypes.nodeOrNull(term)?.let { datatypeValues.getValue(it.resolved()) } ?: valueOf(term)
-        }
-        val selects = ArrayList<SmtArraySelectEntry>()
-        val defaults = HashMap<Int, SmtTerm>()
-        for (content in contents) {
-            val node = representatives.size
-            nodes[content.array.id] = node
-            representatives.add(node)
-            sorts.add(sortIds.getValue(content.array.sort))
-            content.elsewhere?.let { defaults[node] = it }
-            for (read in content.reads) selects.add(SmtArraySelectEntry(read.value, content.array, read.index))
-        }
         val terms = SmtModelTerms(
             sorts = idToSort,
             datatypes = emptyMap(),
             termLiterals = termBoolLit.toIntArray(),
-            termNodes = nodes,
+            termNodes = IntArray(termSorts.size) { -1 },
             termBits = Array(termBits.size) { termBits[it] },
             nodeSources = IntArray(0),
             nodeBits = emptyArray(),
             trueNode = -1,
             falseNode = -1,
             functionApps = functionApps,
-            arraySelects = selects,
+            arraySelects = emptyList(),
             arrayStores = emptyList(),
-            datatypeSelectors = datatypeSelectorEntries,
-            arrayDefaults = defaults,
-            datatypeClasses = valueClasses,
+            datatypeSelectors = emptyList(),
         )
         val assignment = SmtModelAssignment(
             booleans = booleans,
             integers = integers,
-            // Only a value for a declared datatype keeps clear of them, and [terms] lists none.
             reals = emptyArray(),
-            classes = CongruenceModel(representatives.toIntArray(), sorts.toIntArray()),
+            classes = CongruenceModel(IntArray(0), IntArray(0)),
             constructors = DatatypeModelSnapshot(MutableIntObjectMap(), emptyList()),
             integerValue = ::integerValue,
             realValue = ::realValue,
         )
         return SmtModelSynthesis(terms, assignment).model()
     }
-
-    private class ComparedWords(val left: IntArray, val right: IntArray, val equal: Int)
 
     private data class FunctionEntry(val symbol: SmtFunctionSymbol, val ccSymbol: Int)
 

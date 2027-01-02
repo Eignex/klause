@@ -126,13 +126,6 @@ internal class SmtIncrementalLowering(
             }
         } else if (!negated && left.sort is SmtTermSort.BitVector && left.sort == right.sort) {
             termSession.assertRootBitVectorEqual(left, right)
-        } else if (!negated && termSession.recordsClauses && left.sort is SmtTermSort.Array) {
-            if (left.sort != right.sort) bail()
-            termSession.recordedArrays.stateEqual(left, right)
-        } else if (termSession.recordedDatatypes.nodeOrNull(left) != null) {
-            if (left.sort != right.sort) bail()
-            if (negated) termSession.assertRootDistinct(listOf(left, right))
-            else termSession.recordedDatatypes.stateEqual(left, right)
         } else {
             val (cl, cr) = alignArithmeticPair(left, right)
             if (termSession.haveLinearForms(cl, cr) && !termSession.bothHaveCcNodes(cl, cr)) {
@@ -303,14 +296,6 @@ internal class SmtIncrementalLowering(
                                 lowerExpr(list.items[1], initialLocals = locals),
                                 lowerExpr(list.items[2], initialLocals = locals),
                             )
-                        }
-
-                        unshadowed && !negated && termSession.recordsClauses && rawHead in STRICT_WORD_ORDERS &&
-                            list.items.size == 3 -> {
-                            val left = lowerExpr(list.items[1], initialLocals = locals)
-                            val right = lowerExpr(list.items[2], initialLocals = locals)
-                            termSession.assertFormula(bitVectors.applyOperator(rawHead, listOf(left, right)))
-                            termSession.recordDifferentWords(left, right)
                         }
 
                         else -> termSession.assertFormula(lowerFormula(expr, locals, negated))
@@ -632,13 +617,8 @@ internal class SmtIncrementalLowering(
                         indexedCall(inner, args, sort, qualified = true)
                     } else {
                         val name = (inner as? SExpr.Atom)?.text?.let(::smtSymbol) ?: bail()
-                        if (name == "const" && !termSession.recordsClauses) bail()
-                        if (name == "const" && isUnshadowed(name)) {
-                            if (sort !is SmtTermSort.Array || args.size != 1) bail()
-                            combine(args, sort.element) { (element) -> termSession.constantArray(sort, element) }
-                        } else {
-                            call(name, args, sort)
-                        }
+                        if (name == "const" && isUnshadowed(name)) bail()
+                        call(name, args, sort)
                     }
                 }
                 else -> bail()
@@ -994,8 +974,6 @@ internal class SmtIncrementalLowering(
     }
 
     private companion object {
-        private val STRICT_WORD_ORDERS = setOf("bvult", "bvugt", "bvslt", "bvsgt")
-
         private val DEFINITE_BOOL_OPERATORS = setOf(
             "and", "or", "not", "=>", "xor", "=", "distinct", "<", "<=", ">", ">=",
         )

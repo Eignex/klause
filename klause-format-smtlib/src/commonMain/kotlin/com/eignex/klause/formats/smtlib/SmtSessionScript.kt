@@ -23,17 +23,12 @@ internal class SmtSessionColumns(
     val ints: Map<String, Int>,
     val reals: Map<String, Int>,
     wordsOf: () -> Map<String, IntArray>,
-    applicationsOf: () -> Map<String, List<SmtApplicationColumns>> = { emptyMap() },
 ) {
     // The Boolean columns of the bits of a bit-vector constant, the least significant bit first. A bit without a column
     // has a negative id.
     val words: Map<String, IntArray> by lazy(wordsOf)
 
-    // The applications of the declared functions over numbers, which tell the results at the constants of a model.
-    val applications: Map<String, List<SmtApplicationColumns>> by lazy(applicationsOf)
-
-    // The part of each block, whose columns are numbered by their place in it. A block has no cost of its own, so any
-    // results a completion gives the functions serve it, and it leaves their applications out.
+    // The part of each block, whose columns are numbered by their place in it.
     fun restrictedTo(blocks: List<SourceColumns>): List<SmtSessionColumns> {
         val blockBools = bools.within(blocks.map { it.bools })
         val blockInts = ints.within(blocks.map { it.ints })

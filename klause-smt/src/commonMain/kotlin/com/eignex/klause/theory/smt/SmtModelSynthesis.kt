@@ -35,10 +35,6 @@ internal class SmtModelTerms(
     val arraySelects: List<SmtArraySelectEntry>,
     val arrayStores: List<SmtArrayStoreEntry>,
     val datatypeSelectors: List<SmtDatatypeSelectorEntry>,
-    // By node: the element of an array at every index without a select, where any other has the default of its sort.
-    val arrayDefaults: Map<Int, SmtTerm> = emptyMap(),
-    // By representative node, for the datatypes that a recording session left without a ground value.
-    val datatypeClasses: Map<Int, SmtDatatypeValue> = emptyMap(),
 )
 
 // A satisfying assignment of the terms. The Booleans hold the words, and the last two read an integer and a real term.
@@ -79,8 +75,6 @@ internal class SmtModelSynthesis(
             datatypeRepValues = canonicalizeDatatypeArrayFields(datatypeValues, arrayCanonicalReps),
             termBitLiterals = terms.termBits,
             arrayCanonicalReps = arrayCanonicalReps,
-            arrayDefaults = terms.arrayDefaults,
-            datatypeClasses = terms.datatypeClasses,
         )
     }
 
@@ -171,8 +165,7 @@ internal class SmtModelSynthesis(
             concreteByRep[rep]?.let { return it }
             if (!building.add(rep)) return CanonicalArrayValue(sort, emptyMap())
             val result = try {
-                val sortDefault = defaultElementKey(sort.element)
-                val defaultElem = terms.arrayDefaults[rep]?.let(::termValueKey) ?: sortDefault
+                val defaultElem = defaultElementKey(sort.element)
                 val store = storeByResultRep[rep]
                 val entryMap = LinkedHashMap<Any, Any>()
                 if (store != null) {
@@ -191,7 +184,7 @@ internal class SmtModelSynthesis(
                     val elemKey = termValueKey(store.value)
                     if (elemKey == defaultElem) entryMap.remove(idxKey) else entryMap[idxKey] = elemKey
                 }
-                CanonicalArrayValue(sort, entryMap, defaultElem.takeIf { it != sortDefault })
+                CanonicalArrayValue(sort, entryMap)
             } finally {
                 building.remove(rep)
             }

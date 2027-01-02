@@ -3,9 +3,6 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 
-// Stands for every argument that leads nowhere. No source symbol has this name.
-private val UNRELATED_SORT = SmtSort.Uninterpreted("\u0000unrelated")
-
 internal fun smtSelectorInterpretationKey(name: String, argumentSort: SmtSort, resultSort: SmtSort): String =
     "@selector:" + listOf(smtSymbol(name), argumentSort.toSmtLib(), resultSort.toSmtLib())
         .joinToString("") { "${it.length}:$it" }
@@ -204,50 +201,6 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
                     if (child in definition.parameters) continue
                     if (child == start) return true
                     if (child in definitions) work.addLast(child)
-                }
-            }
-        }
-        return false
-    }
-
-    // The sorts of the fields of [instance] whose values can hold a value of its sort again.
-    fun returning(instance: SmtDatatypeInstance): Set<SmtSort> {
-        if (!recursive(instance.sort)) return emptySet()
-        val group = group(instance.sort)
-        val held = LinkedHashSet<SmtSort.Uninterpreted>()
-        for (constructor in instance.constructors) {
-            for (field in constructor.fields) {
-                val sort = field.sort as? SmtSort.Uninterpreted ?: continue
-                if (smtSymbol(sort.name) in group) held += sort
-            }
-        }
-        return held.filterTo(HashSet()) { it == instance.sort || canHold(it, instance.sort) }
-    }
-
-    // Whether a value of [holder] can hold one of [sort], a datatype of the same declaration. A field can have further
-    // arguments than its holder, so the sorts on the way may have no end. Fields only build on arguments though and
-    // never take one apart, so an argument that is no part of [sort] cannot lead to it, whatever it is.
-    fun canHold(holder: SmtSort.Uninterpreted, sort: SmtSort.Uninterpreted): Boolean {
-        val group = group(sort)
-        val parts = HashSet<SmtSort>()
-        val unread = ArrayList(sort.arguments)
-        while (unread.isNotEmpty()) {
-            step()
-            val part = unread.removeAt(unread.lastIndex)
-            if (parts.add(part)) unread += part.children()
-        }
-        val seen = hashSetOf(holder)
-        val pending = arrayListOf(holder)
-        while (pending.isNotEmpty()) {
-            step()
-            val instance = checkNotNull(instance(pending.removeAt(pending.lastIndex)))
-            for (constructor in instance.constructors) {
-                for (field in constructor.fields) {
-                    val held = field.sort as? SmtSort.Uninterpreted ?: continue
-                    if (held == sort) return true
-                    if (smtSymbol(held.name) !in group) continue
-                    val next = held.copy(arguments = held.arguments.map { if (it in parts) it else UNRELATED_SORT })
-                    if (seen.add(next)) pending += next
                 }
             }
         }

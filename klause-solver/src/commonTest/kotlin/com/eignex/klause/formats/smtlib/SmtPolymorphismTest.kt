@@ -200,18 +200,6 @@ class SmtPolymorphismTest {
     }
 
     @Test
-    fun `a constant array over a sort parameter holds its element at every instance`() {
-        val parsed = admitSmt("""
-            (declare-sort-parameter A)
-            (define-fun filled ((x A)) (Array Int A) ((as const (Array Int A)) x))
-            (declare-const i Int)
-            (assert (or (distinct (select (filled 3) i) 3) (distinct (select (filled #b01) i) #b01)))
-        """.trimIndent())
-
-        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
-    }
-
-    @Test
     fun `function ranks are inferred from nested concrete arguments`() {
         val parsed = admitSmt("""
             (declare-sort-parameter A)

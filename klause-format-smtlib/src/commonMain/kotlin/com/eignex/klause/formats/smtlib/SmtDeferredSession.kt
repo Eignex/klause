@@ -3,6 +3,7 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.result.TerminationReason
@@ -34,6 +35,7 @@ import kotlin.coroutines.cancellation.CancellationException
 internal class SmtSessionWitness(
     val model: SmtSourceModel,
     val sessionModel: (ExecutionControl) -> SmtSessionModel,
+    val values: (ExecutionControl) -> SmtModelValues,
 )
 
 // Decides an SMT-LIB script directly in a lazy incremental session when eager clause recording
@@ -43,6 +45,7 @@ internal fun deferredSmtSessionProblem(
     settings: ProblemSettings,
     semantics: EffectiveSourceSemantics,
     cancellation: ExecutionControl,
+    opened: SmtLiveSession? = null,
 ): SmtLibProblem {
     val boolVarNames = LinkedHashMap<String, Int>()
     val intVarNames = LinkedHashMap<String, Int>()
@@ -60,8 +63,10 @@ internal fun deferredSmtSessionProblem(
     val sense = embeddedSmtObjectiveSense(reduction.commands)
     val sourceBindings = reduction.polymorphicModel?.bindings(reduction.bindings) ?: reduction.bindings
     val originalSource = reduction.original?.let { SmtSourceSnapshot(it, reduction.polymorphicModel) }
+    val boundAssertions = declarationBoundAssertions(intVarNames.keys, realVarNames.keys, semantics)
+    val sessionCommands = withDeclarationBounds(withAssumptionsAsserted(reduction.commands), boundAssertions)
     val nativeSession = SmtDeferredSession(
-        commands = withAssumptionsAsserted(reduction.commands),
+        commands = sessionCommands,
         boolVarNames = boolVarNames,
         intVarNames = intVarNames,
         realVarNames = realVarNames,
@@ -71,6 +76,9 @@ internal fun deferredSmtSessionProblem(
         hasPolymorphicModel = reduction.polymorphicModel != null,
         semantics = semantics,
         embeddedObjectiveSense = sense,
+        opened = opened?.takeIf {
+            boundAssertions.isEmpty() && reduction.polymorphicModel == null && it.isResumable
+        },
     )
     return SmtLibProblem(
         source = SourceAttachment(nativeSession, settings),
@@ -96,12 +104,15 @@ internal class SmtDeferredSession(
     private val hasPolymorphicModel: Boolean,
     override val semantics: EffectiveSourceSemantics,
     override val embeddedObjectiveSense: ObjectiveSense?,
+    private val opened: SmtLiveSession? = null,
 ) : SourceNativeSession {
     override fun solve(params: TheoryParams, optimize: Boolean, maximize: Boolean): OpenTheoryExecution {
         val stop = params.cancellation or params.timeout
         val nodeBudget = params.nodeBudget
-        val script = smtSessionScript(commands)
-        return SmtLiveSession(script, nodeBudget, idle = stop).use { live ->
+        val script = SmtSessionScript { commands }
+        val session = opened?.takeIf { it.claim() } ?: SmtLiveSession(script, nodeBudget, idle = stop)
+        val countsBefore = if (session === opened) session.counts else SmtCheckCounts()
+        return session.use { live ->
             val cut = ExecutionControl {
                 stop() ||
                     (params.openWorkLimit != Long.MAX_VALUE && live.nodeWork >= params.openWorkLimit) ||
@@ -118,7 +129,8 @@ internal class SmtDeferredSession(
                 val current = live.result().model as? SmtCapturedModel ?: return
                 if (current === lastCaptured) return
                 lastCaptured = current
-                when (val built = witnessOf(current, stop)) {
+                val witnessStop = if (live === opened && live.isSettled) params.timeout else stop
+                when (val built = witnessOf(current, witnessStop)) {
                     is WitnessBuild.Ready -> {
                         lastAssignment = assignmentOf(built.witness, live.backend, live.model)
                         lastCost = live.descent?.costs?.lastOrNull()
@@ -135,7 +147,7 @@ internal class SmtDeferredSession(
                 } while (state == SmtLiveState.Paused && !pause())
             }
             captureLatest()
-            val stats = solveStatsOf(live.counts, timedOut = params.timeout())
+            val stats = solveStatsOf(live.counts - countsBefore, timedOut = params.timeout())
             if (optimize) {
                 optimizeExecution(live, state, witnessRejected, params, stop, stats, lastAssignment, lastCost)
             } else {
@@ -153,20 +165,25 @@ internal class SmtDeferredSession(
     private fun witnessOf(captured: SmtCapturedModel, stop: ExecutionControl): WitnessBuild {
         if (!hasPolymorphicModel && sourceChecks.isEmpty()) {
             // Materialize model parts while the live backend is still open.
-            return WitnessBuild.Ready(SmtSessionWitness(captured.model, captured::under))
+            return WitnessBuild.Ready(SmtSessionWitness(captured.model, captured::under, captured::values))
         }
         return try {
             val parts = captured.partsSnapshot()
-            val retained = SmtRetainedValues(parts.captured, parts.freeSorts, parts.datatypes, stop, parts.authorities)
+            val raw = SmtRetainedValues(parts.captured, parts.freeSorts, parts.datatypes, stop, parts.authorities)
             val checked = try {
-                sourceChecks.all { it.check(retained) }
+                sourceChecks.all { it.check(raw) }
             } catch (_: SmtSourceCheckingUnavailable) {
                 false
             }
             if (!checked) return WitnessBuild.Rejected
+            val updated = LinkedHashMap(parts.captured)
             val declarations = sourceBindings.map { binding ->
-                binding.declaration to binding.reconstruction.reconstruct(retained)
+                val value = if (binding.reconstruction is SmtReconstruction.Scalar) raw.value(binding.key)
+                else binding.reconstruction.reconstruct(raw)
+                updated[smtSymbol(binding.key)] = value
+                binding.declaration to value
             }
+            val retained = SmtRetainedValues(updated, parts.freeSorts, parts.datatypes, stop, parts.authorities)
             val sourceModel = SmtSourceModel(declarations)
             val original = originalSource?.typed?.commands.orEmpty()
             val normalized = normalizeSmtSourceCommands(original, SmtLibScope(stop), stop)
@@ -178,7 +195,7 @@ internal class SmtDeferredSession(
                 originalSource,
                 allowSolverSymbols = true,
             )
-            WitnessBuild.Ready(SmtSessionWitness(sourceModel) { control -> fixed.under(control) })
+            WitnessBuild.Ready(SmtSessionWitness(sourceModel, fixed::under, retained::under))
         } catch (_: CancellationException) {
             WitnessBuild.Interrupted
         } catch (_: PolynomialSourceInterrupted) {
@@ -277,4 +294,59 @@ internal class SmtDeferredSession(
             learnedClauses = SumResult(counts.learned.toDouble()),
         ),
     )
+}
+
+private fun declarationBoundAssertions(
+    intNames: Set<String>,
+    realNames: Set<String>,
+    semantics: EffectiveSourceSemantics,
+): List<SExpr> = buildList {
+    semantics.effective.undeclaredIntegers?.let { intBounds ->
+        val lo = intBounds.lower?.let(::smtLongExpr)
+        val hi = intBounds.upper?.let(::smtLongExpr)
+        if (lo != null || hi != null) {
+            for (name in intNames) {
+                val atom = SExpr.Atom(name)
+                if (lo != null) add(smtForm("assert", smtForm(">=", atom, lo)))
+                if (hi != null) add(smtForm("assert", smtForm("<=", atom, hi)))
+            }
+        }
+    }
+    semantics.effective.undeclaredReals?.let { realBounds ->
+        val lo = realBounds.lower?.let(::smtRationalExpr)
+        val hi = realBounds.upper?.let(::smtRationalExpr)
+        if (lo != null || hi != null) {
+            for (name in realNames) {
+                val atom = SExpr.Atom(name)
+                if (lo != null) add(smtForm("assert", smtForm(">=", atom, lo)))
+                if (hi != null) add(smtForm("assert", smtForm("<=", atom, hi)))
+            }
+        }
+    }
+}
+
+private fun withDeclarationBounds(commands: List<SExpr>, bounds: List<SExpr>): List<SExpr> {
+    if (bounds.isEmpty()) return commands
+    val insertAt = commands.indexOfFirst {
+        (it as? SExpr.SList)?.headText in setOf("check-sat", "get-model", "get-objectives", "exit")
+    }
+    if (insertAt < 0) return commands + bounds
+    return buildList(commands.size + bounds.size) {
+        addAll(commands.subList(0, insertAt))
+        addAll(bounds)
+        addAll(commands.subList(insertAt, commands.size))
+    }
+}
+
+private fun smtLongExpr(value: Long): SExpr =
+    if (value < 0L) smtForm("-", SExpr.Atom(value.toString().removePrefix("-"))) else SExpr.Atom(value.toString())
+
+private fun smtRationalExpr(value: SemanticRational): SExpr {
+    val text = value.numerator.toString()
+    val numerator = if (text.startsWith('-')) {
+        smtForm("-", SExpr.Atom(text.substring(1)))
+    } else {
+        SExpr.Atom(text)
+    }
+    return smtForm("/", numerator, SExpr.Atom(value.denominator.toString()))
 }

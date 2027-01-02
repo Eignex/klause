@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.solver.open.NativeSessionAssignment
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -28,15 +29,12 @@ class SmtPolymorphismReductionTest {
         """.trimIndent())
         val family = parsed.originalSource!!.polymorphicModel!!
         val sort = SmtSort.BitVector(129)
+        val assignment = parsed.satisfyingAssignment() as NativeSessionAssignment
+        val values = (assignment.payload as SmtSessionWitness).values(ExecutionControl.Never)
 
-        val result = withSmtModelValues(parsed, { false }, { "0" }, { "0" }, ExecutionControl.Never) { values, _ ->
-            val constant = family.instantiate("a", emptyList(), sort, values)
-            val function = family.instantiate("f", listOf(sort), sort, values)
-            constant to function
-        }
+        val constant = assertIs<SmtValue.BitVector>(family.instantiate("a", emptyList(), sort, values))
+        val function = assertIs<SmtValue.Function>(family.instantiate("f", listOf(sort), sort, values))
 
-        val constant = assertIs<SmtValue.BitVector>(result.first)
-        val function = assertIs<SmtValue.Function>(result.second)
         assertEquals(129, constant.bits.length)
         assertEquals(constant, function.entries.single { it.first == listOf(constant) }.second)
     }

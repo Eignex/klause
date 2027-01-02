@@ -60,17 +60,11 @@ internal class SmtSessionArm(
     private fun session(params: TheoryParams): SmtLiveSession =
         opened?.takeIf { it.claim() } ?: SmtLiveSession(script, params.nodeBudget)
 
-    fun pointOf(backend: SmtLibIncrementalBackend, model: SmtTermModel): SourcePoint {
-        val numbers = SmtNumericPoint(
-            backend.valuesOf(columns.ints, SmtTermSort.Int, model::intValue),
-            backend.valuesOf(columns.reals, SmtTermSort.Real, model::realValue),
-        )
-        numbers.addResults(columns.applications) { backend.functionResults(it, model) }
-        return SourcePoint(
-            backend.valuesOf(columns.bools, SmtTermSort.Bool, model::boolValue) + backend.bitsOf(model),
-            numbers.ints, numbers.reals,
-        )
-    }
+    fun pointOf(backend: SmtLibIncrementalBackend, model: SmtTermModel): SourcePoint = SourcePoint(
+        backend.valuesOf(columns.bools, SmtTermSort.Bool, model::boolValue) + backend.bitsOf(model),
+        backend.valuesOf(columns.ints, SmtTermSort.Int, model::intValue),
+        backend.valuesOf(columns.reals, SmtTermSort.Real, model::realValue),
+    )
 
     private inline fun <T> SmtLibIncrementalBackend.valuesOf(
         columns: Map<String, Int>,
@@ -117,9 +111,7 @@ internal fun SmtLibProblem.withSessionArm(commands: List<SExpr>, opened: SmtLive
         opened?.close()
         return this
     }
-    val columns = SmtSessionColumns(
-        boolVarNames, intVarNames, realVarNames, { wordColumns() }, { applicationColumns() },
-    )
+    val columns = SmtSessionColumns(boolVarNames, intVarNames, realVarNames, { wordColumns() })
     val objective = objective?.toLinearObjective()
     val asked = if (objective == null && quadraticObjective == null) null
     else SmtScriptObjective(objective, quadraticObjective, sense == ObjectiveSense.MAXIMIZE)

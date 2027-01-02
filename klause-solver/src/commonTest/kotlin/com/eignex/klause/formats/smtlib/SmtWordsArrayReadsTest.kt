@@ -87,8 +87,8 @@ class SmtWordsArrayReadsTest {
 
             val array = assertIs<SmtValue.Array>(model.values.single { it.first.name == "a" }.second)
             val entries = array.entries.toMap()
-            val high = assertIs<SmtValue.BitVector>(entries[SmtValue.BitVector("00000001")])
-            val low = assertIs<SmtValue.BitVector>(entries[SmtValue.BitVector("00000000")])
+            val high = assertIs<SmtValue.BitVector>(entries[SmtValue.BitVector("00000001")] ?: array.default)
+            val low = assertIs<SmtValue.BitVector>(entries[SmtValue.BitVector("00000000")] ?: array.default)
             assertNotEquals("00000000000011000000000000010010", high.bits + low.bits, relation)
         }
     }

@@ -49,6 +49,17 @@ internal fun prepareSmtDocument(
         cancellation.polynomialSourceCheckpoint(1)
         val polymorphic = reduceSmtPolymorphism(captured, cancellation)
         cancellation.polynomialSourceCheckpoint(1)
+        if (holdsSmtTheories(polymorphic.commands, cancellation)) {
+            if (semantics.relaxesFeasibility) {
+                smtUnsupported("a tolerance on reals beside functions, arrays or datatypes")
+            }
+            val deferred = deferredSmtSessionProblem(polymorphic, settings, semantics, cancellation, opened = session)
+            return DeferredSourceOutcome.Ready(
+                attachment = deferred.source,
+                sense = deferred.source.embeddedObjectiveSense?.let { deferred.sense },
+                metadata = deferred,
+            )
+        }
         val lowered = try {
             exportSmtProblem(polymorphic, settings, cancellation, semantics, boundCancellation)
         } catch (exceeded: RecordedClauseLimitExceeded) {
@@ -56,7 +67,11 @@ internal fun prepareSmtDocument(
                 return DeferredSourceOutcome.Declined(TerminationReason.RepresentationDeclined, exceeded.message)
             }
             val deferred = deferredSmtSessionProblem(polymorphic, settings, semantics, cancellation)
-            return DeferredSourceOutcome.Ready(attachment = deferred.source, metadata = deferred)
+            return DeferredSourceOutcome.Ready(
+                attachment = deferred.source,
+                sense = deferred.source.embeddedObjectiveSense?.let { deferred.sense },
+                metadata = deferred,
+            )
         }
         val problem = lowered.withSessionArm(commands, session)
         val linearObjective = problem.objective?.toLinearObjective()
