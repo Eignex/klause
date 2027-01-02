@@ -228,6 +228,51 @@ class LpRootStepTest {
         assertEquals(10L, accepted.longRhs)
     }
 
+    @Test
+    fun `the feasibility pump should reuse the root step and restore its objective for real completion`() {
+        val pair = { a: Int, b: Int ->
+            Linear(intArrayOf(a, b), doubleArrayOf(1.0, 1.0), intArrayOf(), doubleArrayOf(), LinearOp.GE, 1.0)
+        }
+        val problem = realProblem(
+            pair(0, 1), pair(1, 2), pair(0, 2),
+            Linear(
+                intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, 1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.LE, 1.5,
+            ),
+            intDomains = Array(3) { IntDomain(0, 1) },
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(1.0),
+        )
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1), realCoefficients = doubleArrayOf(10.0))
+        val sink = SolveStatsSink(backend = "root-step-pump")
+        LpEngine(
+            problem, objective, LpParams(lpPlan = LpPlan(bounding = true, cuts = true, probe = true)), sink,
+            LpSolveContext(numericalDeductions = true),
+        ).use { engine ->
+            assertNotNull(LpRootStep.open(engine, ExecutionControl.Never)).use { step ->
+                step.advance(ExecutionControl.Never, null) { null }
+                val warmHitsBefore = sink.snapshot().lp.rootRoute.warmStartHits.sum
+                var first: List<Long>? = null
+                val found = RootFeasibilityPump(engine, objective, rootStep = step).use { pump ->
+                    pump.advance(ExecutionControl.Never) { proposal ->
+                        val completed = step.completeReals(proposal, ExecutionControl.Never) ?: return@advance null
+                        if (first == null) {
+                            first = completed.ints.toList()
+                            null
+                        } else if (completed.ints.toList() != first) {
+                            completed
+                        } else null
+                    }
+                }
+
+                val sample = assertNotNull(found)
+                assertTrue(sample.ints.sum() >= 2L)
+                assertEquals(1, sample.numRealVars)
+                assertEquals(0.5, sample.approximateRealValue(0), 1e-6)
+                assertTrue(sink.snapshot().lp.rootRoute.warmStartHits.sum > warmHitsBefore)
+            }
+        }
+    }
+
     // Minimizes x + 3y over x + y >= 2.5 with x integer: the relaxation allows 2.5, the best point is x = 3.
     private fun withEngine(check: (LpEngine) -> Unit) {
         val problem = realProblem(

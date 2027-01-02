@@ -14,6 +14,8 @@ import com.eignex.klause.lp.cut.RootCutProgress
 import com.eignex.klause.lp.cut.RootCutStep
 import com.eignex.klause.lp.cut.separateRootCuts
 import com.eignex.klause.lp.engine.Basis
+import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
@@ -37,6 +39,7 @@ import com.eignex.klause.lp.relaxation.floatReals
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.time.TimeSource
 
@@ -64,12 +67,16 @@ internal class LpRootStep private constructor(
     private var point: FloatLpResult? = null
     private var stage = Stage.SOLVE
     private var resolving = false
+    private var savedObjective: ExactLpObjective? = null
+    private var pumpBasis: Basis? = null
+    private var livePumpBasis = false
 
     // The relaxation invents an endpoint for an open source side, and a cut rounds from it. Such a model gets no cuts,
     // no bound and no refutation here.
     private val open = engine.problem.intBounds.hasOpenSides
 
     val pending: Boolean get() = stage != Stage.DONE
+    val pumpPaused: Boolean get() = solver.floatPaused
 
     // The relaxation or its cuts admit no point.
     var refuted = false
@@ -162,6 +169,7 @@ internal class LpRootStep private constructor(
         engine.installRootRelaxation(point?.basis, invalidateLayout = rows.isNotEmpty())
         engine.sink.lp.observeCuts(rows.size)
         publishBound(onBound)
+        engine.retainRootPrimalGuidance(relaxation, point, copyWith = null)
         stage = Stage.DIVE
     }
 
@@ -234,12 +242,82 @@ internal class LpRootStep private constructor(
         }
     }
 
+    fun pumpInitial(): Pair<LpRelaxation, DoubleArray>? = point?.let { relaxation to it.primal }
+
+    // Solves a feasibility-pump distance objective on the cut-strengthened root LP, reusing live LU factors across
+    // rounds and pausing at slice boundaries without losing pivot progress.
+    fun solvePumpObjective(
+        objective: LinearObjective, stop: ExecutionControl, onSliceStop: () -> Unit,
+    ): Pair<LpRelaxation, DoubleArray>? {
+        val root = point
+        val offered = engine.rootSliceWorkAllowance()
+        val remaining = engine.rootPrimalRemainingWork()
+        if (root == null || lifetime() || remaining == 0L) return null
+        if (stop() || (offered != null && offered <= 0L)) return null.also { onSliceStop() }
+        val started = TimeSource.Monotonic.markNow()
+        var outcome = "DECLINED"
+        return try {
+            val resuming = solver.floatPaused
+            if (!resuming && !installPumpObjective(objective, stop)) {
+                if (stop() && !lifetime()) outcome = "PAUSED".also { onSliceStop() }
+                null
+            } else advancePumpSolve(root.basis, resuming, offered ?: 0L, remaining, stop).let { (phase, solved) ->
+                outcome = phase
+                if (phase == "PAUSED" || (solved == null && stop() && !lifetime())) onSliceStop()
+                solved
+            }
+        } finally {
+            engine.sink.lp.observePrimalPhase("PRIMAL_LP_PRIMAL", outcome, started.elapsedNow().inWholeNanoseconds)
+        }
+    }
+
+    private fun installPumpObjective(objective: LinearObjective, stop: ExecutionControl): Boolean {
+        if (savedObjective == null) savedObjective = solver.state.model.objective
+        val n = solver.state.model.n
+        val zero = ExactLpNumber.of(0L)
+        val costs = List(solver.state.model.numVars) { col ->
+            val v = if (col < n) relaxation.colVarId[col] else -1
+            val c = when {
+                v < 0 || relaxation.colRealId[col] >= 0 -> 0L
+                relaxation.colIsBool[col] ->
+                    if (relaxation.boolColOf[v] == col) objective.boolWeightValues.getOrElse(v) { 0L } else 0L
+                relaxation.intColOf[v] == col -> objective.intCoefficientValues.getOrElse(v) { 0L }
+                else -> 0L
+            }
+            if (c == 0L) zero else ExactLpNumber.of(c)
+        }
+        return solver.replaceObjective(ExactLpObjective(costs), stop)
+    }
+
+    private fun advancePumpSolve(
+        rootBasis: Basis, resuming: Boolean, quantum: Long, remaining: Long?, stop: ExecutionControl,
+    ): Pair<String, Pair<LpRelaxation, DoubleArray>?> {
+        val warm = if (resuming || (livePumpBasis && solver.hasRetainedFactors)) null
+        else (pumpBasis ?: rootBasis).adaptedTo(solver.state.model)
+        val solved = solver.advanceFloat(
+            quantum, LpFloatAllowance(remaining?.coerceAtLeast(1L) ?: 0L, 0), lifetime, warm, { stop() },
+        )
+        engine.observeRootWork(solver.lastMetrics, finished = !solver.floatPaused)
+        val result = solved?.second?.takeIf { it.optimal }
+        livePumpBasis = result != null
+        return when {
+            solver.floatPaused -> "PAUSED" to null
+            result != null -> "OPTIMAL" to (relaxation to result.primal).also { pumpBasis = result.basis }
+            else -> (solver.lastFloatTermination?.name ?: "OTHER") to null
+        }
+    }
+
     // A proposal that fixes every discrete column, with the continuous values the root LP gives it. The point as it
     // came when it has them already or the LP does not decide; null when the LP admits no values.
     fun completeReals(proposal: Sample, stop: ExecutionControl): Sample? {
         val problem = engine.problem
         val basis = point?.basis
         if (proposal.numRealVars == problem.numRealVars || basis == null || stop()) return proposal
+        savedObjective?.let { saved ->
+            if (!solver.replaceObjective(saved, stop)) return proposal
+            savedObjective = null
+        }
+        livePumpBasis = false
         val bounds = tightenedBounds(proposal::boolValue) { proposal.intValue(it).let { v -> v..v } }
         val solved = driver.withPrimalScope(basis, stop) {
             it.assertBoundsAndSolve(bounds, engine.effectiveRootWorkLimit(), Int.MAX_VALUE, stop)
