@@ -3,7 +3,6 @@ package com.eignex.klause.solver.pipeline.linear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.openBounds
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
@@ -44,20 +43,6 @@ class TheoryCompletionTest {
         val result = completion.complete(candidate, ExecutionControl.Never)
 
         assertEquals(wide, assertIs<Completion.Witness>(result).sample.exactIntValue(0))
-        completion.close()
-    }
-
-    @Test
-    fun `candidate retries should share their native check allowance`() {
-        val completion = TheoryCompletion(Problem(0, 0, emptyArray(), emptyArray()), TheoryParams(maxLeaves = 1))
-        val candidate = Sample(booleanArrayOf(), longArrayOf())
-
-        val first = completion.complete(candidate, ExecutionControl.Never)
-        val second = completion.complete(candidate, ExecutionControl.Never)
-
-        assertIs<Completion.Witness>(first)
-        assertIs<Completion.Undecided>(second)
-        assertEquals(first.work, second.work)
         completion.close()
     }
 

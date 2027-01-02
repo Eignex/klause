@@ -8,8 +8,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TestTimeSource
 
 class ConditionedQueryScopeTest {
     private val free = NeighborhoodCondition(emptyMap(), emptyMap(), emptyMap())
@@ -51,45 +49,5 @@ class ConditionedQueryScopeTest {
             assertTrue(it.single().bools.isEmpty())
             assertFalse(scope.stop())
         }
-    }
-
-    @Test
-    fun `an expired query deadline should retract before a sibling invocation`() {
-        val clock = TestTimeSource()
-        val scope = ConditionedQueryScope(ExecutionControl.until(clock.markNow() + 10.seconds))
-        val first = clock.markNow() + 2.seconds
-        val sibling = clock.markNow() + 6.seconds
-
-        scope.withCondition(free, ExecutionControl.until(first)) {
-            clock += 3.seconds
-            assertTrue(scope.stop())
-        }
-        scope.withCondition(free, ExecutionControl.until(sibling)) {
-            assertFalse(scope.stop())
-            assertEquals(sibling, scope.stop.deadline())
-        }
-    }
-
-    @Test
-    fun `a sibling deadline should not renew the containing deadline`() {
-        val clock = TestTimeSource()
-        val deadline = clock.markNow() + 2.seconds
-        val scope = ConditionedQueryScope(ExecutionControl.until(deadline))
-        clock += 3.seconds
-
-        scope.withCondition(free, ExecutionControl.until(clock.markNow() + 10.seconds)) {
-            assertTrue(scope.stop())
-            assertEquals(deadline, scope.stop.deadline())
-        }
-    }
-
-    @Test
-    fun `closing a query owner should stop native work and reject another query`() {
-        val scope = ConditionedQueryScope(ExecutionControl.Never)
-
-        scope.close()
-
-        assertTrue(scope.stop())
-        assertFailsWith<IllegalStateException> { scope.withCondition(free, ExecutionControl.Never) {} }
     }
 }

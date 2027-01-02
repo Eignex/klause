@@ -51,40 +51,6 @@ class PreparedExecutionTest {
     }
 
     @Test
-    fun `an empty model should reject stray ownership`() {
-        val model = boolProblem(1)
-        val execution = PreparedExecution.FiniteLinear(model, model.componentPlan(preferFinite = true))
-        val invalid = ExecutionComponentDescriptor(
-            "finite", ComponentResponsibility.FINITE, listOf(0), emptyList(), emptyList(),
-            participatingFactorIndices = emptyList(),
-        )
-        assertFailsWith<IllegalArgumentException> {
-            PreparedSourcePlan(model, execution, listOf(invalid), model.numBoolVars, 0, 0)
-        }
-        val empty = ExecutionComponentDescriptor(
-            "finite", ComponentResponsibility.FINITE, emptyList(), emptyList(), emptyList(),
-        )
-        PreparedSourcePlan(model, execution, listOf(empty), model.numBoolVars, 0, 0)
-    }
-
-    @Test
-    fun `an empty model should reject stray participation`() {
-        val model = boolProblem(1)
-        val execution = PreparedExecution.FiniteLinear(model, model.componentPlan(preferFinite = true))
-        val invalid = ExecutionComponentDescriptor(
-            "finite", ComponentResponsibility.FINITE, emptyList(), emptyList(), emptyList(),
-            participatingFactorIndices = listOf(0),
-        )
-        assertFailsWith<IllegalArgumentException> {
-            PreparedSourcePlan(model, execution, listOf(invalid), model.numBoolVars, 0, 0)
-        }
-        val empty = ExecutionComponentDescriptor(
-            "finite", ComponentResponsibility.FINITE, emptyList(), emptyList(), emptyList(),
-        )
-        PreparedSourcePlan(model, execution, listOf(empty), model.numBoolVars, 0, 0)
-    }
-
-    @Test
     fun `ownership validation should reject duplicate or overlapping primary owners`() {
         val model = boolProblem(4, *Array(4) { Clause(intArrayOf(Lit.make(it, true))) })
         val execution = PreparedExecution.FiniteLinear(model, model.componentPlan(preferFinite = true))

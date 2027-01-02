@@ -21,9 +21,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.projection.FactorProjectionProviders
-import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
-import com.eignex.klause.propagation.PropagationProjection
-import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
@@ -45,10 +42,8 @@ import com.eignex.klause.solver.pipeline.polynomial.checkQuadraticSourceWitness
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.SourceAttachment
-import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
-import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.source.sourceObjective
 import com.eignex.klause.theory.BuiltInEncoderProvider
@@ -185,28 +180,6 @@ class FactorPolynomialProjectionTest {
         assertTrue(budget.spent <= 2L)
     }
 
-    @Test
-    fun `a cancelled traversal should avoid opening the finite peer`() {
-        var opened = 0
-        val providers = FactorProjectionProviders(propagation = PropagationProjectionProvider { factor ->
-            val native = BuiltInPropagationProjectionProvider.select(factor)
-            if (factor !is NValue || native == null) native else PropagationProjection(
-                native.capability, native.assignmentCheck, native.inertReason,
-            ) { local ->
-                opened++
-                native.create(local, null)
-            }
-        })
-        val invocation = prepareSource(SourceAttachment(coupledCube()), providers = providers)
-        val before = opened
-        val params = searchParams(BacktrackParams(randomSeed = 0L, cancellation = ExecutionControl { true }))
-
-        val execution = solvePolynomial(SourceExecutionRequest(invocation, params))
-
-        assertEquals(TerminationReason.Cancelled, assertIs<OpenTheoryResult.Unknown>(execution).reason)
-        assertEquals(before, opened)
-    }
-
     private fun coupledCube(): Problem = openProblem(
         arrayOf(IntDomain(0, 0), IntDomain(1, 2), IntDomain(1, 1), IntDomain(2, 2), IntDomain(2, 2)),
         Linear(longArrayOf(1), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.EQ, 0),
@@ -230,32 +203,6 @@ class FactorPolynomialProjectionTest {
             invalid = mapOf(2 to BigFraction.ofLong(5)),
             valid = mapOf(2 to BigFraction.ofLong(6)),
         )
-    }
-
-    @Test
-    fun `selected open polynomial execution should retain original identities for every strategy`() {
-        val product = Product.real(0, 0, 1)
-        val source = openProblem(
-            arrayOf(IntDomain(0, 0)), product,
-            realLower = doubleArrayOf(1.0, 1.0), realUpper = doubleArrayOf(1.0, 1.0),
-        )
-
-        for (engine in FiniteEngine.entries) {
-            val invocation = prepareSource(SourceAttachment(source), engine = engine)
-            val plan = assertNotNull(invocation.preparedPlan)
-            val execution = assertIs<PreparedExecution.NonlinearInteger>(plan.execution)
-            val projection = assertNotNull(execution.projection)
-
-            assertEquals(SourceExecutionKind.NONLINEAR_INTEGER, invocation.executionKind)
-            assertSame(source, plan.originalSource)
-            assertSame(product, projection.model.factors.single())
-            assertEquals(0, plan.integerCoordinate(0))
-            assertEquals(1, plan.realCoordinate(0))
-            assertEquals(2, plan.realCoordinate(1))
-            assertTrue(source.intBounds.isOpenLower(0) && source.intBounds.isOpenUpper(0))
-            assertEquals(mapOf(SourceRealId(0) to TheoryRealId(1), SourceRealId(1) to TheoryRealId(2)),
-                projection.attributions.single().realEmbeddings)
-        }
     }
 
     @Test

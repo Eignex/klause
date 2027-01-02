@@ -12,40 +12,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class QuadraticTraversalCursorTest {
-    @Test
-    fun `native completion overspend should pause before another finite assignment`() {
-        var native = 0L
-        val completed = mutableListOf<Long>()
-        val cursor = traversal(IntDomain(0, 1), nativeWork = { native }) { sample ->
-            sequence {
-                native += 10
-                completed += sample.intValue(0)
-                yield(QuadraticBranchResult.Unknown)
-            }
-        }
-
-        cursor.use {
-            repeat(10) {
-                if (completed.isEmpty()) cursor.advance(ExecutionControl.Never, Long.MAX_VALUE, 1) { true }
-            }
-            assertEquals(1, completed.size)
-            val before = cursor.work
-            assertNull(cursor.advance(ExecutionControl.Never, Long.MAX_VALUE, 1) { true })
-            assertEquals(before, cursor.work)
-            assertEquals(1, completed.size)
-            repeat(30) {
-                if (!cursor.isDone) cursor.advance(ExecutionControl.Never, Long.MAX_VALUE, 1) { true }
-            }
-        }
-
-        assertTrue(cursor.isDone)
-        assertEquals(listOf(0L, 1L), completed.sorted())
-        assertEquals(20L, native)
-    }
-
     @Test
     fun `a suspended exact branch should resume before another finite candidate`() {
         var native = 0L

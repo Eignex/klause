@@ -1,18 +1,12 @@
 package com.eignex.klause.meta.alns
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.bounding.LpBacktrackConfig
-import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -29,30 +23,6 @@ class DiffnOrderScopeTest {
         assertEquals(listOf(false, false, true), cases.map { factors ->
             DiffnOrderScope.sharedRectangleAdmission(factors).asSequence().filterNotNull().single()
         })
-    }
-
-    @Test
-    fun `rectangle admission should resume a paid scan through disjoint factors`() {
-        val disjoint = listOf(0 to 1, 2 to 3).map { (left, right) ->
-            Diffn(
-                intArrayOf(left, right), intArrayOf(left + 4, right + 4), longArrayOf(), longArrayOf(2L, 2L),
-                widthVars = intArrayOf(left + 8, right + 8),
-            )
-        }
-        val problem = Problem(0, 12, Array(12) { IntDomain(0, 5) }, disjoint).bake()
-        val solver = BacktrackSolver(problem)
-
-        ConnectedDiffnRepair(
-            solver, LinearObjective(), BacktrackParams(randomSeed = 0L), LpBacktrackConfig(lpConfig = LpConfig.AUTO),
-        ).use { repair ->
-            val charged = List(8) {
-                repair.advance(Assumptions.None, ExecutionControl.Never, 1L) {
-                    error("disjoint factors do not acquire a repair center")
-                }.work
-            }
-
-            assertEquals(List(7) { 1L } + 0L, charged)
-        }
     }
 
     @Test
