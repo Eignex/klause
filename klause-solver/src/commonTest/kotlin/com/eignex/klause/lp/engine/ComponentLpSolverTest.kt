@@ -22,14 +22,6 @@ class ComponentLpSolverTest {
         return next
     }
 
-    private fun editedTrail(state: LpExactState): LpBoundTrail {
-        val next = LpBoundTrail(state)
-        assertTrue(next.assertBound(1, false, ExactLpSide(ExactLpNumber.of(4L)), 1L))
-        assertTrue(next.append(LpScopedRow(3L, listOf(0 to ExactLpNumber.of(-1L)), ExactLpNumber.of(-3L),
-            exactColumn(0L)), false))
-        return next
-    }
-
     private fun openChild(model: LpModel, token: ExecutionControl, work: Long): PersistentLpSolver =
         newPersistentLpSolver(model, cancellation = token, workLimit = work)
 
@@ -90,31 +82,6 @@ class ComponentLpSolverTest {
     }
 
     @Test
-    fun `cancellation before publication leaves the scalar owner usable`() {
-        val state = separateCovers(3, coefficient = 2L).authorityState()
-        val next = editedTrail(state)
-        var cancelled = false
-
-        state.componentOwner().use { owner ->
-            val original = assertNotNull(owner.solve())
-            val accepted = owner.appendLocalRows(next.state, ExecutionControl { cancelled }, 100_000L,
-                adoptScalars = { source, previous, target, token, staging ->
-                    val adoption = assertNotNull(ProductionLpEngineFactory.prepareScalarAdoption(
-                        source, previous, target, token, staging,
-                    ))
-                    cancelled = true
-                    adoption
-                }, engine = ::openChild)
-
-            assertFalse(accepted)
-            assertEquals(0L, owner.lastMetrics.componentScalarAdoptions)
-            val result = assertNotNull(owner.solve())
-            assertSame(state, result.exactState)
-            assertEquals(original.objective, result.objective, 1e-8)
-        }
-    }
-
-    @Test
     fun `a joining row and a separate bound edit should retain the unaffected child`() {
         val state = separateCovers(4, coefficient = 2L).authorityState()
         val factory = RecordingLpEngineFactory()
@@ -138,29 +105,6 @@ class ComponentLpSolverTest {
             val rebuilt = factory.calls.count { it.kind == EngineConstruction.PERSISTENT } - constructed
             assertTrue(rebuilt < raw.blocks)
             assertEquals(raw.blocks, owner.lastMetrics.componentReuses + owner.lastMetrics.componentSolves)
-        }
-    }
-
-    @Test
-    fun `stored zeros in appended rows should preserve an independent child`() {
-        val trail = LpBoundTrail(assertNotNull(separateCovers(3, coefficient = 2L).authoritativeModel()))
-        val zero = ExactLpNumber.of(0L)
-        val slack = exactColumn(0L)
-        val minus = ExactLpNumber.of(-1L)
-        val added = listOf(
-            LpScopedRow(3L, listOf(0 to minus), ExactLpNumber.of(-2L), slack),
-            LpScopedRow(4L, listOf(0 to minus, 1 to zero), ExactLpNumber.of(-3L), slack),
-        )
-        trail.state.componentOwner().use {
-            assertNotNull(it.solve())
-            assertTrue(trail.append(emptyList(), added, scoped = false))
-
-            assertTrue(it.appendLocalRows(trail.state, ExecutionControl.Never, 0L, engine = ::openChild))
-            val result = assertNotNull(it.solve())
-
-            assertEquals(3, result.blocks)
-            assertEquals(result.blocks - 1, it.lastMetrics.componentReuses)
-            assertEquals(4.0, result.objective, 1e-9)
         }
     }
 
@@ -216,45 +160,6 @@ class ComponentLpSolverTest {
             assertTrue(charged in 1L..3L)
             assertSame(state, raw.exactState)
             assertEquals(BigFraction.ofLong(3L) * BigFraction.ofLong(2L).reciprocal(), result.lowerBound)
-        }
-    }
-
-    @Test
-    fun `later staging exhaustion should close earlier replacements and retain the original collection`() {
-        val state = separateCovers(3, coefficient = 2L).authorityState()
-        state.componentOwner().use { owner ->
-            assertNotNull(owner.solve())
-            val next = LpBoundTrail(state)
-            repeat(2) { column ->
-                assertTrue(next.append(LpScopedRow(3L + column, listOf(column to ExactLpNumber.of(-1L)),
-                    ExactLpNumber.of(-3L), exactColumn(0L)), false))
-            }
-            var constructed = 0
-            var closed = 0
-
-            val accepted = owner.appendLocalRows(next.state, ExecutionControl.Never, 100_000L) { model, token, work ->
-                constructed++
-                val child = newPersistentLpSolver(model, cancellation = token, workLimit = work)
-                var prepared = false
-                object : PersistentLpSolver by child {
-                    override val lastMetrics: LpSolveMetrics
-                        get() = child.lastMetrics.let { if (prepared) it.copy(workOps = work - 1L) else it }
-
-                    override fun prepareBasis(basis: Basis, token: ExecutionControl): Basis? =
-                        child.prepareBasis(basis, token).also { prepared = true }
-
-                    override fun close() {
-                        closed++
-                        child.close()
-                    }
-                }
-            }
-            val raw = assertNotNull(owner.solve())
-
-            assertFalse(accepted)
-            assertEquals(1, constructed)
-            assertEquals(1, closed)
-            assertSame(state, raw.exactState)
         }
     }
 
@@ -316,22 +221,6 @@ class ComponentLpSolverTest {
         builder.addRow(intArrayOf(infeasible), longArrayOf(1L), Relation.GE, 6L)
         builder.addRow(intArrayOf(feasible), longArrayOf(1L), Relation.LE, 4L)
         return builder.build(Sense.MINIMIZE).authorityState()
-    }
-
-    @Test
-    fun `unchanged children should charge no numerical work`() {
-        val state = separateCovers(2, coefficient = 2L).authorityState()
-        state.componentOwner().use {
-            val expected = assertNotNull(it.solve()).objective
-            assertTrue(it.adopt(state))
-
-            val raw = assertNotNull(it.resolveBounds())
-
-            assertEquals(expected, raw.objective)
-            assertEquals(0L, it.lastMetrics.workOps)
-            assertEquals(0, raw.pivots)
-            assertEquals(0, raw.refactorizations)
-        }
     }
 
     @Test

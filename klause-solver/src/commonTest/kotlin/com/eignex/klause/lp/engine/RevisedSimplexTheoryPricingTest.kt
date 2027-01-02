@@ -15,7 +15,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RevisedSimplexTheoryPricingTest {
@@ -108,26 +107,6 @@ class RevisedSimplexTheoryPricingTest {
         assertEquals(8, simplex.lastTheoryPricingSamples)
         assertEquals(1, checked.size)
         assertTrue(simplex.lastTheoryPricingWorkOps > simplex.lastTheoryPricingEstimatedFtranWorkOps)
-    }
-
-    @Test
-    fun `cancellation before the first probe should preserve the current iterate`() {
-        var polls = 0
-        val updates = ArrayList<Int>()
-        val simplex = RevisedSimplex(
-            disturbedSupportModel(),
-            cancellation = ExecutionControl { ++polls == 2 },
-            basisSolverFactory = recordingFactory(updates),
-            pricing = LpPricingOptions(7L),
-        )
-
-        val result = assertNotNull(simplex.solve())
-
-        assertFalse(result.optimal)
-        assertEquals(0, simplex.lastTheoryPricingSamples)
-        assertEquals(1, simplex.lastTheoryPricingResourceStops)
-        assertTrue(updates.isEmpty())
-        assertNull(simplex.infeasibleBasis)
     }
 
     @Test

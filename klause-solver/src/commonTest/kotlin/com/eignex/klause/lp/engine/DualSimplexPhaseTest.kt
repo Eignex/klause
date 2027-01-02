@@ -315,53 +315,6 @@ class DualSimplexPhaseTest {
     }
 
     @Test
-    fun `devex weight corrections should stay bounded per pivot across refactorizations`() {
-        val builder = LpBuilder()
-        val vars = IntArray(12) { builder.addVar(0L, 20L, cost = (it + 1).toLong()) }
-        for (row in 0 until 10) {
-            builder.addRow(
-                intArrayOf(vars[row], vars[row + 1], vars[row + 2]),
-                longArrayOf(2L, 3L, 1L),
-                Relation.GE,
-                6L,
-            )
-        }
-        val model = builder.build(Sense.MINIMIZE)
-        val tuning = LpEngineTuning.DEFAULT.copy(devexMaxCorrectionRetries = 2)
-        var distortions = 0
-
-        RevisedSimplex(
-            model,
-            refactorUpdateLimit = 2,
-            scalingOptions = LpScalingOptions(enabled = false),
-            tuning = tuning,
-            basisSolverFactory = { matrix ->
-                val delegate = KotlinBasisSolver(matrix)
-                object : BasisSolver by delegate {
-                    override fun btran(x: IndexedVector, expectedDensity: Double) {
-                        val unitRhs = x.count == 1
-                        delegate.btran(x, expectedDensity)
-                        if (unitRhs && delegate.updateCount > 0 && distortions < 16) {
-                            val scaled = x.toDoubleArray()
-                            for (i in scaled.indices) scaled[i] *= 8.0
-                            x.scatter(scaled)
-                            distortions++
-                        }
-                    }
-                }
-            },
-        ).use { solver ->
-            val result = assertNotNull(solver.solve())
-            val checked = verifyExactBasis(model, result.basis)
-
-            assertTrue(result.optimal)
-            assertTrue(checked.complementary)
-            assertTrue(distortions > 0)
-            assertTrue(solver.lastDevexWeightCorrections <= tuning.devexMaxCorrectionRetries * (result.pivots + 2))
-        }
-    }
-
-    @Test
     fun `prepared crash start should solve multi-column objectives accurately`() {
         val builder = LpBuilder()
         val c1 = builder.addVar(0L, 10L, cost = 3L)

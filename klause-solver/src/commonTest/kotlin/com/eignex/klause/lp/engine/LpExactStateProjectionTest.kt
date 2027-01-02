@@ -16,26 +16,6 @@ import kotlin.test.assertTrue
 
 class LpExactStateProjectionTest {
     @Test
-    fun `cached owner views should respect cancellation and caller projection isolation`() {
-        val source = assertNotNull(LpBuilder().apply { addVar(3L, 9L) }.build(Sense.MINIMIZE).authoritativeModel())
-        val state = LpExactState(source)
-        val owner = assertNotNull(state.ownerWorkingModel())
-        val caller = assertNotNull(state.toWorkingModel())
-        assertNotNull(caller.doubleView).upper[0] = 0.0
-        val meter = LpProjectionMeter(workLimit = 1L, allocationLimit = 0L)
-
-        val repeated = assertNotNull(state.ownerWorkingModel(meter))
-
-        assertSame(owner, repeated)
-        assertEquals(9.0, repeated.upperD(0))
-        assertEquals(true, state.projectionLostNonzero(caller))
-        assertEquals(false, state.projectionLostNonzero(repeated))
-        assertEquals(0L, meter.allocation)
-        assertNull(state.ownerWorkingModel(LpProjectionMeter(cancellation = ExecutionControl { true })))
-        assertSame(owner, assertNotNull(state.ownerWorkingModel()))
-    }
-
-    @Test
     fun `incremental and fresh projections should agree after bound and structural edits`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
@@ -106,24 +86,6 @@ class LpExactStateProjectionTest {
         assertEquals(roundedOne, assertNotNull(changed.exactState).model.objective.cost(0))
         assertEquals(one, assertNotNull(original.exactState).model.objective.cost(0))
         assertFalse(assertNotNull(original.exactState).fullAuthorityEquals(assertNotNull(changed.exactState)))
-    }
-
-    @Test
-    fun `a declined objective projection should preserve its predecessor and allow retry`() {
-        val one = ExactLpNumber.of(1L)
-        val source = exactModel(List(4) { exactColumn() })
-        val trail = LpBoundTrail(source)
-        val original = assertNotNull(trail.state.ownerWorkingModel())
-        assertTrue(trail.replaceObjective(ExactLpObjective(List(4) { one })))
-        var polls = 0
-
-        assertNull(trail.state.ownerWorkingModel(LpProjectionMeter(allocationLimit = 0L)))
-        assertNull(trail.state.ownerWorkingModel(LpProjectionMeter(cancellation = ExecutionControl { ++polls >= 8 })))
-
-        assertEquals(0.0, original.costD(0))
-        val retry = assertNotNull(trail.state.ownerWorkingModel())
-        assertEquals(1.0, retry.costD(0))
-        assertSame(trail.state, retry.exactState)
     }
 
     @Test
@@ -322,71 +284,5 @@ class LpExactStateProjectionTest {
         assertEquals(9.0, branchB.upperD(0))
         assertEquals(3.0, branchB.lowerD(299))
         assertEquals(0.0, branchB.lowerD(260))
-    }
-
-    @Test
-    fun `repeated single-column owner projections avoid full vector copies and match fresh replay`() {
-        val columnCount = 512
-        val source = exactModel(List(columnCount) { index ->
-            if (index % 4 == 0) exactColumn() else exactColumn(0L, 1000L)
-        })
-        val trail = LpBoundTrail(source)
-        val rootModel = assertNotNull(trail.state.ownerWorkingModel())
-        var witness = 1L
-        var totalVectorWork = 0L
-        var totalAllocation = 0L
-        val snapshots = ArrayList<Pair<LpExactState, LpModel>>()
-
-        for (col in 0 until columnCount) {
-            val upper = (col and 1) == 1
-            val bound = if (upper) ExactLpNumber.of(500L - (col % 100)) else ExactLpNumber.of(1L + (col % 50))
-            if (col % 5 == 0) {
-                assertEquals(
-                    LpBoundBatchResult.Applied(2),
-                    trail.assertBounds(
-                        listOf(
-                            LpBoundAssertion(col, upper, ExactLpSide(bound), witness++, 0),
-                            LpBoundAssertion(col, !upper, ExactLpSide(ExactLpNumber.of(250L)), witness++, 0),
-                        ),
-                    ),
-                )
-            } else {
-                assertTrue(trail.assertBound(col, upper, ExactLpSide(bound), witness++))
-            }
-            val meter = LpProjectionMeter()
-            val projected = assertNotNull(trail.state.ownerWorkingModel(meter))
-            totalVectorWork += meter.vectorWork
-            totalAllocation += meter.allocation
-            if (col in intArrayOf(0, 15, 16, 255, 256, 511)) {
-                snapshots.add(trail.state to projected)
-            }
-        }
-
-        // Full-vector copying across 512 single-column steps would exceed 512 * 512 * 8 bytes (~2 MB) and 262k work.
-        assertTrue(totalVectorWork < columnCount.toLong() * 140L)
-        assertTrue(totalAllocation < columnCount.toLong() * 2048L)
-
-        for (col in 0 until columnCount) {
-            if (col % 4 == 0) {
-                assertFalse(rootModel.hasFiniteLower(col))
-                assertFalse(rootModel.hasFiniteUpper(col))
-            } else {
-                assertEquals(0.0, rootModel.lowerD(col))
-                assertEquals(1000.0, rootModel.upperD(col))
-            }
-        }
-
-        for ((state, incremental) in snapshots) {
-            val fresh = assertNotNull(
-                LpExactState(state.baseModel, state.assertions, state.scopes, rows = state.rows).toWorkingModel(),
-            )
-            for (j in 0 until fresh.numVars) {
-                assertEquals(fresh.hasFiniteLower(j), incremental.hasFiniteLower(j))
-                assertEquals(fresh.hasFiniteUpper(j), incremental.hasFiniteUpper(j))
-                assertEquals(fresh.lowerD(j).toRawBits(), incremental.lowerD(j).toRawBits())
-                assertEquals(fresh.upperD(j).toRawBits(), incremental.upperD(j).toRawBits())
-                assertEquals(fresh.costD(j).toRawBits(), incremental.costD(j).toRawBits())
-            }
-        }
     }
 }

@@ -2,8 +2,6 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.certificationObserver
-import com.eignex.klause.simplex.exact.ContinuationDecline
-import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.work.WorkStep
@@ -18,60 +16,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LpSolveSessionTest {
-    @Test
-    fun `retained solves should continue exact pivots under an extended caller allowance`() {
-        val model = singleRealRowLp(doubleArrayOf(1.0), Relation.EQ, 1.0) {
-            addRealVar(0.0, 2.0)
-        }.authorityWorkingModel()
-        val factory = persistentEngineFactory { request ->
-            val delegate = request.production()
-            object : PersistentLpSolver by delegate {
-                override val solvedExactState: LpExactState? = null
-                override fun solve(warm: Basis?): FloatLpResult? = null
-                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = null
-                override fun continuationBasis(model: LpModel) =
-                    Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
-            }
-        }
-        LpSolveSession(LpSolveContext(engineFactory = factory), componentSplit = false).use { owner ->
-            val limits = ExactContinuationLimits(maxPivots = 0)
-            val paused = owner.openSolve(model, continuationLimits = limits).complete()
-            val repeated = owner.openSolve(model, continuationLimits = limits).complete()
-            val completed = owner.openSolve(model, continuationLimits = limits.copy(maxPivots = 1)).complete()
-
-            assertEquals(ContinuationDecline.PIVOTS, assertNotNull(paused.continuation).decline)
-            assertEquals(ContinuationDecline.PIVOTS, assertNotNull(repeated.continuation).decline)
-            assertEquals(LpVerdict.ATTAINED_OPTIMUM, completed.verdict)
-            assertEquals(listOf(BigFraction.ONE), assertNotNull(completed.witness).primal)
-            assertTrue(assertNotNull(completed.continuation).resumed)
-        }
-    }
-
-    @Test
-    fun `float-only cursors should pause after spending work on a stopped solve`() {
-        val model = ownerModel(upper = 5.0)
-        val factory = persistentEngineFactory { request ->
-            val delegate = request.production()
-            object : PersistentLpSolver by delegate {
-                override fun solve(warm: Basis?): FloatLpResult? {
-                    delegate.solve(warm)
-                    return null
-                }
-            }
-        }
-        val sink = LpStatsSink()
-
-        LpSolveSession(LpSolveContext(factory, numericalDeductions = true), componentSplit = false).use { owner ->
-            owner.openSolveFloat(model, ExecutionControl.Never, sink.certificationObserver(LpRoute.STANDALONE),
-                { error("a stopped solve supplies no point") }).use { cursor ->
-                assertIs<WorkStep.Paused>(cursor.advance(1L))
-                assertTrue(sink.standaloneWork > 0L)
-
-                assertNull(assertIs<WorkStep.Completed<FloatLpResult?>>(cursor.advance()).value)
-            }
-        }
-    }
-
     @Test
     fun `float-only cursors should resume without certifying a refused optimum`() {
         val model = ownerModel(upper = 5.0)

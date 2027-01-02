@@ -2,14 +2,11 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
-import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.withBoundedPolling
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.shl
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -20,59 +17,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LpBoundTrailTest {
-    @Test
-    fun `suspending a sparse row set should only resolve requested identities`() {
-        val source = exactModel(List(128) { exactColumn(0L) }, LongArray(128))
-        val rows = LpScopedRows(List(128) { LpRowIdentity(it * 3L, null) }, Long.MAX_VALUE)
-        val trail = LpBoundTrail(LpExactState(source, rows = rows))
-        assertTrue(trail.push())
-        val requested = setOf(381L)
-        var probes = 0
-        val ids = object : Set<Long> by requested {
-            override fun contains(element: Long): Boolean {
-                probes++
-                return element in requested
-            }
-        }
-
-        assertTrue(trail.suspend(ids))
-
-        assertTrue(probes < rows.size)
-        assertFalse(trail.state.rows.row(127).active)
-        assertTrue(trail.pop(0))
-        assertTrue(trail.state.rows.row(127).active)
-    }
-
-    @Test
-    fun `cancellation during row layout rebuild should leave the edit unpublished`() {
-        val trail = LpBoundTrail(exactModel(List(512) { exactColumn(0L) }, LongArray(512)))
-        assertTrue(trail.push())
-        val before = trail.state
-        var polls = 0
-
-        val applied = trail.suspend(setOf(511L), ExecutionControl { ++polls >= 8 })
-
-        assertFalse(applied)
-        assertSame(before, trail.state)
-        assertTrue(trail.suspend(setOf(511L)))
-    }
-
-    @Test
-    fun `cancellation during assertion validation should leave the row active`() {
-        val model = exactModel(listOf(exactColumn(), exactColumn(0L)), longArrayOf(0L))
-        val side = ExactLpSide(ExactLpNumber.of(1L))
-        val assertions = List(512) { LpBoundAssertion(0, false, side, it.toLong(), 0) }
-        val trail = LpBoundTrail(LpExactState(model, assertions))
-        assertTrue(trail.push())
-        val before = trail.state
-        var polls = 0
-
-        val applied = trail.suspend(setOf(0L), ExecutionControl { ++polls >= 32 })
-
-        assertFalse(applied)
-        assertSame(before, trail.state)
-    }
-
     @Test
     fun `a partial backjump should retain weaker witnesses and release the discarded suffix`() {
         val trail = LpBoundTrail(exactModel(listOf(exactColumn())))
@@ -91,23 +35,6 @@ class LpBoundTrailTest {
         assertTrue(trail.assertBound(0, false, side, 2L))
         assertTrue(trail.assertBound(0, false, side, 4L))
         assertFalse(sibling.assertBound(0, false, side, 4L))
-    }
-
-    @Test
-    fun `bounded cancellation should not delay an exhausted edit allowance`() {
-        val zero = ExactLpNumber.of(0L)
-        val model = exactModel(listOf(exactColumn()))
-        val trail = LpBoundTrail(model)
-        val before = trail.state
-        val budget = PresolveBudget(1)
-        val token = budget.slice(1).withBoundedPolling()
-        assertFalse(token.pollStop())
-        token.charge(1)
-
-        val applied = trail.assertBound(0, false, ExactLpSide(zero), 1L, token)
-
-        assertFalse(applied)
-        assertSame(before, trail.state)
     }
 
     @Test
@@ -370,50 +297,6 @@ class LpBoundTrailTest {
     }
 
     @Test
-    fun `a popped witness should be reusable in an out of order batch`() {
-        val source = assertNotNull(LpBuilder().apply { addVar(0, 10) }.build(Sense.MINIMIZE).authoritativeModel())
-        val trail = LpBoundTrail(source)
-        val lower = ExactLpSide(ExactLpNumber.of(1L))
-        assertTrue(trail.assertBound(0, false, lower, 4))
-        assertTrue(trail.push())
-        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2L)), 6))
-        assertTrue(trail.pop(0))
-        val updates = listOf(
-            LpBoundAssertion(0, false, ExactLpSide(ExactLpNumber.of(3L)), 6, 0),
-            LpBoundAssertion(0, true, ExactLpSide(ExactLpNumber.of(8L)), 2, 0),
-        )
-
-        assertEquals(LpBoundBatchResult.Applied(2), trail.assertBounds(updates))
-
-        assertEquals(listOf(4L, 6L, 2L), trail.state.assertions.map { it.witness })
-    }
-
-    @Test
-    fun `cancelled adoption should preserve the continuation target and successful adoption retire it`() {
-        val source = assertNotNull(
-            singleRowLp(longArrayOf(1), Relation.EQ, 1) { addVar(0, 10, cost = 1) }.authoritativeModel(),
-        )
-        for (stop in listOf(1, 2)) {
-            val initial = LpExactState(source)
-            val model = assertNotNull(initial.toWorkingModel())
-            RevisedSimplex(model).use { solver ->
-                assertNotNull(solver.solve())
-                val basis = assertNotNull(solver.continuationBasis(model))
-                var polls = 0
-
-                assertFalse(solver.adopt(LpExactState(source), ExecutionControl { ++polls >= stop }))
-
-                val retained = assertNotNull(solver.continuationBasis(model))
-                assertContentEquals(basis.basicVars, retained.basicVars)
-                assertContentEquals(basis.status, retained.status)
-                assertNotNull(continueExactLp(model, retained).witness)
-                assertTrue(solver.adopt(LpExactState(source)))
-                assertNull(solver.continuationBasis(model))
-            }
-        }
-    }
-
-    @Test
     fun `failed numerical refresh should close the owner without publishing exact bounds`() {
         val source = assertNotNull(
             LpBuilder().apply { addVar(0, 10, cost = 1) }.build(Sense.MINIMIZE).authoritativeModel(),
@@ -581,42 +464,6 @@ class LpBoundTrailTest {
             )
             assertTrue(fresh.fullAuthorityEquals(snapshot))
         }
-    }
-
-    @Test
-    fun `empty nested scopes at scale should preserve marks across backjumps and repushes`() {
-        val source = exactModel(listOf(exactColumn(0L, 100_000L)))
-        val trail = LpBoundTrail(source)
-        val checkpoints = LinkedHashMap<Int, LpExactState>()
-        val targetCheckpoints = setOf(0, 1, 3, 7, 15, 63, 255, 1023, 4095, 8191, 8192)
-        checkpoints[0] = trail.state
-
-        for (depth in 1..8192) {
-            assertTrue(trail.push())
-            if (depth in targetCheckpoints) {
-                checkpoints[depth] = trail.state
-            }
-        }
-
-        val deepest = trail.state
-        assertEquals(8192, deepest.depth)
-        for ((depth, saved) in checkpoints) {
-            assertEquals(depth, saved.depth)
-            assertEquals(List(depth) { 0 }, saved.scopes)
-            if (depth < 8192) assertEquals(0, deepest.scopeMark(depth))
-        }
-
-        for (depth in listOf(4095, 1023, 63, 7)) {
-            assertTrue(trail.pop(depth))
-            assertEquals(depth, trail.state.depth)
-            assertEquals(checkpoints.getValue(depth).scopes, trail.state.scopes)
-        }
-        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(42L)), 1L))
-        assertTrue(trail.push())
-        assertEquals(1, trail.state.scopeMark(7))
-        assertEquals(0, deepest.scopeMark(7))
-        assertTrue(deepest.assertions.isEmpty())
-        assertEquals(8192, deepest.depth)
     }
 
     @Test

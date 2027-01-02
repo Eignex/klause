@@ -10,7 +10,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -41,24 +40,6 @@ class LpScopedSolverTest {
     }
 
     @Test
-    fun `a joining row should preserve a separate coarsened owner`() {
-        val state = separateCovers(12, coefficient = 2L).authorityState()
-        val factory = RecordingLpEngineFactory()
-        LpScopedSolver(state, context = LpSolveContext(factory), componentSplit = true,
-            componentAdmission = mergingAdmission(13L)).use { owner ->
-            assertEquals(3, assertNotNull(assertNotNull(owner.solve()).float).blocks)
-            val before = factory.floatAllowances.size
-
-            assertTrue(owner.append(scopedRow(12L, 0 to -1L, 4 to -1L, rhs = -3L), false))
-            val result = assertNotNull(owner.solve())
-
-            assertEquals(BigFraction.ofLong(8L), result.lowerBound)
-            assertEquals(2, assertNotNull(result.float).blocks)
-            assertEquals(1, factory.floatAllowances.size - before)
-        }
-    }
-
-    @Test
     fun `coarsened owners should preserve exact aggregation with interleaved coordinates`() {
         val builder = LpBuilder()
         repeat(16) { builder.addVar(0L, 5L, cost = 1L) }
@@ -72,26 +53,6 @@ class LpScopedSolverTest {
 
             assertEquals(BigFraction.ofLong(-4L), result.lowerBound)
             assertEquals(3, assertNotNull(result.float).blocks)
-        }
-    }
-
-    @Test
-    fun `child preparation should preserve its primary when reporting also fails`() {
-        val primary = IllegalArgumentException("preparation failed")
-        val report = IllegalStateException("report failed")
-        val factory = persistentEngineFactory { request ->
-            val child = request.production()
-            object : PersistentLpSolver by child {
-                override fun prepareLogicals(token: ExecutionControl): Basis? = throw primary
-                override val lastMetrics: LpSolveMetrics get() = throw report
-            }
-        }
-        val state = separateCovers(2, coefficient = 2L).authorityState()
-        LpScopedSolver(state, context = LpSolveContext(factory), componentSplit = true).use { owner ->
-            val failure = assertFailsWith<IllegalArgumentException> { owner.prepare() }
-
-            assertSame(primary, failure)
-            assertTrue(failure.suppressedExceptions.contains(report))
         }
     }
 

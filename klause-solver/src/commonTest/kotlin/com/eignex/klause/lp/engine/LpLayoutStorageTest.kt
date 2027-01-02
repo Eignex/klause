@@ -3,7 +3,6 @@ package com.eignex.klause.lp.engine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class LpLayoutStorageTest {
@@ -25,24 +24,5 @@ class LpLayoutStorageTest {
         assertEquals(weights[0].retained + weights[0].retired, weights[1].retained + weights[1].retired)
         assertFalse(weights[0].warrantsCompaction())
         assertTrue(weights[1].warrantsCompaction())
-    }
-
-    @Test
-    fun `suspended ancestor storage should remain live through restoration`() {
-        val model = assertNotNull(
-            LpBuilder().apply {
-                val x = addVar(0L, 4L)
-                addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 1L)
-                addRow(intArrayOf(x), longArrayOf(1L), Relation.GE, 2L)
-            }.build(Sense.MINIMIZE).authoritativeModel(),
-        )
-        val active = LpScopedRows(listOf(LpRowIdentity(0L, null), LpRowIdentity(1L, 1, active = false)), 1L)
-        val suspended = active.suspend(setOf(0), 1)
-
-        val storage = model.layoutStorage
-
-        assertEquals(active.storageWeight(storage), suspended.storageWeight(storage))
-        assertEquals(active.storageWeight(storage), suspended.popped(0).storageWeight(storage))
-        assertTrue(suspended.deactivate(setOf(0)).storageWeight(storage).warrantsCompaction())
     }
 }

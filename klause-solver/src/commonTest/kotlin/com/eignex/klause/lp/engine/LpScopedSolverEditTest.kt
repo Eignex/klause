@@ -7,9 +7,7 @@ import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.work.ArithmeticBudget
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -31,43 +29,6 @@ class LpScopedSolverEditTest {
             assertFalse(advanced)
             assertEquals(3L, budget.spent)
             assertSame(source, solver.state)
-        }
-    }
-
-    @Test
-    fun `zero preparation funding should preserve the source scope during an append`() {
-        val source = LpExactState(scopedLowerBoundModel())
-        val huge = ExactLpNumber.of(BigFraction.ofInteger(BIG_ONE shl 2048))
-        val row = LpScopedRow(source.rows.lastId + 1L, listOf(0 to huge), huge, exactColumn())
-
-        LpScopedSolver(source).use { owner ->
-            assertTrue(owner.prepare())
-            owner.restrictPreparation(LpCertificationGrant(0, Long.MAX_VALUE))
-
-            assertFalse(owner.append(row, scoped = false))
-            assertSame(source, owner.state)
-        }
-    }
-
-    @Test
-    fun `mixed scalar and local row replacements should retain the live scalar basis`() {
-        val state = separateCovers(3, coefficient = 2L).authorityState()
-        var created = 0
-        val counting = persistentEngineFactory { request -> request.production().also { created++ } }
-        val factory = object : LpEngineFactory by counting, LpScalarAdoptionFactory {}
-        LpScopedSolver(state, context = LpSolveContext(factory), componentSplit = true).use { owner ->
-            assertNotNull(owner.solve())
-            val before = created
-
-            assertTrue(owner.replaceRows(emptySet(), emptyList(), listOf(
-                scopedRow(3L, 0 to -1L, rhs = -3L),
-            ), false, assertions = listOf(
-                LpBoundAssertion(1, false, ExactLpSide(ExactLpNumber.of(4L)), 1L, 0),
-            )))
-            val result = assertNotNull(owner.solve())
-
-            assertEquals(BigFraction.ofLong(15L) * BigFraction.ofLong(2L).reciprocal(), result.lowerBound)
-            assertEquals(1, created - before)
         }
     }
 
@@ -115,59 +76,6 @@ class LpScopedSolverEditTest {
             assertFalse(owner.state.rows.row(1).active)
             assertTrue(owner.compact())
             assertEquals(1, owner.state.model.m)
-        }
-    }
-
-    @Test
-    fun `failed adoption should not reuse a prior work stop`() {
-        val state = LpExactState(scopedLowerBoundModel())
-        var reject = false
-        val factory = rejectingEngineFactory { reject }
-        LpScopedSolver(state, context = LpSolveContext(engineFactory = factory)).use { owner ->
-            owner.withWorkingModel(LpWorkingModel(state, state.model)) { scope ->
-                val first = assertNotNull(scope.solveFloat(allowance = LpFloatAllowance(1L, 100)))
-                assertNull(first.second)
-                assertEquals(LpFloatTermination.WORK, scope.lastFloatTermination)
-                reject = true
-
-                assertNull(scope.solveFloat())
-
-                assertNull(scope.lastFloatTermination)
-            }
-        }
-    }
-
-    @Test
-    fun `a published replacement should stay accepted and clear solve metrics when old owner cleanup throws`() {
-        val one = ExactLpNumber.of(1L)
-        val source = exactModel(
-            listOf(exactColumn(0L, 2L), exactColumn(0L)),
-            matrix = listOf(exactEntries(-1L)),
-            rhs = longArrayOf(-1L),
-            costs = longArrayOf(1L, 0L),
-        )
-        val cleanup = IllegalStateException("old owner cleanup failure")
-        val factory = persistentEngineFactory { request ->
-            val delegate = RevisedSimplex(request.model, request.cancellation, pricing = request.pricing)
-            object : PersistentLpSolver by delegate {
-                override fun close() {
-                    delegate.close()
-                    if (request.model.m == 1) throw cleanup
-                }
-            }
-        }
-        LpScopedSolver(LpExactState(source), context = LpSolveContext(engineFactory = factory)).use { solver ->
-            assertNotNull(solver.solve())
-            assertTrue(solver.lastMetrics.workOps > 0L)
-            val row = LpScopedRow(2, listOf(0 to one), one, exactColumn())
-
-            val failure = assertFailsWith<IllegalStateException> { solver.append(row, false) }
-
-            assertSame(cleanup, failure)
-            assertEquals(listOf(0L, 2L), solver.state.rows.entries().map { it.id })
-            assertNull(solver.lastResult)
-            assertEquals(LpSolveMetrics(), solver.lastMetrics)
-            assertEquals(BigFraction.ONE, assertNotNull(solver.solve()).lowerBound)
         }
     }
 

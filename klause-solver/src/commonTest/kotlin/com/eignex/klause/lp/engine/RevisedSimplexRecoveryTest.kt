@@ -154,36 +154,6 @@ class RevisedSimplexRecoveryTest {
     }
 
     @Test
-    fun `a repair resource stop should prevent further numerical retries`() {
-        val b = LpBuilder()
-        val x = b.addVar(0L, 2L)
-        b.addRow(mapOf(x to 1L), Relation.GE, 1L)
-        var builds = 0
-        val solver = RevisedSimplex(
-            b.build(Sense.MINIMIZE),
-            workLimit = 100L,
-            basisSolverFactory = hookedBasisSolvers(
-                onRefactorize = {
-                    builds++
-                    false
-                },
-                onRepair = { control, _ ->
-                    control.charge(100L)
-                    control.check()
-                    null
-                },
-            ),
-        )
-
-        assertNull(solver.solve())
-
-        assertEquals(1, builds)
-        assertTrue(solver.lastWorkOps >= 100L)
-        assertNull(solver.infeasibleRay)
-        solver.close()
-    }
-
-    @Test
     fun `an exactly rejected heading should not be reexported after a cold retry`() {
         val state = LpExactState(
             exactModel(

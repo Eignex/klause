@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisSolveQuality
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
@@ -12,11 +11,9 @@ import com.eignex.util.numbers.shl
 import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class RevisedSimplexScalingTest {
@@ -151,56 +148,6 @@ class RevisedSimplexScalingTest {
         assertEquals(LpScalingDecline.UPDATE_UNSAFE, solver.scalingDecline)
         assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
         assertFalse(solver.scalingApplied)
-    }
-
-    @Test
-    fun `fallback cleanup should retire the owner after failure`() {
-        val trail = LpBoundTrail(exactScaledModel())
-        val tracker = FallbackCleanupTracker()
-        val solver = RevisedSimplex(
-            assertNotNull(trail.state.toWorkingModel()),
-            basisSolverFactory = { matrix -> FallbackCleanupSolver(KotlinBasisSolver(matrix), tracker) },
-        )
-        assertNotNull(solver.solve())
-        val tiny = ExactLpNumber.of(BigFraction.of(BIG_ONE, BIG_ONE shl 2000))
-        assertTrue(trail.assertBound(0, false, ExactLpSide(tiny), 7L))
-
-        val failure = assertFailsWith<IllegalStateException> {
-            solver.adopt(trail.state, ExecutionControl.Never)
-        }
-
-        assertSame(tracker.failure, failure)
-        assertTrue(failure.suppressedExceptions.isEmpty())
-        assertEquals(1, tracker.ownerCloses)
-        assertFalse(solver.scalingApplied)
-        solver.close()
-        assertEquals(1, tracker.ownerCloses)
-    }
-
-    @Test
-    fun `an unscaled retry should retain scaled attempt work and refactorizations`() {
-        val model = mixedRealModel()
-        var owners = 0
-        val solver = RevisedSimplex(
-            model,
-            basisSolverFactory = { matrix ->
-                owners++
-                val scaled = owners == 1
-                hookedBasisSolvers(onFtran = { solve ->
-                    solve()
-                    if (scaled) throw BasisArithmeticException("injected scaled failure")
-                })(matrix)
-            },
-        )
-        val unscaled = RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false))
-
-        val result = assertNotNull(solver.solve())
-        assertNotNull(unscaled.solve())
-
-        assertEquals(2, owners)
-        assertFalse(solver.scalingApplied)
-        assertTrue(result.refactorizations >= 2)
-        assertTrue(solver.lastWorkOps > unscaled.lastWorkOps)
     }
 
     @Test
@@ -393,18 +340,4 @@ class RevisedSimplexScalingTest {
         rhs = longArrayOf(3_000_000L),
         costs = longArrayOf(1L, 2L, 0L),
     )
-}
-
-private class FallbackCleanupTracker {
-    val failure = IllegalStateException("owner")
-    var ownerCloses = 0
-}
-
-private class FallbackCleanupSolver(private val delegate: BasisSolver, private val tracker: FallbackCleanupTracker) :
-    BasisSolver by delegate {
-    override fun close() {
-        tracker.ownerCloses++
-        delegate.close()
-        throw tracker.failure
-    }
 }

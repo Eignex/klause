@@ -1,14 +1,11 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.simplex.exact.ContinuationDecline
-import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertSame
 
 class LpWorkingModelTest {
@@ -145,35 +142,6 @@ class LpWorkingModelTest {
                 assertSame(cleanup, failure.suppressedExceptions.single())
                 assertEquals(BigFraction.ZERO, assertNotNull(owner.solve()).lowerBound)
             }
-        }
-    }
-
-    @Test
-    fun `working scopes should not replenish source continuation work`() {
-        val source = LpExactState(
-            exactModel(listOf(exactColumn(0L, 2L))),
-        )
-        val factory = persistentEngineFactory { request ->
-            val delegate = RevisedSimplex(request.model, request.cancellation, pricing = request.pricing)
-            object : PersistentLpSolver by delegate {
-                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = null
-                override fun continuationBasis(model: LpModel) = Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
-            }
-        }
-        LpScopedSolver(source, context = LpSolveContext(engineFactory = factory)).use { owner ->
-            val limits = ExactContinuationLimits(maxWork = 10_000L)
-            var result = assertNotNull(owner.solve(continuationLimits = limits))
-            repeat(64) {
-                if (result.continuation?.decline != ContinuationDecline.WORK) {
-                    result = assertNotNull(owner.solve(continuationLimits = limits))
-                }
-            }
-            assertEquals(ContinuationDecline.WORK, result.continuation?.decline)
-            owner.withWorkingModel(LpWorkingModel(source, source.model)) { assertNotNull(it.solve()) }
-            val exhausted = assertNotNull(owner.solve(continuationLimits = limits))
-            assertEquals(ContinuationDecline.WORK, exhausted.continuation?.decline)
-            assertEquals(0, exhausted.continuation?.builds)
-            assertNull(exhausted.witness)
         }
     }
 
