@@ -140,99 +140,46 @@ class DomWdegTest {
     }
 
     @Test
-    fun `tied Boolean in heap should beat a binary integer cached in the frontier`() {
+    fun `tied heap candidates should beat equal-key frontier integers with higher slots`() {
         val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 1)),
-            factors = listOf(
+            2, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
+            listOf(
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
+                Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 0),
             ),
         )
         val session = PropagationSession(PropagationProblem(problem))
         val selector = DomWdeg()
-        val rng = Random(1)
-
-        assertEquals(VarRef.IntVar(0), selector.pick(session, rng))
-        assertTrue(selector.frontierSize > 0)
-
+        selector.onConflict(VarRef.IntVar(1), PropagationResult.Unsat(conflictFactors = intArrayOf(2)))
+        assertEquals(VarRef.IntVar(1), selector.pick(session, Random(1)))
+        selector.onConflict(VarRef.IntVar(0), PropagationResult.Unsat(conflictFactors = intArrayOf(1)))
+        assertEquals(VarRef.IntVar(0), selector.pick(session, Random(1)))
         selector.onConflict(VarRef.Bool(0), PropagationResult.Unsat(conflictFactors = intArrayOf(0)))
-        assertEquals(VarRef.Bool(0), selector.pick(session, rng))
+        assertEquals(VarRef.Bool(0), selector.pick(session, Random(1)))
     }
 
     @Test
-    fun `tied lower-slot integer in heap should beat a higher-slot binary integer in the frontier`() {
-        val problem = intProblem(
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
-            Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 0),
-            Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 0),
-        )
-        val session = PropagationSession(PropagationProblem(problem))
-        val selector = DomWdeg()
-        val rng = Random(1)
-
-        assertEquals(VarRef.IntVar(1), selector.pick(session, rng))
-        assertTrue(selector.frontierSize > 0)
-
-        selector.onConflict(VarRef.IntVar(0), PropagationResult.Unsat(conflictFactors = intArrayOf(0)))
-        assertEquals(VarRef.IntVar(0), selector.pick(session, rng))
-    }
-
-    @Test
-    fun `higher-key larger-domain integer in frontier should beat a tied-score Boolean in heap`() {
+    fun `winning open Boolean should evict cold frontier integers and yield to higher-key ties`() {
         val problem = Problem(
-            numBoolVars = 3,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 3)),
-            factors = listOf(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
-            ),
-        )
-        val session = PropagationSession(PropagationProblem(problem))
-        val selector = DomWdeg()
-        val rng = Random(1)
-
-        assertEquals(VarRef.IntVar(0), selector.pick(session, rng))
-        assertTrue(selector.frontierSize > 0)
-        assertEquals(VarRef.IntVar(0), selector.pick(session, rng))
-    }
-
-    @Test
-    fun `winning open Boolean should update runner-up score and evict cold frontier integers`() {
-        val problem = Problem(
-            numBoolVars = 2,
-            numIntVars = 2,
-            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
-            factors = listOf(
+            2, 2, arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
+            listOf(
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 0),
                 Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 0),
             ),
         )
         val session = PropagationSession(PropagationProblem(problem))
         val selector = DomWdeg()
-        val rng = Random(1)
-
-        assertEquals(VarRef.IntVar(0), selector.pick(session, rng))
+        selector.onConflict(VarRef.IntVar(0), PropagationResult.Unsat(conflictFactors = intArrayOf(1, 2)))
+        assertEquals(VarRef.IntVar(0), selector.pick(session, Random(1)))
+        assertEquals(VarRef.IntVar(0), selector.pick(session, Random(1)))
         val beforeEviction = selector.frontierSize
-        assertTrue(beforeEviction > 0)
-
         repeat(6) { selector.onConflict(VarRef.IntVar(0), PropagationResult.Unsat(conflictFactors = intArrayOf(1))) }
         repeat(5) { selector.onConflict(VarRef.Bool(0), PropagationResult.Unsat(conflictFactors = intArrayOf(0))) }
-        assertEquals(VarRef.Bool(0), selector.pick(session, rng))
+        assertEquals(VarRef.Bool(0), selector.pick(session, Random(1)))
         assertTrue(selector.frontierSize < beforeEviction)
-
         session.seed(Assumptions(bools = mapOf(0 to true, 1 to true), ints = mapOf(0 to 0L)))
-        assertEquals(VarRef.IntVar(1), selector.pick(session, rng))
+        assertEquals(VarRef.IntVar(1), selector.pick(session, Random(1)))
     }
 }

@@ -95,8 +95,6 @@ abstract class PerValueHeapSelector :
                 }
                 // An open Boolean has dom == 2, so key / 2 beats every remaining heap entry.
                 if (bestScore > secondScore) secondScore = bestScore
-                bestScore = upper
-                bestKey = key
                 bestSlot = slot
                 break
             }
