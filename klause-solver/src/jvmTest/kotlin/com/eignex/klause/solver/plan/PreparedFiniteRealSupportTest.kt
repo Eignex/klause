@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.plan
-
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
@@ -16,6 +15,7 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.transcendental.FiniteTranscendentalWorkerTest
+import com.eignex.klause.source.ExecutionOperation
 import com.eignex.util.numbers.BigFraction
 import org.junit.BeforeClass
 import org.junit.runner.RunWith

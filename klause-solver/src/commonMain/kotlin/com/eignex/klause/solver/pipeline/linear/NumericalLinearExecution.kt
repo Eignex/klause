@@ -18,7 +18,6 @@ import com.eignex.klause.lp.engine.SourceLpFunding
 import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.presolve.PreparedSource
-import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.result.TerminationReason
@@ -31,13 +30,10 @@ import com.eignex.klause.solver.open.OpenEvidence
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
-import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.open.incompleteOpenExecution
-import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.plan.IndependentLayout
 import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.solver.plan.compactGroups
@@ -46,6 +42,7 @@ import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.objective
 import com.eignex.klause.solver.plan.projectBlocks
 import com.eignex.klause.solver.plan.weighs
+import com.eignex.klause.solver.presolve.PresolvePipeline
 import com.eignex.klause.solver.resources.lpWorkToMoves
 import com.eignex.klause.solver.search.CandidateCompletion
 import com.eignex.klause.solver.search.Completion
@@ -54,13 +51,16 @@ import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.check
 import com.eignex.klause.solver.source.workingGapTolerance
+import com.eignex.klause.solver.theory.OpenTheoryRequest
+import com.eignex.klause.solver.theory.incompleteOpenExecution
+import com.eignex.klause.solver.theory.withSourceSemantics
 import com.eignex.klause.solver.validation.ExactRealPoint
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.solver.validation.booleanTruth
 import com.eignex.klause.solver.validation.checkExactRealRows
-import com.eignex.klause.solver.validation.checkLinearSourceRecession
 import com.eignex.klause.solver.validation.verifyCapturedRealTolerance
+import com.eignex.klause.solver.witness.checkLinearSourceRecession
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl

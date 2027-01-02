@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.source
-
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.boundsUpTo
 import com.eignex.klause.factor.arithmetic.Linear
@@ -55,10 +54,7 @@ import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.execution.assertPolynomial
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.open.PolynomialStrategyParams
-import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
 import com.eignex.klause.solver.pipeline.finite.finiteRequest
@@ -66,10 +62,14 @@ import com.eignex.klause.solver.pipeline.finite.heuristicHints
 import com.eignex.klause.solver.pipeline.finite.prepareFinite
 import com.eignex.klause.solver.pipeline.finite.solve
 import com.eignex.klause.solver.pipeline.oneOver
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.theory.NonlinearIntegerTheoryParams
+import com.eignex.klause.solver.theory.PolynomialStrategyParams
+import com.eignex.klause.solver.theory.PolynomialTheoryParams
+import com.eignex.klause.source.ExecutionOperation
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncodingTarget

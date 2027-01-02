@@ -3,10 +3,10 @@ package com.eignex.klause.solver.execution
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.executionKind
+import com.eignex.klause.source.ExecutionStrategy
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
 

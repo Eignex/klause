@@ -1,9 +1,9 @@
 package com.eignex.klause.cli.command
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.cli.CliHelpSpec
 import com.eignex.klause.cli.CliProfile
 import com.eignex.klause.cli.config.CliOptions
-import com.eignex.klause.cli.config.defaultEngine
 import com.eignex.klause.cli.usageError
 import com.github.ajalt.clikt.core.parse
 
@@ -24,7 +24,7 @@ fun parseCliCommand(args: Array<String>, profile: CliProfile): CliAction {
         val file = rootArgs.last()
         // A lone path needs only the solve defaults. Leave options and argument files to Clikt.
         if (file.isNotEmpty() && !file.startsWith('-') && !file.startsWith('@')) {
-            defaultEngine() // Validate the environment just as constructing the engine options does.
+            profile.validateEnv() // Validate the environment just as constructing the engine options does.
             return CliAction.Solve(CliOptions(inputPath = file))
         }
     }
@@ -35,7 +35,7 @@ fun parseCliCommand(args: Array<String>, profile: CliProfile): CliAction {
 @InternalKlauseApi
 fun parseSolveOptions(args: Array<String>): CliOptions {
     var captured: CliOptions? = null
-    val cmd = SolveCommand(emptyList()) { action -> captured = (action as CliAction.Solve).options }
+    val cmd = SolveCommand(emptyList(), CliHelpSpec()) { action -> captured = (action as CliAction.Solve).options }
     cmd.parse(normalizeBooleanValueArgs(args) + "placeholder.fzn")
     return checkNotNull(captured).copy(inputPath = null)
 }

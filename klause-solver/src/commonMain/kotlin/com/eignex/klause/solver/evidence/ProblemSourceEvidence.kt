@@ -22,7 +22,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.validation.finite.verifyOpenWitness
+import com.eignex.klause.solver.witness.verifyOpenWitness
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.rows.ExactRationalInequality
 import com.eignex.util.numbers.BigFraction

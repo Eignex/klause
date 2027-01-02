@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.plan
-
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
@@ -17,6 +16,8 @@ import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.transcendental.FiniteTranscendentalWorkerTest
+import com.eignex.klause.source.ExecutionOperation
+import com.eignex.klause.source.ExecutionStrategy
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.encoder
 import com.eignex.klause.util.ExactRealFunction

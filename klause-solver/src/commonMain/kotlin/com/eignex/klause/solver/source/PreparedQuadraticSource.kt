@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.source
-
 import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.ObjectiveSense
@@ -12,6 +11,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.lowerQuadraticSource
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.toLinearObjective
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction

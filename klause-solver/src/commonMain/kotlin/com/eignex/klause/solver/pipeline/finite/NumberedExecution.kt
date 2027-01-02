@@ -13,7 +13,7 @@ import com.eignex.klause.solver.execution.FiniteSolveResult
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.SourceFiniteControls
 import com.eignex.klause.solver.execution.reconstructing
-import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.source.ExecutionOperation
 import com.eignex.klause.util.ExecutionControl
 
 internal fun FiniteSolveRequest.numberedExecution(stop: ExecutionControl): NumberedExecution? {

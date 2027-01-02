@@ -1,9 +1,9 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
-import com.eignex.klause.solver.source.ColumnBlocks
-import com.eignex.klause.solver.source.ColumnBlocks.Companion.NO_BLOCK
-import com.eignex.klause.solver.source.SourceColumns
+import com.eignex.klause.source.ColumnBlocks
+import com.eignex.klause.source.ColumnBlocks.Companion.NO_BLOCK
+import com.eignex.klause.source.SourceColumns
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
 

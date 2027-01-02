@@ -27,11 +27,11 @@ import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.times
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.algebraicRealValue
-import com.eignex.klause.solver.open.polynomialRequest
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.polynomial.execute
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.pipelineRoute
+import com.eignex.klause.solver.theory.polynomialRequest
 import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderProvider

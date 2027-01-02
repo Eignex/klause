@@ -22,7 +22,6 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.SourceAnswer
-import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
@@ -133,7 +132,7 @@ class CliModePublicationTest {
             override fun onArithmeticIncumbent(rendered: String, objective: SourceValue): Boolean =
                 error("a rejected source rendering cannot reach publication")
 
-            override fun onUnattainedLimit(bound: SourceBound) =
+            override fun onUnattainedLimit(value: SourceValue, strict: Boolean) =
                 error("a rejected source rendering cannot justify terminal metadata")
         }
 

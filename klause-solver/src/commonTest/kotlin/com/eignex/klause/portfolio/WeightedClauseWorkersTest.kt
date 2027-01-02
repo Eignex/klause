@@ -1,5 +1,4 @@
 package com.eignex.klause.portfolio
-
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.InputOrder
@@ -12,6 +11,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.EngineInvocation
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.IncumbentExchange
@@ -19,10 +19,11 @@ import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.portfolio.withLp
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.source.DeferredSourceOutcome
+import com.eignex.klause.source.DeferredSourceOutcome
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

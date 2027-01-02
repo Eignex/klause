@@ -8,7 +8,7 @@ import com.eignex.klause.lowering.FloatCoordinate
 import com.eignex.klause.lowering.FloatRepresentation
 import com.eignex.klause.lowering.SetLayout
 import com.eignex.klause.lowering.forEachSetRun
-import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.util.arrays.partitionPoint
 import com.eignex.util.collections.LongArrayList
 

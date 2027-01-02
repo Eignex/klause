@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.plan
-
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.source.ExecutionOperation
 
 private val transcendentalOptimizationUnavailable =
     unavailableStrategy(ExecutionDecline(ExecutionDeclineCause.OBJECTIVE, "transcendental"))

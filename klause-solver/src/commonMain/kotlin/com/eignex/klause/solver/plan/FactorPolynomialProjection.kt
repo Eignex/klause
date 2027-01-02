@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.plan
-
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
@@ -14,6 +13,7 @@ import com.eignex.klause.propagation.hasCompleteFiniteCheck
 import com.eignex.klause.solver.validation.readsRealSlack
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
+import com.eignex.klause.source.ExecutionOperation
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncoderSupport

@@ -1,15 +1,12 @@
 package com.eignex.klause.cli.command
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.cli.CliHelpSpec
 import com.eignex.klause.cli.CliProfile
-import com.eignex.klause.cli.config.CliKnobs
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.MiniZincOptions
 import com.eignex.klause.cli.config.OutputFormat
 import com.eignex.klause.cli.config.SourceOptions
-import com.eignex.klause.cli.config.defaultEngine
-import com.eignex.klause.cli.config.defaultLp
-import com.eignex.klause.cli.config.engineIds
 import com.eignex.klause.cli.config.integerBound
 import com.eignex.klause.cli.config.outputFormatIds
 import com.eignex.klause.cli.config.parseDurationMillis
@@ -18,21 +15,13 @@ import com.eignex.klause.cli.config.realBound
 import com.eignex.klause.cli.config.semanticNumber
 import com.eignex.klause.cli.mode.CliMode
 import com.eignex.klause.cli.usageError
-import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.SemanticOverrides
-import com.eignex.klause.lp.bounding.LpEmphasis
-import com.eignex.klause.presolve.PresolveEmphasis
-import com.eignex.klause.presolve.PresolvePass
-import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.source.ExecutionOption
-import com.eignex.klause.solver.source.ExecutionOptionCategory
 import com.github.ajalt.clikt.completion.CompletionGenerator
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.subcommands
 import com.github.ajalt.clikt.parameters.arguments.argument
-import com.github.ajalt.clikt.parameters.arguments.optional
 import com.github.ajalt.clikt.parameters.groups.OptionGroup
 import com.github.ajalt.clikt.parameters.groups.provideDelegate
 import com.github.ajalt.clikt.parameters.options.convert
@@ -42,7 +31,8 @@ import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.versionOption
 import com.github.ajalt.clikt.parameters.types.choice
 
-internal const val CLI_NAME = "klause"
+@InternalKlauseApi
+const val CLI_NAME = "klause"
 
 @InternalKlauseApi
 sealed interface CliAction {
@@ -61,9 +51,8 @@ internal class KlauseRootCommand(
         versionOption(profile.identity.version, names = setOf("--version")) { profile.identity.versionLine }
         subcommands(
             listOf(
-                SolveCommand(profile.modes, onAction),
+                SolveCommand(profile.modes, profile.help(), onAction),
             ) + profile.extraSubcommands(onAction) + listOf(
-                ParamsCommand(onAction),
                 FormatsCommand(profile.modes, onAction),
                 CompletionsCommand(this, onAction),
             ),
@@ -100,7 +89,7 @@ internal class GeneralOptions : OptionGroup(name = "General options") {
     val freeSearch by option(
         "-f",
         "--free-search",
-        help = "Ignore model search annotations; same as -e ${FiniteEngine.BACKTRACK.shortId} (default: off)",
+        help = "Ignore model search annotations; same as -e cp (default: off)",
     ).flag(default = false)
 
     val solutionCap by option(
@@ -120,8 +109,22 @@ internal class GeneralOptions : OptionGroup(name = "General options") {
     val randomSeed by option("-r", "--random-seed", metavar = "SEED", help = "Random seed (default: 0)")
         .convert("SEED") { raw -> raw.toLongOrNull() ?: usageError("-r expects an integer, got `$raw`") }
 
-    val parallel by option("-p", "--parallel", metavar = "CORES", help = "Solve with CORES parallel lanes (default: 1)")
-        .convert("CORES") { raw -> raw.toIntOrNull() ?: usageError("-p expects an integer, got `$raw`") }
+    val parallel by option(
+        "-p",
+        "--parallel",
+        "--parallelism",
+        metavar = "CORES",
+        help = "Solve with CORES parallel lanes (default: 1)",
+    ).convert("CORES") { raw -> raw.toIntOrNull() ?: usageError("-p expects an integer, got `$raw`") }
+
+    val nodeLimit by option(
+        "--node-limit",
+        metavar = "N",
+        help = "Maximum search nodes (default: unlimited)",
+        hidden = true,
+    ).convert("N") { raw ->
+        raw.toLongOrNull()?.takeIf { it > 0 } ?: usageError("--node-limit expects a positive integer, got `$raw`")
+    }
 
     val statistics by option("-s", "--statistics", help = "Print solving statistics (default: off)")
         .flag(default = false)
@@ -151,13 +154,12 @@ internal class GeneralOptions : OptionGroup(name = "General options") {
     ).flag(default = false)
 }
 
-internal class EngineOptions : OptionGroup(name = "Engine and solver options") {
+internal class EngineOptions(help: CliHelpSpec) : OptionGroup(name = "Engine and solver options") {
     val engine by option(
         "-e",
         "--engine",
         metavar = "NAME",
-        help = "Engine: ${engineIds()}; -f selects ${FiniteEngine.BACKTRACK.shortId} " +
-            "(default: ${defaultEngine().id}; env: KLAUSE_ENGINE)",
+        help = help.engineHelp,
     )
 
     val engineParams by option(
@@ -175,15 +177,13 @@ internal class EngineOptions : OptionGroup(name = "Engine and solver options") {
     val presolve by option(
         "--presolve",
         metavar = "STRENGTH",
-        help = "Presolve strength: ${PresolveEmphasis.ids()}; append +/-<pass> (${PresolvePass.ids()}) " +
-            "(default: ${PresolveEmphasis.DEFAULT.id})",
+        help = help.presolveHelp,
     )
 
     val lp by option(
         "--lp",
         metavar = "CEILING",
-        help = "LP ceiling: ${LpEmphasis.ids()}; append +/-<technique> or preparation=disabled|object|index|admitted " +
-            "(default: ${defaultLp() ?: LpEmphasis.AGGRESSIVE.id}; env: KLAUSE_LP)",
+        help = help.lpHelp,
     )
 }
 
@@ -271,6 +271,7 @@ internal class FlatZincOptions : OptionGroup(name = "MiniZinc / FlatZinc options
 
 internal class SolveCommand(
     modes: List<CliMode>,
+    helpSpec: CliHelpSpec,
     private val onAction: (CliAction) -> Unit,
 ) : CliktCommand(name = "solve") {
     val format by option(
@@ -285,7 +286,7 @@ internal class SolveCommand(
         help = "Output format: ${outputFormatIds()} (aliases: plain, quiet; default: auto)",
     ).convert("FORMAT") { raw -> parseOutputFormat(raw) }
     val general by GeneralOptions()
-    val engine by EngineOptions()
+    val engine by EngineOptions(helpSpec)
     val source by SourceSemanticOptions()
     val flatZinc by FlatZincOptions()
     val file by argument(name = "FILE", help = "Model file to solve (or `-` for stdin with --format)")
@@ -299,77 +300,6 @@ internal class SolveCommand(
     override fun run() {
         val options = buildCliOptions(file, format, output ?: OutputFormat.AUTO, general, engine, source, flatZinc)
         onAction(CliAction.Solve(options))
-    }
-}
-
-internal class ParamsCommand(private val onAction: (CliAction) -> Unit) : CliktCommand(name = "params") {
-    val category by option(
-        "-c",
-        "--category",
-        metavar = "GROUP",
-        help = "Filter by group: ${ExecutionOptionCategory.entries.joinToString(" | ") { it.id }} | env (default: all)",
-    )
-    val filter by argument(name = "FILTER", help = "Optional case-insensitive substring filter").optional()
-
-    override fun help(context: Context): String =
-        "List available `--param key=value` solver parameters with accepted values, defaults, descriptions, " +
-            "and environment knobs."
-
-    override fun run() {
-        val needle = filter?.lowercase()
-        val selectedCategory = category?.lowercase()?.also { raw ->
-            val valid = ExecutionOptionCategory.entries.map { it.id } + "env"
-            if (raw !in valid) usageError("--category expects ${valid.joinToString(" | ")}, got `$category`")
-        }
-        fun matches(vararg fields: String): Boolean =
-            needle == null || fields.any { needle in it.lowercase() }
-
-        val allParams = ExecutionOption.entries
-            .filter { entry ->
-                (selectedCategory == null || entry.category.id == selectedCategory) && matches(
-                    entry.id, entry.valueType, entry.defaultValue, entry.category.id, entry.description,
-                )
-            }
-            .sortedBy { it.id }
-
-        val envKnobs = if (selectedCategory == null || selectedCategory == "env") {
-            buildList {
-                add("KLAUSE_ENGINE" to "Default engine (${CliKnobs.engine})")
-                add("KLAUSE_LP" to "Default LP ceiling (${CliKnobs.lp})")
-                add("KLAUSE_PORTFOLIO_ARMS" to "Default portfolio arm count (${CliKnobs.portfolioArms})")
-                add("KLAUSE_DEBUG" to "Enable runtime debug statistics (${CliKnobs.debug})")
-                for (propertyKey in KlauseConfig.propertyKeys) {
-                    val env = propertyKey.uppercase().replace('.', '_')
-                    add(env to "Core config property ($propertyKey)")
-                }
-            }.filter { (k, v) -> matches(k, v, "env") }
-        } else {
-            emptyList()
-        }
-
-        val text = buildString {
-            for (group in ExecutionOptionCategory.entries) {
-                val entries = allParams.filter { it.category == group }
-                if (entries.isEmpty()) continue
-                appendLine("${group.heading} (`--category ${group.id}`):")
-                for (entry in entries) {
-                    appendLine("  ${entry.id.padEnd(36)} ${entry.valueType}  (default: ${entry.defaultValue})")
-                    appendLine("    ${entry.description}")
-                }
-                appendLine()
-            }
-            if (envKnobs.isNotEmpty()) {
-                appendLine("Environment variables (also accepted as JVM system properties; `--category env`):")
-                for ((k, v) in envKnobs) appendLine("  ${k.padEnd(36)} $v")
-            }
-        }.trimEnd()
-
-        val emptyHint = when {
-            filter != null && category != null -> "No parameters matching `$filter` in category `$category`."
-            filter != null -> "No parameters matching `$filter`."
-            else -> "No parameters in category `$category`."
-        }
-        onAction(CliAction.Output(text.ifEmpty { emptyHint }))
     }
 }
 
@@ -454,6 +384,7 @@ private fun buildCliOptions(
         parallel = general.parallel,
         allSolutions = general.allSolutions,
         solutionCap = general.solutionCap,
+        nodeLimit = general.nodeLimit,
         exact = general.exact,
         numerical = general.numerical,
         reproducible = general.reproducible,

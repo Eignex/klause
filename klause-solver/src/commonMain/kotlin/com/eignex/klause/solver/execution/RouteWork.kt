@@ -1,8 +1,8 @@
 package com.eignex.klause.solver.execution
 
-import com.eignex.klause.solver.open.PolynomialTheoryExecution
-import com.eignex.klause.solver.open.PolynomialTheoryResource
-import com.eignex.klause.solver.open.PolynomialTheoryStats
+import com.eignex.klause.solver.theory.PolynomialTheoryExecution
+import com.eignex.klause.solver.theory.PolynomialTheoryResource
+import com.eignex.klause.solver.theory.PolynomialTheoryStats
 
 /** Native arithmetic counters that a run reports beside its [NativeEvidence.Open] payload. */
 sealed interface RouteWork {

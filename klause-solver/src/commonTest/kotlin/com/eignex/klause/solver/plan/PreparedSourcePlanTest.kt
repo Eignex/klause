@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.plan
-
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
@@ -28,6 +27,7 @@ import com.eignex.klause.solver.pipeline.linear.OpenSourcePreparation
 import com.eignex.klause.solver.pipeline.linear.prepareOpenSource
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.pipelineRoute
+import com.eignex.klause.source.ExecutionStrategy
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderProvider

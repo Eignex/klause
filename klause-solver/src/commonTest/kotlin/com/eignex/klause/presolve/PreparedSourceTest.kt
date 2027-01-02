@@ -1,11 +1,11 @@
 package com.eignex.klause.presolve
-
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.openBounds
+import com.eignex.klause.solver.presolve.PresolvePipeline
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

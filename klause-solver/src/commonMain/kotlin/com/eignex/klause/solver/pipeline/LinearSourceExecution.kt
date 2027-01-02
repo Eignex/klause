@@ -19,7 +19,6 @@ import com.eignex.klause.solver.objective.closesGap
 import com.eignex.klause.solver.objective.gapAllowance
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.source.check
 import com.eignex.klause.solver.source.linearRational
@@ -27,9 +26,10 @@ import com.eignex.klause.solver.source.maximizeSourceObjective
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.solver.validation.capturedSourceSlack
-import com.eignex.klause.solver.validation.checkLinearSourceRecession
-import com.eignex.klause.solver.validation.compareSourceWitnessObjectives
 import com.eignex.klause.solver.validation.withinOptimalityGap
+import com.eignex.klause.solver.witness.checkLinearSourceRecession
+import com.eignex.klause.solver.witness.compareSourceWitnessObjectives
+import com.eignex.klause.source.ExecutionOperation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 

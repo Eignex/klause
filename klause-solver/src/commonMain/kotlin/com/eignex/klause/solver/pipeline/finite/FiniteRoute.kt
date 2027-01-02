@@ -17,10 +17,10 @@ import com.eignex.klause.solver.execution.sourceUnits
 import com.eignex.klause.solver.execution.sourceValue
 import com.eignex.klause.solver.objective.evaluateCost
 import com.eignex.klause.solver.open.OpenTheoryAssignment
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.requestsNumericalJointRepair
 import com.eignex.klause.solver.source.workingLinearObjective
+import com.eignex.klause.source.ExecutionOperation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 

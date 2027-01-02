@@ -1,5 +1,4 @@
 package com.eignex.klause.portfolio
-
 import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.config.KlauseConfig
@@ -10,12 +9,13 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.EngineInvocation
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.plan.prepareExecutionPlan
-import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.validation.finite.finiteWitnessVerifier
+import com.eignex.klause.source.DeferredSourceOutcome
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

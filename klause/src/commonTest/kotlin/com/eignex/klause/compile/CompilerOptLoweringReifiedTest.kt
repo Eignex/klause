@@ -30,7 +30,6 @@ import com.eignex.klause.model.NValueExprOpt
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.SubcircuitExpr
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
@@ -39,6 +38,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.pipeline.solveSample
 import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.presolve.PresolvePipeline
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test

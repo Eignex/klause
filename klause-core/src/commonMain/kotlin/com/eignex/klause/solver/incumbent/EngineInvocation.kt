@@ -6,13 +6,13 @@ import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.checkWitness
+import com.eignex.klause.evidence.sourceCondition
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.sourceCondition
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.solver.plan.SourcePlanView
+import com.eignex.klause.source.SourcePlanView
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf

@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.open
-
 import com.eignex.klause.formats.functionVariable
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.TranscendentalFormula
@@ -7,6 +6,8 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.transcendental.execute
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.theory.PolynomialStrategyParams
+import com.eignex.klause.solver.theory.TranscendentalTheoryParams
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test

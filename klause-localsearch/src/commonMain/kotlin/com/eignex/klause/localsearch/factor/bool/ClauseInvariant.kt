@@ -1,6 +1,5 @@
 package com.eignex.klause.localsearch.factor.bool
 
-import com.eignex.klause.factor.bool.CLAUSE_LINEAR_SCAN_LIMIT
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.Invariant

@@ -4,9 +4,9 @@ import com.eignex.klause.engine.LEADING_SEARCH_SHARE
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.resources.SliceBudget
 import com.eignex.klause.solver.resources.SliceControl
-import com.eignex.klause.solver.source.SourceCompletion
-import com.eignex.klause.solver.source.SourcePoint
-import com.eignex.klause.solver.source.SourcePointCompletion
+import com.eignex.klause.source.SourceCompletion
+import com.eignex.klause.source.SourcePoint
+import com.eignex.klause.source.SourcePointCompletion
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.smt.SmtCheckCounts

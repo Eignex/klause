@@ -17,14 +17,14 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertTranscendental
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.open.PolynomialStrategyParams
-import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
-import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource
+import com.eignex.klause.solver.theory.PolynomialStrategyParams
+import com.eignex.klause.solver.theory.TranscendentalTheoryParams
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.util.numbers.BigFraction
 import org.junit.BeforeClass

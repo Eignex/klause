@@ -9,13 +9,13 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.openBounds
 import com.eignex.klause.solver.open.OpenTheoryAssignment
-import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchSolveParams
+import com.eignex.klause.solver.theory.OpenTheoryRequest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs

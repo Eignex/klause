@@ -11,8 +11,8 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryOptimum
-import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.theory.OpenTheoryRequest
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf

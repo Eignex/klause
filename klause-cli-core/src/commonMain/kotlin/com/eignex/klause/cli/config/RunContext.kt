@@ -2,7 +2,6 @@ package com.eignex.klause.cli.config
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.cli.CliIdentity
-import com.eignex.klause.cli.cliLogger
 import com.eignex.klause.cli.platformDebugStats
 import com.eignex.klause.cli.stats.CliDebugStats
 import com.eignex.klause.cli.stats.CliRoutingStats
@@ -11,17 +10,10 @@ import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceSemantics
-import com.eignex.klause.presolve.PresolveBudget
-import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.resources.NodeBudget
-import com.eignex.klause.solver.source.PreparedSourceInvocation
-import com.eignex.klause.solver.source.SourceExecutionKind
-import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.withBoundedPolling
 import com.eignex.util.process.printErrorLine
 
 @InternalKlauseApi
@@ -37,7 +29,8 @@ class RoutingPreparationScope(containing: ExecutionControl, private var meter: W
 }
 
 // A script query inherits the invocation's clock deadline but owns its polling countdown.
-private class ClockDeadline(clock: RunClock, limitMs: Long) : Cancellation by clock.deadline(limitMs)
+@InternalKlauseApi
+class ClockDeadline(clock: RunClock, limitMs: Long) : Cancellation by clock.deadline(limitMs)
 
 // Per-run live execution state derived from immutable `CliOptions`.
 // Holds invocation-scoped deadlines, budgets, cancellation tokens, diagnostics, and timing observations.
@@ -51,21 +44,21 @@ class RunContext(
     val commentPrefix: String = "%",
     debugEnabledByEnv: Boolean = false,
     debugStatsFactory: () -> CliDebugStats = ::platformDebugStats,
-    nodeBudgetOverride: NodeBudget? = null,
+    @InternalKlauseApi
+    val nodeBudgetOverride: NodeBudget? = null,
     val identity: CliIdentity = CliIdentity.DEFAULT,
 ) {
-    val params: CliEngineParams = options.resolveParams()
+    @InternalKlauseApi
+    var backendState: Any? = null
 
     val debugStats: CliDebugStats? = if (options.debug || debugEnabledByEnv) debugStatsFactory() else null
 
     val statistics: Boolean = options.statistics || debugStats != null
 
-    val reproducible: Boolean get() = params.reproducible
+    val reproducible: Boolean = options.reproducible ||
+        options.engineParams.any { it.equals("reproducible=true", ignoreCase = true) }
 
-    val nodeBudget: NodeBudget? = nodeBudgetOverride ?: when (val setting = params.nodeLimit) {
-        AllowanceSetting.Automatic, AllowanceSetting.Unlimited -> null
-        is AllowanceSetting.Remaining -> NodeBudget(setting.units)
-    }
+    val nodeBudget: NodeBudget? = nodeBudgetOverride ?: options.nodeLimit?.let(::NodeBudget)
 
     var diagnostic: (String) -> Unit = diagnostic
         private set
@@ -93,47 +86,8 @@ class RunContext(
             override fun isCancelled(): Boolean = invocationDeadline.isCancelled()
             override fun deadline() = invocationDeadline.deadline()
         }
-        if (params.reproducible) ExecutionControl.workScheduled(raw) else raw
+        if (reproducible) ExecutionControl.workScheduled(raw) else raw
     }
-
-    // Tracks presolve and routing work; automatic uses per-tier defaults, unlimited removes tier caps,
-    // and an explicit limit bounds both phases while funding passes up to that limit.
-    private val presolveAllowanceLazy = lazy {
-        when (val setting = params.presolveWorkLimit) {
-            AllowanceSetting.Automatic -> PresolveBudget()
-            AllowanceSetting.Unlimited -> PresolveBudget().apply { enforceTierWorkLimits = false }
-            is AllowanceSetting.Remaining -> PresolveBudget(setting.units)
-        }
-    }
-
-    @InternalKlauseApi
-    val presolveAllowanceInitialized: Boolean get() = presolveAllowanceLazy.isInitialized()
-
-    val presolveBudget: PresolveBudget get() = presolveAllowanceLazy.value
-
-    val routingToken: ExecutionControl by lazy {
-        if (!params.openBoundProof) {
-            ExecutionControl { true }
-        } else {
-            presolveBudget.passSlice(ROUTING_WORK_LIMIT, ROUTING_WORK_LIMIT, invocationStop)
-        }
-    }
-
-    fun resolvedEngine(): FiniteEngine = options.resolvedEngine()
-
-    fun routingCancellation(): ExecutionControl = routingToken
-
-    // Required admission observes the containing stop while retaining the shared routing work ledger.
-    // Wall-clock runs bind bounded polling so tight lowering loops amortize clock reads; explicit test
-    // deadlines keep every poll live.
-    fun routingPreparationCancellation(): RoutingPreparationScope = RoutingPreparationScope(
-        if (!reproducible && invocationDeadline is ClockDeadline) {
-            invocationStop.withBoundedPolling()
-        } else {
-            invocationStop
-        },
-        routingToken.accounting,
-    )
 
     fun sourceOverrides(declared: SourceSemantics): SemanticOverrides {
         val (overrides, resolved) = resolveSourceOverrides(declared, options)
@@ -144,35 +98,6 @@ class RunContext(
     fun resetInvocationStatistics() {
         loadElapsedMs = null
         frontendRouting = null
-    }
-
-    // The elapsed ceiling can stop routing before its work allowance is exhausted, so both are logged.
-    fun logRoute(invocation: PreparedSourceInvocation, elapsedMs: Long) {
-        val reason = invocation.declineReason
-        val lane = when {
-            reason == null -> invocation.routeName
-            invocation.executionKind == SourceExecutionKind.HEURISTIC -> resourceDeclineOutcome()
-            else -> declinedRoutingOutcome(reason)
-        }
-        frontendRouting = CliRoutingStats(lane, elapsedMs)
-        cliLogger(options.verbose, diagnostic, commentPrefix).v {
-            "route: $lane in ${elapsedMs}ms" +
-                if (presolveAllowanceInitialized) ", routing work ${presolveBudget.spent()}" else ""
-        }
-    }
-
-    private fun declinedRoutingOutcome(reason: TerminationReason): String = when (reason) {
-        TerminationReason.Timeout -> "timeout"
-        TerminationReason.Cancelled -> "cancelled"
-        TerminationReason.BudgetExhausted -> "budget-exhausted"
-        TerminationReason.Unsupported -> "unsupported"
-        else -> "declined"
-    }
-
-    private fun resourceDeclineOutcome(): String = when {
-        invocationStop.deadline()?.hasPassedNow() == true -> "timeout"
-        invocationStop() -> "cancelled"
-        else -> "budget-exhausted"
     }
 
     fun <T> withDiagnostic(emit: (String) -> Unit, block: () -> T): T {

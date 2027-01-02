@@ -1,5 +1,4 @@
 package com.eignex.klause.portfolio
-
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.ir.IntDomain
@@ -8,6 +7,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.EngineInvocation
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate

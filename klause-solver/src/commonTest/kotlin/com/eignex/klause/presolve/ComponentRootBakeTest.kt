@@ -1,5 +1,4 @@
 package com.eignex.klause.presolve
-
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.boolProblem
@@ -17,6 +16,7 @@ import com.eignex.klause.propagation.baked
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.presolve.PresolvePipeline
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage

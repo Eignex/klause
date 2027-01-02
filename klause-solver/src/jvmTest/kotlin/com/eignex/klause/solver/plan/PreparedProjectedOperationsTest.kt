@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.plan
-
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.count.ApproxCountConfig
@@ -20,6 +19,7 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.pipeline.transcendental.FiniteTranscendentalWorkerTest
+import com.eignex.klause.source.ExecutionOperation
 import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncoderSupport

@@ -1,5 +1,4 @@
 package com.eignex.klause.presolve
-
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.intProblem
@@ -12,6 +11,7 @@ import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.openBounds
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.EngineInvocation
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate

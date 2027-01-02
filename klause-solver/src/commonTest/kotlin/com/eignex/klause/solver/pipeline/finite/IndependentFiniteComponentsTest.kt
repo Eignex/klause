@@ -21,14 +21,14 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.FiniteSolveShape
-import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.prepareSource
+import com.eignex.klause.source.ExecutionOperation
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

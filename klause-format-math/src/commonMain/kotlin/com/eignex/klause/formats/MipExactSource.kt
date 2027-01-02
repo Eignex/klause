@@ -21,8 +21,8 @@ import com.eignex.klause.lowering.QuadraticTermSums
 import com.eignex.klause.lowering.lowerLinearSource
 import com.eignex.klause.lowering.lowerQuadraticSource
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.source.DeferredSourceOutcome
-import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.source.DeferredSourceOutcome
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
 
 // An LP or MPS source captured at zero feasibility tolerance, lowered to exact factors when it is prepared.

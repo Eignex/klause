@@ -1,8 +1,8 @@
 package com.eignex.klause.cli
-
 import com.eignex.klause.cli.command.CliAction
 import com.eignex.klause.cli.command.parseCliCommand
 import com.eignex.klause.cli.command.parseSolveOptions
+import com.eignex.klause.cli.config.resolveParams
 import com.eignex.klause.config.PipelineConfigException
 import com.github.ajalt.clikt.core.PrintHelpMessage
 import kotlin.test.Test

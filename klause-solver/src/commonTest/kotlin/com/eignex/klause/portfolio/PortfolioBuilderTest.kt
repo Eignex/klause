@@ -1,5 +1,4 @@
 package com.eignex.klause.portfolio
-
 import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.toBacktrackParams
 import com.eignex.klause.boolProblem
@@ -25,10 +24,11 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
 import com.eignex.klause.solver.pipeline.finite.portfolioExecutor
-import com.eignex.klause.solver.plan.ExecutionStrategy
+import com.eignex.klause.solver.portfolio.withLp
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.buildPortfolioScenario
+import com.eignex.klause.source.ExecutionStrategy
 import com.eignex.klause.tolerantReals
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test

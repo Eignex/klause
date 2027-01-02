@@ -11,7 +11,7 @@ import com.eignex.klause.ir.sourceTerms
 import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.solver.pipeline.mpsSemantics
 import com.eignex.klause.solver.validation.LinearSourceCheck
-import com.eignex.klause.solver.validation.checkLinearSourceWitness
+import com.eignex.klause.solver.witness.checkLinearSourceWitness
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith

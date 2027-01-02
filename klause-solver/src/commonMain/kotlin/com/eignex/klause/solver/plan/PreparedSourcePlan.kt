@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.plan
-
 import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.ir.LinearSourceObjective
@@ -28,6 +27,9 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.allBuiltInClauses
 import com.eignex.klause.propagation.supportsPropagation
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.source.ExecutionOperation
+import com.eignex.klause.source.ExecutionStrategy
+import com.eignex.klause.source.SourcePlanView
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.theory.EncoderDecline

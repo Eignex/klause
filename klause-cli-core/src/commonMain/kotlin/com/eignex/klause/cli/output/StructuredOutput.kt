@@ -8,10 +8,6 @@ import com.eignex.klause.cli.stats.solveStatPairs
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.solver.execution.LinearSourceConclusion
-import com.eignex.klause.solver.execution.SourceBound
-import com.eignex.klause.solver.execution.SourceExecutionResult
-import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -80,25 +76,12 @@ class StructuredOutput(
         return true
     }
 
-    override fun onQuadraticResult(result: QuadraticOptimizationResult) {
-        if (result is QuadraticOptimizationResult.UnattainedLimit) {
-            val value = arithmeticObjectiveText(SourceValue.Algebraic(result.bound.value))
-            bound = ObjectiveBoundInfo(result.sense.boundDirection, value, result.bound.strict)
-        }
+    override fun onUnattainedLimit(value: SourceValue, strict: Boolean) {
+        this.bound = ObjectiveBoundInfo(sense.boundDirection, arithmeticObjectiveText(value), strict)
     }
 
-    override fun onUnattainedLimit(bound: SourceBound) {
-        this.bound = ObjectiveBoundInfo(sense.boundDirection, arithmeticObjectiveText(bound.value), bound.strict)
-    }
-
-    override fun onLinearSourceResult(result: SourceExecutionResult) {
-        val source = result.linearSource ?: return
-        if (source.conclusion == LinearSourceConclusion.OPTIMAL) {
-            source.gapBound?.let { gap ->
-                val sense = source.source.objective?.sense ?: ObjectiveSense.MINIMIZE
-                bound = ObjectiveBoundInfo(sense.boundDirection, formatNumber(gap, numerical), strict = false)
-            }
-        }
+    override fun onObjectiveGapBound(sense: ObjectiveSense, bound: BigFraction) {
+        this.bound = ObjectiveBoundInfo(sense.boundDirection, formatNumber(bound, numerical), strict = false)
     }
 
     // Structured modes suppress raw `%%%klause-arm:` stdout lines.

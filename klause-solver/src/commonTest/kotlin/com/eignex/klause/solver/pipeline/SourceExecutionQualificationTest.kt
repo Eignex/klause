@@ -27,12 +27,9 @@ import com.eignex.klause.solver.open.OpenEvidence
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
-import com.eignex.klause.solver.open.PolynomialTheoryStats
-import com.eignex.klause.solver.open.QuadraticOptimizationExecution
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.pipeline.finite.finiteRequest
 import com.eignex.klause.solver.pipeline.polynomial.sourceAnswer
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticCertificate
 import com.eignex.klause.solver.result.QuadraticClaim
@@ -40,8 +37,11 @@ import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticObjectiveBound
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.PreparedSourceInvocation
-import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.prepareSource
+import com.eignex.klause.solver.theory.PolynomialTheoryStats
+import com.eignex.klause.solver.theory.QuadraticOptimizationExecution
+import com.eignex.klause.source.ExecutionOperation
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction

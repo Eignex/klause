@@ -3,7 +3,6 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Cumulative
-import com.eignex.klause.factor.scheduling.internals.CumulativeLsState
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
@@ -12,6 +11,7 @@ import com.eignex.klause.localsearch.factor.arithmetic.ExactLinearInvariant
 import com.eignex.klause.localsearch.factor.arithmetic.LinearInvariant
 import com.eignex.klause.localsearch.factor.scheduling.demand
 import com.eignex.klause.localsearch.factor.scheduling.duration
+import com.eignex.klause.localsearch.factor.scheduling.internals.CumulativeLsState
 import com.eignex.klause.localsearch.factor.scheduling.present
 import com.eignex.klause.stats.LocalSearchResidual
 import com.eignex.klause.stats.LocalSearchResidualFactor

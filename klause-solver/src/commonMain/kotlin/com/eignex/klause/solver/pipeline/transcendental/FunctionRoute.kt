@@ -9,12 +9,12 @@ import com.eignex.klause.solver.execution.nativeDeadline
 import com.eignex.klause.solver.execution.sourceAnswer
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.TranscendentalAssignment
-import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.openResult
 import com.eignex.klause.solver.pipeline.polynomial.quadraticResult
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.theory.TranscendentalTheoryParams
+import com.eignex.klause.source.ExecutionOperation
 import com.eignex.klause.util.ExecutionControl
 
 internal fun SourceRouteRun.executeFunctionRoute(route: SourceProblemRoute.Functions): SourceExecutionResult {

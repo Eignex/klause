@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.pipeline.finite
-
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
@@ -21,10 +20,10 @@ import com.eignex.klause.portfolio.WorkerFragment
 import com.eignex.klause.portfolio.WorkerObjectiveView
 import com.eignex.klause.portfolio.WorkerProofAuthority
 import com.eignex.klause.portfolio.WorkerRequirements
-import com.eignex.klause.portfolio.lpCeiling
 import com.eignex.klause.portfolio.neighborhoodAlnsWorker
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.EngineInvocation
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.neighborhood.COMPANION_SLICE_WORK
@@ -32,6 +31,7 @@ import com.eignex.klause.solver.neighborhood.NumericalJointRepair
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.portfolio.lpCeiling
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.autoArms

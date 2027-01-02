@@ -8,8 +8,8 @@ import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.quadraticEngineInvocation
-import com.eignex.klause.solver.incumbent.QuadraticWitnessPublication
 import com.eignex.klause.solver.incumbent.witnessCertificate
+import com.eignex.klause.solver.pipeline.polynomial.QuadraticWitnessPublication
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.util.ExecutionControl

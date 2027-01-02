@@ -8,7 +8,6 @@ import com.eignex.klause.cli.config.CliKnobs
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.OutputFormat
 import com.eignex.klause.cli.config.RunContext
-import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.CliMode
 import com.eignex.klause.cli.output.StructuredOutput
 import com.eignex.klause.cli.output.sourceQualified
@@ -18,7 +17,6 @@ import com.eignex.klause.result.UnsoundnessException
 import com.eignex.util.process.exitProcess
 import com.eignex.util.process.printErrorLine
 import com.eignex.util.process.processProperty
-import com.eignex.util.runtime.diagnostics.startHeapPeakSampler
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.CliktError
 import com.github.ajalt.clikt.core.PrintHelpMessage
@@ -39,10 +37,20 @@ data class CliIdentity(
 }
 
 @InternalKlauseApi
+data class CliHelpSpec(
+    val engineHelp: String = "Engine: cp | ls | portfolio (default: cp; env: KLAUSE_ENGINE)",
+    val presolveHelp: String = "Presolve strength (default: auto)",
+    val lpHelp: String = "LP ceiling (default: auto; env: KLAUSE_LP)",
+)
+
+@InternalKlauseApi
 data class CliProfile(
     val identity: CliIdentity,
     val modes: List<CliMode>,
     val extraSubcommands: ((CliAction) -> Unit) -> List<CliktCommand> = { emptyList() },
+    val help: () -> CliHelpSpec = { CliHelpSpec() },
+    val validateEnv: () -> Unit = {},
+    val beforeSolve: (RunContext) -> Unit = {},
 )
 
 // A verdict the solver itself refuted gets its own code so no harness mistakes it for a bad input.
@@ -120,24 +128,25 @@ private fun executeSolve(options: CliOptions, profile: CliProfile) {
         identity = profile.identity,
     )
     val session = mode.newSession()
-    // The sampler cannot see backwards, so it starts before the parse; only for the dry-run diagnostic.
-    if (context.params.dryRunPresolve) startHeapPeakSampler()
+    profile.beforeSolve(context)
     context.resetInvocationStatistics()
     if (session.runCommands(path, context)) return
-    val loadStart = nowMillis()
-    val solvable = session.load(path, context)
-    context.loadElapsedMs = nowMillis() - loadStart
-    val structured = if (options.outputFormat == OutputFormat.AUTO) null else StructuredOutput(
-        formatName = mode.names.first(),
-        outputFormat = options.outputFormat,
-        parseWitness = session::parseWitness,
-        enumerate = options.enumerate,
-        expectStatistics = context.statistics,
-        numerical = context.numerical,
-        sourceSemantics = context.sourceSemantics,
-    )
-    val output = structured ?: session.output(context).sourceQualified(context.sourceSemantics, mode.commentPrefix)
-    SolveCore.solve(solvable, context, output)
+    var structured: StructuredOutput? = null
+    session.solve(path, context) {
+        if (options.outputFormat == OutputFormat.AUTO) {
+            session.output(context).sourceQualified(context.sourceSemantics, mode.commentPrefix)
+        } else {
+            StructuredOutput(
+                formatName = mode.names.first(),
+                outputFormat = options.outputFormat,
+                parseWitness = session::parseWitness,
+                enumerate = options.enumerate,
+                expectStatistics = context.statistics,
+                numerical = context.numerical,
+                sourceSemantics = context.sourceSemantics,
+            ).also { structured = it }
+        }
+    }
     structured?.flushFinal()
 }
 

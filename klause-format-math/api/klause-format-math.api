@@ -22,13 +22,13 @@ public final class com/eignex/klause/formats/lp/LpKt {
 	public static final fun getLpSemantics ()Lcom/eignex/klause/ir/SourceSemantics;
 }
 
-public final class com/eignex/klause/formats/lp/LpModel : com/eignex/klause/solver/source/DeferredSource {
+public final class com/eignex/klause/formats/lp/LpModel : com/eignex/klause/source/DeferredSource {
 	public fun getEmbeddedObjectiveSense ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public final fun getHasFunctionConstraints ()Z
 	public final fun getRowNames ()Ljava/util/List;
 	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
 	public final fun isQuadratic ()Z
-	public fun prepare (Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/source/DeferredSourceOutcome;
+	public fun prepare (Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/source/DeferredSourceOutcome;
 }
 
 public final class com/eignex/klause/formats/mps/Mps {
@@ -126,7 +126,7 @@ public final class com/eignex/klause/formats/mps/MpsLoweringException : java/lan
 	public fun <init> (Ljava/lang/String;)V
 }
 
-public final class com/eignex/klause/formats/mps/MpsModel : com/eignex/klause/solver/source/DeferredSource {
+public final class com/eignex/klause/formats/mps/MpsModel : com/eignex/klause/source/DeferredSource {
 	public fun <init> (Ljava/lang/String;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/formats/mps/MpsObjective;Ljava/util/List;Ljava/util/List;Lcom/eignex/klause/ir/SourceSemantics;)V
 	public synthetic fun <init> (Ljava/lang/String;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/formats/mps/MpsObjective;Ljava/util/List;Ljava/util/List;Lcom/eignex/klause/ir/SourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun copy (Ljava/lang/String;Lcom/eignex/klause/ir/ObjectiveSense;Lcom/eignex/klause/formats/mps/MpsObjective;Ljava/util/List;Ljava/util/List;Lcom/eignex/klause/ir/SourceSemantics;)Lcom/eignex/klause/formats/mps/MpsModel;
@@ -144,7 +144,7 @@ public final class com/eignex/klause/formats/mps/MpsModel : com/eignex/klause/so
 	public final fun getVariables ()Ljava/util/List;
 	public fun hashCode ()I
 	public final fun isQuadratic ()Z
-	public fun prepare (Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/source/DeferredSourceOutcome;
+	public fun prepare (Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/source/DeferredSourceOutcome;
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -210,12 +210,12 @@ public final class com/eignex/klause/formats/nl/AmplNlKt {
 	public static final fun getAmplNlSemantics ()Lcom/eignex/klause/ir/SourceSemantics;
 }
 
-public final class com/eignex/klause/formats/nl/AmplNlModel : com/eignex/klause/solver/source/DeferredSource {
+public final class com/eignex/klause/formats/nl/AmplNlModel : com/eignex/klause/source/DeferredSource {
 	public fun getEmbeddedObjectiveSense ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
 	public final fun getSense ()Lcom/eignex/klause/ir/ObjectiveSense;
 	public final fun getVariableCount ()I
-	public fun prepare (Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/source/DeferredSourceOutcome;
+	public fun prepare (Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/source/DeferredSourceOutcome;
 }
 
 public abstract interface class com/eignex/klause/formats/nl/AmplNlWitnessCheck {

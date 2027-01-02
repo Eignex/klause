@@ -21,14 +21,13 @@ import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.rationalSample
+import com.eignex.klause.solver.open.ExactNraAssignment
 import com.eignex.klause.solver.open.OpenTheoryAssignment
-import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.open.exactRational
-import com.eignex.klause.solver.open.lift
 import com.eignex.klause.solver.plan.IntVariableOwner
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.resources.NodeBudget
@@ -36,7 +35,8 @@ import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchRunEvent
-import com.eignex.klause.theory.qfnra.ExactNraAssignment
+import com.eignex.klause.solver.theory.OpenTheoryRequest
+import com.eignex.klause.solver.theory.lift
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.collections.Bits

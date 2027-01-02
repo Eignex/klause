@@ -26,10 +26,10 @@ import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
-import com.eignex.klause.solver.plan.ExecutionStrategy
-import com.eignex.klause.solver.plan.SourcePlanView
 import com.eignex.klause.solver.search.SharedRootLpPoint
 import com.eignex.klause.solver.validation.capturedRealAcceptance
+import com.eignex.klause.source.ExecutionStrategy
+import com.eignex.klause.source.SourcePlanView
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.util.ExecutionControl

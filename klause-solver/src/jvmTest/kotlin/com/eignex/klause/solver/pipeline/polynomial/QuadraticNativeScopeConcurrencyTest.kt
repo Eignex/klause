@@ -3,7 +3,7 @@ package com.eignex.klause.solver.pipeline.polynomial
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.theory.PolynomialTheoryParams
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import kotlin.test.Test

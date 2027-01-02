@@ -1,7 +1,6 @@
 @file:OptIn(ExperimentalAtomicApi::class)
 
 package com.eignex.klause.solver.pipeline.linear
-
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.ResumableSearch
@@ -52,6 +51,7 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.absSourceWitnessContext
+import com.eignex.klause.solver.execution.EngineInvocation
 import com.eignex.klause.solver.execution.forWorker
 import com.eignex.klause.solver.execution.minimizingSourceArmWorker
 import com.eignex.klause.solver.execution.openResult
@@ -72,13 +72,9 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
-import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.open.incompleteOpenExecution
-import com.eignex.klause.solver.open.linearAuthorityContext
-import com.eignex.klause.solver.open.startRefusal
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.selectedFactorProjections
@@ -86,9 +82,13 @@ import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.search.CandidateCompletion
 import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.source.EngineTuning
-import com.eignex.klause.solver.source.SourceMinimization
-import com.eignex.klause.solver.source.SourceSolveArm
-import com.eignex.klause.solver.validation.finite.verifyOpenWitness
+import com.eignex.klause.solver.theory.OpenTheoryRequest
+import com.eignex.klause.solver.theory.incompleteOpenExecution
+import com.eignex.klause.solver.theory.linearAuthorityContext
+import com.eignex.klause.solver.theory.startRefusal
+import com.eignex.klause.solver.witness.verifyOpenWitness
+import com.eignex.klause.source.SourceMinimization
+import com.eignex.klause.source.SourceSolveArm
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER

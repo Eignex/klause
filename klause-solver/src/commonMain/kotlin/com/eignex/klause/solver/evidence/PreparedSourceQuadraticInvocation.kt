@@ -1,12 +1,13 @@
 package com.eignex.klause.solver.evidence
-
 import com.eignex.klause.evidence.QuadraticEngineSource
+import com.eignex.klause.evidence.sourceCondition
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.incumbent.QuadraticEngineInvocation
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 

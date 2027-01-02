@@ -19,7 +19,7 @@ import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.source.check
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness
-import com.eignex.klause.solver.validation.checkNumericalQuadraticSourceRecession
+import com.eignex.klause.solver.witness.checkNumericalQuadraticSourceRecession
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
 import com.eignex.util.arrays.binarySearchInt

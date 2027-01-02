@@ -16,8 +16,8 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.SourceCoordinateWitness
 import com.eignex.klause.solver.open.SourceRealCoordinate
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.source.SourceAttachment
-import com.eignex.klause.solver.source.SourceNativeSession
+import com.eignex.klause.source.SourceAttachment
+import com.eignex.klause.source.SourceNativeSession
 import com.eignex.klause.stats.RunStats
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats

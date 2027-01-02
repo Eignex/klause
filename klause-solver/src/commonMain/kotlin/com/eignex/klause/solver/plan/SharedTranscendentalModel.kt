@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.plan
 
-import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
-import com.eignex.klause.arithmetic.real.RealDomainInvalid
+import com.eignex.klause.arithmetic.nonlinear.RealCertificationUnavailable
+import com.eignex.klause.arithmetic.nonlinear.RealDomainInvalid
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.ir.PolynomialExpression

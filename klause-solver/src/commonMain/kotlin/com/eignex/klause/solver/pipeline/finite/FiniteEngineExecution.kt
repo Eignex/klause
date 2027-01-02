@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.pipeline.finite
-
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.BacktrackSolver
@@ -29,16 +28,13 @@ import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LINEAR_MIP_COP_DEFAULT_ARMS
 import com.eignex.klause.portfolio.LocalSearchCatalog
-import com.eignex.klause.portfolio.LpPortfolioSupport
 import com.eignex.klause.portfolio.PB_CSP_DEFAULT_ARMS
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.ProblemFacts
 import com.eignex.klause.portfolio.ResumableBlock
 import com.eignex.klause.portfolio.arm
-import com.eignex.klause.portfolio.lpCeiling
 import com.eignex.klause.portfolio.of
-import com.eignex.klause.portfolio.withOverrides
 import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.PresolveClauseEliminator
 import com.eignex.klause.presolve.RebuildStep
@@ -64,6 +60,11 @@ import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.portfolio.LpPortfolioSupport
+import com.eignex.klause.solver.portfolio.lpCeiling
+import com.eignex.klause.solver.portfolio.of
+import com.eignex.klause.solver.portfolio.withLp
+import com.eignex.klause.solver.portfolio.withOverrides
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.ProjectedDefinitionHints

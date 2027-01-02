@@ -14,9 +14,9 @@ import com.eignex.klause.solver.pipeline.finite.FinitePipeline
 import com.eignex.klause.solver.pipeline.finite.solve
 import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.source.sourceRoute
+import com.eignex.klause.source.DeferredSourceOutcome
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter

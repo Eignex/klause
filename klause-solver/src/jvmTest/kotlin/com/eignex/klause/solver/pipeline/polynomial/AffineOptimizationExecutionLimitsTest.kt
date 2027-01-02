@@ -13,11 +13,11 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.open.PolynomialTheoryRequest
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.theory.PolynomialTheoryRequest
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.numbers.BigFraction

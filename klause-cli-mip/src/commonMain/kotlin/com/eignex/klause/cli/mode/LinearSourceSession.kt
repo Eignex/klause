@@ -1,9 +1,10 @@
 package com.eignex.klause.cli.mode
-
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.cli.config.OutputFormat
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.Solvable
+import com.eignex.klause.cli.driver.SolverModeSession
+import com.eignex.klause.cli.driver.SolverOutputProtocol
 import com.eignex.klause.cli.driver.preparedSourceSolvable
 import com.eignex.klause.cli.driver.routeLinearSource
 import com.eignex.klause.cli.output.BufferedBestOutput
@@ -38,15 +39,15 @@ import com.eignex.klause.solver.execution.LinearSourceOutcome
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.source.DeferredSource
 import com.eignex.klause.solver.source.PreparedSourceInvocation
-import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.validation.LinearSourceWitness
+import com.eignex.klause.source.DeferredSource
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.stats.LpStats
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.isZero
 
-internal abstract class LinearSourceSession(private val format: SourceFormat) : ModeSession {
+internal abstract class LinearSourceSession(private val format: SourceFormat) : SolverModeSession {
     private var state = LinearSourceOutputState()
 
     protected fun describeObjective(sense: ObjectiveSense?, context: RunContext) {
@@ -223,7 +224,7 @@ class LinearSourceOutput(
     private val format: SourceFormat = SourceFormat.MPS,
     private val analytic: Boolean = false,
     enumerate: Boolean = false,
-) : BufferedBestOutput(enumerate, supportsOptimization = true) {
+) : BufferedBestOutput(enumerate, supportsOptimization = true), SolverOutputProtocol {
     private fun witnessQualification(witness: LinearSourceWitness): String =
         if (numerical || !witness.exact) "$format source tolerance witness"
         else "exact $sourceScope $format source witness"

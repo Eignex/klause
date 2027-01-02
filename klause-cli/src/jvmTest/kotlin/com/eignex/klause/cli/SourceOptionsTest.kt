@@ -4,6 +4,7 @@ import com.eignex.klause.cli.command.parseSolveOptions
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.config.semanticNumber
+import com.eignex.klause.cli.driver.SolverModeSession
 import com.eignex.klause.cli.mode.CliMode
 import com.eignex.klause.cli.mode.DimacsMode
 import com.eignex.klause.cli.mode.MiniZincMode
@@ -169,7 +170,7 @@ class SourceOptionsTest {
             val context = RunContext(parseOptions(*args))
 
             assertFailsWith<IllegalArgumentException>(mode.names.first()) {
-                mode.newSession().load("unopened", context)
+                (mode.newSession() as SolverModeSession).load("unopened", context)
             }
         }
     }
@@ -183,7 +184,7 @@ class SourceOptionsTest {
             val input = sourceFile(".input", text)
             val context = RunContext(parseOptions("--unbounded-int-lo", "2", "--unbounded-int-hi", "3"))
 
-            val model = mode.newSession().load(input.absolutePath, context).finiteProblem
+            val model = (mode.newSession() as SolverModeSession).load(input.absolutePath, context).finiteProblem
 
             assertEquals(2L, model.intBounds.lower(0))
             assertEquals(3L, model.intBounds.upper(0))

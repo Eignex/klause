@@ -10,11 +10,11 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.source.DeferredSourceOutcome
+import com.eignex.klause.solver.presolve.PresolvePipeline
+import com.eignex.klause.source.DeferredSourceOutcome
 import com.eignex.klause.util.perCharSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource

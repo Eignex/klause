@@ -1,14 +1,9 @@
 package com.eignex.klause.solver.pipeline.integer
 
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
-import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
+import com.eignex.klause.solver.open.ExactNraAssignment
 import com.eignex.klause.solver.open.OpenTheoryAssignment
-import com.eignex.klause.solver.open.PolynomialTheoryExecution
-import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.open.SourceCoordinateWitness
-import com.eignex.klause.solver.open.polynomialRequest
-import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.open.withStats
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.polynomial.BlockBudgetShare
@@ -30,10 +25,15 @@ import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.SourceArithmetic
-import com.eignex.klause.solver.source.SourceSolveArm
+import com.eignex.klause.solver.theory.NonlinearIntegerTheoryParams
+import com.eignex.klause.solver.theory.NonlinearIntegerTheoryRequest
+import com.eignex.klause.solver.theory.PolynomialTheoryExecution
+import com.eignex.klause.solver.theory.PolynomialTheoryStats
+import com.eignex.klause.solver.theory.polynomialRequest
+import com.eignex.klause.solver.theory.withSourceSemantics
+import com.eignex.klause.source.SourceSolveArm
 import com.eignex.klause.stats.IndependentComponentStats
 import com.eignex.klause.stats.withComponents
-import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.ExecutionControl
 
 @Suppress("LongParameterList")

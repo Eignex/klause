@@ -1,9 +1,9 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.prepareSource
+import com.eignex.klause.source.SourceAttachment
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs

@@ -10,9 +10,7 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.TranscendentalAssignment
-import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.booleanAndExpOfXIsTwo
 import com.eignex.klause.solver.open.expOf
 import com.eignex.klause.solver.open.expOfXIs
@@ -22,6 +20,8 @@ import com.eignex.klause.solver.open.openBesideDistinctPair
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.theory.PolynomialStrategyParams
+import com.eignex.klause.solver.theory.TranscendentalTheoryParams
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction

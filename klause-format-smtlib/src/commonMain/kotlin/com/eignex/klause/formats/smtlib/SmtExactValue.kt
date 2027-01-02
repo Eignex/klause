@@ -1,10 +1,5 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
-import com.eignex.klause.arithmetic.polynomial.exactRational
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.algebraicRealValue
@@ -15,6 +10,8 @@ import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.evaluate
 import com.eignex.klause.util.real.forEachStored
+import com.eignex.klause.util.work.ArithmeticInterrupted
+import com.eignex.klause.util.work.ArithmeticResourceLimit
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.div
@@ -53,10 +50,10 @@ internal fun smtAlgebraicTerm(value: AlgebraicReal, cancellation: ExecutionContr
         ?: smtRootTerm(value.definingCoefficients, value.rootIndex, cancellation)
 
 private fun recognizedRational(value: AlgebraicReal, cancellation: ExecutionControl): BigFraction? = try {
-    AlgebraicArithmetic(PolynomialArithmetic(cancellation)).exactRational(value)
-} catch (_: PolynomialResourceLimit) {
+    value.arithmeticFactory?.open(cancellation)?.exactRational(value)
+} catch (_: ArithmeticResourceLimit) {
     null
-} catch (_: PolynomialInterrupted) {
+} catch (_: ArithmeticInterrupted) {
     null
 }
 

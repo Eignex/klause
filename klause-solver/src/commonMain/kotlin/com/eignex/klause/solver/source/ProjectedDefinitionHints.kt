@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.source
-
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.Lit
@@ -14,17 +13,18 @@ import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.ExecutionCapabilities
-import com.eignex.klause.solver.plan.ExecutionOperation
-import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.IndependentSourceProjection
-import com.eignex.klause.solver.plan.SourceDefinitionReferences
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.affineReconstructions
 import com.eignex.klause.solver.plan.followedBy
 import com.eignex.klause.solver.plan.reconstructed
-import com.eignex.klause.solver.plan.remapped
 import com.eignex.klause.solver.plan.sourceCoordinates
 import com.eignex.klause.solver.plan.withAliases
+import com.eignex.klause.source.ExecutionOperation
+import com.eignex.klause.source.ExecutionStrategy
+import com.eignex.klause.source.SourceAttachment
+import com.eignex.klause.source.SourceDefinitionReferences
+import com.eignex.klause.source.remapped
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIntMap

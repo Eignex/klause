@@ -6,7 +6,7 @@ import com.eignex.klause.formats.nl.nlHeaderRows
 import com.eignex.klause.solver.execution.assertPolynomial
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.source.ExecutionOperation
 import kotlin.math.asinh
 import kotlin.math.cos
 import kotlin.test.Test

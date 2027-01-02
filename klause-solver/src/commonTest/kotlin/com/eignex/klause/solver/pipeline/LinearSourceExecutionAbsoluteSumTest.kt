@@ -7,9 +7,9 @@ import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.sourceTerms
 import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.solver.execution.LinearSourceConclusion
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.prepareSource
+import com.eignex.klause.source.ExecutionOperation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull

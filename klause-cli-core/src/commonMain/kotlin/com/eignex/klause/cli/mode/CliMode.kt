@@ -2,7 +2,6 @@ package com.eignex.klause.cli.mode
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.cli.config.RunContext
-import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.openInputText
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.ParsedWitness
@@ -14,7 +13,7 @@ import com.eignex.util.io.useSource
 // Created fresh per run so mode-specific state never leaks between invocations.
 @InternalKlauseApi
 interface ModeSession {
-    fun load(path: String, context: RunContext): Solvable
+    fun solve(path: String, context: RunContext, makeOutput: () -> OutputProtocol)
     fun output(context: RunContext): OutputProtocol
 
     fun parseWitness(rendered: String): ParsedWitness = ParsedWitness(rawText = rendered.trim())

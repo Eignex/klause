@@ -29,8 +29,8 @@ import com.eignex.klause.solver.plan.finiteLinear
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.selectedFactorProjections
 import com.eignex.klause.solver.search.SearchLearnedDbParams
-import com.eignex.klause.solver.validation.finite.verifyOpenWitness
 import com.eignex.klause.solver.validation.verifyRealCoordinates
+import com.eignex.klause.solver.witness.verifyOpenWitness
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.EncodedTheoryFactor
 import com.eignex.klause.theory.qflra.SourceLiraComponent

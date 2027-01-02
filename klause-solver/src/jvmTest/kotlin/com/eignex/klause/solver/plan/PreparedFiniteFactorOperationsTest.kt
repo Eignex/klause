@@ -1,11 +1,11 @@
 package com.eignex.klause.solver.plan
-
 import com.eignex.klause.factor.codec.factorCodecSamples
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.transcendental.FiniteTranscendentalWorkerTest
+import com.eignex.klause.source.ExecutionOperation
 import org.junit.BeforeClass
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized

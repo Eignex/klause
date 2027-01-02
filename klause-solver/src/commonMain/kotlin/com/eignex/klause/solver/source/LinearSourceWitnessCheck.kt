@@ -7,9 +7,9 @@ import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.open.exactRational
 import com.eignex.klause.solver.validation.LinearSourceCheck
-import com.eignex.klause.solver.validation.checkLinearSourceWitness
-import com.eignex.klause.solver.validation.checkNonlinearSourceWitness
-import com.eignex.klause.solver.validation.checkNumericalSourceWitness
+import com.eignex.klause.solver.witness.checkLinearSourceWitness
+import com.eignex.klause.solver.witness.checkNonlinearSourceWitness
+import com.eignex.klause.solver.witness.checkNumericalSourceWitness
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction

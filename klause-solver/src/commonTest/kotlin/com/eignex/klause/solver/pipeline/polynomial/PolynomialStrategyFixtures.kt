@@ -23,12 +23,12 @@ import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.inertPropagation
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solver.open.PolynomialStrategyParams
-import com.eignex.klause.solver.open.PolynomialTheoryRequest
 import com.eignex.klause.solver.open.pipelineRequest
-import com.eignex.klause.solver.open.polynomialRequest
 import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.theory.PolynomialStrategyParams
+import com.eignex.klause.solver.theory.PolynomialTheoryRequest
+import com.eignex.klause.solver.theory.polynomialRequest
 import com.eignex.util.numbers.BigInt
 
 internal fun integerVariable(id: Int = 0): QuadraticVariable = QuadraticVariable.Int(SourceIntId(id))

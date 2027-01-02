@@ -18,15 +18,15 @@ import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.open.independentShare
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.solver.plan.followedBy
 import com.eignex.klause.solver.plan.sourceCoordinates
-import com.eignex.klause.solver.source.SourcePool
-import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.solver.source.solveArms
+import com.eignex.klause.solver.theory.independentShare
+import com.eignex.klause.source.ExecutionOperation
+import com.eignex.klause.source.SourcePool
+import com.eignex.klause.source.SourceSolveArm
 
 // The searches a source brings itself, as arms beside the engines of one finite problem derived from it. A model such a
 // search finds counts only once it is completed to a checked sample of that problem.

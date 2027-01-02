@@ -7,12 +7,12 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.open.QuadraticOptimizationExecution
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.withIncumbent
 import com.eignex.klause.solver.source.PreparedSourceInvocation
-import com.eignex.klause.solver.validation.finite.verifyOpenWitness
+import com.eignex.klause.solver.theory.QuadraticOptimizationExecution
+import com.eignex.klause.solver.witness.verifyOpenWitness
 import com.eignex.klause.util.ExecutionControl
 
 @InternalKlauseApi

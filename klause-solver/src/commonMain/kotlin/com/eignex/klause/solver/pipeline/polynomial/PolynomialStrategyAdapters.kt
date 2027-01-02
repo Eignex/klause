@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.pipeline.polynomial
-
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioArmFactory
@@ -13,19 +12,20 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.conditionedRoot
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solver.execution.EngineInvocation
 import com.eignex.klause.solver.execution.sourceArmFactories
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.solver.source.EngineTuning
-import com.eignex.klause.solver.source.SourceSolveArm
+import com.eignex.klause.solver.theory.PolynomialStrategyParams
+import com.eignex.klause.source.ExecutionStrategy
+import com.eignex.klause.source.SourceSolveArm
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
 

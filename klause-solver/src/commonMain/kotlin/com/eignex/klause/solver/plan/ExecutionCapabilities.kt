@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.plan
-
+import com.eignex.klause.source.ExecutionOperation
+import com.eignex.klause.source.ExecutionStrategy
 import com.eignex.klause.theory.EncoderFailure
 
 /** Mathematical procedure guarantee, separate from supported operations and claim authority. */

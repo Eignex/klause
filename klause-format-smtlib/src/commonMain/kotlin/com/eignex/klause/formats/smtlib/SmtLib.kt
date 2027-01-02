@@ -15,9 +15,9 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.exactly
 import com.eignex.klause.solver.open.NativeSessionAssignment
 import com.eignex.klause.solver.open.OpenTheoryAssignment
-import com.eignex.klause.solver.source.DeferredSource
-import com.eignex.klause.solver.source.DeferredSourceOutcome
-import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.source.DeferredSource
+import com.eignex.klause.source.DeferredSourceOutcome
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource

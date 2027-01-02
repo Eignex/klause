@@ -17,9 +17,9 @@ import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.incumbent.refusal
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.plan.ExecutionStrategy
-import com.eignex.klause.solver.plan.SourcePlanView
 import com.eignex.klause.solver.resources.NodeBudget
+import com.eignex.klause.source.ExecutionStrategy
+import com.eignex.klause.source.SourcePlanView
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.util.ExecutionControl

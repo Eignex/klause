@@ -23,7 +23,6 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
@@ -161,7 +160,7 @@ class CliModeVerdictTest {
             val out = captureStdout {
                 MiniZincOutput(sourceSemantics = program.semantics).apply {
                     begin(optimize = true, maximize = false)
-                    onUnattainedLimit(SourceBound(SourceValue.Rational(BigFraction.ZERO), strict = true))
+                    onUnattainedLimit(SourceValue.Rational(BigFraction.ZERO), strict = true)
                 }
             }
 

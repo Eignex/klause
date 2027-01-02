@@ -1,6 +1,5 @@
 package com.eignex.klause.localsearch.factor.bool
 
-import com.eignex.klause.factor.bool.BOOL_PAIR_PROPOSAL_CAP
 import com.eignex.klause.factor.bool.internals.PB_NO_LOWER
 import com.eignex.klause.factor.bool.internals.PB_NO_UPPER
 import com.eignex.klause.ir.Lit

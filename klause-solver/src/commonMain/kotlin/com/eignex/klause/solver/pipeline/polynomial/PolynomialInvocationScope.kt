@@ -1,10 +1,10 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
-import com.eignex.klause.solver.open.PolynomialTheoryParams
-import com.eignex.klause.solver.open.PolynomialTheoryResource
-import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.theory.PolynomialTheoryParams
+import com.eignex.klause.solver.theory.PolynomialTheoryResource
+import com.eignex.klause.solver.theory.PolynomialTheoryStats
 import com.eignex.klause.theory.qfnra.PolynomialTheoryInvocation
 import com.eignex.klause.theory.qfnra.PolynomialTheoryService
 import com.eignex.klause.theory.qfnra.QfNraParams

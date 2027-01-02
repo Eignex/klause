@@ -3,7 +3,7 @@ package com.eignex.klause.solver.execution
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.open.QuadraticOptimizationExecution
+import com.eignex.klause.solver.theory.QuadraticOptimizationExecution
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull

@@ -244,35 +244,6 @@ final enum class com.eignex.klause.result/TerminationReason : kotlin/Enum<com.ei
     final fun values(): kotlin/Array<com.eignex.klause.result/TerminationReason> // com.eignex.klause.result/TerminationReason.values|values#static(){}[0]
 }
 
-final enum class com.eignex.klause.solver.plan/ExecutionOperation : kotlin/Enum<com.eignex.klause.solver.plan/ExecutionOperation> { // com.eignex.klause.solver.plan/ExecutionOperation|null[0]
-    enum entry APPROXIMATE_COUNT // com.eignex.klause.solver.plan/ExecutionOperation.APPROXIMATE_COUNT|null[0]
-    enum entry ENUMERATE // com.eignex.klause.solver.plan/ExecutionOperation.ENUMERATE|null[0]
-    enum entry EXACT_COUNT // com.eignex.klause.solver.plan/ExecutionOperation.EXACT_COUNT|null[0]
-    enum entry OPTIMIZE // com.eignex.klause.solver.plan/ExecutionOperation.OPTIMIZE|null[0]
-    enum entry SAMPLE // com.eignex.klause.solver.plan/ExecutionOperation.SAMPLE|null[0]
-    enum entry SATISFY // com.eignex.klause.solver.plan/ExecutionOperation.SATISFY|null[0]
-    enum entry UNIFORM_SAMPLE // com.eignex.klause.solver.plan/ExecutionOperation.UNIFORM_SAMPLE|null[0]
-
-    final val entries // com.eignex.klause.solver.plan/ExecutionOperation.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.solver.plan/ExecutionOperation> // com.eignex.klause.solver.plan/ExecutionOperation.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.solver.plan/ExecutionOperation // com.eignex.klause.solver.plan/ExecutionOperation.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.solver.plan/ExecutionOperation> // com.eignex.klause.solver.plan/ExecutionOperation.values|values#static(){}[0]
-}
-
-final enum class com.eignex.klause.solver.plan/ExecutionStrategy : kotlin/Enum<com.eignex.klause.solver.plan/ExecutionStrategy> { // com.eignex.klause.solver.plan/ExecutionStrategy|null[0]
-    enum entry ALNS // com.eignex.klause.solver.plan/ExecutionStrategy.ALNS|null[0]
-    enum entry COMPLETE // com.eignex.klause.solver.plan/ExecutionStrategy.COMPLETE|null[0]
-    enum entry LOCAL_SEARCH // com.eignex.klause.solver.plan/ExecutionStrategy.LOCAL_SEARCH|null[0]
-    enum entry MIXED // com.eignex.klause.solver.plan/ExecutionStrategy.MIXED|null[0]
-
-    final val entries // com.eignex.klause.solver.plan/ExecutionStrategy.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.solver.plan/ExecutionStrategy> // com.eignex.klause.solver.plan/ExecutionStrategy.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.solver.plan/ExecutionStrategy // com.eignex.klause.solver.plan/ExecutionStrategy.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.solver.plan/ExecutionStrategy> // com.eignex.klause.solver.plan/ExecutionStrategy.values|values#static(){}[0]
-}
-
 final enum class com.eignex.klause.solver.search/SearchBranchKind : kotlin/Enum<com.eignex.klause.solver.search/SearchBranchKind> { // com.eignex.klause.solver.search/SearchBranchKind|null[0]
     enum entry Arithmetic // com.eignex.klause.solver.search/SearchBranchKind.Arithmetic|null[0]
     enum entry Boolean // com.eignex.klause.solver.search/SearchBranchKind.Boolean|null[0]
@@ -299,6 +270,35 @@ final enum class com.eignex.klause.solver.search/SearchStopCause : kotlin/Enum<c
 
     final fun valueOf(kotlin/String): com.eignex.klause.solver.search/SearchStopCause // com.eignex.klause.solver.search/SearchStopCause.valueOf|valueOf#static(kotlin.String){}[0]
     final fun values(): kotlin/Array<com.eignex.klause.solver.search/SearchStopCause> // com.eignex.klause.solver.search/SearchStopCause.values|values#static(){}[0]
+}
+
+final enum class com.eignex.klause.source/ExecutionOperation : kotlin/Enum<com.eignex.klause.source/ExecutionOperation> { // com.eignex.klause.source/ExecutionOperation|null[0]
+    enum entry APPROXIMATE_COUNT // com.eignex.klause.source/ExecutionOperation.APPROXIMATE_COUNT|null[0]
+    enum entry ENUMERATE // com.eignex.klause.source/ExecutionOperation.ENUMERATE|null[0]
+    enum entry EXACT_COUNT // com.eignex.klause.source/ExecutionOperation.EXACT_COUNT|null[0]
+    enum entry OPTIMIZE // com.eignex.klause.source/ExecutionOperation.OPTIMIZE|null[0]
+    enum entry SAMPLE // com.eignex.klause.source/ExecutionOperation.SAMPLE|null[0]
+    enum entry SATISFY // com.eignex.klause.source/ExecutionOperation.SATISFY|null[0]
+    enum entry UNIFORM_SAMPLE // com.eignex.klause.source/ExecutionOperation.UNIFORM_SAMPLE|null[0]
+
+    final val entries // com.eignex.klause.source/ExecutionOperation.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.source/ExecutionOperation> // com.eignex.klause.source/ExecutionOperation.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.eignex.klause.source/ExecutionOperation // com.eignex.klause.source/ExecutionOperation.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.eignex.klause.source/ExecutionOperation> // com.eignex.klause.source/ExecutionOperation.values|values#static(){}[0]
+}
+
+final enum class com.eignex.klause.source/ExecutionStrategy : kotlin/Enum<com.eignex.klause.source/ExecutionStrategy> { // com.eignex.klause.source/ExecutionStrategy|null[0]
+    enum entry ALNS // com.eignex.klause.source/ExecutionStrategy.ALNS|null[0]
+    enum entry COMPLETE // com.eignex.klause.source/ExecutionStrategy.COMPLETE|null[0]
+    enum entry LOCAL_SEARCH // com.eignex.klause.source/ExecutionStrategy.LOCAL_SEARCH|null[0]
+    enum entry MIXED // com.eignex.klause.source/ExecutionStrategy.MIXED|null[0]
+
+    final val entries // com.eignex.klause.source/ExecutionStrategy.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.source/ExecutionStrategy> // com.eignex.klause.source/ExecutionStrategy.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.eignex.klause.source/ExecutionStrategy // com.eignex.klause.source/ExecutionStrategy.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.eignex.klause.source/ExecutionStrategy> // com.eignex.klause.source/ExecutionStrategy.values|values#static(){}[0]
 }
 
 final enum class com.eignex.klause.stats/PortfolioPhase : kotlin/Enum<com.eignex.klause.stats/PortfolioPhase> { // com.eignex.klause.stats/PortfolioPhase|null[0]
@@ -1030,11 +1030,11 @@ abstract interface com.eignex.klause.solver.search/SourceBoundPredicate : com.ei
         abstract fun <get-sourceBound>(): com.eignex.klause.solver.search/SourceBoundAtom // com.eignex.klause.solver.search/SourceBoundPredicate.sourceBound.<get-sourceBound>|<get-sourceBound>(){}[0]
 }
 
-abstract interface com.eignex.klause.solver.source/DeferredSource : com.eignex.klause.ir/SourceSemanticsOwner { // com.eignex.klause.solver.source/DeferredSource|null[0]
-    open val embeddedObjectiveSense // com.eignex.klause.solver.source/DeferredSource.embeddedObjectiveSense|{}embeddedObjectiveSense[0]
-        open fun <get-embeddedObjectiveSense>(): com.eignex.klause.ir/ObjectiveSense? // com.eignex.klause.solver.source/DeferredSource.embeddedObjectiveSense.<get-embeddedObjectiveSense>|<get-embeddedObjectiveSense>(){}[0]
+abstract interface com.eignex.klause.source/DeferredSource : com.eignex.klause.ir/SourceSemanticsOwner { // com.eignex.klause.source/DeferredSource|null[0]
+    open val embeddedObjectiveSense // com.eignex.klause.source/DeferredSource.embeddedObjectiveSense|{}embeddedObjectiveSense[0]
+        open fun <get-embeddedObjectiveSense>(): com.eignex.klause.ir/ObjectiveSense? // com.eignex.klause.source/DeferredSource.embeddedObjectiveSense.<get-embeddedObjectiveSense>|<get-embeddedObjectiveSense>(){}[0]
 
-    abstract fun prepare(com.eignex.klause.ir/ProblemSettings, com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.solver.source/DeferredSourceOutcome // com.eignex.klause.solver.source/DeferredSource.prepare|prepare(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl){}[0]
+    abstract fun prepare(com.eignex.klause.ir/ProblemSettings, com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.source/DeferredSourceOutcome // com.eignex.klause.source/DeferredSource.prepare|prepare(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl){}[0]
 }
 
 abstract interface com.eignex.klause.theory/TheoryEncoding { // com.eignex.klause.theory/TheoryEncoding|null[0]
@@ -2495,14 +2495,14 @@ sealed interface com.eignex.klause.solver.open/OpenTheoryAssignment { // com.eig
     abstract fun realValue(kotlin/Int): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.realValue|realValue(kotlin.Int){}[0]
 
     final class ExactNra : com.eignex.klause.solver.open/OpenTheoryAssignment { // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactNra|null[0]
-        constructor <init>(com.eignex.klause.theory.qfnra/ExactNraAssignment) // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactNra.<init>|<init>(com.eignex.klause.theory.qfnra.ExactNraAssignment){}[0]
+        constructor <init>(com.eignex.klause.solver.open/ExactNraAssignment) // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactNra.<init>|<init>(com.eignex.klause.solver.open.ExactNraAssignment){}[0]
 
         final val assignment // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactNra.assignment|{}assignment[0]
-            final fun <get-assignment>(): com.eignex.klause.theory.qfnra/ExactNraAssignment // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactNra.assignment.<get-assignment>|<get-assignment>(){}[0]
+            final fun <get-assignment>(): com.eignex.klause.solver.open/ExactNraAssignment // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactNra.assignment.<get-assignment>|<get-assignment>(){}[0]
 
         final fun boolValue(kotlin/Int): kotlin/Boolean // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactNra.boolValue|boolValue(kotlin.Int){}[0]
-        final fun component1(): com.eignex.klause.theory.qfnra/ExactNraAssignment // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactNra.component1|component1(){}[0]
-        final fun copy(com.eignex.klause.theory.qfnra/ExactNraAssignment = ...): com.eignex.klause.solver.open/OpenTheoryAssignment.ExactNra // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactNra.copy|copy(com.eignex.klause.theory.qfnra.ExactNraAssignment){}[0]
+        final fun component1(): com.eignex.klause.solver.open/ExactNraAssignment // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactNra.component1|component1(){}[0]
+        final fun copy(com.eignex.klause.solver.open/ExactNraAssignment = ...): com.eignex.klause.solver.open/OpenTheoryAssignment.ExactNra // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactNra.copy|copy(com.eignex.klause.solver.open.ExactNraAssignment){}[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactNra.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactNra.hashCode|hashCode(){}[0]
         final fun intValue(kotlin/Int): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactNra.intValue|intValue(kotlin.Int){}[0]
@@ -3325,38 +3325,38 @@ sealed interface com.eignex.klause.solver.search/VarRef { // com.eignex.klause.s
     }
 }
 
-sealed interface com.eignex.klause.solver.source/DeferredSourceOutcome { // com.eignex.klause.solver.source/DeferredSourceOutcome|null[0]
-    final class Declined : com.eignex.klause.solver.source/DeferredSourceOutcome { // com.eignex.klause.solver.source/DeferredSourceOutcome.Declined|null[0]
-        constructor <init>(com.eignex.klause.result/TerminationReason, kotlin/String? = ...) // com.eignex.klause.solver.source/DeferredSourceOutcome.Declined.<init>|<init>(com.eignex.klause.result.TerminationReason;kotlin.String?){}[0]
+sealed interface com.eignex.klause.source/DeferredSourceOutcome { // com.eignex.klause.source/DeferredSourceOutcome|null[0]
+    final class Declined : com.eignex.klause.source/DeferredSourceOutcome { // com.eignex.klause.source/DeferredSourceOutcome.Declined|null[0]
+        constructor <init>(com.eignex.klause.result/TerminationReason, kotlin/String? = ...) // com.eignex.klause.source/DeferredSourceOutcome.Declined.<init>|<init>(com.eignex.klause.result.TerminationReason;kotlin.String?){}[0]
 
-        final val detail // com.eignex.klause.solver.source/DeferredSourceOutcome.Declined.detail|{}detail[0]
-            final fun <get-detail>(): kotlin/String? // com.eignex.klause.solver.source/DeferredSourceOutcome.Declined.detail.<get-detail>|<get-detail>(){}[0]
-        final val reason // com.eignex.klause.solver.source/DeferredSourceOutcome.Declined.reason|{}reason[0]
-            final fun <get-reason>(): com.eignex.klause.result/TerminationReason // com.eignex.klause.solver.source/DeferredSourceOutcome.Declined.reason.<get-reason>|<get-reason>(){}[0]
+        final val detail // com.eignex.klause.source/DeferredSourceOutcome.Declined.detail|{}detail[0]
+            final fun <get-detail>(): kotlin/String? // com.eignex.klause.source/DeferredSourceOutcome.Declined.detail.<get-detail>|<get-detail>(){}[0]
+        final val reason // com.eignex.klause.source/DeferredSourceOutcome.Declined.reason|{}reason[0]
+            final fun <get-reason>(): com.eignex.klause.result/TerminationReason // com.eignex.klause.source/DeferredSourceOutcome.Declined.reason.<get-reason>|<get-reason>(){}[0]
     }
 
-    final class Ready : com.eignex.klause.solver.source/DeferredSourceOutcome { // com.eignex.klause.solver.source/DeferredSourceOutcome.Ready|null[0]
-        constructor <init>(com.eignex.klause.solver.source/SourceAttachment, com.eignex.klause.solver.objective/LinearObjective? = ..., com.eignex.klause.ir/QuadraticObjectiveSpec? = ..., com.eignex.klause.ir/ObjectiveSense? = ..., kotlin/Function1<com.eignex.klause.solution/Sample, com.eignex.util.numbers/BigFraction>? = ..., kotlin/Any? = ...) // com.eignex.klause.solver.source/DeferredSourceOutcome.Ready.<init>|<init>(com.eignex.klause.solver.source.SourceAttachment;com.eignex.klause.solver.objective.LinearObjective?;com.eignex.klause.ir.QuadraticObjectiveSpec?;com.eignex.klause.ir.ObjectiveSense?;kotlin.Function1<com.eignex.klause.solution.Sample,com.eignex.util.numbers.BigFraction>?;kotlin.Any?){}[0]
+    final class Ready : com.eignex.klause.source/DeferredSourceOutcome { // com.eignex.klause.source/DeferredSourceOutcome.Ready|null[0]
+        constructor <init>(com.eignex.klause.source/SourceAttachment, com.eignex.klause.solver.objective/LinearObjective? = ..., com.eignex.klause.ir/QuadraticObjectiveSpec? = ..., com.eignex.klause.ir/ObjectiveSense? = ..., kotlin/Function1<com.eignex.klause.solution/Sample, com.eignex.util.numbers/BigFraction>? = ..., kotlin/Any? = ...) // com.eignex.klause.source/DeferredSourceOutcome.Ready.<init>|<init>(com.eignex.klause.source.SourceAttachment;com.eignex.klause.solver.objective.LinearObjective?;com.eignex.klause.ir.QuadraticObjectiveSpec?;com.eignex.klause.ir.ObjectiveSense?;kotlin.Function1<com.eignex.klause.solution.Sample,com.eignex.util.numbers.BigFraction>?;kotlin.Any?){}[0]
 
-        final val attachment // com.eignex.klause.solver.source/DeferredSourceOutcome.Ready.attachment|{}attachment[0]
-            final fun <get-attachment>(): com.eignex.klause.solver.source/SourceAttachment // com.eignex.klause.solver.source/DeferredSourceOutcome.Ready.attachment.<get-attachment>|<get-attachment>(){}[0]
-        final val exactObjectiveValue // com.eignex.klause.solver.source/DeferredSourceOutcome.Ready.exactObjectiveValue|{}exactObjectiveValue[0]
-            final fun <get-exactObjectiveValue>(): kotlin/Function1<com.eignex.klause.solution/Sample, com.eignex.util.numbers/BigFraction>? // com.eignex.klause.solver.source/DeferredSourceOutcome.Ready.exactObjectiveValue.<get-exactObjectiveValue>|<get-exactObjectiveValue>(){}[0]
-        final val metadata // com.eignex.klause.solver.source/DeferredSourceOutcome.Ready.metadata|{}metadata[0]
-            final fun <get-metadata>(): kotlin/Any? // com.eignex.klause.solver.source/DeferredSourceOutcome.Ready.metadata.<get-metadata>|<get-metadata>(){}[0]
-        final val objective // com.eignex.klause.solver.source/DeferredSourceOutcome.Ready.objective|{}objective[0]
-            final fun <get-objective>(): com.eignex.klause.solver.objective/LinearObjective? // com.eignex.klause.solver.source/DeferredSourceOutcome.Ready.objective.<get-objective>|<get-objective>(){}[0]
-        final val quadraticObjective // com.eignex.klause.solver.source/DeferredSourceOutcome.Ready.quadraticObjective|{}quadraticObjective[0]
-            final fun <get-quadraticObjective>(): com.eignex.klause.ir/QuadraticObjectiveSpec? // com.eignex.klause.solver.source/DeferredSourceOutcome.Ready.quadraticObjective.<get-quadraticObjective>|<get-quadraticObjective>(){}[0]
-        final val sense // com.eignex.klause.solver.source/DeferredSourceOutcome.Ready.sense|{}sense[0]
-            final fun <get-sense>(): com.eignex.klause.ir/ObjectiveSense? // com.eignex.klause.solver.source/DeferredSourceOutcome.Ready.sense.<get-sense>|<get-sense>(){}[0]
+        final val attachment // com.eignex.klause.source/DeferredSourceOutcome.Ready.attachment|{}attachment[0]
+            final fun <get-attachment>(): com.eignex.klause.source/SourceAttachment // com.eignex.klause.source/DeferredSourceOutcome.Ready.attachment.<get-attachment>|<get-attachment>(){}[0]
+        final val exactObjectiveValue // com.eignex.klause.source/DeferredSourceOutcome.Ready.exactObjectiveValue|{}exactObjectiveValue[0]
+            final fun <get-exactObjectiveValue>(): kotlin/Function1<com.eignex.klause.solution/Sample, com.eignex.util.numbers/BigFraction>? // com.eignex.klause.source/DeferredSourceOutcome.Ready.exactObjectiveValue.<get-exactObjectiveValue>|<get-exactObjectiveValue>(){}[0]
+        final val metadata // com.eignex.klause.source/DeferredSourceOutcome.Ready.metadata|{}metadata[0]
+            final fun <get-metadata>(): kotlin/Any? // com.eignex.klause.source/DeferredSourceOutcome.Ready.metadata.<get-metadata>|<get-metadata>(){}[0]
+        final val objective // com.eignex.klause.source/DeferredSourceOutcome.Ready.objective|{}objective[0]
+            final fun <get-objective>(): com.eignex.klause.solver.objective/LinearObjective? // com.eignex.klause.source/DeferredSourceOutcome.Ready.objective.<get-objective>|<get-objective>(){}[0]
+        final val quadraticObjective // com.eignex.klause.source/DeferredSourceOutcome.Ready.quadraticObjective|{}quadraticObjective[0]
+            final fun <get-quadraticObjective>(): com.eignex.klause.ir/QuadraticObjectiveSpec? // com.eignex.klause.source/DeferredSourceOutcome.Ready.quadraticObjective.<get-quadraticObjective>|<get-quadraticObjective>(){}[0]
+        final val sense // com.eignex.klause.source/DeferredSourceOutcome.Ready.sense|{}sense[0]
+            final fun <get-sense>(): com.eignex.klause.ir/ObjectiveSense? // com.eignex.klause.source/DeferredSourceOutcome.Ready.sense.<get-sense>|<get-sense>(){}[0]
     }
 
-    final class Refuted : com.eignex.klause.solver.source/DeferredSourceOutcome { // com.eignex.klause.solver.source/DeferredSourceOutcome.Refuted|null[0]
-        constructor <init>(com.eignex.klause.ir/EffectiveSourceSemantics) // com.eignex.klause.solver.source/DeferredSourceOutcome.Refuted.<init>|<init>(com.eignex.klause.ir.EffectiveSourceSemantics){}[0]
+    final class Refuted : com.eignex.klause.source/DeferredSourceOutcome { // com.eignex.klause.source/DeferredSourceOutcome.Refuted|null[0]
+        constructor <init>(com.eignex.klause.ir/EffectiveSourceSemantics) // com.eignex.klause.source/DeferredSourceOutcome.Refuted.<init>|<init>(com.eignex.klause.ir.EffectiveSourceSemantics){}[0]
 
-        final val semantics // com.eignex.klause.solver.source/DeferredSourceOutcome.Refuted.semantics|{}semantics[0]
-            final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.solver.source/DeferredSourceOutcome.Refuted.semantics.<get-semantics>|<get-semantics>(){}[0]
+        final val semantics // com.eignex.klause.source/DeferredSourceOutcome.Refuted.semantics|{}semantics[0]
+            final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.source/DeferredSourceOutcome.Refuted.semantics.<get-semantics>|<get-semantics>(){}[0]
     }
 }
 
@@ -5846,6 +5846,22 @@ final class com.eignex.klause.solver.objective/SingleIntObjective { // com.eigne
     final fun toString(): kotlin/String // com.eignex.klause.solver.objective/SingleIntObjective.toString|toString(){}[0]
 }
 
+final class com.eignex.klause.solver.open/ExactNraAssignment { // com.eignex.klause.solver.open/ExactNraAssignment|null[0]
+    constructor <init>(kotlin/BooleanArray, kotlin.collections/List<com.eignex.klause.util/AlgebraicReal>) // com.eignex.klause.solver.open/ExactNraAssignment.<init>|<init>(kotlin.BooleanArray;kotlin.collections.List<com.eignex.klause.util.AlgebraicReal>){}[0]
+
+    final val boolCount // com.eignex.klause.solver.open/ExactNraAssignment.boolCount|{}boolCount[0]
+        final fun <get-boolCount>(): kotlin/Int // com.eignex.klause.solver.open/ExactNraAssignment.boolCount.<get-boolCount>|<get-boolCount>(){}[0]
+    final val bools // com.eignex.klause.solver.open/ExactNraAssignment.bools|{}bools[0]
+        final fun <get-bools>(): kotlin/BooleanArray // com.eignex.klause.solver.open/ExactNraAssignment.bools.<get-bools>|<get-bools>(){}[0]
+    final val realCount // com.eignex.klause.solver.open/ExactNraAssignment.realCount|{}realCount[0]
+        final fun <get-realCount>(): kotlin/Int // com.eignex.klause.solver.open/ExactNraAssignment.realCount.<get-realCount>|<get-realCount>(){}[0]
+    final val reals // com.eignex.klause.solver.open/ExactNraAssignment.reals|{}reals[0]
+        final fun <get-reals>(): kotlin.collections/List<com.eignex.klause.util/AlgebraicReal> // com.eignex.klause.solver.open/ExactNraAssignment.reals.<get-reals>|<get-reals>(){}[0]
+
+    final fun boolValue(kotlin/Int): kotlin/Boolean // com.eignex.klause.solver.open/ExactNraAssignment.boolValue|boolValue(kotlin.Int){}[0]
+    final fun realValue(kotlin/Int): com.eignex.klause.util/AlgebraicReal // com.eignex.klause.solver.open/ExactNraAssignment.realValue|realValue(kotlin.Int){}[0]
+}
+
 final class com.eignex.klause.solver.open/SourceIncumbentPublication { // com.eignex.klause.solver.open/SourceIncumbentPublication|null[0]
     constructor <init>(kotlin/Long, com.eignex.klause.solution/Sample, com.eignex.klause.evidence/SourceValue) // com.eignex.klause.solver.open/SourceIncumbentPublication.<init>|<init>(kotlin.Long;com.eignex.klause.solution.Sample;com.eignex.klause.evidence.SourceValue){}[0]
 
@@ -6387,31 +6403,6 @@ final class com.eignex.klause.solver.search/Vsids : com.eignex.klause.solver.sea
     }
 }
 
-final class com.eignex.klause.solver.source/SourceAttachment : com.eignex.klause.ir/SourceSemanticsOwner { // com.eignex.klause.solver.source/SourceAttachment|null[0]
-    constructor <init>(com.eignex.klause.ir/LinearSourceProblem, com.eignex.klause.ir/ProblemSettings) // com.eignex.klause.solver.source/SourceAttachment.<init>|<init>(com.eignex.klause.ir.LinearSourceProblem;com.eignex.klause.ir.ProblemSettings){}[0]
-    constructor <init>(com.eignex.klause.ir/NonlinearIntegerProblem, com.eignex.klause.ir/ProblemSettings) // com.eignex.klause.solver.source/SourceAttachment.<init>|<init>(com.eignex.klause.ir.NonlinearIntegerProblem;com.eignex.klause.ir.ProblemSettings){}[0]
-    constructor <init>(com.eignex.klause.ir/PolynomialRealProblem, com.eignex.klause.ir/ProblemSettings) // com.eignex.klause.solver.source/SourceAttachment.<init>|<init>(com.eignex.klause.ir.PolynomialRealProblem;com.eignex.klause.ir.ProblemSettings){}[0]
-    constructor <init>(com.eignex.klause.ir/Problem, kotlin.collections/List<com.eignex.klause.ir/DefinitionHint> = ..., com.eignex.klause.ir/SearchHints? = ...) // com.eignex.klause.solver.source/SourceAttachment.<init>|<init>(com.eignex.klause.ir.Problem;kotlin.collections.List<com.eignex.klause.ir.DefinitionHint>;com.eignex.klause.ir.SearchHints?){}[0]
-    constructor <init>(com.eignex.klause.ir/Problem, kotlin/IntArray, kotlin.collections/List<com.eignex.klause.ir/BoolFoldDefinition>, kotlin.collections/List<com.eignex.klause.ir/DefinitionHint> = ..., com.eignex.klause.ir/SearchHints? = ...) // com.eignex.klause.solver.source/SourceAttachment.<init>|<init>(com.eignex.klause.ir.Problem;kotlin.IntArray;kotlin.collections.List<com.eignex.klause.ir.BoolFoldDefinition>;kotlin.collections.List<com.eignex.klause.ir.DefinitionHint>;com.eignex.klause.ir.SearchHints?){}[0]
-    constructor <init>(com.eignex.klause.ir/QuadraticSourceProblem, com.eignex.klause.ir/ProblemSettings) // com.eignex.klause.solver.source/SourceAttachment.<init>|<init>(com.eignex.klause.ir.QuadraticSourceProblem;com.eignex.klause.ir.ProblemSettings){}[0]
-    constructor <init>(com.eignex.klause.ir/TranscendentalProblem, com.eignex.klause.ir/ProblemSettings) // com.eignex.klause.solver.source/SourceAttachment.<init>|<init>(com.eignex.klause.ir.TranscendentalProblem;com.eignex.klause.ir.ProblemSettings){}[0]
-    constructor <init>(com.eignex.klause.ir/WeightedClauseSource) // com.eignex.klause.solver.source/SourceAttachment.<init>|<init>(com.eignex.klause.ir.WeightedClauseSource){}[0]
-    constructor <init>(com.eignex.klause.solver.source/DeferredSource, com.eignex.klause.ir/ProblemSettings = ...) // com.eignex.klause.solver.source/SourceAttachment.<init>|<init>(com.eignex.klause.solver.source.DeferredSource;com.eignex.klause.ir.ProblemSettings){}[0]
-
-    final val definitionHints // com.eignex.klause.solver.source/SourceAttachment.definitionHints|{}definitionHints[0]
-        final fun <get-definitionHints>(): kotlin.collections/List<com.eignex.klause.ir/DefinitionHint> // com.eignex.klause.solver.source/SourceAttachment.definitionHints.<get-definitionHints>|<get-definitionHints>(){}[0]
-    final val embeddedObjectiveSense // com.eignex.klause.solver.source/SourceAttachment.embeddedObjectiveSense|{}embeddedObjectiveSense[0]
-        final fun <get-embeddedObjectiveSense>(): com.eignex.klause.ir/ObjectiveSense? // com.eignex.klause.solver.source/SourceAttachment.embeddedObjectiveSense.<get-embeddedObjectiveSense>|<get-embeddedObjectiveSense>(){}[0]
-    final val originalSource // com.eignex.klause.solver.source/SourceAttachment.originalSource|{}originalSource[0]
-        final fun <get-originalSource>(): com.eignex.klause.ir/SourceSemanticsOwner // com.eignex.klause.solver.source/SourceAttachment.originalSource.<get-originalSource>|<get-originalSource>(){}[0]
-    final val searchHints // com.eignex.klause.solver.source/SourceAttachment.searchHints|{}searchHints[0]
-        final fun <get-searchHints>(): com.eignex.klause.ir/SearchHints? // com.eignex.klause.solver.source/SourceAttachment.searchHints.<get-searchHints>|<get-searchHints>(){}[0]
-    final val semantics // com.eignex.klause.solver.source/SourceAttachment.semantics|{}semantics[0]
-        final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.solver.source/SourceAttachment.semantics.<get-semantics>|<get-semantics>(){}[0]
-    final val settings // com.eignex.klause.solver.source/SourceAttachment.settings|{}settings[0]
-        final fun <get-settings>(): com.eignex.klause.ir/ProblemSettings // com.eignex.klause.solver.source/SourceAttachment.settings.<get-settings>|<get-settings>(){}[0]
-}
-
 final class com.eignex.klause.solver.validation/LinearSourceWitness { // com.eignex.klause.solver.validation/LinearSourceWitness|null[0]
     final val algebraicObjective // com.eignex.klause.solver.validation/LinearSourceWitness.algebraicObjective|{}algebraicObjective[0]
         final fun <get-algebraicObjective>(): com.eignex.klause.util/AlgebraicReal? // com.eignex.klause.solver.validation/LinearSourceWitness.algebraicObjective.<get-algebraicObjective>|<get-algebraicObjective>(){}[0]
@@ -6431,6 +6422,31 @@ final class com.eignex.klause.solver.validation/LinearSourceWitness { // com.eig
         final fun <get-values>(): kotlin.collections/List<com.eignex.util.numbers/BigFraction> // com.eignex.klause.solver.validation/LinearSourceWitness.values.<get-values>|<get-values>(){}[0]
     final val violation // com.eignex.klause.solver.validation/LinearSourceWitness.violation|{}violation[0]
         final fun <get-violation>(): com.eignex.util.numbers/BigFraction // com.eignex.klause.solver.validation/LinearSourceWitness.violation.<get-violation>|<get-violation>(){}[0]
+}
+
+final class com.eignex.klause.source/SourceAttachment : com.eignex.klause.ir/SourceSemanticsOwner { // com.eignex.klause.source/SourceAttachment|null[0]
+    constructor <init>(com.eignex.klause.ir/LinearSourceProblem, com.eignex.klause.ir/ProblemSettings) // com.eignex.klause.source/SourceAttachment.<init>|<init>(com.eignex.klause.ir.LinearSourceProblem;com.eignex.klause.ir.ProblemSettings){}[0]
+    constructor <init>(com.eignex.klause.ir/NonlinearIntegerProblem, com.eignex.klause.ir/ProblemSettings) // com.eignex.klause.source/SourceAttachment.<init>|<init>(com.eignex.klause.ir.NonlinearIntegerProblem;com.eignex.klause.ir.ProblemSettings){}[0]
+    constructor <init>(com.eignex.klause.ir/PolynomialRealProblem, com.eignex.klause.ir/ProblemSettings) // com.eignex.klause.source/SourceAttachment.<init>|<init>(com.eignex.klause.ir.PolynomialRealProblem;com.eignex.klause.ir.ProblemSettings){}[0]
+    constructor <init>(com.eignex.klause.ir/Problem, kotlin.collections/List<com.eignex.klause.ir/DefinitionHint> = ..., com.eignex.klause.ir/SearchHints? = ...) // com.eignex.klause.source/SourceAttachment.<init>|<init>(com.eignex.klause.ir.Problem;kotlin.collections.List<com.eignex.klause.ir.DefinitionHint>;com.eignex.klause.ir.SearchHints?){}[0]
+    constructor <init>(com.eignex.klause.ir/Problem, kotlin/IntArray, kotlin.collections/List<com.eignex.klause.ir/BoolFoldDefinition>, kotlin.collections/List<com.eignex.klause.ir/DefinitionHint> = ..., com.eignex.klause.ir/SearchHints? = ...) // com.eignex.klause.source/SourceAttachment.<init>|<init>(com.eignex.klause.ir.Problem;kotlin.IntArray;kotlin.collections.List<com.eignex.klause.ir.BoolFoldDefinition>;kotlin.collections.List<com.eignex.klause.ir.DefinitionHint>;com.eignex.klause.ir.SearchHints?){}[0]
+    constructor <init>(com.eignex.klause.ir/QuadraticSourceProblem, com.eignex.klause.ir/ProblemSettings) // com.eignex.klause.source/SourceAttachment.<init>|<init>(com.eignex.klause.ir.QuadraticSourceProblem;com.eignex.klause.ir.ProblemSettings){}[0]
+    constructor <init>(com.eignex.klause.ir/TranscendentalProblem, com.eignex.klause.ir/ProblemSettings) // com.eignex.klause.source/SourceAttachment.<init>|<init>(com.eignex.klause.ir.TranscendentalProblem;com.eignex.klause.ir.ProblemSettings){}[0]
+    constructor <init>(com.eignex.klause.ir/WeightedClauseSource) // com.eignex.klause.source/SourceAttachment.<init>|<init>(com.eignex.klause.ir.WeightedClauseSource){}[0]
+    constructor <init>(com.eignex.klause.source/DeferredSource, com.eignex.klause.ir/ProblemSettings = ...) // com.eignex.klause.source/SourceAttachment.<init>|<init>(com.eignex.klause.source.DeferredSource;com.eignex.klause.ir.ProblemSettings){}[0]
+
+    final val definitionHints // com.eignex.klause.source/SourceAttachment.definitionHints|{}definitionHints[0]
+        final fun <get-definitionHints>(): kotlin.collections/List<com.eignex.klause.ir/DefinitionHint> // com.eignex.klause.source/SourceAttachment.definitionHints.<get-definitionHints>|<get-definitionHints>(){}[0]
+    final val embeddedObjectiveSense // com.eignex.klause.source/SourceAttachment.embeddedObjectiveSense|{}embeddedObjectiveSense[0]
+        final fun <get-embeddedObjectiveSense>(): com.eignex.klause.ir/ObjectiveSense? // com.eignex.klause.source/SourceAttachment.embeddedObjectiveSense.<get-embeddedObjectiveSense>|<get-embeddedObjectiveSense>(){}[0]
+    final val originalSource // com.eignex.klause.source/SourceAttachment.originalSource|{}originalSource[0]
+        final fun <get-originalSource>(): com.eignex.klause.ir/SourceSemanticsOwner // com.eignex.klause.source/SourceAttachment.originalSource.<get-originalSource>|<get-originalSource>(){}[0]
+    final val searchHints // com.eignex.klause.source/SourceAttachment.searchHints|{}searchHints[0]
+        final fun <get-searchHints>(): com.eignex.klause.ir/SearchHints? // com.eignex.klause.source/SourceAttachment.searchHints.<get-searchHints>|<get-searchHints>(){}[0]
+    final val semantics // com.eignex.klause.source/SourceAttachment.semantics|{}semantics[0]
+        final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.source/SourceAttachment.semantics.<get-semantics>|<get-semantics>(){}[0]
+    final val settings // com.eignex.klause.source/SourceAttachment.settings|{}settings[0]
+        final fun <get-settings>(): com.eignex.klause.ir/ProblemSettings // com.eignex.klause.source/SourceAttachment.settings.<get-settings>|<get-settings>(){}[0]
 }
 
 final class com.eignex.klause.stats/AlnsStats { // com.eignex.klause.stats/AlnsStats|null[0]
@@ -7902,22 +7918,6 @@ final class com.eignex.klause.stats/ValueOrderingStats { // com.eignex.klause.st
     final fun toString(): kotlin/String // com.eignex.klause.stats/ValueOrderingStats.toString|toString(){}[0]
 }
 
-final class com.eignex.klause.theory.qfnra/ExactNraAssignment { // com.eignex.klause.theory.qfnra/ExactNraAssignment|null[0]
-    constructor <init>(kotlin/BooleanArray, kotlin.collections/List<com.eignex.klause.util/AlgebraicReal>) // com.eignex.klause.theory.qfnra/ExactNraAssignment.<init>|<init>(kotlin.BooleanArray;kotlin.collections.List<com.eignex.klause.util.AlgebraicReal>){}[0]
-
-    final val boolCount // com.eignex.klause.theory.qfnra/ExactNraAssignment.boolCount|{}boolCount[0]
-        final fun <get-boolCount>(): kotlin/Int // com.eignex.klause.theory.qfnra/ExactNraAssignment.boolCount.<get-boolCount>|<get-boolCount>(){}[0]
-    final val bools // com.eignex.klause.theory.qfnra/ExactNraAssignment.bools|{}bools[0]
-        final fun <get-bools>(): kotlin/BooleanArray // com.eignex.klause.theory.qfnra/ExactNraAssignment.bools.<get-bools>|<get-bools>(){}[0]
-    final val realCount // com.eignex.klause.theory.qfnra/ExactNraAssignment.realCount|{}realCount[0]
-        final fun <get-realCount>(): kotlin/Int // com.eignex.klause.theory.qfnra/ExactNraAssignment.realCount.<get-realCount>|<get-realCount>(){}[0]
-    final val reals // com.eignex.klause.theory.qfnra/ExactNraAssignment.reals|{}reals[0]
-        final fun <get-reals>(): kotlin.collections/List<com.eignex.klause.util/AlgebraicReal> // com.eignex.klause.theory.qfnra/ExactNraAssignment.reals.<get-reals>|<get-reals>(){}[0]
-
-    final fun boolValue(kotlin/Int): kotlin/Boolean // com.eignex.klause.theory.qfnra/ExactNraAssignment.boolValue|boolValue(kotlin.Int){}[0]
-    final fun realValue(kotlin/Int): com.eignex.klause.util/AlgebraicReal // com.eignex.klause.theory.qfnra/ExactNraAssignment.realValue|realValue(kotlin.Int){}[0]
-}
-
 final class com.eignex.klause.theory/Encoder { // com.eignex.klause.theory/Encoder|null[0]
     constructor <init>(com.eignex.klause.theory/EncoderSupport, kotlin.collections/List<com.eignex.klause.ir/SourceIntId> = ..., kotlin.collections/Map<com.eignex.klause.ir/SourceBoolId, kotlin/Boolean> = ..., kotlin/Function2<com.eignex.klause.ir/Factor, com.eignex.klause.theory/TheoryEncoding, com.eignex.klause.theory/EncoderDecline?> = ...) // com.eignex.klause.theory/Encoder.<init>|<init>(com.eignex.klause.theory.EncoderSupport;kotlin.collections.List<com.eignex.klause.ir.SourceIntId>;kotlin.collections.Map<com.eignex.klause.ir.SourceBoolId,kotlin.Boolean>;kotlin.Function2<com.eignex.klause.ir.Factor,com.eignex.klause.theory.TheoryEncoding,com.eignex.klause.theory.EncoderDecline?>){}[0]
 
@@ -8414,7 +8414,7 @@ final fun (com.eignex.klause.ir/Problem).com.eignex.klause.solver.objective/mini
 final fun (com.eignex.klause.ir/WeightedClauseSource).com.eignex.klause.solver.objective/evaluateCost(com.eignex.klause.solution/Sample): com.eignex.util.numbers/BigFraction // com.eignex.klause.solver.objective/evaluateCost|evaluateCost@com.eignex.klause.ir.WeightedClauseSource(com.eignex.klause.solution.Sample){}[0]
 final fun (com.eignex.klause.projection/FactorProjectionProviders).com.eignex.klause.theory/withEncoder(com.eignex.klause.theory/EncoderProvider, kotlin.collections/Set<com.eignex.klause.theory/EncodingTarget> = ...): com.eignex.klause.projection/FactorProjectionProviders // com.eignex.klause.theory/withEncoder|withEncoder@com.eignex.klause.projection.FactorProjectionProviders(com.eignex.klause.theory.EncoderProvider;kotlin.collections.Set<com.eignex.klause.theory.EncodingTarget>){}[0]
 final fun (com.eignex.klause.projection/PreparedFactorProjections).com.eignex.klause.theory/encoder(kotlin/Int, com.eignex.klause.theory/EncodingTarget): com.eignex.klause.theory/Encoder // com.eignex.klause.theory/encoder|encoder@com.eignex.klause.projection.PreparedFactorProjections(kotlin.Int;com.eignex.klause.theory.EncodingTarget){}[0]
-final fun (com.eignex.klause.solution/Assumptions).com.eignex.klause.solver.evidence/sourceCondition(): com.eignex.klause.evidence/SourceCondition // com.eignex.klause.solver.evidence/sourceCondition|sourceCondition@com.eignex.klause.solution.Assumptions(){}[0]
+final fun (com.eignex.klause.solution/Assumptions).com.eignex.klause.evidence/sourceCondition(): com.eignex.klause.evidence/SourceCondition // com.eignex.klause.evidence/sourceCondition|sourceCondition@com.eignex.klause.solution.Assumptions(){}[0]
 final fun (com.eignex.klause.solver.incumbent/IncumbentSource<*, kotlin/Double>).com.eignex.klause.solver.incumbent/bound(): kotlin/Double // com.eignex.klause.solver.incumbent/bound|bound@com.eignex.klause.solver.incumbent.IncumbentSource<*,kotlin.Double>(){}[0]
 final fun (com.eignex.klause.solver.objective/LinearObjective).com.eignex.klause.solver.objective/toQuadraticObjectiveSpec(): com.eignex.klause.ir/QuadraticObjectiveSpec // com.eignex.klause.solver.objective/toQuadraticObjectiveSpec|toQuadraticObjectiveSpec@com.eignex.klause.solver.objective.LinearObjective(){}[0]
 final fun (com.eignex.klause.solver.open/OpenTheoryAssignment).com.eignex.klause.solver.open/algebraicRealValue(kotlin/Int): com.eignex.klause.util/AlgebraicReal? // com.eignex.klause.solver.open/algebraicRealValue|algebraicRealValue@com.eignex.klause.solver.open.OpenTheoryAssignment(kotlin.Int){}[0]

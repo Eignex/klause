@@ -13,11 +13,12 @@ eignexCli {
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            api(project(":klause-cli-core"))
+            api(project(":klause-cli-solver"))
             implementation(project(":klause-format-math"))
         }
         jvmTest.dependencies {
             implementation(project(path = ":klause-cli-core", configuration = "jvmTestSupport"))
+            implementation(project(path = ":klause-cli-solver", configuration = "jvmTestSupport"))
         }
     }
 }

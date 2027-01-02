@@ -3,6 +3,7 @@ package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.driver.SolverModeSession
 import com.eignex.klause.cli.mode.MODES
 import com.eignex.klause.cli.stats.RunClock
 import com.eignex.klause.cli.stats.RunTimes
@@ -28,7 +29,7 @@ class RunClockTest(private val extension: String) {
         val context = RunContext(
             CliOptions(engine = "cp", parallel = 1, statistics = true), clock = RunClock(time),
         )
-        val session = MODES.first { extension in it.extensions }.newSession()
+        val session = MODES.first { extension in it.extensions }.newSession() as SolverModeSession
 
         val reported = mutableListOf<RunTimes>()
         val output = object : RecordingOutput() {

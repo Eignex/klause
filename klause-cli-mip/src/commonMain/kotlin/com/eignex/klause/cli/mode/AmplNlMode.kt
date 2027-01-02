@@ -1,8 +1,8 @@
 package com.eignex.klause.cli.mode
-
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.Solvable
+import com.eignex.klause.cli.driver.SolverModeSession
 import com.eignex.klause.cli.openInputBinary
 import com.eignex.klause.formats.nl.AmplNl
 import com.eignex.klause.formats.nl.amplNlSemantics
@@ -12,7 +12,7 @@ import com.eignex.klause.ir.SourceFormat
 object AmplNlMode : CliMode {
     override val names = listOf("nl", "ampl-nl")
     override val extensions = listOf("nl")
-    override fun newSession(): ModeSession = Session()
+    override fun newSession(): SolverModeSession = Session()
 
     private class Session : LinearSourceSession(SourceFormat.AMPL_NL) {
         override fun load(path: String, context: RunContext): Solvable {

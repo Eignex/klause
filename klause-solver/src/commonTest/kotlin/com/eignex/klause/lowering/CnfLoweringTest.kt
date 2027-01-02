@@ -7,11 +7,11 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryEngine
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.source.sourceRoute
+import com.eignex.klause.solver.theory.OpenTheoryRequest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals

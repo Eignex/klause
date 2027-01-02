@@ -1,11 +1,11 @@
 package com.eignex.klause.solver.source
 
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.plan.independentFactorGroups
 import com.eignex.klause.solver.plan.projectBlocks
+import com.eignex.klause.solver.theory.OpenTheoryRequest
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.util.ExecutionControl
 

@@ -1,18 +1,16 @@
 package com.eignex.klause.solver.pipeline.polynomial
-
 import com.eignex.klause.formats.smtlib.SmtLibProblem
 import com.eignex.klause.formats.smtlib.admitAssertions
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solver.execution.EngineInvocation
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertPolynomial
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.open.PolynomialTheoryParams
-import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption
@@ -20,8 +18,10 @@ import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.ExecutionSetting
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
-import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.solver.source.prepareSource
+import com.eignex.klause.solver.theory.PolynomialTheoryParams
+import com.eignex.klause.solver.theory.resolvedModel
+import com.eignex.klause.source.SourceSolveArm
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test

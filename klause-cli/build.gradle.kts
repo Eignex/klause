@@ -68,11 +68,11 @@ kotlin {
     sourceSets {
         commonMain {
             dependencies {
-                implementation(project(":klause-cli-core"))
+                implementation(project(":klause-cli-solver"))
                 implementation(project(":klause-cli-minizinc"))
                 implementation(project(":klause-cli-mip"))
                 implementation(project(":klause-cli-smt"))
-                implementation(project(":klause-format-discrete"))
+                implementation(project(":klause-cli-sat"))
                 implementation("co.touchlab:kermit:2.1.0")
                 implementation("com.github.ajalt.clikt:clikt:5.2.1")
                 // SolveStats exposes kumulant summary types, rendered as %%%mzn-stat lines.
@@ -81,6 +81,8 @@ kotlin {
         }
         jvmTest.dependencies {
             implementation(project(path = ":klause-cli-core", configuration = "jvmTestSupport"))
+            implementation(project(path = ":klause-cli-solver", configuration = "jvmTestSupport"))
+            implementation(project(":klause-format-discrete"))
             implementation(project(":klause-format-flatzinc"))
             implementation(project(":klause-format-math"))
             implementation(project(":klause-format-smtlib"))

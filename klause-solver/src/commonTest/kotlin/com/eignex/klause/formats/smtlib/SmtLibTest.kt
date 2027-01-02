@@ -8,7 +8,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.withExactLp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.exactRational
@@ -16,6 +15,7 @@ import com.eignex.klause.solver.pipeline.linear.OpenTheoryEngine
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.source.sourceRoute
+import com.eignex.klause.solver.theory.OpenTheoryRequest
 import com.eignex.klause.theory.qflra.ExactLiraAssignment
 import com.eignex.klause.util.perCharSource
 import com.eignex.util.io.CharSource

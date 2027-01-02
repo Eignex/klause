@@ -1,12 +1,12 @@
 package com.eignex.klause.solver.source
-
-import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
-import com.eignex.klause.solver.open.resolvedModel
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FactorPolynomialProjection
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.sourceSemantics
+import com.eignex.klause.solver.theory.NonlinearIntegerTheoryRequest
+import com.eignex.klause.solver.theory.resolvedModel
 import com.eignex.klause.solver.validation.readsToleranceSlack
+import com.eignex.klause.source.ExecutionOperation
+import com.eignex.klause.source.SourceAttachment
 
 /** Arithmetic that decides a selected source, chosen once together with its route. */
 enum class SourceArithmetic {

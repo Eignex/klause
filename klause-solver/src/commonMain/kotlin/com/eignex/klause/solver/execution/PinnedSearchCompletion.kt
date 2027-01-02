@@ -6,9 +6,9 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solver.source.SourceCompletion
-import com.eignex.klause.solver.source.SourcePoint
-import com.eignex.klause.solver.source.SourcePointCompletion
+import com.eignex.klause.source.SourceCompletion
+import com.eignex.klause.source.SourcePoint
+import com.eignex.klause.source.SourcePointCompletion
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.followStopControl
 import com.eignex.util.numbers.fitsLong

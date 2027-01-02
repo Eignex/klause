@@ -1,6 +1,8 @@
 package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.config.presolveBudget
+import com.eignex.klause.cli.config.resolveParams
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith

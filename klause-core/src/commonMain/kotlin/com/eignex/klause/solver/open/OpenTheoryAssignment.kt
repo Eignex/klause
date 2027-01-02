@@ -2,7 +2,6 @@ package com.eignex.klause.solver.open
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction

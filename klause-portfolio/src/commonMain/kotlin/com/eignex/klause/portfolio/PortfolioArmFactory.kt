@@ -6,9 +6,9 @@ import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
-import com.eignex.klause.solver.plan.ExecutionStrategy
-import com.eignex.klause.solver.plan.SourcePlanView
-import com.eignex.klause.solver.plan.arm
+import com.eignex.klause.source.ExecutionStrategy
+import com.eignex.klause.source.SourcePlanView
+import com.eignex.klause.source.arm
 import com.eignex.klause.util.cleanupOnFailure
 
 // Metadata sufficient for portfolio policy admission and scheduling before an arm's concrete engine is constructed.

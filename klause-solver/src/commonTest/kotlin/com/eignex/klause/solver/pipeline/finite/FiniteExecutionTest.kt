@@ -9,7 +9,6 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioScenario
-import com.eignex.klause.portfolio.withLp
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.TerminationReason
@@ -22,6 +21,7 @@ import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.portfolio.withLp
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions

@@ -4,11 +4,12 @@ import com.eignex.klause.cli.command.parseSolveOptions
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.driver.SolverOutputProtocol
 import com.eignex.klause.cli.mode.MiniZincMode
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.ir.FloatSemantics
-import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.source.ExecutionStrategy
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -162,11 +163,12 @@ class MiniZincModeTest(private val direction: String) {
         val session = MiniZincMode.newSession()
         val protocol = session.output(context)
         var terminalResult: QuadraticOptimizationResult? = null
-        val output = object : OutputProtocol by protocol {
+        val output = object : OutputProtocol by protocol, SolverOutputProtocol {
             override fun onQuadraticResult(result: QuadraticOptimizationResult) {
                 terminalResult = result
-                protocol.onQuadraticResult(result)
             }
+
+            override fun unwrap(): OutputProtocol = this
         }
         val solvable = session.load(source.absolutePath, context)
         val text = captureStdout { SolveCore.solve(solvable, context, output) }

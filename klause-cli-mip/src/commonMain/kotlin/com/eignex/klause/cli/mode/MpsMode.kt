@@ -1,8 +1,8 @@
 package com.eignex.klause.cli.mode
-
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.Solvable
+import com.eignex.klause.cli.driver.SolverModeSession
 import com.eignex.klause.formats.FormatException
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.MpsLoweringException
@@ -13,7 +13,7 @@ import com.eignex.klause.ir.SourceFormat
 object MpsMode : CliMode {
     override val names = listOf("mps")
     override val extensions = listOf("mps", "qps")
-    override fun newSession(): ModeSession = Session()
+    override fun newSession(): SolverModeSession = Session()
 
     private class Session : LinearSourceSession(SourceFormat.MPS) {
         override fun load(path: String, context: RunContext): Solvable = try {

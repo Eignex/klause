@@ -10,11 +10,11 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.pipelineRequest
-import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.theory.PolynomialTheoryParams
+import com.eignex.klause.solver.theory.resolvedModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.real.RationalPolynomial
 import org.junit.runner.RunWith

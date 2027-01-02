@@ -5,11 +5,11 @@ import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
-import com.eignex.klause.solver.open.OpenPreparation
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.theory.OpenPreparation
 import com.eignex.klause.stats.PresolveStats
 import kotlin.time.Duration
 import kotlin.time.TimeSource

@@ -1,10 +1,9 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.real.ExactRealArithmetic
-import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
-import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
+import com.eignex.klause.arithmetic.nonlinear.ExactRealArithmeticSession
+import com.eignex.klause.arithmetic.nonlinear.RealCertificationUnavailable
+import com.eignex.klause.theory.smt.smtExactRealArithmetic
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
@@ -19,9 +18,8 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlin.coroutines.cancellation.CancellationException
 
-internal fun smtExactArithmetic(cancellation: ExecutionControl): ExactRealArithmetic =
-    ExactRealArithmetic(TranscendentalArithmetic(cancellation = cancellation),
-        AlgebraicArithmetic(PolynomialArithmetic(cancellation = cancellation)))
+internal fun smtExactArithmetic(cancellation: ExecutionControl): ExactRealArithmeticSession =
+    smtExactRealArithmetic(cancellation)
 
 internal fun smtValuesEqual(values: SmtModelValues, left: SmtValue, right: SmtValue): Boolean? =
     smtEqualityAttempt { SmtValueComparison(values).equal(left, right) }
@@ -110,13 +108,13 @@ internal fun smtRationalValue(term: String, cancellation: ExecutionControl): Exa
     checkpoint(term.length.toLong())
     val roots = SExprReader(term).readAll()
     if (roots.size != 1) return@smtEqualityAttempt null
-    val number = smtRationalTerm(roots.single(), arithmetic.transcendental, ::checkpoint) { text ->
+    val number = smtRationalTerm(roots.single(), arithmetic.rationals, ::checkpoint) { text ->
         val pieces = text.split('/')
         if (pieces.size == 2 && pieces.all { isDigits(it.removePrefix("-")) }) {
             val denominator = parseBigInt(pieces[1])
             if (denominator == BIG_ZERO) null else BigFraction.of(parseBigInt(pieces[0]), denominator)
         } else {
-            val magnitude = smtDecimalValue(text.removePrefix("-"), arithmetic.transcendental, ::checkpoint)
+            val magnitude = smtDecimalValue(text.removePrefix("-"), arithmetic.rationals, ::checkpoint)
             checkpoint(text.length.toLong())
             if (text.startsWith('-')) magnitude?.negated() else magnitude
         }
@@ -127,7 +125,7 @@ internal fun smtRationalValue(term: String, cancellation: ExecutionControl): Exa
 // Folds negations and binary quotients of the numbers [atom] reads, on an explicit stack.
 internal inline fun smtRationalTerm(
     root: SExpr,
-    arithmetic: TranscendentalArithmetic,
+    arithmetic: ExactRationalArithmetic,
     checkpoint: (Long) -> Unit,
     atom: (String) -> BigFraction?,
 ): BigFraction? {
@@ -157,7 +155,7 @@ internal inline fun smtRationalTerm(
 // An unsigned numeral or decimal, or null for any other text.
 internal fun smtDecimalValue(
     text: String,
-    arithmetic: TranscendentalArithmetic,
+    arithmetic: ExactRationalArithmetic,
     checkpoint: (Long) -> Unit,
 ): BigFraction? {
     val parts = text.split('.')

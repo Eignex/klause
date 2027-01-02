@@ -1,4 +1,4 @@
-public final class com/eignex/klause/formats/dimacs/CnfDocument : com/eignex/klause/solver/source/DeferredSource {
+public final class com/eignex/klause/formats/dimacs/CnfDocument : com/eignex/klause/source/DeferredSource {
 	public fun <init> (ILjava/util/List;ZLcom/eignex/klause/ir/EffectiveSourceSemantics;)V
 	public synthetic fun <init> (ILjava/util/List;ZLcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()I
@@ -14,7 +14,7 @@ public final class com/eignex/klause/formats/dimacs/CnfDocument : com/eignex/kla
 	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
 	public final fun getTriviallyUnsat ()Z
 	public fun hashCode ()I
-	public fun prepare (Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/source/DeferredSourceOutcome;
+	public fun prepare (Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/source/DeferredSourceOutcome;
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -39,7 +39,7 @@ public final class com/eignex/klause/formats/dimacs/DimacsSemanticsKt {
 	public static final fun getWcnfSemantics ()Lcom/eignex/klause/ir/SourceSemantics;
 }
 
-public final class com/eignex/klause/formats/dimacs/WcnfDocument : com/eignex/klause/solver/source/DeferredSource {
+public final class com/eignex/klause/formats/dimacs/WcnfDocument : com/eignex/klause/source/DeferredSource {
 	public fun <init> (ILjava/util/List;Ljava/util/List;ZJLcom/eignex/klause/ir/EffectiveSourceSemantics;)V
 	public synthetic fun <init> (ILjava/util/List;Ljava/util/List;ZJLcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()I
@@ -59,7 +59,7 @@ public final class com/eignex/klause/formats/dimacs/WcnfDocument : com/eignex/kl
 	public final fun getSoftClauses ()Ljava/util/List;
 	public final fun getTriviallyUnsat ()Z
 	public fun hashCode ()I
-	public fun prepare (Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/source/DeferredSourceOutcome;
+	public fun prepare (Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/source/DeferredSourceOutcome;
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -84,7 +84,7 @@ public final class com/eignex/klause/formats/opb/Opb {
 	public static synthetic fun parse$default (Lcom/eignex/klause/formats/opb/Opb;Ljava/lang/String;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/opb/OpbDocument;
 }
 
-public final class com/eignex/klause/formats/opb/OpbDocument : com/eignex/klause/solver/source/DeferredSource {
+public final class com/eignex/klause/formats/opb/OpbDocument : com/eignex/klause/source/DeferredSource {
 	public fun <init> (ILjava/util/List;Lcom/eignex/klause/ir/EffectiveSourceSemantics;)V
 	public synthetic fun <init> (ILjava/util/List;Lcom/eignex/klause/ir/EffectiveSourceSemantics;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()I
@@ -99,7 +99,7 @@ public final class com/eignex/klause/formats/opb/OpbDocument : com/eignex/klause
 	public fun getSemantics ()Lcom/eignex/klause/ir/EffectiveSourceSemantics;
 	public final fun getStatements ()Ljava/util/List;
 	public fun hashCode ()I
-	public fun prepare (Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/solver/source/DeferredSourceOutcome;
+	public fun prepare (Lcom/eignex/klause/ir/ProblemSettings;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/source/DeferredSourceOutcome;
 	public fun toString ()Ljava/lang/String;
 }
 

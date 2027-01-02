@@ -1,5 +1,6 @@
 package com.eignex.klause.cli.stats
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.stats.PresolveEffortStats
 import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.stats.PresolveStats
@@ -103,7 +104,8 @@ private fun StatPairs.addSizes(prefix: String, sizes: List<PresolveSizeStats>) {
     if (observed.isNotEmpty()) add(prefix + "Occurrences" to "${observed.sum()}")
 }
 
-internal fun printPresolveDiagnostics(stats: PresolveStats?, emit: (String) -> Unit = ::printErrorLine) {
+@InternalKlauseApi
+fun printPresolveDiagnostics(stats: PresolveStats?, emit: (String) -> Unit = ::printErrorLine) {
     val pairs = buildList { addPresolveStats(stats) }
     for ((key, value) in pairs) emit("  $key=$value")
 }

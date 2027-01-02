@@ -3,14 +3,14 @@ package com.eignex.klause.solver.pipeline.polynomial
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
-import com.eignex.klause.solver.open.PolynomialTheoryParams
-import com.eignex.klause.solver.open.PolynomialTheoryRequest
-import com.eignex.klause.solver.open.QuadraticIncumbentPublication
-import com.eignex.klause.solver.open.QuadraticOptimizationExecution
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.EngineTuning
-import com.eignex.klause.solver.source.SourceSolveArm
+import com.eignex.klause.solver.theory.PolynomialTheoryParams
+import com.eignex.klause.solver.theory.PolynomialTheoryRequest
+import com.eignex.klause.solver.theory.QuadraticIncumbentPublication
+import com.eignex.klause.solver.theory.QuadraticOptimizationExecution
+import com.eignex.klause.source.SourceSolveArm
 
 // Optimize an affine source objective with exact rational or algebraic results.
 // The quadratic source executor preserves attainment, strict limits and objective direction.

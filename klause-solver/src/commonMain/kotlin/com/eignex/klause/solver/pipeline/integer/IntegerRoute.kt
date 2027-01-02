@@ -7,7 +7,6 @@ import com.eignex.klause.solver.execution.declineBeforeExecution
 import com.eignex.klause.solver.execution.routeWork
 import com.eignex.klause.solver.execution.sourceSense
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
-import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.openResult
@@ -25,6 +24,7 @@ import com.eignex.klause.solver.source.numericalProjection
 import com.eignex.klause.solver.source.sourceObjective
 import com.eignex.klause.solver.source.sourceQuadraticObjective
 import com.eignex.klause.solver.source.workingLinearObjective
+import com.eignex.klause.solver.theory.NonlinearIntegerTheoryParams
 import com.eignex.klause.util.ExecutionControl
 
 internal fun SourceRouteRun.executeIntegerRoute(route: SourceProblemRoute.IntegerPolynomial): SourceExecutionResult {

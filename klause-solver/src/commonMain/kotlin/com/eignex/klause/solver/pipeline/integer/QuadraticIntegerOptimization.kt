@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.pipeline.integer
-
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.ceilInteger
@@ -29,18 +28,11 @@ import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.meta.alns.alnsNativeInstructions
 import com.eignex.klause.portfolio.LocalSearchArm
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.EngineInvocation
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.objective.evaluateExact
 import com.eignex.klause.solver.objective.openPolynomial
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
-import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
-import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
-import com.eignex.klause.solver.open.PolynomialTheoryStats
-import com.eignex.klause.solver.open.QuadraticIncumbentPublication
-import com.eignex.klause.solver.open.QuadraticOptimizationExecution
-import com.eignex.klause.solver.open.QuadraticPublicationObserver
-import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticPortfolioInvocation
@@ -49,6 +41,7 @@ import com.eignex.klause.solver.pipeline.polynomial.QuadraticSourceArms
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticSourceRelaxation
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticWorker
 import com.eignex.klause.solver.pipeline.polynomial.buildNonlinearIntegerLocalSearchModel
+import com.eignex.klause.solver.pipeline.polynomial.evaluateExact
 import com.eignex.klause.solver.pipeline.polynomial.integerPins
 import com.eignex.klause.solver.pipeline.polynomial.localSearchObjective
 import com.eignex.klause.solver.pipeline.polynomial.quadraticAssumptions
@@ -65,7 +58,14 @@ import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.search.CandidateCompletion
 import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.source.EngineTuning
-import com.eignex.klause.solver.source.SourceSolveArm
+import com.eignex.klause.solver.theory.NonlinearIntegerTheoryParams
+import com.eignex.klause.solver.theory.NonlinearIntegerTheoryRequest
+import com.eignex.klause.solver.theory.PolynomialTheoryStats
+import com.eignex.klause.solver.theory.QuadraticIncumbentPublication
+import com.eignex.klause.solver.theory.QuadraticOptimizationExecution
+import com.eignex.klause.solver.theory.QuadraticPublicationObserver
+import com.eignex.klause.solver.theory.withSourceSemantics
+import com.eignex.klause.source.SourceSolveArm
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.qfnia.checkNonlinearSource
 import com.eignex.klause.theory.qfnia.integerBounds

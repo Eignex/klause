@@ -6,7 +6,7 @@ import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.objective.evaluateExact
+import com.eignex.klause.solver.pipeline.polynomial.evaluateExact
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test

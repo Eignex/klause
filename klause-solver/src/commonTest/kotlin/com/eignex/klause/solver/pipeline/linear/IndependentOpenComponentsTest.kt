@@ -21,9 +21,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
-import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.open.SharedTheoryBudget
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.TheoryParams
@@ -35,12 +33,14 @@ import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.projectBlocks
-import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.independentOpenComponents
 import com.eignex.klause.solver.source.prepareSource
-import com.eignex.klause.solver.validation.finite.verifyOpenWitness
+import com.eignex.klause.solver.theory.OpenTheoryRequest
+import com.eignex.klause.solver.theory.SharedTheoryBudget
+import com.eignex.klause.solver.witness.verifyOpenWitness
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.stats.OpenTheoryWorkStats
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SearchStats

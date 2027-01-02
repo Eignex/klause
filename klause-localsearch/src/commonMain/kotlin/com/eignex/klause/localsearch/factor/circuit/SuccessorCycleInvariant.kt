@@ -1,7 +1,5 @@
 package com.eignex.klause.localsearch.factor.circuit
 
-import com.eignex.klause.factor.circuit.CIRCUIT_REPAIR_TARGETS
-import com.eignex.klause.factor.circuit.CIRCUIT_TWO_OPT_MAX_SEGMENT
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.localsearch.CircuitScoring

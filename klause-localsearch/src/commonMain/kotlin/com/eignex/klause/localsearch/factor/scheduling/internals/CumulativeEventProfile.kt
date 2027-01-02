@@ -1,6 +1,5 @@
 package com.eignex.klause.localsearch.factor.scheduling.internals
 
-import com.eignex.klause.factor.scheduling.internals.CumulativeRepairCursors
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt

@@ -4,8 +4,8 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.QuadraticEngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.incumbent.QuadraticEngineInvocation
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.AlgebraicReal
 

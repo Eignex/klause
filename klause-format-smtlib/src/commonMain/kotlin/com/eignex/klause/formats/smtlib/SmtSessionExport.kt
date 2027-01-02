@@ -22,7 +22,7 @@ import com.eignex.klause.lowering.ProblemRecorder
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.lowering.postContradiction
 import com.eignex.klause.solver.objective.affineObjectiveOrNull
-import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.theory.smt.SmtApplication
 import com.eignex.klause.theory.smt.SmtLinearForm
 import com.eignex.klause.theory.smt.SmtModelReals

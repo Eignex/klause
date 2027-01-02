@@ -4,10 +4,10 @@ kotlin {
     sourceSets.commonMain.dependencies {
         api(project(":klause-core"))
         api(project(":klause-smt"))
-        implementation(project(":klause-polynomial"))
-        implementation(project(":klause-transcendental"))
     }
     sourceSets.commonTest.dependencies {
         implementation(project(":klause-cp"))
+        implementation(project(":klause-polynomial"))
+        implementation(project(":klause-transcendental"))
     }
 }

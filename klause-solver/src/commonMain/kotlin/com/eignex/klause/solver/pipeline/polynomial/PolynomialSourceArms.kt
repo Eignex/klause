@@ -2,13 +2,13 @@ package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.solver.execution.PinnedSearchCompletion
 import com.eignex.klause.solver.execution.SourceRouteRun
-import com.eignex.klause.solver.open.PolynomialStrategyParams
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.SourceArithmetic
-import com.eignex.klause.solver.source.SourcePointCompletion
-import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.solver.source.solveArms
+import com.eignex.klause.solver.theory.PolynomialStrategyParams
+import com.eignex.klause.source.ExecutionOperation
+import com.eignex.klause.source.SourcePointCompletion
+import com.eignex.klause.source.SourceSolveArm
 import com.eignex.klause.util.ExecutionControl
 
 // The searches the source brings to an exact run of the mixed portfolio for one solution or the best one. They know

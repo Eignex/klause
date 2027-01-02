@@ -1,5 +1,4 @@
 package com.eignex.klause.presolve
-
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.boolProblem
@@ -17,6 +16,9 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.presolve.PresolvePipeline
+import com.eignex.klause.source.ExecutionOperation
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -266,8 +268,8 @@ class CoverColumnDominanceTest {
         val document = Dimacs.parseWcnf("p wcnf 2 4 10\n10 1 2 0\n1 -1 0\n1 -1 0\n1 -2 0\n")
         val shape = com.eignex.klause.solver.source.SourceSetup.prepare(
             com.eignex.klause.solver.source.SourceSetupRequest(
-                com.eignex.klause.solver.source.SourceAttachment(document),
-                com.eignex.klause.solver.plan.ExecutionOperation.OPTIMIZE,
+                SourceAttachment(document),
+                ExecutionOperation.OPTIMIZE,
                 com.eignex.klause.solver.plan.FiniteEngine.BACKTRACK,
             ),
         ).finiteShape()
@@ -307,8 +309,8 @@ class CoverColumnDominanceTest {
         )
         val shape = com.eignex.klause.solver.source.SourceSetup.prepare(
             com.eignex.klause.solver.source.SourceSetupRequest(
-                com.eignex.klause.solver.source.SourceAttachment(document),
-                com.eignex.klause.solver.plan.ExecutionOperation.OPTIMIZE,
+                SourceAttachment(document),
+                ExecutionOperation.OPTIMIZE,
                 com.eignex.klause.solver.plan.FiniteEngine.BACKTRACK,
             ),
         ).finiteShape()

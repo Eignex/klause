@@ -4,7 +4,7 @@ import com.eignex.klause.cli.command.parseSolveOptions
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.Solvable
-import com.eignex.klause.cli.mode.ModeSession
+import com.eignex.klause.cli.driver.SolverModeSession
 import com.eignex.klause.cli.mode.MpsMode
 import com.eignex.klause.cli.output.ArithmeticPublication
 import com.eignex.klause.cli.output.OutputProtocol
@@ -32,7 +32,7 @@ class MpsModeLoadingTest {
     private fun toleranceContext(tolerance: SourceTolerance): RunContext =
         RunContext(CliOptions(semanticOverrides = SemanticOverrides(feasibilityTolerance = tolerance)))
 
-    private fun ModeSession.loadLinear(file: File, context: RunContext = RunContext()): Solvable.LinearSource =
+    private fun SolverModeSession.loadLinear(file: File, context: RunContext = RunContext()): Solvable.LinearSource =
         assertIs<Solvable.LinearSource>(load(file.absolutePath, context))
 
     private val Solvable.LinearSource.originalSource: LinearSourceProblem

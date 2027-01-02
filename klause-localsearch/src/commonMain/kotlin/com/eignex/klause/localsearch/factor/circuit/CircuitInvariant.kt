@@ -1,7 +1,5 @@
 package com.eignex.klause.localsearch.factor.circuit
 
-import com.eignex.klause.factor.circuit.CIRCUIT_MAX_SWAP_CANDIDATES
-import com.eignex.klause.factor.circuit.CIRCUIT_MOVE_ATTEMPT_STRIDE
 import com.eignex.klause.localsearch.CircuitScoring
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink

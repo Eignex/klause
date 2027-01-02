@@ -39,6 +39,8 @@ class AlgebraicArithmetic(
 
     override fun step() = arithmetic.step()
 
+    override fun exactRational(value: AlgebraicReal): BigFraction? = recognizeExactRational(value)
+
     override fun rational(value: BigFraction): AlgebraicReal = arithmetic.execution.operation {
         arithmetic.step()
         return@operation AlgebraicReal(

@@ -1,8 +1,8 @@
 package com.eignex.klause.arithmetic.quadratic
 
 import com.eignex.klause.RuntimeInitializedTest
-import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
+import com.eignex.klause.solver.theory.PolynomialTheoryParams
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
