@@ -35,9 +35,8 @@ import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.ProblemFacts
 import com.eignex.klause.portfolio.ResumableBlock
-import com.eignex.klause.portfolio.capLp
-import com.eignex.klause.portfolio.editing
 import com.eignex.klause.portfolio.of
+import com.eignex.klause.portfolio.withOverrides
 import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.PresolveClauseEliminator
 import com.eignex.klause.presolve.RebuildStep
@@ -598,7 +597,7 @@ private fun executePortfolio(
     is PreparedPortfolioExecution.Enumerate -> {
         val scenario = prepared.scenario
         val recipe = (scenario.btPool?.first()?.invoke() ?: BacktrackCatalog.ranked(Kind.CSP).first())
-            .editing(composeBtEdit(prepared.presolveBtEdit, scenario.btEdit)).capLp(request.settings.lpConfig)
+            .withOverrides(request.settings.lpConfig, edit = composeBtEdit(prepared.presolveBtEdit, scenario.btEdit))
         val params = recipe.build(request.settings.randomSeed ?: 0L, request.settings.onEvent).copy(
             cancellation = request.cancellation, nodeBudget = request.nodeBudget,
             solveBudgetMillis = request.settings.solveBudgetMillis, toleranceCheck = request.toleranceCheck,

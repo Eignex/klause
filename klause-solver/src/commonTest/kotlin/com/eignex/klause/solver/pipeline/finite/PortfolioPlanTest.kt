@@ -16,7 +16,7 @@ import com.eignex.klause.portfolio.LINEAR_MIP_LP_SHARE
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.ProblemFacts
-import com.eignex.klause.portfolio.editing
+import com.eignex.klause.portfolio.withOverrides
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.objective.LinearObjective
@@ -179,7 +179,7 @@ class PortfolioPlanTest {
             listOf(0.0, 0.98),
             clausalProofShares(plan.scenario, clausal, listOf(null, BacktrackArm.ClausalBalanced)).toList(),
         )
-        val firstFail = BacktrackCatalog.byLabel("first-fail").editing(plan.presolveBtEdit).build(0L, null)
+        val firstFail = BacktrackCatalog.byLabel("first-fail").withOverrides(edit = plan.presolveBtEdit).build(0L, null)
         val selector = assertIs<FirstFailComparisonClauses>(firstFail.variableSelector)
         assertEquals(FirstFailComparisonClauses(expanded).configKey(), selector.configKey())
         assertIs<IndomainMinSubstitutedTrue>(firstFail.valueSelector)

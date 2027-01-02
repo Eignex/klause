@@ -85,7 +85,7 @@ object LocalSearchCatalog {
         )
     }
 
-    private val copOrder: List<LocalSearchArm> = listOf(
+    private val baseOrder: List<LocalSearchArm> = listOf(
         LocalSearchArm.CblsFixed,
         LocalSearchArm.CblsPlateauIlsBasin,
         LocalSearchArm.CblsSmoothIlsBasin,
@@ -97,13 +97,6 @@ object LocalSearchCatalog {
         LocalSearchArm.CblsBasinContinuousPolish,
         LocalSearchArm.FeasibilityJumpContinuousPolish,
     )
-
-    private val cspOrder: List<LocalSearchArm> = copOrder
-
-    private fun rankedArms(kind: Kind): List<LocalSearchArm> = when (kind) {
-        Kind.COP -> copOrder
-        Kind.CSP -> cspOrder
-    }
 
     // A pseudo-Boolean model leads with the flip walk over violated constraints and the jump moves that read its
     // linear rows; clausal satisfaction leads with the fixed-break flip walk, and clausal optimization pairs it
@@ -131,8 +124,7 @@ object LocalSearchCatalog {
             )
             else -> emptyList()
         }
-        val order = rankedArms(kind)
-        return lead.filter { it in order } + order.filter { it !in lead }
+        return catalog.prioritize(baseOrder, lead)
     }
 
     // Nonlinear real / MINLP routes lead with continuous-polish and manifold-descent recipes: basin-hopping first
@@ -153,11 +145,7 @@ object LocalSearchCatalog {
     }
 
     @InternalKlauseApi
-    fun nonlinearArms(kind: Kind): List<LocalSearchArm> {
-        val lead = nonlinearLeadArms(kind)
-        val order = rankedArms(kind)
-        return lead.filter { it in order } + order.filter { it !in lead }
-    }
+    fun nonlinearArms(kind: Kind): List<LocalSearchArm> = catalog.prioritize(baseOrder, nonlinearLeadArms(kind))
 
     // A scheduling optimization leads with the primary-repair plateau neighbourhood beside the full one.
     @InternalKlauseApi
@@ -165,46 +153,39 @@ object LocalSearchCatalog {
         val order = rankedArms(kind, profile.problemClass)
         if (kind != Kind.COP || !profile.scheduling) return order
         val lead = listOf(LocalSearchArm.CblsPrimaryPlateauIlsBasin, LocalSearchArm.CblsPlateauIlsBasin)
-        return lead + order.filter { it !in lead }
+        return catalog.prioritize(order, lead)
     }
 
     @InternalKlauseApi
     fun recipe(arm: LocalSearchArm): LocalSearchRecipe = make(arm)
 
     @InternalKlauseApi
-    fun factory(label: String): RankedRecipe<LocalSearchRecipe> = factory(catalog.fromLabel(label))
+    fun factory(label: String): RankedRecipe<LocalSearchRecipe> = catalog.factory(label)
 
-    private fun factory(arm: LocalSearchArm) = RankedRecipe(arm.role) { make(arm) }
-
-    private val catalog = ArmCatalog(LocalSearchArm.entries, LocalSearchArm::label, ::make)
+    private val catalog = ArmCatalog(LocalSearchArm.entries, LocalSearchArm::label, LocalSearchArm::role, ::make)
 
     /** A fresh recipe for the arm named [label]. */
     fun byLabel(label: String): LocalSearchRecipe = catalog.byLabel(label)
 
     /** Every arm label across both kinds. */
-    fun labels(): List<String> = catalog.labels(copOrder)
+    fun labels(): List<String> = catalog.labels(baseOrder)
 
     /** Every arm label for [kind], in credit order. */
-    fun labels(kind: Kind): List<String> = catalog.labels(rankedArms(kind))
-
-    @InternalKlauseApi
-    fun labels(kind: Kind, facts: ProblemFacts): List<String> =
-        catalog.labels(rankedArms(kind).filter { facts.offersAll(it.needs) })
+    fun labels(kind: Kind): List<String> = labels()
 
     /** One fresh recipe for every arm of [kind], in credit order. */
-    fun ranked(kind: Kind): List<LocalSearchRecipe> = catalog.ranked(rankedArms(kind))
+    fun ranked(kind: Kind): List<LocalSearchRecipe> = catalog.ranked(baseOrder)
 
     /** The top-[count] prefix of [kind]'s credit-ordered pool, wrapping past the pool size. */
-    fun diverse(kind: Kind, count: Int, problemClass: ProblemClass = ProblemClass.FiniteCp): List<LocalSearchRecipe> {
-        require(count >= 1) { "count must be ≥ 1" }
-        val order = rankedArms(kind, problemClass)
-        return List(count) { make(order[it % order.size]) }
-    }
+    fun diverse(kind: Kind, count: Int, problemClass: ProblemClass = ProblemClass.FiniteCp): List<LocalSearchRecipe> =
+        diverse(rankedArms(kind, problemClass), count)
 
     @InternalKlauseApi
-    fun diverse(kind: Kind, count: Int, profile: ProblemProfile): List<LocalSearchRecipe> {
+    fun diverse(kind: Kind, count: Int, profile: ProblemProfile): List<LocalSearchRecipe> =
+        diverse(rankedArms(kind, profile), count)
+
+    private fun diverse(order: List<LocalSearchArm>, count: Int): List<LocalSearchRecipe> {
         require(count >= 1) { "count must be ≥ 1" }
-        val order = rankedArms(kind, profile)
         return List(count) { make(order[it % order.size]) }
     }
 

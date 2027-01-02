@@ -232,7 +232,8 @@ object PortfolioBuilder {
                 }
                 val configured = when (admitted) {
                     is BacktrackWorkerConfig -> admitted.copy(
-                        recipe = admitted.recipe.spending(budget), coreRefinement = scenario.coreRefinement,
+                        recipe = admitted.recipe.withOverrides(budget = budget),
+                        coreRefinement = scenario.coreRefinement,
                         backtrackTuning = backtrackTuning, lpTuning = lpTuning,
                     )
                     is CoreGuidedWorkerConfig -> admitted.copy(
