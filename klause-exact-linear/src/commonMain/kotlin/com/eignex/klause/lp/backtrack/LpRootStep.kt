@@ -92,7 +92,8 @@ internal class LpRootStep private constructor(
         try {
             if (stage == Stage.SOLVE && !stop()) solveRoot(stop, onBound)
             if (stage == Stage.SEPARATE && !stop()) separate(stop, onBound)
-            if (stage == Stage.DIVE && !stop() && (!deferDive || entered == Stage.DIVE)) {
+            val defer = deferDive && !open && engine.params.lpPlan.cuts && entered != Stage.DIVE
+            if (stage == Stage.DIVE && !stop() && !defer) {
                 stage = Stage.DONE
                 found = dive(stop, guide, accept)
             }
