@@ -70,14 +70,21 @@ class PortfolioProofTest {
 
     @Test
     fun `funded core coverage should wait for active sibling work despite an idle peer`() {
+        val clock = TestTimeSource()
         var visits = 0
         var idleCoreVisits = 0
         var lastCoverage = 0L
-        val idleBase = ScriptedSearch({ it == 0 }) { visits++ }
+        val idleBase = ScriptedSearch({ it == 0 }) {
+            visits++
+            clock += 1.milliseconds
+        }
         val idle = object : ResumableSearch by idleBase {
             override val work: Long get() = minOf(5_000L, idleBase.work)
         }
-        val full = ScriptedSearch({ false }) { visits++ }
+        val full = ScriptedSearch({ false }) {
+            visits++
+            clock += 1.milliseconds
+        }
         val idleCore = statsSearch(onSlice = {
             if (idleCoreVisits > 0) assertTrue(full.work - lastCoverage >= 10_000L)
             lastCoverage = full.work
@@ -90,10 +97,7 @@ class PortfolioProofTest {
                 proofWorker("core", 2, idleCore, true),
             ),
             seed = 0, maxSliceWork = 20_000L, reseedStaleThreshold = 0,
-        ).also {
-            it.reproducible = true
-            it.runTimeSource = TestTimeSource()
-        }
+        ).also { it.runTimeSource = clock }
             .use { it.minimize(ExecutionControl { idleCoreVisits >= 3 || visits >= 32 }) }
         assertEquals(3, idleCoreVisits)
     }
