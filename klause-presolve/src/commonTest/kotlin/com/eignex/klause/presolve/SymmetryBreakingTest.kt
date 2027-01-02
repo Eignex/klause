@@ -643,4 +643,18 @@ class SymmetryBreakingTest {
         assertTrue(result.interrupted)
         assertTrue(budget.spent() < budget.remaining())
     }
+
+    @Test
+    fun `cacheable wide linear rows with shared coefficients should pass the initial round budget`() {
+        val n = 60
+        val problem = intProblem(
+            Array(n) { i -> IntDomain(0, if (i < 2) 1L else i.toLong()) },
+            Linear(IntArray(n) { 1 }, IntArray(n) { it }, LinearOp.LE, 500),
+        ).bake()
+
+        val result = Presolver.run(problem, symConfig, PresolveContext(presolveBudget = PresolveBudget(50_000L)))
+
+        assertTrue(result.passesFired.isNotEmpty())
+        assertTrue(result.problem.factors.size > problem.factors.size)
+    }
 }
