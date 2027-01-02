@@ -74,12 +74,12 @@ class DomWdegTest {
     @Test
     fun `cached integer frontier should track raises over a top Boolean and unassign restores`() {
         val problem = Problem(
-            numBoolVars = 2,
+            numBoolVars = 3,
             numIntVars = 2,
             intDomains = arrayOf(IntDomain(0, 9), IntDomain(0, 1)),
             factors = listOf(
                 Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
@@ -90,7 +90,7 @@ class DomWdegTest {
         val selector = DomWdeg()
         val rng = Random(1)
 
-        // Initial keys: bool 0/1 = 2 (score 1.0), int 0 = 3 (dom 10, score 0.3), int 1 = 1 (dom 2, score 0.5).
+        // Initial keys: bool 0 = 2 (score 1.0), bool 1/2 = 1, int 0 = 3 (dom 10, score 0.3), int 1 = 1 (score 0.5).
         // Scanning pulls int 0 into the frontier while bool 0 wins.
         assertEquals(VarRef.Bool(0), selector.pick(session, rng))
 
@@ -103,9 +103,9 @@ class DomWdegTest {
         assertEquals(VarRef.IntVar(0), selector.pick(session, rng))
 
         // Fixing and unassigning frontiered int 0 must drop and restore it cleanly.
-        session.seed(Assumptions(bools = mapOf(0 to true, 1 to true), ints = mapOf(0 to 0L)))
+        session.seed(Assumptions(bools = mapOf(0 to true, 1 to true, 2 to true), ints = mapOf(0 to 0L)))
         assertEquals(VarRef.IntVar(1), selector.pick(session, rng))
-        session.seed(Assumptions(bools = mapOf(0 to true, 1 to true)))
+        session.seed(Assumptions(bools = mapOf(0 to true, 1 to true, 2 to true)))
         selector.onUnassignInt(0)
         assertEquals(VarRef.IntVar(0), selector.pick(session, rng))
     }
