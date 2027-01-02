@@ -10,6 +10,7 @@ import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SlicePausableSearch
+import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
@@ -524,16 +525,28 @@ class ResumableMinimizeTest : RuntimeInitializedTest() {
     )
 
     @Test
-    fun `LP arm should repay overspent LP work with idle slices`() {
-        val search = knapsackLp()
-
-        val idle = (1..50).count {
-            val before = search.stats.search.nodes.sum
-            search.runSlice(ExecutionControl.Never, sliceMillis = 60_000, sliceNodes = 1L) { } == null &&
-                search.stats.search.nodes.sum == before
+    fun `LP arm should repay overspent LP work with idle slices only when work scheduled`() {
+        for (workScheduled in listOf(false, true)) {
+            val token = if (workScheduled) ExecutionControl.workScheduled() else ExecutionControl.Never
+            knapsackLp().use { search ->
+                val accounting = assertIs<SliceWorkAccounting>(search)
+                var idle = 0
+                var repaid = 0
+                repeat(50) {
+                    val before = search.stats.search.nodes.sum
+                    if (search.runSlice(token, sliceMillis = 60_000, sliceNodes = 1L) { } == null) {
+                        if (search.stats.search.nodes.sum == before) idle++
+                        if ((accounting.repaidWork ?: 0L) > 0L) repaid++
+                    }
+                }
+                if (workScheduled) {
+                    assertTrue(idle > 0)
+                    assertTrue(repaid > 0)
+                } else {
+                    assertEquals(0, repaid)
+                }
+            }
         }
-
-        assertTrue(idle > 0)
     }
 
     @Test

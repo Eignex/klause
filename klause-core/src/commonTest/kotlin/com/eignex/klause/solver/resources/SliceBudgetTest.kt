@@ -33,6 +33,37 @@ class SliceBudgetTest {
     }
 
     @Test
+    fun `timed slices should not carry overspend debt into following timed slices`() {
+        var work = 0L
+        val slice = SliceBudget({ 0L }, { work })
+        assertTrue(slice.begin(sliceMillis = 60_000L, sliceNodes = 1L))
+        work = 5L * LP_WORK_PER_NODE
+        slice.noteOverspend()
+
+        assertTrue(slice.begin(sliceMillis = 60_000L, sliceNodes = 2L))
+        assertEquals(0L, slice.repaidWork)
+        assertFalse(slice.expired())
+    }
+
+    @Test
+    fun `slice control should repay overspend on timed slices only when work scheduled`() {
+        for (workScheduled in listOf(false, true)) {
+            var work = 0L
+            val token = if (workScheduled) ExecutionControl.workScheduled() else ExecutionControl.Never
+            val budget = SliceBudget({ 0L }, { work })
+            val control = SliceControl(ExecutionControl.Never, budget)
+
+            assertTrue(control.beginSlice(token, sliceMillis = 60_000L, sliceNodes = 1L))
+            work = 5L * LP_WORK_PER_NODE
+            budget.noteOverspend()
+
+            val admitted = control.beginSlice(token, sliceMillis = 60_000L, sliceNodes = 2L)
+            assertEquals(!workScheduled, admitted)
+            assertEquals(workScheduled, control.repaidWork > 0L)
+        }
+    }
+
+    @Test
     fun `debt observations should describe only the current slice repayment`() {
         var work = 0L
         val slice = SliceBudget({ 0L }, { work })

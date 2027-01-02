@@ -48,8 +48,10 @@ class SliceBudget(
     private var theoryWorkMark: Long = preparation?.theoryWorkMark ?: 0L
 
     // Atomic LP setup, factorization and certification can overrun a slice even when numerical iterations yield.
-    // The excess is repaid from the slices that follow.
+    // Untimed and work-scheduled slices repay the excess from the slices that follow; wall-clock slices pay it on the
+    // clock instead of stalling later turns on zero-work repayment.
     private var nodeDebt: Long = preparation?.nodeDebt ?: 0L
+    private var carriesWorkDebt = false
 
     var repaidWork: Long = 0L
         private set
@@ -62,7 +64,11 @@ class SliceBudget(
     }
 
     // False when debt from earlier slices consumes the whole allowance, so the caller pauses without searching.
-    fun begin(sliceMillis: Long, sliceNodes: Long): Boolean {
+    fun begin(
+        sliceMillis: Long,
+        sliceNodes: Long,
+        carryDebt: Boolean = sliceMillis == Long.MAX_VALUE,
+    ): Boolean {
         repaidWork = 0L
         if (sliceMillis == Long.MAX_VALUE) {
             deadline = null
@@ -73,18 +79,19 @@ class SliceBudget(
             timeExpired = Cancellation.until(end)
         }
         workBounded = sliceNodes >= 0L
+        carriesWorkDebt = ownsWorkDebt && carryDebt
         nodeStart = nodeCount()
         nodeAllowance = sliceNodes.coerceAtLeast(0L)
         auxiliaryNodes = 0L
         settledOverspend = 0L
-        if (!ownsWorkDebt) {
+        if (!carriesWorkDebt) {
             lpWorkMark = lpWork()
             propagationWorkMark = propagationWork()
             theoryWorkMark = theoryWork?.invoke() ?: 0L
         }
         charge()
         if (!workBounded) return true
-        if (!ownsWorkDebt) return remainingNodes() > 0L
+        if (!carriesWorkDebt) return remainingNodes() > 0L
         val repaid = minOf(nodeDebt, sliceNodes)
         repaidWork = repaid
         nodeDebt -= repaid
@@ -157,7 +164,7 @@ class SliceBudget(
     fun noteOverspend() {
         if (!workBounded) return
         charge()
-        if (ownsWorkDebt) {
+        if (carriesWorkDebt) {
             val overspend = (sliceSpent() - nodeAllowance).coerceAtLeast(0L)
             nodeDebt = saturatedAdd(nodeDebt, (overspend - settledOverspend).coerceAtLeast(0L))
             settledOverspend = overspend
@@ -267,7 +274,11 @@ class SliceControl(
     ): Boolean {
         bindGlobal(global)
         if (!skipBudget) {
-            val admitted = budget.begin(sliceMillis, sliceNodes)
+            val admitted = budget.begin(
+                sliceMillis,
+                sliceNodes,
+                carryDebt = sliceMillis == Long.MAX_VALUE || sliceEnd.workScheduled,
+            )
             repaidWork = budget.repaidWork
             if (!admitted) return false
         }

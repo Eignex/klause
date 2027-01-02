@@ -155,9 +155,13 @@ internal class LocalSearchRunControl(
         val offered = allowance.instructions ?: instructionAllowance(allowance.nodes)
         slice.noteOverspend()
         instructionsPerWork = allowance.instructionsPerWork ?: LS_INSTRUCTIONS_PER_WORK
-        hasSliceAllowance = slice.begin(millis, allowance.nodes)
-        sliceGlobal = global
         val base = lifetime.lifetimeCancellation() or global
+        hasSliceAllowance = slice.begin(
+            millis,
+            allowance.nodes,
+            carryDebt = millis == Long.MAX_VALUE || base.workScheduled,
+        )
+        sliceGlobal = global
         runEnd = base
         slicePause = allowance.pause
         val timed = if (millis == Long.MAX_VALUE) base else {
