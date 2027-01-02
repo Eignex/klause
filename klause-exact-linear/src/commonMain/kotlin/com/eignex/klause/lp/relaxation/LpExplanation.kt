@@ -11,7 +11,6 @@ import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpDeductionCertificate
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpRowBound
 import com.eignex.klause.lp.engine.exactBounds
 import com.eignex.klause.lp.engine.integerFarkasRay
 import com.eignex.klause.lp.engine.integerRayColumnCombination
@@ -192,28 +191,6 @@ object LpExplanation {
             }
         }
         return lits.toIntArray()
-    }
-
-    fun rowBoundReason(relaxation: LpRelaxation, cert: LpRowBound, session: DomainPremiseView): IntArray? {
-        if (!cert.belongsTo(relaxation.model)) return null
-        val lits = IntArrayList()
-        val seen = IntHashSet()
-        if (!addRowPremiseLits(lits, seen, relaxation, intArrayOf(cert.row), session)) return null
-        var supported = true
-        cert.forEachSupport { column, lower ->
-            if (column >= relaxation.model.n) {
-                val state = relaxation.model.exactState
-                val bounds = state?.model?.column(column)?.bounds
-                val base = state?.baseModel?.column(column)?.bounds
-                val side = if (lower) bounds?.lower else bounds?.upper
-                if (side == null || side.premises != null || side != if (lower) base?.lower else base?.upper) {
-                    supported = false
-                }
-            } else if (!citeBound(lits, seen, relaxation, session, column, lower)) {
-                supported = false
-            }
-        }
-        return if (supported) lits.toIntArray() else null
     }
 
     /**

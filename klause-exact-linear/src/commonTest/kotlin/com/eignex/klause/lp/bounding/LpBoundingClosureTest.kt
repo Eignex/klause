@@ -43,24 +43,6 @@ class LpBoundingClosureTest {
     }
 
     @Test
-    fun `mixed row conflict closes independently of the objective cutoff`() {
-        for (learn in listOf(false, true)) {
-            val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), arrayOf(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.5),
-            ), numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(0.25))
-            val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-            val session = PropagationSession(problem)
-            val sink = SolveStatsSink("mixed-row-closure")
-            boundingEngine(problem, objective, sink).use { engine ->
-                val result = engine.safePrune(session, 100.0, sink, learn = learn)
-
-                assertTrue(result.prune)
-                assertEquals(Double.POSITIVE_INFINITY, engine.lastPruneBound)
-            }
-        }
-    }
-
-    @Test
     fun `strict source infeasibility closes independently of the objective cutoff`() {
         val problem = Problem(0, 0, emptyArray(), arrayOf(
             Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0),

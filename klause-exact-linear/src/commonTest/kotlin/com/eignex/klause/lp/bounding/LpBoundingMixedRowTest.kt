@@ -17,7 +17,6 @@ import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.engine.production
-import com.eignex.klause.lp.lp
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
@@ -34,130 +33,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LpBoundingMixedRowTest {
-    @Test
-    fun `learned mixed row implications should propagate when a supporting branch is revisited`() {
-        for (learn in listOf(false, true)) {
-            val problem = realProblem(
-                Linear(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.25),
-                intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-                realLower = doubleArrayOf(0.0),
-                realUpper = doubleArrayOf(0.25),
-            )
-            val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-            val session = PropagationSession(problem)
-            session.pinInt(1, 0)
-            val sink = SolveStatsSink(backend = "row-learning")
-            val params = LpParams(lpPlan = LpPlan(bounding = true, learn = learn))
-            LpEngine(problem, objective, params, sink).use { engine ->
-                engine.safePrune(session, 100.0, sink, learn = learn)
-                session.popToLevel(0)
-                assertEquals(IntDomain(0, 1), session.intDomain(0))
-                session.pinInt(1, 1)
-                assertEquals(IntDomain(0, 1), session.intDomain(0))
-                session.popToLevel(0)
-
-                session.pinInt(1, 0)
-
-                assertEquals(IntDomain(if (learn) 1L else 0L, 1L), session.intDomain(0))
-            }
-        }
-    }
-
-    @Test
-    fun `mixed row deductions should consume newly tightened integer endpoints in one node pass`() {
-        for (learn in listOf(false, true)) {
-            val problem = followUpProblem(
-                Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.75),
-                integers = 2,
-            )
-            val objective = LinearObjective(realCoefficients = doubleArrayOf(0.5, 0.5))
-            val session = PropagationSession(problem)
-            val sink = SolveStatsSink(backend = "row-follow-up")
-            boundingEngine(problem, objective, sink).use { engine ->
-                val result = engine.safePrune(session, 100.0, sink, learn = learn)
-
-                assertFalse(result.prune)
-                assertEquals(IntDomain(1, 1), session.intDomain(1))
-                assertEquals(1.0, sink.lp.solves.read().sum)
-            }
-        }
-    }
-
-    @Test
-    fun `follow-up mixed row deductions should retract with their supporting branch`() {
-        for (learn in listOf(false, true)) {
-            val problem = followUpProblem(
-                Linear(intArrayOf(0, 2), doubleArrayOf(1.0, 1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.75),
-                integers = 3,
-            )
-            val objective = LinearObjective(realCoefficients = doubleArrayOf(0.5, 0.5))
-            val session = PropagationSession(problem)
-            session.pinInt(2, 0)
-            val sink = SolveStatsSink(backend = "row-follow-up")
-            boundingEngine(problem, objective, sink).use { engine ->
-                engine.safePrune(session, 100.0, sink, learn = learn)
-                assertEquals(IntDomain(1, 1), session.intDomain(1))
-
-                session.popToLevel(0)
-                val result = engine.safePrune(session, 100.0, sink, learn = learn)
-
-                assertFalse(result.prune)
-                assertEquals(IntDomain(0, 1), session.intDomain(1))
-            }
-        }
-    }
-
-    @Test
-    fun `mixed row feasibility should fix an integer root domain before an incumbent`() {
-        for (sign in listOf(-1.0, 1.0)) {
-            val problem = realProblem(
-                Linear(
-                    intArrayOf(0),
-                    doubleArrayOf(sign),
-                    intArrayOf(0),
-                    doubleArrayOf(1.0),
-                    LinearOp.GE,
-                    if (sign > 0.0) 0.75 else -0.25,
-                ),
-                intDomains = arrayOf(IntDomain(0, 1)),
-                realLower = doubleArrayOf(0.0),
-                realUpper = doubleArrayOf(0.25),
-            )
-            val objective = LinearObjective(
-                intCoefficients = longArrayOf(sign.toLong()),
-                realCoefficients = doubleArrayOf(0.5),
-            )
-            val session = PropagationSession(problem)
-            val sink = SolveStatsSink(backend = "row-feasibility")
-            boundingEngine(problem, objective, sink).use { engine ->
-                val result = engine.safePrune(session, Double.POSITIVE_INFINITY, sink)
-
-                assertFalse(result.prune)
-                val value = if (sign > 0.0) 1L else 0L
-                assertEquals(IntDomain(value, value), session.intDomain(0))
-            }
-        }
-    }
-
-    @Test
-    fun `mixed row deductions should retract when their supporting branch is undone`() {
-        val problem = packingProblem()
-        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.5))
-        val session = PropagationSession(problem)
-        session.pinInt(1, 1)
-        val sink = SolveStatsSink(backend = "row-feasibility")
-        boundingEngine(problem, objective, sink).use { engine ->
-            engine.safePrune(session, Double.POSITIVE_INFINITY, sink, learn = true)
-            assertEquals(IntDomain(0, 0), session.intDomain(0))
-
-            session.popToLevel(0)
-            val result = engine.safePrune(session, Double.POSITIVE_INFINITY, sink, learn = true)
-
-            assertFalse(result.prune)
-            assertEquals(IntDomain(0, 1), session.intDomain(0))
-        }
-    }
-
     @Test
     fun `integral mixed fixing should exclude equal incumbents when the objective range exceeds Long`() {
         val problem = wideObjectiveProblem(minimum = 0L)
@@ -407,23 +282,6 @@ private fun mixedBox(domain: IntDomain) = realProblem(
     intDomains = arrayOf(domain),
     realLower = doubleArrayOf(0.25),
     realUpper = doubleArrayOf(1.25),
-)
-
-// `first` bounds x0 from below, and x1 - x0 + r1 >= -0.25 carries that bound on to x1.
-private fun followUpProblem(first: Linear, integers: Int) = realProblem(
-    first,
-    Linear(intArrayOf(1, 0), doubleArrayOf(1.0, -1.0), intArrayOf(1), doubleArrayOf(1.0), LinearOp.GE, -0.25),
-    intDomains = Array(integers) { IntDomain(0, 1) },
-    realLower = doubleArrayOf(0.0, 0.0),
-    realUpper = doubleArrayOf(0.25, 0.25),
-)
-
-// x0 + x1 + r <= 1.5 with r in [0, 0.25].
-private fun packingProblem() = realProblem(
-    Linear(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.5),
-    intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-    realLower = doubleArrayOf(0.0),
-    realUpper = doubleArrayOf(0.25),
 )
 
 // x >= r, where the range of 2x exceeds Long.
