@@ -266,7 +266,24 @@ internal class SmtIncrementalBitVectors(
             return termSession.bvExtract(args[0], high, low)
         }
         val bits = resolvedBits(args[0])
-        return bvTerm(circuit.applyIndexed(operator, rawIndices, bits, { checkWidth(it) }, { bail() }))
+        val index = rawIndices.singleOrNull() ?: bail()
+        if (operator == "rotate_left" || operator == "rotate_right") {
+            if (index.isEmpty() || index.any { it !in '0'..'9' }) bail()
+            val distance = smtRotationDistance(index, bits.size)
+            return bvTerm(circuit.rotate(bits, distance, right = operator == "rotate_right"))
+        }
+        val count = parseNonNegativeIndex(index)
+        return bvTerm(when (operator) {
+            "zero_extend", "sign_extend" -> {
+                checkWidth(bits.size.toLong() + count)
+                circuit.extend(bits, count, signed = operator == "sign_extend")
+            }
+            "repeat" -> {
+                checkWidth(bits.size.toLong() * count)
+                circuit.repeat(bits, count)
+            }
+            else -> bail()
+        })
     }
 
     // Reuses the word, quotient and bit-to-integer channels for repeated conversions of the same integer and width.

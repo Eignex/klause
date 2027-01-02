@@ -7,6 +7,7 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.shl
@@ -15,37 +16,27 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
-internal sealed interface SmtBitVectorValue {
-    data class Bits(val bits: List<kotlin.Boolean>) : SmtBitVectorValue
-    data class Boolean(val value: kotlin.Boolean) : SmtBitVectorValue
-    data class Integer(val value: BigInt) : SmtBitVectorValue
-}
-
 internal fun evaluateSmtBitVector(
     operator: String,
     indices: List<Int>,
-    arguments: List<SmtBitVectorValue>,
-    checkpoint: (Long) -> Unit = {},
-): SmtBitVectorValue {
+    arguments: List<SmtValue>,
+    checkpoint: (Long) -> Unit,
+): SmtValue {
     checkpoint(1)
-    fun number(value: List<Boolean>): BigInt = value.asReversed().fold(BIG_ZERO) { acc, bit ->
-        checkpoint(1)
-        (acc shl 1) + if (bit) BIG_ONE else BIG_ZERO
+    if (operator == "int_to_bv" || operator == "int2bv") {
+        return fixedWord(parseBigInt((arguments.single() as SmtValue.Integer).value), indices.single(), checkpoint)
     }
-    val bitArguments = arguments.filterIsInstance<SmtBitVectorValue.Bits>().map { it.bits }
-    val leftBits = bitArguments.firstOrNull().orEmpty()
-    val rightBits = bitArguments.getOrNull(1) ?: leftBits
-    val width = leftBits.size
+    val words = arguments.map { (it as? SmtValue.BitVector)?.bits ?: smtUnsupported("expected a bitvector") }
+    val leftBits = words.first()
+    val rightBits = words.getOrElse(1) { leftBits }
+    val width = leftBits.length
     val modulus = BIG_ONE shl width
+    fun number(bits: String) = readWord(bits.length, checkpoint) { bits[it] == '1' }
     val left = number(leftBits)
     val right = number(rightBits)
-    fun signed(value: BigInt, bits: List<Boolean>): BigInt = if (bits.last()) value - (BIG_ONE shl bits.size) else value
-    fun bitwise(operation: (Boolean, Boolean) -> Boolean): BigInt =
-        number(leftBits.indices.map { operation(leftBits[it], rightBits[it]) })
+    fun signed(value: BigInt, bits: String): BigInt = if (bits.first() == '1') value - modulus else value
     fun signedOverflow(value: BigInt): Boolean = value < -(modulus shr 1) || value >= modulus shr 1
     val predicate = when (operator) {
-        "=" -> bitArguments.map(::number).distinct().size == 1
-        "distinct" -> bitArguments.map(::number).distinct().size == bitArguments.size
         "bvult" -> left < right
         "bvule" -> left <= right
         "bvugt" -> left > right
@@ -64,22 +55,22 @@ internal fun evaluateSmtBitVector(
         "bvsmulo" -> signedOverflow(signed(left, leftBits) * signed(right, rightBits))
         else -> null
     }
-    if (predicate != null) return SmtBitVectorValue.Boolean(predicate)
+    if (predicate != null) return SmtValue.Boolean(predicate)
     if (operator in SMT_WORD_TO_INT_OPERATORS) {
-        return SmtBitVectorValue.Integer(if (operator == "sbv_to_int") signed(left, leftBits) else left)
+        return SmtValue.Integer((if (operator == "sbv_to_int") signed(left, leftBits) else left).toString())
     }
     val expected = when (operator) {
         "bvnot" -> modulus - BIG_ONE - left
         "bvneg" -> -left
-        "bvand" -> number(leftBits.indices.map { bitArguments.all { bits -> bits[it] } })
-        "bvor" -> number(leftBits.indices.map { bitArguments.any { bits -> bits[it] } })
-        "bvxor" -> number(leftBits.indices.map { index -> bitArguments.count { it[index] } % 2 == 1 })
-        "bvnand" -> modulus - BIG_ONE - bitwise { a, b -> a && b }
-        "bvnor" -> modulus - BIG_ONE - bitwise { a, b -> a || b }
-        "bvxnor" -> bitwise { a, b -> a == b }
-        "bvadd" -> bitArguments.fold(BIG_ZERO) { acc, bits -> acc + number(bits) }
+        "bvand" -> readWord(width, checkpoint) { i -> words.all { it[i] == '1' } }
+        "bvor" -> readWord(width, checkpoint) { i -> words.any { it[i] == '1' } }
+        "bvxor" -> readWord(width, checkpoint) { i -> words.count { it[i] == '1' } % 2 == 1 }
+        "bvnand" -> readWord(width, checkpoint) { leftBits[it] == '0' || rightBits[it] == '0' }
+        "bvnor" -> readWord(width, checkpoint) { leftBits[it] == '0' && rightBits[it] == '0' }
+        "bvxnor" -> readWord(width, checkpoint) { leftBits[it] == rightBits[it] }
+        "bvadd" -> words.fold(BIG_ZERO) { acc, bits -> acc + number(bits) }
         "bvsub" -> left - right
-        "bvmul" -> bitArguments.fold(BIG_ONE) { acc, bits -> acc * number(bits) }
+        "bvmul" -> words.fold(BIG_ONE) { acc, bits -> acc * number(bits) }
         "bvudiv" -> if (right == BIG_ZERO) modulus - BIG_ONE else left / right
         "bvurem" -> if (right == BIG_ZERO) left else left % right
         "bvsdiv" -> {
@@ -104,9 +95,9 @@ internal fun evaluateSmtBitVector(
             } else a shr right.toLongExact().toInt()
         }
         "bvcomp" -> if (left == right) BIG_ONE else BIG_ZERO
-        "bvredor" -> if (leftBits.any { it }) BIG_ONE else BIG_ZERO
-        "bvredand" -> if (leftBits.all { it }) BIG_ONE else BIG_ZERO
-        "concat" -> (left shl rightBits.size) + right
+        "bvredor" -> if ('1' in leftBits) BIG_ONE else BIG_ZERO
+        "bvredand" -> if ('0' !in leftBits) BIG_ONE else BIG_ZERO
+        "concat" -> (left shl rightBits.length) + right
         "extract" -> left shr indices[1]
         "zero_extend" -> left
         "sign_extend" -> signed(left, leftBits)
@@ -119,30 +110,42 @@ internal fun evaluateSmtBitVector(
             value
         }
         "rotate_left", "rotate_right" -> {
-            val distance = indices[0] % width
+            val distance = indices[0]
             if (operator == "rotate_left") (left shl distance) + (left shr (width - distance))
             else (left shr distance) + ((left % (BIG_ONE shl distance)) shl (width - distance))
         }
-        "int_to_bv", "int2bv" -> (arguments.single() as SmtBitVectorValue.Integer).value
-        "ite" -> if ((arguments[0] as SmtBitVectorValue.Boolean).value) left else right
         else -> error("unexpected bitvector operation '$operator'")
     }
     val outputWidth = when (operator) {
         "bvcomp", "bvredor", "bvredand" -> 1
-        "concat" -> width + rightBits.size
+        "concat" -> width + rightBits.length
         "extract" -> indices[0] - indices[1] + 1
         "zero_extend", "sign_extend" -> width + indices[0]
         "repeat" -> width * indices[0]
-        "int_to_bv", "int2bv" -> indices[0]
         else -> width
     }
-    val range = BIG_ONE shl outputWidth
-    val remainder = expected % range
-    var normalized = if (remainder < BIG_ZERO) remainder + range else remainder
-    return SmtBitVectorValue.Bits(List(outputWidth) {
+    return fixedWord(expected, outputWidth, checkpoint)
+}
+
+private inline fun readWord(width: Int, checkpoint: (Long) -> Unit, bit: (Int) -> Boolean): BigInt {
+    var value = BIG_ZERO
+    for (i in 0 until width) {
         checkpoint(1)
-        val bit = normalized % bigIntOf(2) != BIG_ZERO
-        normalized /= bigIntOf(2)
-        bit
+        value = (value shl 1) + if (bit(i)) BIG_ONE else BIG_ZERO
+    }
+    return value
+}
+
+private fun fixedWord(value: BigInt, width: Int, checkpoint: (Long) -> Unit): SmtValue.BitVector {
+    val range = BIG_ONE shl width
+    val remainder = value % range
+    var normalized = if (remainder < BIG_ZERO) remainder + range else remainder
+    return SmtValue.BitVector(buildString {
+        repeat(width) {
+            checkpoint(1)
+            append(if (normalized % bigIntOf(2) != BIG_ZERO) '1' else '0')
+            normalized /= bigIntOf(2)
+        }
+        reverse()
     })
 }

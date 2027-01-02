@@ -1,39 +1,19 @@
-package com.eignex.klause.lowering
+package com.eignex.klause.theory.smt
 
-import com.eignex.klause.InternalKlauseApi
+import com.eignex.util.collections.IntArrayList
 
-// Persistent AVL-balanced rope over segments of backing [S] sources, so nested concatenations and extractions
-// share them without copying intermediate prefixes. It never reads an element: its owner knows how.
-
-@InternalKlauseApi
-sealed class SliceTree<S> {
+// An AVL tree of literal ranges lets concatenations and extractions share intermediate words.
+internal sealed class IntBitSlice {
     abstract val size: Int
     abstract val height: Int
 
-    inline fun <R> read(index: Int, element: (S, Int) -> R): R {
-        if (index !in 0 until size) throw IndexOutOfBoundsException("bit index $index out of bounds for width $size")
-        var current: SliceTree<S> = this
-        var offset = index
-        while (current is Branch) {
-            val lowSize = current.low.size
-            if (offset < lowSize) {
-                current = current.low
-            } else {
-                offset -= lowSize
-                current = current.high
-            }
-        }
-        val leaf = current as Leaf
-        return element(leaf.source, leaf.offset + offset)
-    }
-
     // Visits the segments from the lowest index up.
-    inline fun forEachLeaf(onBranch: () -> Unit, action: (Leaf<S>) -> Unit) {
+    private inline fun forEachLeaf(onBranch: () -> Unit, action: (Leaf) -> Unit) {
         if (this is Leaf) {
             action(this)
             return
         }
-        val stack = ArrayList<SliceTree<S>>(height + 1)
+        val stack = ArrayList<IntBitSlice>(height + 1)
         stack.add(this)
         while (stack.isNotEmpty()) {
             when (val node = stack.removeAt(stack.lastIndex)) {
@@ -48,28 +28,44 @@ sealed class SliceTree<S> {
     }
 
     // The bits from [low] to [high], both included.
-    fun extract(high: Int, low: Int, step: () -> Unit): SliceTree<S> {
+    fun extract(high: Int, low: Int, step: () -> Unit): IntBitSlice {
         require(low >= 0 && high >= low && high < size)
         return slice(this, low, high + 1, step)
     }
 
-    @InternalKlauseApi
-    class Leaf<S>(val source: S, val offset: Int, override val size: Int) : SliceTree<S>() {
+    inline fun forEachBit(action: (Int) -> Unit) = forEachLeaf(onBranch = {}) { leaf ->
+        val source = leaf.source
+        for (i in leaf.offset until leaf.offset + leaf.size) action(source[i])
+    }
+
+    fun toIntArray(step: () -> Unit): IntArray {
+        val out = IntArrayList()
+        forEachLeaf(step) { leaf ->
+            var at = leaf.offset
+            val end = leaf.offset + leaf.size
+            while (at < end) {
+                step()
+                val chunkEnd = at + minOf(end - at, SmtTuning.INT_BIT_SLICE_COPY_POLL_CADENCE)
+                while (at < chunkEnd) out.add(leaf.source[at++])
+            }
+        }
+        return out.toIntArray()
+    }
+
+    class Leaf(val source: IntArray, val offset: Int, override val size: Int) : IntBitSlice() {
         override val height: Int get() = 0
     }
 
-    @InternalKlauseApi
-    class Branch<S>(
-        val low: SliceTree<S>,
-        val high: SliceTree<S>,
+    class Branch(
+        val low: IntBitSlice,
+        val high: IntBitSlice,
         override val height: Int,
         override val size: Int,
-    ) : SliceTree<S>()
+    ) : IntBitSlice()
 
-    @InternalKlauseApi
     companion object {
         // MSB-first [parts] concatenated into an LSB-first slice without copying prefixes.
-        fun <S> concatAll(parts: List<SliceTree<S>>, step: () -> Unit): SliceTree<S> {
+        fun concatAll(parts: List<IntBitSlice>, step: () -> Unit): IntBitSlice {
             require(parts.isNotEmpty())
             var total = 0L
             for (part in parts) {
@@ -81,18 +77,12 @@ sealed class SliceTree<S> {
             return buildBalanced(parts, 0, parts.lastIndex, step)
         }
 
-        fun <S> concat(high: SliceTree<S>, low: SliceTree<S>, step: () -> Unit): SliceTree<S> {
-            require(high.size > 0 && low.size > 0)
-            require(high.size <= Int.MAX_VALUE - low.size)
-            return join(low, high, step)
-        }
-
-        private fun <S> buildBalanced(
-            parts: List<SliceTree<S>>,
+        private fun buildBalanced(
+            parts: List<IntBitSlice>,
             start: Int,
             end: Int,
             step: () -> Unit,
-        ): SliceTree<S> {
+        ): IntBitSlice {
             if (start == end) {
                 step()
                 return parts[start]
@@ -103,14 +93,14 @@ sealed class SliceTree<S> {
             return join(lowPart, highPart, step)
         }
 
-        private fun <S> branch(low: SliceTree<S>, high: SliceTree<S>): Branch<S> = Branch(
+        private fun branch(low: IntBitSlice, high: IntBitSlice): Branch = Branch(
             low = low,
             high = high,
             height = maxOf(low.height, high.height) + 1,
             size = low.size + high.size,
         )
 
-        private fun <S> balance(low: SliceTree<S>, high: SliceTree<S>): SliceTree<S> = when {
+        private fun balance(low: IntBitSlice, high: IntBitSlice): IntBitSlice = when {
             low.height > high.height + 1 -> {
                 val left = low as Branch
                 if (left.low.height >= left.high.height) {
@@ -132,7 +122,7 @@ sealed class SliceTree<S> {
             else -> branch(low, high)
         }
 
-        private fun <S> join(low: SliceTree<S>, high: SliceTree<S>, step: () -> Unit): SliceTree<S> {
+        private fun join(low: IntBitSlice, high: IntBitSlice, step: () -> Unit): IntBitSlice {
             step()
             return when {
                 low.height > high.height + 1 -> {
@@ -147,7 +137,7 @@ sealed class SliceTree<S> {
             }
         }
 
-        private fun <S> slice(node: SliceTree<S>, start: Int, end: Int, step: () -> Unit): SliceTree<S> {
+        private fun slice(node: IntBitSlice, start: Int, end: Int, step: () -> Unit): IntBitSlice {
             step()
             if (start == 0 && end == node.size) return node
             return when (node) {
@@ -168,3 +158,11 @@ sealed class SliceTree<S> {
         }
     }
 }
+
+internal fun intBitSliceOf(bits: IntArray): IntBitSlice {
+    require(bits.isNotEmpty())
+    return IntBitSlice.Leaf(bits, 0, bits.size)
+}
+
+internal fun IntBitSlice.asIntArrayOrNull(): IntArray? =
+    (this as? IntBitSlice.Leaf)?.takeIf { it.offset == 0 && it.size == it.source.size }?.source

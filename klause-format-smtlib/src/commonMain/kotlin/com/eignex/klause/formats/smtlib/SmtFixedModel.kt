@@ -517,7 +517,7 @@ internal class SmtFixedModel(
         }
         if (result != null) return result
         if (isSmtBitVectorOperator(name)) {
-            return bitVector(name, emptyList(), args)
+            return evaluateSmtBitVector(name, emptyList(), args, ::checkpoint)
         }
         return function(name, args, null)
     }
@@ -757,31 +757,12 @@ internal class SmtFixedModel(
             return SmtValue.Boolean(integer(args.single()).remainderOf(divisor).isZero())
         }
         val indices = identifier.items.drop(2).map { item ->
-            val number = parseBigInt((item as SExpr.Atom).text)
-            if (name in setOf("rotate_left", "rotate_right")) {
-                val width = (args.single() as SmtValue.BitVector).bits.length
-                number.remainderOf(parseBigInt(width.toString())).toString().toInt()
-            } else number.toString().toInt()
+            val text = (item as SExpr.Atom).text
+            if (name == "rotate_left" || name == "rotate_right") {
+                smtRotationDistance(text, (args.single() as SmtValue.BitVector).bits.length)
+            } else text.toInt()
         }
-        return bitVector(name, indices, args)
-    }
-
-    private fun bitVector(name: String, indices: List<Int>, args: List<SmtValue>): SmtValue {
-        val converted = args.map { value ->
-            when (value) {
-                is SmtValue.BitVector -> SmtBitVectorValue.Bits(value.bits.reversed().map { it == '1' })
-                is SmtValue.Boolean -> SmtBitVectorValue.Boolean(value.value)
-                is SmtValue.Integer -> SmtBitVectorValue.Integer(parseBigInt(value.value))
-                else -> unavailable("bitvector operand has the wrong sort")
-            }
-        }
-        return when (val value = evaluateSmtBitVector(name, indices, converted, ::checkpoint)) {
-            is SmtBitVectorValue.Bits -> SmtValue.BitVector(value.bits.asReversed().joinToString("") {
-                if (it) "1" else "0"
-            })
-            is SmtBitVectorValue.Boolean -> SmtValue.Boolean(value.value)
-            is SmtBitVectorValue.Integer -> SmtValue.Integer(value.value.toString())
-        }
+        return evaluateSmtBitVector(name, indices, args, ::checkpoint)
     }
 
     private fun arithmetic(
