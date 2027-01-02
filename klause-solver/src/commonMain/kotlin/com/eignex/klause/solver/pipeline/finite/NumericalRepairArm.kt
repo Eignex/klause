@@ -21,6 +21,7 @@ import com.eignex.klause.portfolio.WorkerFragment
 import com.eignex.klause.portfolio.WorkerObjectiveView
 import com.eignex.klause.portfolio.WorkerProofAuthority
 import com.eignex.klause.portfolio.WorkerRequirements
+import com.eignex.klause.portfolio.customArms
 import com.eignex.klause.portfolio.lpCeiling
 import com.eignex.klause.portfolio.neighborhoodAlnsWorker
 import com.eignex.klause.propagation.BakedProblem

@@ -11,7 +11,6 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.ExecutionScope
@@ -28,7 +27,7 @@ import kotlin.test.assertSame
 
 class PortfolioInvocationTest {
     private val source = Problem(0, 0, emptyArray(), emptyArray())
-    private val plan = source.prepareExecutionPlan().planView
+    private val plan = source.testPlanView()
     private val evidence = PortfolioEvidence(ModelIdentity.of(source), CandidateVerifier.trusting())
 
     private fun boundFactory(create: (PortfolioWorkerSlot) -> PortfolioWorker) = PortfolioArmFactory(
@@ -156,7 +155,7 @@ class PortfolioInvocationTest {
 
     @Test
     fun `foreign plan failure during construction should roll back prior slots`() {
-        val foreign = Problem(0, 0, emptyArray(), emptyArray()).prepareExecutionPlan().planView
+        val foreign = Problem(0, 0, emptyArray(), emptyArray()).testPlanView()
         var rolledBack = 0
         val first = boundFactory { slot ->
             slot.own(AutoCloseable { rolledBack++ })
@@ -199,7 +198,7 @@ class PortfolioInvocationTest {
     @Test
     fun `failed replica binding should unwind workers before source owners`() {
         val runtime = EngineInvocation(plan, ModelIdentity.of(source))
-        val foreign = EngineInvocation(source.prepareExecutionPlan(), runtime.model)
+        val foreign = EngineInvocation(source.testPlanView(), runtime.model)
         val closed = mutableListOf<String>()
         val replicaFactory = PortfolioArmFactory(plan, 0, ArmFamily.Backtrack, binding = {
             SourceWorkerBinding(if (it.label == "1") foreign else runtime)

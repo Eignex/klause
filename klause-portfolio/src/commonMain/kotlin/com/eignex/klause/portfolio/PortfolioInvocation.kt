@@ -306,7 +306,7 @@ fun nativeWitnessVerifier(
     return CandidateVerifier { candidate ->
         val certificate = candidate.assignment.witnessCertificate
         if (certificate?.publication !is CompletedEnginePublication.Witness) {
-            return@CandidateVerifier Verification.Indeterminate("polynomial witness has no native publication")
+            return@CandidateVerifier Verification.Indeterminate("witness has no native publication")
         }
         verifier.verify(
             ModelEvidence.Witness(binding.model, candidate, certificate), binding.scope, binding, cancellation,

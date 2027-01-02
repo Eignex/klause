@@ -25,8 +25,7 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.plan.PreparedSourcePlan
-import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.plan.SourcePlanView
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -39,9 +38,9 @@ class PortfolioEvidenceTest {
     private fun intInvocation(
         domain: IntDomain = IntDomain(0, 3),
         objective: LinearObjective? = LinearObjective(intCoefficients = longArrayOf(1)),
-    ): Triple<ModelIdentity, PreparedSourcePlan, EngineInvocation> {
+    ): Triple<ModelIdentity, SourcePlanView, EngineInvocation> {
         val source = Problem(0, 1, arrayOf(domain), emptyArray())
-        val plan = source.prepareExecutionPlan(objective)
+        val plan = source.testPlanView(objective)
         val model = ModelIdentity.of(source, objective)
         return Triple(model, plan, EngineInvocation(plan, model, objective))
     }
@@ -92,7 +91,7 @@ class PortfolioEvidenceTest {
         val source = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1), IntDomain(0, 0))
         val objective = LinearObjective()
         val identity = ModelIdentity.of(source, objective)
-        val invocation = EngineInvocation(source.prepareExecutionPlan(objective), identity, objective)
+        val invocation = EngineInvocation(source.testPlanView(objective), identity, objective)
         for ((proofs, controlled) in listOf(false to true, true to false, true to true)) {
             val worker = PortfolioWorker.ofMinimize("exhausted", 0) { bound, _, _, _ ->
                 assertEquals(Double.POSITIVE_INFINITY, bound())
@@ -129,7 +128,7 @@ class PortfolioEvidenceTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
         val (model, _, containing) = intInvocation(objective = objective)
         val verifier = PortfolioEvidence(model, CandidateVerifier.trusting()).bindInvocation(containing)
-        val foreignPlan = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray()).prepareExecutionPlan(objective)
+        val foreignPlan = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray()).testPlanView(objective)
         val foreignInv = EngineInvocation(foreignPlan, model, objective)
         val foreignPoint = Sample(booleanArrayOf(), longArrayOf(2)).also {
             it.witnessCertificate =
@@ -242,7 +241,7 @@ class PortfolioEvidenceTest {
             val source = if (real) realProblem(realLower = doubleArrayOf(1.0), realUpper = doubleArrayOf(2.0))
             else Problem(0, 1, arrayOf(IntDomain(1, 2)), emptyArray())
             val identity = ModelIdentity.of(source, objective)
-            val binding = EngineInvocation(source.prepareExecutionPlan(objective), identity, objective)
+            val binding = EngineInvocation(source.testPlanView(objective), identity, objective)
             val complete = PortfolioWorker.ofMinimize("bt/exact", 0) { _, _, _, _ ->
                 sequenceOf(
                     MinimizeResult.BestFound(
