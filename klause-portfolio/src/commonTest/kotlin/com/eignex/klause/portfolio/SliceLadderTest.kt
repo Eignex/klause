@@ -60,4 +60,64 @@ class SliceLadderTest {
         assertTrue(allowanceFor(advances = 2) < DEFAULT_MAX_SLICE_WORK)
         assertEquals(MAX_TIMED_BACKTRACK_WORK, allowanceFor(advances = 10, timeMillis = 60_000L))
     }
+
+    private fun backtrackArm(kind: BacktrackArm) =
+        SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS, backtrackArm = kind)
+
+    private fun peerAllowance(
+        arms: List<SchedulingArm>,
+        arm: Int = 0,
+        retired: BooleanArray = BooleanArray(arms.size),
+        standby: BooleanArray = BooleanArray(arms.size),
+    ): Long {
+        val roster = SchedulingRoster(
+            arms, Array(arms.size) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
+            BooleanArray(arms.size), retired,
+        )
+        val ladder = SliceLadder(roster, SchedulerSettings(defaultLimits, TestTimeSource(), 1, false)) { standby[it] }
+        return ladder.workAllowance(arm, base = true, continuingCore = false, funded = false, timeMillis = 2_000L)
+    }
+
+    @Test
+    fun `active clausal learning peers should receive shorter slices than a lone arm`() {
+        val pairs = listOf(
+            BacktrackArm.SatOptimized to BacktrackArm.ClausalBalanced,
+            BacktrackArm.ClausalBalanced to BacktrackArm.SatOptimized,
+        )
+        for ((subject, peer) in pairs) {
+            val lone = peerAllowance(listOf(backtrackArm(subject)))
+            val paired = peerAllowance(listOf(backtrackArm(subject), backtrackArm(peer)))
+            assertTrue(paired < lone, "subject=$subject peer=$peer")
+        }
+    }
+
+    @Test
+    fun `non clausal peers should keep full slices alongside active clausal peers`() {
+        for (other in listOf(BacktrackArm.LpDefault, BacktrackArm.ConflictDriven)) {
+            val lone = peerAllowance(listOf(backtrackArm(other)))
+            val alongside = peerAllowance(
+                listOf(
+                    backtrackArm(BacktrackArm.SatOptimized),
+                    backtrackArm(BacktrackArm.ClausalBalanced),
+                    backtrackArm(other),
+                ),
+                arm = 2,
+            )
+            assertEquals(lone, alongside, "other=$other")
+        }
+    }
+
+    @Test
+    fun `inactive standby and retired clausal peers should not shorten slices`() {
+        val arms = listOf(backtrackArm(BacktrackArm.SatOptimized), backtrackArm(BacktrackArm.ClausalBalanced))
+        val lone = peerAllowance(arms.take(1))
+        val cases = listOf(
+            "standby" to (booleanArrayOf(false, false) to booleanArrayOf(false, true)),
+            "retired" to (booleanArrayOf(false, true) to booleanArrayOf(false, false)),
+        )
+        for ((label, state) in cases) {
+            val (retired, standby) = state
+            assertEquals(lone, peerAllowance(arms, retired = retired, standby = standby), "state=$label")
+        }
+    }
 }
