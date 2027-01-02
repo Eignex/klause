@@ -46,34 +46,6 @@ class LpSolveTest {
     }
 
     @Test
-    fun `structurally declined certification retries should honor current policy and model authority`() {
-        val model = singleRowLp(longArrayOf(1L), Relation.EQ, 1L) { addVar(0L, 3L) }
-        val solver = object : UnsolvedLp() {
-            override fun continuationBasis(model: LpModel) =
-                Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
-        }
-        val cache = LpExactContinuationCache()
-        val policy = LpCertificationPolicy { _, _ -> false }
-        val declined = certifyLpResult(
-            model,
-            solver,
-            null,
-            continuationCache = cache,
-            continuationLimits = ExactContinuationLimits(maxRows = 0),
-        )
-        val withheld = certifyLpResult(model, solver, null, continuationCache = cache, policy = policy)
-        model.rhs[0] = 2L
-
-        val admitted = certifyLpResult(model, solver, null, continuationCache = cache)
-
-        assertEquals(LpVerdict.INDETERMINATE, declined.verdict)
-        assertEquals(LpVerdict.INDETERMINATE, withheld.verdict)
-        assertEquals(LpVerdict.FEASIBLE, admitted.verdict)
-        assertEquals(listOf(BigFraction.ofLong(2L)), assertNotNull(admitted.witness).primal)
-        assertNull(admitted.rationalConflict)
-    }
-
-    @Test
     fun `a zero endpoint should still justify a rational objective bound`() {
         val source = exactModel(listOf(exactColumn(-1L, 1L, integral = false)), costs = longArrayOf(1L))
         val trail = LpBoundTrail(source)

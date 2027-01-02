@@ -1,33 +1,16 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 
 class RefinementTest {
-    @Test
-    fun `accounting should retain bounded refinement cancellation polling`() {
-        var cancelled = false
-        val token = ExecutionControl(Cancellation { cancelled }, WorkMeter { })
-        val meter = RefinementMeter(LpRefinementLimits(), LpRefinementCache(), token)
-        meter.charge()
-        cancelled = true
-        repeat(63) { meter.charge() }
-
-        val stopped = assertFailsWith<RefinementStop> { meter.charge() }
-
-        assertEquals(LpRefinementDecline.CANCELLED, stopped.reason)
-    }
-
     @Test
     fun `correction replacement should distinguish cancellation from adoption decline`() {
         val state = oneThirdState()

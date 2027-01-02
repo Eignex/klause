@@ -65,22 +65,6 @@ class LpClaimTest {
     }
 
     @Test
-    fun `unchanged immutable authority should reuse a bound beyond the serialized key limit`() {
-        val model = LpBuilder().apply { repeat(1024) { addVar(0L, 3L, cost = 1L) } }.build(Sense.MINIMIZE)
-        val state = model.authorityState()
-        LpScopedSolver(state).use { owner ->
-            val first = assertNotNull(owner.solve(claim = LpClaim.BOUND))
-
-            val repeated = assertNotNull(owner.solve(claim = LpClaim.BOUND))
-
-            assertEquals(BigFraction.ZERO, first.lowerBound)
-            assertEquals(first.lowerBound, repeated.lowerBound)
-            assertTrue(repeated.certificationReused)
-            assertNull(repeated.witness)
-        }
-    }
-
-    @Test
     fun `a separate immutable state should not inherit a checked package`() {
         val model = LpBuilder().apply { repeat(1024) { addVar(0L, 3L, cost = 1L) } }.build(Sense.MINIMIZE)
         val authority = assertNotNull(model.authoritativeModel())

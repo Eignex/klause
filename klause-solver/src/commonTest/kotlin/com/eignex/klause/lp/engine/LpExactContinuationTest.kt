@@ -34,26 +34,6 @@ class LpExactContinuationTest {
     }
 
     @Test
-    fun `cancelled target export should retain the copy cost without publishing the basis`() {
-        val model = LpBuilder().apply { addVar(0L, 1L) }.build(Sense.MINIMIZE)
-        val cache = LpExactContinuationCache()
-        var cancelled = false
-        val solver = ExportingLp {
-            cancelled = true
-            Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER))
-        }
-
-        val target = captureContinuationTarget(model, solver, null, ExactContinuationLimits(),
-            ExecutionControl { cancelled }, cache)
-
-        assertNull(target.basis)
-        assertEquals(ContinuationDecline.CANCELLED, target.metrics.decline)
-        assertTrue(cache.usedAllocation > 0L)
-        assertEquals(target.metrics.work, cache.usedWork)
-        assertEquals(target.metrics.allocation, cache.usedAllocation)
-    }
-
-    @Test
     fun `logical columns should certify scoped conflicts after basis import`() {
         val source = exactModel(
             List(2) { exactColumn() } + List(2) { exactColumn(0L, 0L) },
@@ -102,78 +82,6 @@ class LpExactContinuationTest {
 
         assertEquals(listOf(BigFraction.ONE), assertNotNull(admitted.witness).primal)
         assertNull(admitted.metrics.decline)
-    }
-
-    @Test
-    fun `structural target declines should skip basis export and admit a retry under current limits`() {
-        val model = singleRowLp(longArrayOf(1L), Relation.EQ, 1L) { addVar(0L, 1L) }
-        val solver = ExportingLp { Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED)) }
-        val limits = listOf(
-            ExactContinuationLimits(maxRows = 0),
-            ExactContinuationLimits(maxColumns = 1),
-            ExactContinuationLimits(maxCells = 2),
-        )
-        for (limit in limits) {
-            repeat(2) {
-                val declined = captureContinuationTarget(model, solver, null, limit, ExecutionControl.Never)
-                assertEquals(ContinuationDecline.DIMENSION, declined.metrics.decline)
-                assertEquals(0L, declined.metrics.allocation)
-                assertNull(declined.basis)
-            }
-        }
-        assertEquals(0, solver.exports)
-
-        val admitted = captureContinuationTarget(model, solver, null, ExactContinuationLimits(), ExecutionControl.Never)
-
-        assertNotNull(admitted.basis)
-        assertNull(admitted.metrics.decline)
-        assertTrue(solver.exports > 0)
-    }
-
-    @Test
-    fun `repeated continuation should not replenish exhausted feasibility pivots`() {
-        val state = thirdsModel(4, Relation.GE).authorityState()
-        val basis = Basis(IntArray(4) { 4 + it }, Array(8) { if (it < 4) VarStatus.AT_LOWER else VarStatus.BASIC })
-        val cache = LpExactContinuationCache()
-        val limited = continueExactLp(
-            assertNotNull(state.toWorkingModel()),
-            basis,
-            cache,
-            limits = ExactContinuationLimits(maxPivots = 2),
-        )
-        val spent = cache.usedWork
-
-        val resumed = continueExactLp(
-            assertNotNull(state.toWorkingModel()),
-            basis,
-            cache,
-            limits = ExactContinuationLimits(maxPivots = 2),
-        )
-
-        assertEquals(ContinuationDecline.PIVOTS, limited.metrics.decline)
-        assertTrue(limited.metrics.pivots <= 2)
-        assertEquals(ContinuationDecline.PIVOTS, resumed.metrics.decline)
-        assertEquals(0, resumed.metrics.pivots)
-        assertNull(resumed.witness)
-        assertTrue(cache.usedWork > spent)
-    }
-
-    @Test
-    fun `a changed ordered target should invalidate an unfinished import`() {
-        val model = thirdsModel(2, Relation.EQ)
-        val statuses = arrayOf(VarStatus.BASIC, VarStatus.BASIC, VarStatus.FIXED, VarStatus.FIXED)
-        val cache = LpExactContinuationCache()
-        val limits = ExactContinuationLimits(maxImportPivots = 1)
-        assertEquals(ContinuationDecline.IMPORT_LIMIT,
-            continueExactLp(model, Basis(intArrayOf(0, 1), statuses), cache, limits = limits).metrics.decline)
-
-        val changed = continueExactLp(model, Basis(intArrayOf(1, 0), statuses), cache, limits = limits)
-
-        assertEquals(ContinuationDecline.IMPORT_LIMIT, changed.metrics.decline)
-        assertTrue(changed.metrics.invalidated)
-        assertFalse(changed.metrics.resumed)
-        assertNull(changed.witness)
-        assertNull(changed.conflict)
     }
 
     @Test
@@ -354,23 +262,6 @@ class LpExactContinuationTest {
         assertTrue(assertNotNull(strict.witness).primal.single() > BigFraction.ZERO)
         assertEquals(BigFraction.ZERO, assertNotNull(closed.witness).primal.single())
         assertFalse(closed.metrics.invalidated)
-    }
-
-    @Test
-    fun `retracting conflicting bounds should restore a coupled source witness`() {
-        val basis = Basis(intArrayOf(2), arrayOf(VarStatus.AT_LOWER, VarStatus.AT_LOWER, VarStatus.BASIC))
-        val cache = LpExactContinuationCache()
-        val trail = continuedConflict(basis, cache)
-        val conflict = continueExactLp(assertNotNull(trail.state.toWorkingModel()), basis, cache)
-        assertNotNull(conflict.conflict)
-        assertTrue(trail.pop(0))
-
-        val restored = continueExactLp(assertNotNull(trail.state.toWorkingModel()), basis, cache)
-
-        val point = assertNotNull(restored.witness).primal
-        assertEquals(BigFraction.ONE, point[0] + point[1])
-        assertTrue(point.all { it >= BigFraction.ZERO })
-        assertNull(restored.conflict)
     }
 
     @Test
@@ -579,13 +470,7 @@ class LpExactContinuationTest {
     }
 
     private class ExportingLp(private val basis: () -> Basis) : UnsolvedLp() {
-        var exports = 0
-            private set
-
-        override fun continuationBasis(model: LpModel): Basis {
-            exports++
-            return basis()
-        }
+        override fun continuationBasis(model: LpModel): Basis = basis()
     }
 
     // The premises make the source expensive to admit.

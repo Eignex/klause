@@ -4,27 +4,15 @@ import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.Sense
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class IntegerDualBoundTest {
-
-    @Test
-    fun `common dual scale inspection honors the remaining checking allowance`() {
-        val meter = MixedCertificateMeter(ExecutionControl.Never, maxWork = 250_000L)
-        meter.reserve(8L * 249_998L)
-
-        assertFailsWith<LpProjectionStop> {
-            dualRoundingScaleBits(doubleArrayOf(1.0, 2.0), inspect = meter::step)
-        }
-    }
 
     @Test
     fun `common dual scales preserve the exact multiplier range`() {

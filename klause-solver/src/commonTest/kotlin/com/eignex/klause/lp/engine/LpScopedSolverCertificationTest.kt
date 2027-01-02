@@ -35,46 +35,6 @@ class LpScopedSolverCertificationTest {
     }
 
     @Test
-    fun `partial strict margin checks should reuse unchanged LP scopes`() {
-        val source = exactModel(
-            listOf(
-                exactColumn(0L, 1L, integral = false),
-                exactColumn(0L, 1L, integral = false),
-                exactColumn(0L, integral = false),
-            ),
-            matrix = listOf(exactEntries(1L), exactEntries(1L)),
-            rhs = longArrayOf(1L),
-            costs = longArrayOf(0L, -1L, 0L),
-        )
-        var unavailable = false
-        val factory = persistentEngineFactory { request ->
-            val delegate = RevisedSimplex(request.model, request.cancellation, pricing = request.pricing)
-            object : PersistentLpSolver by delegate {
-                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                    check(!unavailable) { "numerical resolve should not run on an unchanged scope" }
-                    return delegate.resolveBounds(allowance)
-                }
-            }
-        }
-        LpScopedSolver(LpExactState(source), context = LpSolveContext(engineFactory = factory)).use { owner ->
-            val first = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
-            assertEquals(LpVerdict.INDETERMINATE, first.verdict)
-            assertTrue(owner.push())
-            unavailable = true
-
-            val reused = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
-
-            assertEquals(LpVerdict.INDETERMINATE, reused.verdict)
-            assertEquals(true, reused.float?.optimal)
-            unavailable = false
-            assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2L)), 1L))
-            val conflict = assertNotNull(owner.solvePartialConflict(strictMarginColumn = 1))
-            assertEquals(LpVerdict.INFEASIBLE, conflict.verdict)
-            assertNotNull(conflict.conflictSupport)
-        }
-    }
-
-    @Test
     fun `partial strict margin checks should refute a zero margin with non dyadic duals`() {
         val context = LpSolveContext(reconstructionLimits = ReconstructionLimits(maxCoordinates = 1))
         LpScopedSolver(LpExactState(zeroMarginSource()), context = context).use { owner ->

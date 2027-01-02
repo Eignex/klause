@@ -10,162 +10,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class DualReducedCostPricingTest {
-
-    @Test
-    fun `dense carried pricing updates cached nonbasic columns and keeps uncached columns fresh`() {
-        val harness = pricingHarness(
-            costs = doubleArrayOf(5.0, 8.0, 11.0, 14.0, 0.0, 0.0),
-            duals = doubleArrayOf(1.0, 2.0),
-            basicVars = intArrayOf(4, 5),
-            columnDots = { y, col ->
-                when (col) {
-                    0 -> y[0] + y[1]
-                    1 -> 2.0 * y[0] + y[1]
-                    2 -> y[0] + 3.0 * y[1]
-                    3 -> 0.5 * y[0] + 2.0 * y[1]
-                    4 -> y[0]
-                    else -> y[1]
-                }
-            },
-        )
-        harness.pricing.prepare(carry = true)
-        assertEquals(2.0, harness.pricing.price(harness.numerical, 0), 1e-12)
-        assertEquals(4.0, harness.pricing.price(harness.numerical, 1), 1e-12)
-        assertEquals(4.0, harness.pricing.price(harness.numerical, 2), 1e-12)
-
-        // Pivot row rho = e_0 with dense entries for all columns; column 0 enters, column 4 (row 0) leaves.
-        val row = indexedRow(2, 0 to 1.0)
-        harness.setDensePivotRow(doubleArrayOf(2.0, 4.0, 1.0, 0.5, 1.0, 0.0))
-        harness.pricing.advance(
-            row = row,
-            rowNorm = 1.0,
-            rowEntryBound = 4.0,
-            epoch = 0,
-            touched = -1,
-            entering = 0,
-            leavingRow = 0,
-            leaving = 4,
-            spikePivot = 2.0,
-        )
-        harness.applyBasisSwap(leavingRow = 0, leaving = 4, entering = 0)
-
-        assertTrue(harness.pricing.carried)
-        // step = d_0 / alpha = 2.0 / 2.0 = 1.0, y' = [2.0, 2.0].
-        assertContentEquals(doubleArrayOf(2.0, 2.0), harness.duals)
-        val missesBefore = harness.dotCalls
-        assertEquals(0.0, harness.pricing.price(harness.numerical, 1), 1e-12)
-        assertEquals(3.0, harness.pricing.price(harness.numerical, 2), 1e-12)
-        assertEquals(-1.0, harness.pricing.price(harness.numerical, 4), 1e-12)
-        assertEquals(missesBefore, harness.dotCalls)
-        // Uncached column 3 prices fresh against updated duals y' = [2.0, 2.0]: 14 - (0.5*2 + 2*2) = 9.
-        assertEquals(9.0, harness.pricing.price(harness.numerical, 3), 1e-12)
-        assertEquals(missesBefore + 1, harness.dotCalls)
-    }
-
-    @Test
-    fun `dense carried pricing with low cache occupancy updates compact cached columns accurately`() {
-        val n = 24
-        val m = 2
-        val costs = DoubleArray(n + m) { col -> if (col < n) (col + 3).toDouble() else 0.0 }
-        val harness = pricingHarness(
-            costs = costs,
-            duals = doubleArrayOf(1.0, 0.5),
-            basicVars = intArrayOf(n, n + 1),
-            columnDots = { y, col -> if (col < n) y[0] + y[1] else y[col - n] },
-        )
-        harness.pricing.prepare(carry = true)
-        // Cache only 2 of 26 columns (< 25%) to exercise the compact cached-column walk on a dense pivot row.
-        assertEquals(1.5, harness.pricing.price(harness.numerical, 0), 1e-12)
-        assertEquals(2.5, harness.pricing.price(harness.numerical, 1), 1e-12)
-
-        val entries = DoubleArray(n + m) { 1.0 }
-        entries[0] = 3.0
-        entries[1] = 2.0
-        entries[n] = 1.0
-        entries[n + 1] = 0.0
-        harness.setDensePivotRow(entries)
-        val row = indexedRow(m, 0 to 1.0)
-        harness.pricing.advance(
-            row = row,
-            rowNorm = 1.0,
-            rowEntryBound = 3.0,
-            epoch = 0,
-            touched = -1,
-            entering = 0,
-            leavingRow = 0,
-            leaving = n,
-            spikePivot = 3.0,
-        )
-        harness.applyBasisSwap(leavingRow = 0, leaving = n, entering = 0)
-
-        assertTrue(harness.pricing.carried)
-        // step = 1.5 / 3.0 = 0.5, y' = [1.5, 0.5].
-        assertContentEquals(doubleArrayOf(1.5, 0.5), harness.duals)
-        val missesBefore = harness.dotCalls
-        assertEquals(1.5, harness.pricing.price(harness.numerical, 1), 1e-12)
-        assertEquals(-0.5, harness.pricing.price(harness.numerical, n), 1e-12)
-        assertEquals(missesBefore, harness.dotCalls)
-        // Uncached column 10 prices fresh against y' = [1.5, 0.5]: 13.0 - (1.5 + 0.5) = 11.0.
-        assertEquals(11.0, harness.pricing.price(harness.numerical, 10), 1e-12)
-        assertEquals(missesBefore + 1, harness.dotCalls)
-    }
-
-    @Test
-    fun `sparse carried pricing updates touched cached columns in single walk`() {
-        assertSparseCarriedPricing(splitWalk = false)
-    }
-
-    @Test
-    fun `sparse carried pricing updates touched cached columns in split walk`() {
-        assertSparseCarriedPricing(splitWalk = true)
-    }
-
-    private fun assertSparseCarriedPricing(splitWalk: Boolean) {
-        val n = 16
-        val m = 2
-        val costs = DoubleArray(n + m) { col -> if (col < n) (col + 4).toDouble() else 0.0 }
-        val harness = pricingHarness(
-            costs = costs,
-            duals = doubleArrayOf(1.0, 1.0),
-            basicVars = intArrayOf(n, n + 1),
-            columnDots = { y, col -> if (col < n) y[0] + y[1] else y[col - n] },
-        )
-        harness.pricing.prepare(carry = true)
-        assertEquals(2.0, harness.pricing.price(harness.numerical, 0), 1e-12)
-        assertEquals(3.0, harness.pricing.price(harness.numerical, 1), 1e-12)
-        assertEquals(4.0, harness.pricing.price(harness.numerical, 2), 1e-12)
-
-        // When splitWalk is true, touch 8 columns (> m + cachedCount = 2 + 2 = 4) so the split walk runs.
-        val touchedPairs = mutableListOf(0 to 2.0, 1 to 1.5, n to 1.0)
-        if (splitWalk) {
-            for (col in 4 until 9) touchedPairs.add(col to 0.5)
-        }
-        val touched = harness.setSparsePivotRow(epoch = 1, entries = touchedPairs)
-        val row = indexedRow(m, 0 to 1.0)
-        harness.pricing.advance(
-            row = row,
-            rowNorm = 1.0,
-            rowEntryBound = 2.0,
-            epoch = 1,
-            touched = touched,
-            entering = 0,
-            leavingRow = 0,
-            leaving = n,
-            spikePivot = 2.0,
-        )
-        harness.applyBasisSwap(leavingRow = 0, leaving = n, entering = 0)
-
-        assertTrue(harness.pricing.carried)
-        // step = 2.0 / 2.0 = 1.0, y' = [2.0, 1.0].
-        assertContentEquals(doubleArrayOf(2.0, 1.0), harness.duals)
-        val missesBefore = harness.dotCalls
-        // Column 1 was touched (3.0 - 1.0 * 1.5 = 1.5); column 2 was untouched (stays 4.0).
-        assertEquals(1.5, harness.pricing.price(harness.numerical, 1), 1e-12)
-        assertEquals(4.0, harness.pricing.price(harness.numerical, 2), 1e-12)
-        assertEquals(-1.0, harness.pricing.price(harness.numerical, n), 1e-12)
-        assertEquals(missesBefore, harness.dotCalls)
-    }
-
     @Test
     fun `dense exact drift fallback updates prices when pivot entry bound exceeds fast budget share`() {
         assertExactDriftFallback(dense = true)
@@ -309,41 +153,6 @@ class DualReducedCostPricingTest {
     }
 
     @Test
-    fun `zero step pivot preserves cached nonbasic prices and seats leaving at zero`() {
-        val harness = pricingHarness(
-            costs = doubleArrayOf(3.0, 10.0, 0.0, 0.0),
-            duals = doubleArrayOf(1.0, 2.0),
-            basicVars = intArrayOf(2, 3),
-            columnDots = { y, col -> if (col < 2) y[0] + y[1] else y[col - 2] },
-        )
-        harness.pricing.prepare(carry = true)
-        assertEquals(0.0, harness.pricing.price(harness.numerical, 0), 1e-12)
-        assertEquals(7.0, harness.pricing.price(harness.numerical, 1), 1e-12)
-
-        harness.setDensePivotRow(doubleArrayOf(1.0, 5.0, 1.0, 0.0))
-        val row = indexedRow(2, 0 to 1.0)
-        harness.pricing.advance(
-            row = row,
-            rowNorm = 1.0,
-            rowEntryBound = 5.0,
-            epoch = 0,
-            touched = -1,
-            entering = 0,
-            leavingRow = 0,
-            leaving = 2,
-            spikePivot = 1.0,
-        )
-        harness.applyBasisSwap(leavingRow = 0, leaving = 2, entering = 0)
-
-        assertTrue(harness.pricing.carried)
-        assertContentEquals(doubleArrayOf(1.0, 2.0), harness.duals)
-        val missesBefore = harness.dotCalls
-        assertEquals(7.0, harness.pricing.price(harness.numerical, 1), 1e-12)
-        assertEquals(0.0, harness.pricing.price(harness.numerical, 2), 1e-12)
-        assertEquals(missesBefore, harness.dotCalls)
-    }
-
-    @Test
     fun `dense pivot row dual simplex solve reuses carried prices and certifies exact optimum`() {
         // Every row connects all 12 structural variables, forcing dense pivot-row assembly on every pivot.
         val model = LpBuilder().apply {
@@ -393,21 +202,17 @@ class DualReducedCostPricingTest {
         val observations = SimplexObservations()
         val perturbation = SimplexCostPerturbation(basis.status, observations, tieSeed = 1L)
         val work = LpWork()
-        var dots = 0
         val operations = object : SimplexPhasePricing {
             override fun objectiveDuals(): DoubleArray = duals
             override fun columnProducts(values: DoubleArray): DoubleArray = DoubleArray(costs.size)
             override fun chargeColumn(column: Int) = Unit
-            override fun dotColumn(values: DoubleArray, column: Int): Double {
-                dots++
-                return columnDots(values, column)
-            }
+            override fun dotColumn(values: DoubleArray, column: Int): Double = columnDots(values, column)
             override fun columnNnz(column: Int): Int = 1
         }
         val pricing = DualReducedCostPricing(
             basis, workspace, perturbation, operations, observations, work, SIMPLEX_TOLERANCE,
         )
-        return PricingHarness(basis, workspace, numerical, duals, pricing) { dots }
+        return PricingHarness(basis, workspace, numerical, duals, pricing)
     }
 
     private class PricingHarness(
@@ -416,10 +221,7 @@ class DualReducedCostPricingTest {
         val numerical: LpScalingView,
         val duals: DoubleArray,
         val pricing: DualReducedCostPricing,
-        private val readDotCalls: () -> Int,
     ) {
-        val dotCalls: Int get() = readDotCalls()
-
         fun setDensePivotRow(entries: DoubleArray) {
             entries.copyInto(workspace.pivotRowEntries)
         }

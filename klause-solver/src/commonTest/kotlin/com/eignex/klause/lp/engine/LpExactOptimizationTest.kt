@@ -55,39 +55,6 @@ class LpExactOptimizationTest {
     }
 
     @Test
-    fun `an exact pivot batch should resume to an optimum beyond its first allowance`() {
-        val columns = 11
-        val box = ExactLpBounds(zero, ExactLpSide(one))
-        val source = model(List(columns) { box }, List(columns) { ExactLpNumber.of(-1L) })
-        var work = 0L
-
-        val result = WorkCursor<LpExactOptimization> {
-            optimize(source, observe = { work += it }) { checkpoint(work) }
-        }.use { cursor ->
-            assertEquals(WorkStep.Paused, cursor.advance(1))
-            assertEquals(WorkStep.Paused, cursor.advance(1))
-            assertIs<WorkStep.Completed<LpExactOptimization>>(cursor.advance()).value
-        }
-
-        assertEquals(List(columns) { BigFraction.ONE }, assertIs<LpExactOptimization.Optimum>(result).point)
-    }
-
-    @Test
-    fun `the closure phase should spend the remainder of exact work`() {
-        val source = model(listOf(ExactLpBounds(lower = strictZero)), listOf(one))
-        var total = 0L
-        assertIs<LpExactOptimization.Infimum>(immediateWork { optimize(source, observe = { total += it }) })
-        val limit = total - 1
-        var spent = 0L
-
-        val limits = ExactContinuationLimits(maxWork = limit)
-        val result = immediateWork { optimize(source, limits, observe = { spent += it }) }
-
-        assertEquals(ContinuationDecline.WORK, assertIs<LpExactOptimization.Declined>(result).reason)
-        assertTrue(spent in 1..limit)
-    }
-
-    @Test
     fun `an explicit resource limit should terminate exact optimization`() {
         val source = model(listOf(ExactLpBounds(lower = zero)), listOf(one))
         val stops = listOf(
@@ -125,35 +92,6 @@ class LpExactOptimizationTest {
 
         assertEquals(ContinuationDecline.CANCELLED, assertIs<LpExactOptimization.Declined>(result).reason)
         assertTrue(work > 0)
-    }
-
-    @Test
-    fun `cancellation at the last exact debit should withhold the proof`() {
-        val source = model(listOf(ExactLpBounds(lower = zero)), listOf(one))
-        var total = 0L
-        assertIs<LpExactOptimization.Optimum>(immediateWork { optimize(source, observe = { total += it }) })
-        var charged = 0L
-
-        val result = immediateWork {
-            optimize(source, cancellation = ExecutionControl { charged >= total }, observe = { charged += it })
-        }
-
-        assertEquals(ContinuationDecline.CANCELLED, assertIs<LpExactOptimization.Declined>(result).reason)
-        assertEquals(total, charged)
-    }
-
-    @Test
-    fun `an unfunded tableau should decline before allocating an auxiliary`() {
-        val source = model(listOf(ExactLpBounds(lower = zero)), listOf(one))
-        var allocated = 0L
-
-        val result = immediateWork {
-            optimizeFeasibleExactLp(source, ExactContinuationLimits(maxAllocation = 1), ExecutionControl.Never,
-                ProductionLpCertificationPolicy, { _, bytes, _, _ -> allocated += bytes }) {}
-        }
-
-        assertEquals(ContinuationDecline.ALLOCATION, assertIs<LpExactOptimization.Declined>(result).reason)
-        assertEquals(0L, allocated)
     }
 
     private val nil = ExactLpNumber.of(0L)

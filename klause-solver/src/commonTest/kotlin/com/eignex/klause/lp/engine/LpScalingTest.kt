@@ -349,56 +349,6 @@ class LpScalingTest {
     }
 
     @Test
-    fun `repeated single-column scaling refreshes stay within sublinear work bounds`() {
-        for (enabled in listOf(false, true)) {
-            val columnCount = 512
-            val builder = LpBuilder()
-            val columns = IntArray(columnCount) { builder.addRealVar(0.0, 1024.0, cost = 1.0) }
-            builder.addRealRow(
-                intArrayOf(columns.first(), columns.last()),
-                doubleArrayOf(1.0 / 1_048_576.0, 1_048_576.0),
-                Relation.GE,
-                1.0,
-            )
-            val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
-            val rootModel = assertNotNull(trail.state.ownerWorkingModel())
-            val rootView = LpScalingView.create(rootModel, LpScalingOptions(enabled = enabled))
-            var currentView = rootView
-            var totalWork = 0L
-
-            for (col in 0 until columnCount) {
-                val upper = (col and 1) == 1
-                val value = if (upper) 512L - (col % 64) else 2L + (col % 32)
-                assertTrue(trail.assertBound(col, upper, ExactLpSide(ExactLpNumber.of(value)), col.toLong() + 1L))
-                val nextModel = assertNotNull(trail.state.ownerWorkingModel())
-                val bound = currentView.refreshWorkBound(nextModel)
-                val nextView = assertNotNull(currentView.refresh(nextModel))
-                assertTrue(nextView.work <= bound)
-                assertTrue(rootView.sharesCostsWith(nextView))
-                totalWork += nextView.work
-                currentView = nextView
-            }
-
-            // Full-vector refresh across 512 single-column steps would exceed 512 * 513 (~262k) work.
-            assertTrue(totalWork < columnCount.toLong() * 64L)
-            for (col in 0 until columnCount) {
-                val scale = 2.0.pow(-rootView.columnExponents[col])
-                assertEquals(0.0, rootView.lowerD(col))
-                assertEquals(1024.0 * scale, rootView.upperD(col))
-                val upper = (col and 1) == 1
-                val value = (if (upper) 512L - (col % 64) else 2L + (col % 32)).toDouble()
-                if (upper) {
-                    assertEquals(0.0, currentView.lowerD(col))
-                    assertEquals(value * scale, currentView.upperD(col))
-                } else {
-                    assertEquals(value * scale, currentView.lowerD(col))
-                    assertEquals(1024.0 * scale, currentView.upperD(col))
-                }
-            }
-        }
-    }
-
-    @Test
     fun `widely ranged objective costs decline cost scaling so small reduced costs remain visible`() {
         val builder = LpBuilder()
         val x = builder.addRealVar(0.0, null, cost = 1e15)

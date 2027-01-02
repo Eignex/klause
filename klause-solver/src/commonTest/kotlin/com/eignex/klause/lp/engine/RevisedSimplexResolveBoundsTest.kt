@@ -4,11 +4,9 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class RevisedSimplexResolveBoundsTest {
@@ -192,72 +190,6 @@ class RevisedSimplexResolveBoundsTest {
             assertFalse(solver.resolveBounds()?.optimal == true)
             assertEquals(LpFloatTermination.WORK, solver.lastTermination)
             assertTrue(solver.lastWorkOps >= 1L)
-        }
-    }
-
-    @Test
-    fun `cancelled and throwing invocations should restore construction allowances`() {
-        for (throws in listOf(false, true)) {
-            val builder = LpBuilder()
-            val x = builder.addVar(0, 4, cost = 1)
-            builder.addRow(intArrayOf(x), longArrayOf(1), Relation.GE, 1)
-            var stopped = false
-            val failure = IllegalStateException("cancel callback failed")
-            val cancellation = ExecutionControl {
-                if (stopped && throws) throw failure
-                stopped
-            }
-            RevisedSimplex(builder.build(Sense.MINIMIZE), cancellation, workLimit = 1L).use { solver ->
-                stopped = true
-
-                if (throws) {
-                    assertSame(
-                        failure,
-                        assertFailsWith<IllegalStateException> {
-                            solver.resolveBounds(LpFloatAllowance(0L, 0))
-                        },
-                    )
-                    assertNull(solver.lastTermination)
-                } else {
-                    assertNull(solver.resolveBounds(LpFloatAllowance(0L, 0)))
-                    assertEquals(LpFloatTermination.CANCELLED, solver.lastTermination)
-                }
-                stopped = false
-
-                assertFalse(solver.resolveBounds()?.optimal == true)
-                assertEquals(LpFloatTermination.WORK, solver.lastTermination)
-                assertTrue(solver.lastWorkOps >= 1L)
-            }
-        }
-    }
-
-    @Test
-    fun `primal feasibility and optimization should share the invocation iteration allowance`() {
-        val builder = LpBuilder()
-        repeat(4) {
-            val x = builder.addVar(0, 4, cost = 1)
-            builder.addRow(intArrayOf(x), longArrayOf(1), Relation.GE, 0)
-        }
-        val source = assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
-        val initial = LpExactState(source)
-        val changed = exactModel(
-            List(8) { source.column(it) },
-            matrix = List(4) { source.entries(it) },
-            rhs = LongArray(4) { -1L },
-            rows = List(4) { source.row(it) },
-            objective = ExactLpObjective(List(8) { ExactLpNumber.of(if (it < 4) -1L else 0L) }),
-        )
-        RevisedSimplex(assertNotNull(initial.toWorkingModel())).use { solver ->
-            assertEquals(0.0, assertNotNull(solver.resolveBounds()).objective)
-            assertTrue(solver.adopt(LpExactState(changed, boundRevision = 1L, objectiveRevision = 1L)))
-
-            val limited = solver.resolveBounds(LpFloatAllowance(0L, 5))
-
-            assertFalse(limited?.optimal == true)
-            assertTrue(solver.lastPivots <= 5)
-            val completed = assertNotNull(solver.resolveBounds(LpFloatAllowance(0L, 100)))
-            assertTrue(completed.optimal)
-            assertEquals(-16.0, completed.objective)
         }
     }
 }

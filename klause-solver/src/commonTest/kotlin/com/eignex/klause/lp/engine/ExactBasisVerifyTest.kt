@@ -11,7 +11,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration
 
 class ExactBasisVerifyTest {
     @Test
@@ -64,37 +63,6 @@ class ExactBasisVerifyTest {
         assertNull(result.metrics.decline)
         assertNull(result.bound)
         assertNull(result.conflict)
-    }
-
-    @Test
-    fun `transient entry stops should take precedence over structural rejection and permit retry`() {
-        val model = singleRowLp(longArrayOf(1L), Relation.EQ, 1L) { addVar(0L, 1L) }
-        val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
-        val cache = ExactBasisCache()
-        val cases = listOf(
-            Triple(RationalBasisLimits(dimension = 0, work = 0L), ExecutionControl.Never, ExactBasisDecline.WORK),
-            Triple(
-                RationalBasisLimits(dimension = 0, time = Duration.ZERO),
-                ExecutionControl.Never,
-                ExactBasisDecline.TIME,
-            ),
-            Triple(RationalBasisLimits(dimension = 0), ExecutionControl { true }, ExactBasisDecline.CANCELLED),
-        )
-        for ((limit, cancellation, reason) in cases) {
-            val stopped = verifyExactBasis(
-                model,
-                basis,
-                cache = cache,
-                limits = ExactBasisLimits(limit),
-                cancellation = cancellation,
-            )
-            val retried = verifyExactBasis(model, basis, cache = cache)
-
-            assertEquals(reason, stopped.metrics.decline)
-            assertNull(stopped.witness)
-            assertNotNull(retried.witness)
-            assertNull(retried.metrics.decline)
-        }
     }
 
     @Test

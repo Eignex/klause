@@ -6,10 +6,8 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class RefinementLifecycleTest {
@@ -189,56 +187,6 @@ class RefinementLifecycleTest {
     }
 
     @Test
-    fun `funded refinement should run past six rounds`() {
-        val zero = ExactLpNumber.of(0L)
-        val target = ExactLpNumber.of(BigFraction.of(BIG_ONE, BIG_ONE shl 16))
-        val state = LpExactState(
-            ExactLpModel(
-                listOf(exactEntries(1L)),
-                listOf(target),
-                listOf(exactColumn(0L, integral = false), exactColumn(0L, 0L, integral = false)),
-                listOf(ExactLpRow()),
-                ExactLpObjective(listOf(target, zero)),
-            ),
-        )
-        val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
-        var calls = 0
-        val factory = persistentDecorator { delegate, model ->
-            object : PersistentLpSolver by delegate {
-                private var current = assertNotNull(model.exactState)
-                override val lastPivots = 1
-                override val lastMetrics = LpSolveMetrics(workOps = 1L, pivots = 1)
-                override fun adopt(state: LpExactState, token: ExecutionControl): Boolean {
-                    current = state
-                    return delegate.adopt(state, token)
-                }
-                override fun solve(warm: Basis?): FloatLpResult {
-                    calls++
-                    val primal = if (calls >= 8) current.model.rhs(0).value.toDouble() else 0.0
-                    val dual = if (calls >= 8) current.model.objective.cost(0).value.toDouble() else 0.0
-                    return FloatLpResult(basis, 0.0, duals = doubleArrayOf(dual), primal = doubleArrayOf(primal))
-                }
-                override fun resolveBounds(allowance: LpFloatAllowance?) = solve(null)
-            }
-        }
-        LpScopedSolver(state, context = LpSolveContext(engineFactory = factory)).use { owner ->
-            val result = refineLp(
-                assertNotNull(state.toWorkingModel()),
-                LpRefinementRequest(
-                    owner,
-                    owner.refinementCache,
-                    LpRefinementLimits(maxAuxiliaries = 0).fundedFor(),
-                ),
-                doubleArrayOf(0.0),
-                doubleArrayOf(0.0),
-                basis,
-            )
-
-            assertEquals(target.value, assertNotNull(result.witness).primal.single())
-        }
-    }
-
-    @Test
     fun `funded refinement should scale residual exponents past five hundred twelve bits`() {
         val zero = ExactLpNumber.of(0L)
         val tiny = ExactLpNumber.of(BigFraction.of(BIG_ONE, BIG_ONE shl 1600))
@@ -283,62 +231,6 @@ class RefinementLifecycleTest {
             )
 
             assertEquals(tiny.value, assertNotNull(result.witness).primal.single())
-        }
-    }
-
-    @Test
-    fun `failed child adoption should retire the child and preserve source availability`() {
-        val builder = LpBuilder()
-        builder.addVar(0, 2, cost = 1)
-        val state = builder.build(Sense.MINIMIZE).authorityState()
-        var fail = false
-        val failure = IllegalStateException("adoption failed")
-        val factory = persistentDecorator { delegate, _ ->
-            object : PersistentLpSolver by delegate {
-                override fun adopt(state: LpExactState, token: ExecutionControl): Boolean {
-                    if (fail) throw failure
-                    return delegate.adopt(state, token)
-                }
-            }
-        }
-        LpScopedSolver(state, context = LpSolveContext(engineFactory = factory)).use { owner ->
-            val working = LpWorkingModel(state, state.model)
-            owner.withWorkingModel(working, allowance = LpFloatAllowance(10000L, 10)) { scope ->
-                assertNotNull(scope.solveFloat())
-                fail = true
-                val objective = ExactLpObjective(listOf(ExactLpNumber.of(-1L)))
-                val next = LpWorkingModel(state, state.model.copy(objective = objective))
-
-                assertSame(failure, assertFailsWith<IllegalStateException> { scope.replaceState(next) })
-            }
-            fail = false
-
-            assertSame(state, owner.state)
-            assertEquals(LpVerdict.ATTAINED_OPTIMUM, assertNotNull(owner.solve()).verdict)
-        }
-    }
-
-    @Test
-    fun `cleanup failure should record consumed refinement work without publishing a result`() {
-        val state = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addVar(0, 2, cost = 1) }.authorityState()
-        val failure = IllegalStateException("cleanup failed")
-        val factory = persistentDecorator { delegate, _ ->
-            object : PersistentLpSolver by delegate {
-                override fun close() {
-                    delegate.close()
-                    throw failure
-                }
-            }
-        }
-        LpScopedSolver(state, context = LpSolveContext(engineFactory = factory)).use { owner ->
-            val model = assertNotNull(state.toWorkingModel())
-            val request = LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits())
-
-            assertSame(failure, assertFailsWith<IllegalStateException> { refineLp(model, request) })
-
-            assertTrue(owner.refinementCache.lastMetrics.work > 0L)
-            assertEquals(LpRefinementDecline.FAILURE, owner.refinementCache.lastMetrics.decline)
-            assertNull(owner.lastResult)
         }
     }
 

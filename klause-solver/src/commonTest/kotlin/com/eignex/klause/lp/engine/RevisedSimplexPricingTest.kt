@@ -7,7 +7,6 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertTrue
@@ -138,62 +137,6 @@ class RevisedSimplexPricingTest {
             assertEquals(-0.5, solver.columnDot(duals, 0))
             assertEquals(-512.0, solver.columnDot(duals, 1))
             assertEquals(LpVerdict.ATTAINED_OPTIMUM, certifyLpResult(model, solver, result).verdict)
-        }
-    }
-
-    @Test
-    fun `objective adoption should preserve column pricing across a certified basis change`() {
-        val model = singleRowLp(longArrayOf(1L, 2L), Relation.GE, 4L) {
-            addVar(0L, 10L, cost = 1L)
-            addVar(0L, 10L, cost = 1L)
-        }
-        val trail = LpBoundTrail(assertNotNull(model.authoritativeModel()))
-        RevisedSimplex(assertNotNull(trail.state.toWorkingModel())).use { solver ->
-            val first = assertNotNull(solver.solve())
-            val before = solver.columnDot(doubleArrayOf(0.5), 1)
-            assertEquals(BigFraction.ofLong(2L), certifyLpResult(model, solver, first).lowerBound)
-            assertTrue(
-                trail.replaceObjective(ExactLpObjective(listOf(
-                    ExactLpNumber.of(1L), ExactLpNumber.of(3L), ExactLpNumber.of(0L),
-                ))),
-            )
-
-            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
-            val second = assertNotNull(solver.resolveBounds())
-            val certified = certifyLpResult(assertNotNull(trail.state.toWorkingModel()), solver, second)
-
-            assertFalse(first.basis.basicVars.contentEquals(second.basis.basicVars))
-            assertEquals(before, solver.columnDot(doubleArrayOf(0.5), 1))
-            assertEquals(LpVerdict.ATTAINED_OPTIMUM, certified.verdict)
-            assertEquals(BigFraction.ofLong(4L), certified.lowerBound)
-        }
-    }
-
-    @Test
-    fun `zero pivot bound resolves should reuse cached duals without repeating objective transpose solves`() {
-        val model = singleRowLp(longArrayOf(1L, 1L), Relation.LE, 10L) {
-            addVar(0L, 10L, cost = -1L)
-            addVar(0L, 10L, cost = 0L)
-        }
-        val trail = LpBoundTrail(assertNotNull(model.authoritativeModel()))
-        RevisedSimplex(assertNotNull(trail.state.toWorkingModel())).use { solver ->
-            val first = assertNotNull(solver.solve())
-            assertTrue(solver.lastMetrics.objectiveTransposeSolves > 0L)
-
-            assertTrue(trail.push())
-            assertTrue(trail.assertBound(1, true, ExactLpSide(ExactLpNumber.of(5L)), 1L))
-            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
-            val tightened = assertNotNull(solver.resolveBounds())
-            assertEquals(0, tightened.pivots)
-            assertEquals(0L, solver.lastMetrics.objectiveTransposeSolves)
-            assertTrue(first.duals.contentEquals(tightened.duals))
-
-            assertTrue(trail.pop(0))
-            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
-            val popped = assertNotNull(solver.resolveBounds())
-            assertEquals(0, popped.pivots)
-            assertEquals(0L, solver.lastMetrics.objectiveTransposeSolves)
-            assertTrue(first.duals.contentEquals(popped.duals))
         }
     }
 

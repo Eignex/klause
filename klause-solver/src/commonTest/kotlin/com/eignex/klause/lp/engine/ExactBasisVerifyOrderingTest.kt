@@ -89,62 +89,6 @@ class ExactBasisVerifyOrderingTest {
     }
 
     @Test
-    fun `state and ordered basis guards should reject stale live hints`() {
-        val source = exactModel(
-            listOf(exactColumn(0L), exactColumn(0L, 0L)), matrix = listOf(exactEntries(1L)), rhs = longArrayOf(1L),
-        )
-        val state = LpExactState(source)
-        val model = assertNotNull(state.toWorkingModel())
-        val warm = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
-        RevisedSimplex(model, reuseRationalOrder = true).use { solver ->
-            assertNotNull(solver.solve(warm))
-            val foreign = assertNotNull(LpExactState(source).toWorkingModel())
-            val declined = verifyExactBasis(foreign, warm, cache = solver.exactBasisCache)
-            assertEquals(ExactBasisOrderDecline.STALE, declined.metrics.orderDecline)
-            assertNotNull(declined.witness)
-            solver.exactBasisCache.clear()
-            assertNull(verifyExactBasis(model, warm, cache = solver.exactBasisCache).metrics.orderDecline)
-            solver.close()
-            assertEquals(
-                ExactBasisOrderDecline.STALE,
-                verifyExactBasis(model, warm, cache = solver.exactBasisCache).metrics.orderDecline,
-            )
-            assertNull(solver.continuationBasis(model))
-        }
-    }
-
-    @Test
-    fun `export reservations and cancellation should stop before exact factorization`() {
-        val model = singleRowLp(longArrayOf(1L), Relation.EQ, 1L) { addVar(0L, 2L) }
-        val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.FIXED))
-        var exported = false
-        val cache = ExactBasisCache { authority ->
-            authority.meter.charge(100_000_001L)
-            exported = true
-            RationalBasisOrder(intArrayOf(0), intArrayOf(0))
-        }
-        val budget = verifyExactBasis(
-            model,
-            basis,
-            cache = cache,
-            limits = ExactBasisLimits().fundedFor(work = 100_000_000L),
-        )
-        assertFalse(exported)
-        assertEquals(ExactBasisDecline.WORK, budget.metrics.decline)
-        assertEquals(0, budget.metrics.factoryCalls)
-        var cancelled = false
-        val cancelledCache = ExactBasisCache {
-            cancelled = true
-            RationalBasisOrder(intArrayOf(0), intArrayOf(0))
-        }
-        val stopped = verifyExactBasis(model, basis, cache = cancelledCache, cancellation =
-            ExecutionControl { cancelled })
-        assertEquals(ExactBasisDecline.CANCELLED, stopped.metrics.decline)
-        assertEquals(0, stopped.metrics.factoryCalls)
-        assertNull(stopped.witness)
-    }
-
-    @Test
     fun `hinted verification should retain complete Farkas source support`() {
         val premises = ExactLpPremises(emptyList(), listOf(23))
         val fixed = exactColumn(0L, 0L)

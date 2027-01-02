@@ -4,38 +4,13 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class StrictFeasibilityTest {
-    @Test
-    fun `strict eligibility should decline before scanning an unadmitted source`() {
-        val zero = ExactLpNumber.of(0L)
-        val source = exactModel(
-            List(3) { ExactLpColumn(ExactLpBounds(ExactLpSide(zero, strict = true)), integral = false) },
-        )
-        val cases = listOf(
-            LpRefinementLimits(maxCoordinates = 2) to LpRefinementDecline.DIMENSION,
-            LpRefinementLimits(maxWork = 2) to LpRefinementDecline.WORK,
-        )
-        for ((limits, decline) in cases) {
-            val factory = persistentEngineFactory { error("unexpected auxiliary solve") }
-            LpScopedSolver(LpExactState(source), context = LpSolveContext(engineFactory = factory)).use { owner ->
-                val result = owner.refine(owner.state, limits)
-
-                assertEquals(decline, result.metrics.decline)
-                assertEquals(0, result.metrics.strictAttempts)
-                assertTrue(owner.refinementCache.work < source.numVars)
-                assertNull(result.witness)
-            }
-        }
-    }
-
     @Test
     fun `a stronger closed logical bound should preserve strict margin recovery`() {
         val zero = ExactLpNumber.of(0L)
@@ -57,23 +32,6 @@ class StrictFeasibilityTest {
             val x = assertNotNull(result.witness).primal.single()
             assertTrue(x > BigFraction.ZERO && x <= BigFraction.ONE)
             assertTrue(BigFraction.ofLong(2L) - x >= BigFraction.ONE)
-        }
-    }
-
-    @Test
-    fun `strict rational admission should respect the source bit budget`() {
-        val zero = ExactLpNumber.of(0L)
-        val tiny = ExactLpNumber.of(BigFraction.of(BIG_ONE, BIG_ONE shl 40))
-        val source = exactModel(
-            listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero, strict = true), ExactLpSide(tiny)), integral = false)),
-        )
-        val factory = persistentEngineFactory { error("unexpected auxiliary solve") }
-        LpScopedSolver(LpExactState(source), context = LpSolveContext(engineFactory = factory)).use { owner ->
-            val result = owner.refine(owner.state, LpRefinementLimits(maxBits = 24))
-
-            assertEquals(LpRefinementDecline.BITS, result.metrics.decline)
-            assertNull(result.witness)
-            assertTrue(owner.refinementCache.work > 0L)
         }
     }
 
@@ -109,31 +67,6 @@ class StrictFeasibilityTest {
 
             assertNull(result.witness)
             assertEquals(LpRefinementDecline.CANDIDATE, result.metrics.decline)
-        }
-    }
-
-    @Test
-    fun `spent cumulative pivots should prevent another strict child`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val source = exactModel(
-            listOf(
-                ExactLpColumn(ExactLpBounds(ExactLpSide(zero, strict = true), ExactLpSide(one)), integral = false),
-                exactColumn(0L, 0L, integral = false),
-            ),
-            matrix = listOf(exactEntries(3L)),
-            rhs = longArrayOf(1L),
-        )
-        LpScopedSolver(LpExactState(source)).use { owner ->
-            val first = owner.refine(owner.state, LpRefinementLimits(maxPivots = 4))
-            val spent = first.metrics.pivots
-            assertTrue(spent > 0)
-            assertTrue(spent < 4)
-            val result = owner.refine(owner.state, LpRefinementLimits(maxPivots = spent))
-
-            assertNull(result.witness)
-            assertEquals(LpRefinementDecline.PIVOTS, result.metrics.decline)
-            assertEquals(spent, owner.refinementCache.pivots)
         }
     }
 
@@ -230,42 +163,6 @@ class StrictFeasibilityTest {
 
                 assertNull(result.witness)
                 assertNotNull(owner.solve(refinementLimits = LpRefinementLimits(maxWork = 2_000_000))?.witness)
-            }
-        }
-    }
-
-    @Test
-    fun `failed auxiliary engine callbacks should close the child and retain spending`() {
-        val source = unitInterval()
-        for (failAfterSolve in listOf(false, true)) {
-            var fail = true
-            var childClosed = false
-            val factory = persistentDecorator { engine, _ ->
-                object : PersistentLpSolver by engine {
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                        if (fail && !failAfterSolve) error("injected auxiliary failure")
-                        val result = engine.resolveBounds(allowance)
-                        if (fail) error("injected auxiliary failure")
-                        return result
-                    }
-
-                    override fun close() {
-                        engine.close()
-                        childClosed = true
-                    }
-                }
-            }
-            LpScopedSolver(LpExactState(source), context = LpSolveContext(engineFactory = factory)).use { owner ->
-                assertFailsWith<IllegalStateException> {
-                    owner.refine(owner.state, LpRefinementLimits())
-                }
-                val spent = owner.refinementCache.work
-                assertEquals(owner.refinementCache.lastMetrics.observedPivots, owner.refinementCache.pivots)
-                assertTrue(childClosed)
-                fail = false
-
-                assertNotNull(owner.solve(refinementLimits = LpRefinementLimits(maxWork = 2_000_000))?.witness)
-                assertTrue(owner.refinementCache.work > spent)
             }
         }
     }

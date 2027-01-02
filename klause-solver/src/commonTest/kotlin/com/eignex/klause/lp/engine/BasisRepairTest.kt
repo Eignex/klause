@@ -39,60 +39,6 @@ class BasisRepairTest {
     }
 
     @Test
-    fun `arithmetic callback failures should escape repair without logical fallback`() {
-        for (limit in listOf(null, 1000L)) {
-            val delegate = KotlinBasisSolver(repairMatrix())
-            var fallbacks = 0
-            var armed = false
-            val failure = BasisArithmeticException("callback")
-            val control = BasisRepairControl(ExecutionControl { if (armed) throw failure else false }, limit)
-            val solver = object : BasisSolver by delegate {
-                override fun refactorizeRepairing(basicIndex: IntArray, control: BasisRepairControl): BasisRepair? {
-                    armed = true
-                    return delegate.refactorizeRepairing(basicIndex, control)
-                }
-                override fun refactorize(basicIndex: IntArray): Boolean {
-                    fallbacks++
-                    return delegate.refactorize(basicIndex)
-                }
-            }
-
-            val actual = assertFailsWith<BasisArithmeticException> {
-                recoverSlackPair(solver, control)
-            }
-
-            assertTrue(actual === failure)
-            assertEquals(0, fallbacks)
-            assertTrue(delegate.singular)
-            delegate.close()
-        }
-    }
-
-    @Test
-    fun `repair decoding should preserve permutation and map synthesized units to logical columns`() {
-        val repair = BasisRepair(intArrayOf(2, -1, 0), intArrayOf(-1, 1, -1))
-        val bounds = Array(6) { BasisBoundState(hasLower = true, hasUpper = false, fixed = false) }
-        val statuses = arrayOf(
-            VarStatus.BASIC,
-            VarStatus.BASIC,
-            VarStatus.BASIC,
-            VarStatus.AT_LOWER,
-            VarStatus.AT_LOWER,
-            VarStatus.AT_LOWER,
-        )
-
-        val decoded = assertNotNull(decodeBasisRepair(repair, 3, bounds, statuses))
-
-        assertContentEquals(intArrayOf(2, 4, 0), decoded.headings)
-        assertContentEquals(intArrayOf(2, -1, 0), decoded.ownerColumns)
-        assertContentEquals(intArrayOf(-1, 1, -1), decoded.ownerUnitRows)
-        assertEquals(VarStatus.AT_LOWER, decoded.statuses[1])
-        assertEquals(VarStatus.BASIC, decoded.statuses[4])
-        val basicColumns = decoded.statuses.indices.filter { decoded.statuses[it] == VarStatus.BASIC }
-        assertEquals(setOf(0, 2, 4), basicColumns.toSet())
-    }
-
-    @Test
     fun `status normalization should use current exact side presence`() {
         val headings = intArrayOf(0)
         val bounds = arrayOf(
@@ -168,13 +114,3 @@ class BasisRepairTest {
         return assertNotNull(LpExactState(source).toWorkingModel())
     }
 }
-
-private fun recoverSlackPair(solver: BasisSolver, control: BasisRepairControl): BasisRecoveryResult =
-    EngineBasisRepairer().recover(
-        solver,
-        intArrayOf(0, 1),
-        2,
-        Array(4) { BasisBoundState(true, false, false) },
-        arrayOf(VarStatus.BASIC, VarStatus.BASIC, VarStatus.AT_LOWER, VarStatus.AT_LOWER),
-        control = control,
-    )

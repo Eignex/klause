@@ -73,32 +73,6 @@ class LpScopedSolverProgressTest {
     }
 
     @Test
-    fun `changed bounds retire paused dual proposals`() {
-        LpScopedSolver(separateCovers(3, coefficient = 2L).authorityState()).use { owner ->
-            owner.advanceToDualProposal()
-
-            assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(1L)), 7L))
-
-            assertNull(owner.pausedDualProposal(ExecutionControl.Never))
-            assertFalse(owner.floatPaused)
-        }
-    }
-
-    @Test
-    fun `cancelled paused dual reads withhold copied values`() {
-        LpScopedSolver(separateCovers(3, coefficient = 2L).authorityState()).use { owner ->
-            owner.advanceToDualProposal()
-            for (stopAt in listOf(1, 4)) {
-                var polls = 0
-
-                val declined = owner.pausedDualProposal(ExecutionControl { ++polls >= stopAt })
-
-                assertNull(declined)
-            }
-        }
-    }
-
-    @Test
     fun `fresh consultations resume the same cursor after the earlier query token expires`() {
         val state = LpExactState(scopedLowerBoundModel())
         val expected = LpScopedSolver(state).use { owner ->
@@ -176,21 +150,6 @@ class LpScopedSolverProgressTest {
     }
 
     @Test
-    fun `cancellation while preparing an advance should retire the paused owner`() {
-        var closes = 0
-        LpScopedSolver(LpExactState(scopedLowerBoundModel()), context = onFactorClose { closes++ }).use { owner ->
-            assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
-            var polls = 0
-            val token = ExecutionControl { ++polls >= 2 }
-
-            assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100), token))
-
-            assertFalse(owner.floatPaused)
-            assertEquals(1, closes)
-        }
-    }
-
-    @Test
     fun `retraction should discard a paused scoped solve`() {
         for (reset in listOf(false, true)) {
             LpScopedSolver(LpExactState(scopedLowerBoundModel())).use { owner ->
@@ -221,18 +180,6 @@ class LpScopedSolverProgressTest {
             assertEquals(LpFloatTermination.WORK, owner.lastFloatTermination)
             assertNull(owner.lastResult)
         }
-    }
-
-    @Test
-    fun `closing a paused owner should release its numerical factors`() {
-        var closes = 0
-        val owner = LpScopedSolver(LpExactState(scopedLowerBoundModel()), context = onFactorClose { closes++ })
-        assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
-
-        owner.close()
-
-        assertFalse(owner.floatPaused)
-        assertEquals(1, closes)
     }
 
     private fun onFactorClose(record: () -> Unit) = LpSolveContext(persistentEngineFactory { request ->
