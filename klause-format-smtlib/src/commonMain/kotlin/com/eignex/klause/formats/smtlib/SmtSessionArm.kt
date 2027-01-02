@@ -2,8 +2,10 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchAdvance
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.open.TheoryParams
@@ -29,6 +31,7 @@ internal class SmtSessionArm(
     private val objective: SmtScriptObjective? = null,
     // A session that is ahead on the whole script. The first worker of this arm goes on with it.
     private val opened: SmtLiveSession? = null,
+    override val continuedShare: Boolean = true,
 ) : SourceSolveArm {
     override val label: String get() = "smt/session"
     override val advance: SearchAdvance? get() = opened?.opening
@@ -38,7 +41,7 @@ internal class SmtSessionArm(
         if (opened?.claim() == true) opened.close()
         val restricted = columns.restrictedTo(blocks)
         return script.dividedInto(restricted, stop).mapIndexed { block, commands ->
-            commands?.let { SmtSessionArm({ commands }, restricted[block]) }
+            commands?.let { SmtSessionArm({ commands }, restricted[block], continuedShare = continuedShare) }
         }
     }
 
@@ -120,9 +123,17 @@ internal fun SmtLibProblem.withSessionArm(commands: List<SExpr>, opened: SmtLive
     val objective = objective?.toLinearObjective()
     val asked = if (objective == null && quadraticObjective == null) null
     else SmtScriptObjective(objective, quadraticObjective, sense == ObjectiveSense.MAXIMIZE)
-    val arm = SmtSessionArm(smtSessionScript(commands), columns, asked, opened)
+    val arm = SmtSessionArm(smtSessionScript(commands), columns, asked, opened, continuedShare = !hasIntegerProducts)
     return copy(source = source.withSolveArms(listOf(arm)))
 }
+
+// Products of integer variables belong to the exact integer engine, so the session yields the lane once opened.
+private val SmtLibProblem.hasIntegerProducts: Boolean
+    get() = source.formula is AttachedSourceFormula.IntegerPolynomial ||
+        source.factorProblem?.factors?.any { it is Product && it.kind == Product.Kind.INTEGER } == true ||
+        quadraticObjective?.terms?.any {
+            it.first is QuadraticVariable.Int && it.second is QuadraticVariable.Int
+        } == true
 
 // The objective of a script in the columns of its lowered problem. Both give an assignment the same value.
 internal data class SmtScriptObjective(

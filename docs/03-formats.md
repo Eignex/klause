@@ -332,8 +332,9 @@ the script and needs nothing else.
 If the question is still open, the script is lowered and the [portfolio](13-portfolio.md) takes
 over. The paused session joins it as one of the workers, next to local search and the engines
 of the lowered problem, and goes on with the clauses it has learned and the choices it had
-made. Until there is a solution it is sure of a fixed part of the time, since a search that has
-to refute the script shows nothing for its turns before the last one. A model it finds enters
+made. Until there is a solution it is sure of a fixed part of the time — except on products of
+integer variables, where the integer engine keeps the lane — since a search that has to refute
+the script shows nothing for its turns before the last one. A model it finds enters
 the portfolio once it is completed to a checked solution of the constraints, and its refutation
 settles the question. The run ends as soon as the session has an answer of its own, so a
 completion that is slow or fails costs no answer. A script that the constraints cannot hold

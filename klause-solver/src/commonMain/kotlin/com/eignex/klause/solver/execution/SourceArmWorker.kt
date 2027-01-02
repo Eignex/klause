@@ -67,6 +67,7 @@ private fun SourceMinimization.outside(phase: PhaseCeiling?): SourceMinimization
 // Marks the worker of [arm], so that its turns count against the share of the searches a source brings itself.
 internal fun PortfolioWorker.leadingWith(arm: SourceSolveArm): PortfolioWorker = also {
     it.leads = true
+    it.continuedShare = arm.continuedShare
     it.advance = arm.advance
 }
 

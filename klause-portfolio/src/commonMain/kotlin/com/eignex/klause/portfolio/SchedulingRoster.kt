@@ -11,6 +11,7 @@ internal class SchedulingArm(
     val backtrackArm: BacktrackArm? = null,
     val auxiliaryProof: Boolean = false,
     val leads: Boolean = false,
+    val continuedShare: Boolean = leads,
     val advance: SearchAdvance? = null,
     val earlyCoreTrial: Boolean = false,
     val retainInitialProofCoverage: Boolean = false,

@@ -1738,6 +1738,7 @@ private fun PortfolioWorker.schedulingArm() = SchedulingArm(
     backtrackArm = backtrackArm,
     auxiliaryProof = auxiliaryProof,
     leads = leads,
+    continuedShare = continuedShare,
     advance = advance,
     earlyCoreTrial = earlyCoreTrial,
     retainInitialProofCoverage = retainInitialProofCoverage,
