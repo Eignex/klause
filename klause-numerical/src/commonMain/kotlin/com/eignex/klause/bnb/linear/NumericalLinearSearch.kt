@@ -20,7 +20,6 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.linear.exactRow
 import com.eignex.klause.lp.SourceLpBudget
-import com.eignex.klause.lp.bnb.BnbDepthCadence
 import com.eignex.klause.lp.bnb.ReducedCostFixing
 import com.eignex.klause.lp.bnb.lpBasis
 import com.eignex.klause.lp.engine.Basis
