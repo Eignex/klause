@@ -4,9 +4,7 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.linear.ExactColumnValues
 import com.eignex.klause.ir.linear.ExactComparison
-import com.eignex.klause.ir.linear.exactColumnLower
-import com.eignex.klause.ir.linear.exactColumnUpper
-import com.eignex.klause.lp.BranchCell
+import com.eignex.klause.lp.fixColumn
 import com.eignex.klause.util.rows.ExactRationalInequality
 import com.eignex.util.numbers.BigFraction
 
@@ -14,8 +12,8 @@ import com.eignex.util.numbers.BigFraction
 // that keep every choice the other theories and the Boolean assignment read off that point.
 @InternalKlauseApi
 class LiraModelCell(
-    private val realColumns: Int,
-    private val point: List<BigFraction>,
+    val realColumns: Int,
+    val point: List<BigFraction>,
     private val rows: MutableList<ExactRationalInequality>,
 ) : ExactColumnValues {
     val columns: Int get() = point.size
@@ -29,10 +27,7 @@ class LiraModelCell(
     // Takes the side of the point when the comparison is a disequality.
     fun add(comparison: ExactComparison) = comparison.rowsInto(rows, this)
 
-    fun fix(column: Int) {
-        rows += exactColumnLower(column, point[column])
-        rows += exactColumnUpper(column, point[column])
-    }
+    fun fix(column: Int) = rows.fixColumn(column, point[column])
 
     // Keeps [product] at [factor] times [column].
     fun scale(product: Int, factor: BigFraction, column: Int) {
@@ -49,9 +44,6 @@ class LiraModelCell(
             compare(lower, BigFraction.ONE, upper, if (point[lower] == point[upper]) LinearOp.EQ else LinearOp.LE)
         }
     }
-
-    fun toBranchCell(activity: Map<Int, BigFraction>, constant: BigFraction): BranchCell =
-        BranchCell(rows, point, realColumns, activity, constant)
 
     // An order between columns is strict, since equal values are compared by equality.
     private fun compare(left: Int, factor: BigFraction, right: Int, op: LinearOp) {

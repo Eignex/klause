@@ -12,6 +12,7 @@ import com.eignex.klause.simplex.exact.ExactContinuationBoundUpdate
 import com.eignex.klause.simplex.exact.ExactContinuationInput
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
+import com.eignex.klause.simplex.exact.ExactPhaseWork
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.Duration.Companion.nanoseconds
@@ -20,7 +21,7 @@ import kotlin.time.TimeSource
 @InternalKlauseApi
 class LpExactContinuationCache {
     internal var state: LpExactState? = null
-    internal var key: ByteArray? = null
+    internal var key: LpStateKey? = null
     internal var headings: List<Int>? = null
     internal var statuses: List<VarStatus>? = null
     internal var allowStrict: Boolean = false
@@ -131,8 +132,7 @@ private fun LpExactContinuationCache.settleAdmission(
         phase = budget.phase,
         decline = decline,
         invalidated = invalidated,
-        workByPhase = budget.workByPhase.toMap(),
-        allocationByPhase = budget.allocationByPhase.toMap(),
+        operations = budget.operations(),
     )
 }
 
@@ -142,7 +142,6 @@ class LpContinuationVerification(
     val conflict: BigRationalConflict?,
     val support: LpExactSupport?,
     val metrics: ExactContinuationMetrics,
-    val pointRejection: LpPointRejection? = null,
 )
 
 @Suppress("LongParameterList")
@@ -220,7 +219,6 @@ private fun runContinuation(
 ): LpContinuationVerification {
     val capture = ContinuationBudget(cache.remaining(limits), cancellation)
     var metrics = ExactContinuationMetrics(invalidated = selection.invalidated)
-    var pointRejection: LpPointRejection? = null
     var point: ExactLpWitness? = null
     var conflict: BigRationalConflict? = null
     var support: LpExactSupport? = null
@@ -283,7 +281,6 @@ private fun runContinuation(
                     )
                 }
                 // Complete proof packages survive a later decline. Scoped publication still checks cancellation.
-                pointRejection = checked.pointRejection
                 point = checked.witness
                 conflict = checked.conflict
                 support = checked.conflictSupport
@@ -309,13 +306,8 @@ private fun runContinuation(
                     work = metrics.work + work,
                     allocation = metrics.allocation + bytes,
                     elapsedNs = metrics.elapsedNs + verification.elapsedNs,
-                    workByPhase = addContinuationCosts(
-                        metrics.workByPhase,
-                        mapOf(ContinuationPhase.VERIFY to work),
-                    ),
-                    allocationByPhase = addContinuationCosts(
-                        metrics.allocationByPhase,
-                        mapOf(ContinuationPhase.VERIFY to bytes),
+                    operations = addContinuationCosts(
+                        metrics.operations, listOf(ExactPhaseWork(ContinuationPhase.VERIFY, work, bytes)),
                     ),
                 )
             }
@@ -335,15 +327,9 @@ private fun runContinuation(
         elapsedNs = metrics.elapsedNs + requireNotNull(captureNs),
         invalidated = selection.invalidated,
         success = point != null || conflict != null,
-        workByPhase = addContinuationCosts(metrics.workByPhase, capture.workByPhase),
-        allocationByPhase = addContinuationCosts(metrics.allocationByPhase, capture.allocationByPhase),
+        operations = addContinuationCosts(metrics.operations, capture.operations()),
     )
-    return LpContinuationVerification(
-        point, conflict, support, combineContinuationMetrics(selection, metrics),
-        pointRejection.takeIf {
-            metrics.phase == ContinuationPhase.VERIFY && metrics.decline == ContinuationDecline.CANDIDATE
-        },
-    )
+    return LpContinuationVerification(point, conflict, support, combineContinuationMetrics(selection, metrics))
 }
 
 internal fun ExactContinuationLimits.admitsDimensions(model: LpModel): Boolean =
@@ -419,7 +405,7 @@ private fun selectContinuation(
             val size = model.stateKeySize { budget.step() }
             val capped = minOf(size, MAX_EXACT_STATE_KEY_VALUES)
             budget.step(capped * 4L, capped * 64L)
-            exactLpStateKey(model)
+            LpStateKey.capture(model, cache.key)
         } else {
             null
         }
@@ -429,7 +415,7 @@ private fun selectContinuation(
         val sameAuthority = if (model.exactState != null) {
             cache.state === model.exactState
         } else {
-            key != null && cache.key?.contentEquals(key) == true
+            key != null && cache.key === key
         }
         val matching = sameAuthority && cache.headings == headings && cache.statuses == statuses &&
             cache.allowStrict == allowStrict
@@ -566,9 +552,21 @@ private fun combineContinuationMetrics(a: ExactContinuationMetrics, b: ExactCont
     builds = a.builds + b.builds, imports = a.imports + b.imports, pivots = a.pivots + b.pivots,
     repairs = a.repairs + b.repairs, restarts = a.restarts + b.restarts,
     work = a.work + b.work, allocation = a.allocation + b.allocation, elapsedNs = a.elapsedNs + b.elapsedNs,
-    workByPhase = addContinuationCosts(a.workByPhase, b.workByPhase),
-    allocationByPhase = addContinuationCosts(a.allocationByPhase, b.allocationByPhase),
+    operations = addContinuationCosts(a.operations, b.operations),
 )
 
-private fun addContinuationCosts(a: Map<ContinuationPhase, Long>, b: Map<ContinuationPhase, Long>) =
-    (a.keys + b.keys).associateWith { (a[it] ?: 0L) + (b[it] ?: 0L) }
+private fun addContinuationCosts(
+    first: List<ExactPhaseWork<ContinuationPhase>>,
+    second: List<ExactPhaseWork<ContinuationPhase>>,
+): List<ExactPhaseWork<ContinuationPhase>> {
+    if (first.isEmpty()) return second
+    if (second.isEmpty()) return first
+    val costs = first.associateByTo(linkedMapOf()) { it.phase }
+    for (next in second) {
+        val prior = costs[next.phase]
+        costs[next.phase] = if (prior == null) next else {
+            ExactPhaseWork(next.phase, prior.work + next.work, prior.allocation + next.allocation)
+        }
+    }
+    return costs.values.toList()
+}

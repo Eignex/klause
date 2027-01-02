@@ -1,36 +1,34 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.solver.validation.DEFAULT_WORKING_FEASIBILITY_TOLERANCE
+import com.eignex.klause.solver.validation.MAX_WORKING_FEASIBILITY_TOLERANCE
+import com.eignex.klause.solver.validation.MIN_WORKING_FEASIBILITY_TOLERANCE
+import com.eignex.klause.solver.validation.workingFeasibilityToleranceFor
 import com.eignex.klause.util.UNIT_ROUNDOFF
 
 // Every float margin of the LP engine, in one place so that each can be read against the others. A margin
 // below the simplex tolerances trusts the engine further than the engine promises; one above them discards
 // evidence the engine did establish.
 
-// Default simplex tolerances, matching the numerical source default feasibility slack (1e-7). Exact-mode
+// Default simplex tolerances, following the core working feasibility tolerance (1e-7). Exact-mode
 // solves run the float simplex at this default for guidance and certify every claim in exact arithmetic.
 @InternalKlauseApi
-const val SIMPLEX_FEASIBILITY_TOLERANCE: Double = 1e-7
+const val SIMPLEX_FEASIBILITY_TOLERANCE: Double = DEFAULT_WORKING_FEASIBILITY_TOLERANCE
 
 @InternalKlauseApi
 const val SIMPLEX_TOLERANCE: Double = SIMPLEX_FEASIBILITY_TOLERANCE
 
-// Bounds within which a solve's source feasibility tolerance drives the binary64 simplex: below 1e-9 basis
-// update drift prevents convergence; above 1e-4 pivot zeroing and 10x integrality noise grow unsafe.
+// Bounds within which a solve's source feasibility tolerance drives the binary64 simplex.
 @InternalKlauseApi
-const val MIN_SIMPLEX_TOLERANCE: Double = 1e-9
+const val MIN_SIMPLEX_TOLERANCE: Double = MIN_WORKING_FEASIBILITY_TOLERANCE
 
 @InternalKlauseApi
-const val MAX_SIMPLEX_TOLERANCE: Double = 1e-4
+const val MAX_SIMPLEX_TOLERANCE: Double = MAX_WORKING_FEASIBILITY_TOLERANCE
 
 // Maps a solve's source feasibility tolerance to the simplex's working primal feasibility tolerance.
 @InternalKlauseApi
-fun simplexToleranceFor(sourceTolerance: Double): Double =
-    if (sourceTolerance.isFinite() && sourceTolerance > 0.0) {
-        sourceTolerance.coerceIn(MIN_SIMPLEX_TOLERANCE, MAX_SIMPLEX_TOLERANCE)
-    } else {
-        SIMPLEX_FEASIBILITY_TOLERANCE
-    }
+fun simplexToleranceFor(sourceTolerance: Double): Double = workingFeasibilityToleranceFor(sourceTolerance)
 
 // Dual pricing, zero-rate and pivot-floor tolerance: follows the simplex feasibility tolerance.
 @InternalKlauseApi

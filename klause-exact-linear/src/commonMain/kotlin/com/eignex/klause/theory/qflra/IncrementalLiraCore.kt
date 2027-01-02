@@ -530,12 +530,6 @@ internal class IncrementalLiraCore(
         )
     }
 
-    fun assertAtom(atom: SourceBoundAtom, premise: SearchAtomPremise): Boolean {
-        val terms = atom.terms
-        val combined = combine(terms) ?: return false
-        return assertTerms(ExactOrderedTerms(combined), atom.upper, atom.threshold, atom.strict, premise)
-    }
-
     // The structural column of a registered variable, or -1.
     private fun columnOf(source: SearchValueKey): Int = when (source) {
         is SearchIntValue -> if (source.variable in 0 until intColumns.size) intColumns[source.variable] else -1
@@ -553,16 +547,6 @@ internal class IncrementalLiraCore(
             if (next.isZero) combined.remove(column) else combined[column] = next
         }
         return combined
-    }
-
-    fun sourceTerms(atom: SourceBoundAtom): Map<Int, BigFraction>? {
-        val expression = LinkedHashMap<Int, BigFraction>()
-        for (term in atom.terms) {
-            val column = columnOf(term.source)
-            if (column < 0) return null
-            expression[column] = term.coefficient
-        }
-        return expression
     }
 
     fun normalizeRelation(
@@ -1246,24 +1230,6 @@ internal class IncrementalLiraCore(
             sum += ordered.coefficientAt(i) * point[ordered.columnAt(i)]
         }
         return sum
-    }
-
-    private fun assertTerms(
-        ordered: ExactOrderedTerms,
-        upper: Boolean,
-        threshold: BigFraction,
-        strict: Boolean,
-        premise: SearchAtomPremise,
-    ): Boolean {
-        if (hasPendingColumns && !flushPendingColumns()) return false
-        val bounds = prepareBounds(ordered, upper, threshold, strict, premise)
-        if (bounds == null || !defineRows()) {
-            forgetUndefinedRows()
-            return false
-        }
-        if (lp.assertBounds(bounds) is LpBoundBatchResult.Declined) return false
-        if (strict) activeStrictLevels.add(lp.state?.depth ?: 0)
-        return true
     }
 
     private fun prepareBound(

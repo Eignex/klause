@@ -99,57 +99,37 @@ internal val LpPointRejection.isStrictEndpoint: Boolean
     get() = this == LpPointRejection.STRICT_COLUMN_ENDPOINT || this == LpPointRejection.STRICT_LOGICAL_ENDPOINT
 
 @InternalKlauseApi
-enum class ReconstructionPhase { INPUT, POINT, DUAL, RAY, SUPPORT, VIOLATION, VECTOR, BASIS, SCHEDULE }
-
-@InternalKlauseApi
 data class ReconstructionDualRejection(
-    val column: Int, val upper: Boolean, val reduced: BigFraction, val basic: Boolean? = null,
+    val column: Int, val upper: Boolean, val reduced: BigFraction,
 )
 
 @InternalKlauseApi
 data class ReconstructionVectorRejection(val commonDenominator: BigInt, val limit: BigInt)
 
 @InternalKlauseApi
-data class ReconstructionEntryRejection(val row: Int, val value: BigFraction)
-
-@InternalKlauseApi
 data class ReconstructionBasisMetrics(
     val peeledRows: Int = 0,
     val peeledColumns: Int = 0,
-    val coreRows: Int = 0,
-    val components: Int = 0,
     val largestComponent: Int = 0,
     val solvedComponents: Int = 0,
     val factorWork: Long = 0L,
-    val factorAllocation: Long = 0L,
-    val openBasicColumns: Int = 0,
-    val decline: String? = null,
-    val restrictedComponents: Int = 0,
-    val restrictedColumns: Int = 0,
-    val largestRestrictedColumns: Int = 0,
 )
 
 @InternalKlauseApi
 data class ReconstructionMetrics(
-    val attempts: Int,
     val pointChecks: Int,
     val dualChecks: Int,
-    val rayChecks: Int,
     val pointSuccesses: Int,
     val dualSuccesses: Int,
-    val raySuccesses: Int,
     val vectorRestarts: Int,
     val work: Long,
     val allocation: Long,
     val maxBits: Int,
     val decline: ReconstructionDecline?,
-    val phase: ReconstructionPhase,
     val dualRejection: ReconstructionDualRejection? = null,
     val vectorRejection: ReconstructionVectorRejection? = null,
-    val entryRejection: ReconstructionEntryRejection? = null,
     val basisRepair: ReconstructionBasisMetrics? = null,
     val basisWork: Long = 0L,
-    val basisDualRejection: ReconstructionDualRejection? = null,
 )
 
 @InternalKlauseApi
@@ -168,28 +148,22 @@ internal class ReconstructionOverflow : RuntimeException()
 
 @InternalKlauseApi
 class ReconstructionStop(val reason: ReconstructionDecline) : RuntimeException()
-internal class ReconstructionLayoutStop(val reason: LogicalBasisLayoutDecline) : RuntimeException()
+internal class ReconstructionLayoutStop : RuntimeException()
 
 @InternalKlauseApi
 class ReconstructionMeter(
     val limits: ReconstructionLimits = ReconstructionLimits(),
     val cancellation: ExecutionControl = ExecutionControl.Never,
 ) {
-    var phase = ReconstructionPhase.INPUT
-    var attempts = 0
     var pointChecks = 0
     var dualChecks = 0
-    var rayChecks = 0
     var pointSuccesses = 0
     var dualSuccesses = 0
-    var raySuccesses = 0
     var vectorRestarts = 0
     var dualRejection: ReconstructionDualRejection? = null
     var vectorRejection: ReconstructionVectorRejection? = null
-    var entryRejection: ReconstructionEntryRejection? = null
     var basisRepair: ReconstructionBasisMetrics? = null
     var basisWork = 0L
-    var basisDualRejection: ReconstructionDualRejection? = null
     val spentWork: Long get() = work
 
     @JvmField var work = 0L
@@ -213,10 +187,6 @@ class ReconstructionMeter(
         if (units > workLimit - work) throw ReconstructionStop(ReconstructionDecline.WORK)
         if (units > admittedUntil - work) admittedUntil =
             work + units
-    }
-
-    fun require(condition: Boolean, reason: ReconstructionDecline) {
-        if (!condition) throw ReconstructionStop(reason)
     }
 
     fun poll() {
@@ -296,9 +266,8 @@ class ReconstructionMeter(
     }
 
     fun snapshot(decline: ReconstructionDecline?) = ReconstructionMetrics(
-        attempts, pointChecks, dualChecks, rayChecks, pointSuccesses, dualSuccesses, raySuccesses,
-        vectorRestarts, work, allocation, maxBits, decline, phase, dualRejection, vectorRejection,
-        entryRejection, basisRepair, basisWork, basisDualRejection,
+        pointChecks, dualChecks, pointSuccesses, dualSuccesses, vectorRestarts,
+        work, allocation, maxBits, decline, dualRejection, vectorRejection, basisRepair, basisWork,
     )
 
     fun basisLimits(): RationalBasisLimits = RationalBasisLimits(
@@ -354,7 +323,6 @@ class ReconstructionAuthority private constructor(
         val captureSize = source?.keySize ?: requireNotNull(floating).let {
             (it.doubleView?.colVal?.size ?: it.csc.colVal.size).toLong() * 3L
         }
-        val retained = source?.reconstructionColumns()
         meter.step(captureSize)
         meter.storage(captureSize * 8L)
         if (floating?.finiteExactInput() == false) throw ReconstructionStop(ReconstructionDecline.INVALID_INPUT)
@@ -366,28 +334,10 @@ class ReconstructionAuthority private constructor(
             }
         }
         var entries = 0
-        fun admit(value: BigFraction) {
+        matrix = rationalColumns(source, floating, retain = true, onColumn = { meter.step() }) { _, value ->
             if (++entries > meter.limits.maxEntries) throw ReconstructionStop(ReconstructionDecline.DIMENSION)
             meter.storage(32L)
             meter.fraction(value)
-        }
-        matrix = if (retained == null) {
-            List(size) { j ->
-                meter.step()
-                val column = ArrayList<Pair<Int, BigFraction>>()
-                forEachColumn(j) { row, value ->
-                    admit(value)
-                    column += row to value
-                }
-                column.toList()
-            }.also { source?.retainReconstructionColumns(it) }
-        } else {
-            for (j in retained.indices) {
-                meter.step()
-                val column = retained[j]
-                for (i in column.indices) admit(column[i].second)
-            }
-            retained
         }
         var openStructuralBounds = false
         bounds = List(size) { j ->
@@ -421,15 +371,6 @@ class ReconstructionAuthority private constructor(
     fun witness(primal: List<BigFraction>, objective: BigFraction): ExactLpWitness =
         ExactLpWitness(primal, objective, checkedState = state, checkedBits = meter.maxBits)
 
-    private inline fun forEachColumn(column: Int, action: (Int, BigFraction) -> Unit) {
-        val exact = source
-        if (exact == null) {
-            requireNotNull(floating).forEachRationalColumn(column, action)
-        } else {
-            exact.forEachRationalColumn(column, action)
-        }
-    }
-
     private fun chargePremises(premises: ExactLpPremises?) {
         if (premises == null) return
         meter.step(premises.size)
@@ -438,7 +379,6 @@ class ReconstructionAuthority private constructor(
     }
 
     fun support(y: List<BigFraction>, selected: List<ExactSimplexBound>): LpExactSupport? {
-        meter.phase = ReconstructionPhase.SUPPORT
         val state = state ?: return null
         meter.storage((m.toLong() + selected.size) * 32L)
         val rows = BooleanArray(m)
@@ -454,4 +394,42 @@ class ReconstructionAuthority private constructor(
         }
         return LpExactSupport(state, rows.indices.filter { rows[it] }.map { it to state.model.row(it) }, sides)
     }
+}
+
+// Only reconstruction retains columns. Each consumer still admits every entry against its own budget.
+internal inline fun rationalColumns(
+    source: ExactLpModel?,
+    floating: LpModel? = null,
+    retain: Boolean = false,
+    onColumn: () -> Unit = {},
+    admit: (Int, BigFraction) -> Unit,
+): List<List<Pair<Int, BigFraction>>> {
+    source?.reconstructionColumns()?.let { columns ->
+        for (j in columns.indices) {
+            onColumn()
+            for (entry in columns[j]) admit(j, entry.second)
+        }
+        return columns
+    }
+    val columns = List(source?.numVars ?: requireNotNull(floating).numVars) { j ->
+        onColumn()
+        if (source != null) {
+            if (j < source.n) source.columnEntries(j).map {
+                admit(j, it.number.value)
+                it.row to it.number.value
+            } else {
+                admit(j, BigFraction.ONE)
+                listOf(j - source.n to BigFraction.ONE)
+            }
+        } else {
+            buildList {
+                requireNotNull(floating).forEachRationalColumn(j) { row, value ->
+                    admit(j, value)
+                    add(row to value)
+                }
+            }
+        }
+    }
+    if (retain) source?.retainReconstructionColumns(columns)
+    return columns
 }

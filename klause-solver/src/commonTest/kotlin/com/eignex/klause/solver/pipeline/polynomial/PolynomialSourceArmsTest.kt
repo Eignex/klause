@@ -83,7 +83,7 @@ class PolynomialSourceArmsTest {
             parallelism = 1, sourceArms = arms,
         ).sourceFactories(0, EngineInvocation(plan, ModelIdentity.of(model.source))).single()
         val slot = PortfolioWorkerSlot(0, 0L, ExecutionControl.Never, null, 1, setOf(0))
-        return factory.materialize(plan, slot).use { worker ->
+        return factory.materialize(plan.planView, slot).use { worker ->
             assertNotNull(worker.newResumableSolve()).use { it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) }
         }
     }

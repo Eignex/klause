@@ -36,6 +36,7 @@ import com.eignex.klause.portfolio.ProblemFacts
 import com.eignex.klause.portfolio.ResumableBlock
 import com.eignex.klause.portfolio.capLp
 import com.eignex.klause.portfolio.editing
+import com.eignex.klause.portfolio.of
 import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.PresolveClauseEliminator
 import com.eignex.klause.presolve.SourceMapping

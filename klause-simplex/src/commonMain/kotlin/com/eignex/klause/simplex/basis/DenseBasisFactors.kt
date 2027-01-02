@@ -62,7 +62,7 @@ internal class DenseBasisFactors(private val source: SparseMatrix) {
         )
         visits += 4L * n
         val work = work(lower.nnz + upper.nnz)
-        return LuBuildResult.Built(factors, work, report(work))
+        return LuBuildResult.Built(factors, LuBuildReport(work, dense = true))
     }
 
     private fun swapRows(first: Int, second: Int) {
@@ -146,13 +146,11 @@ internal class DenseBasisFactors(private val source: SparseMatrix) {
     }
 
     private fun work(entries: Int = 0) = LuBuildWork(
-        inputEntries, pivots, 0, n, candidates, 0, updates, 0, entries, visits,
+        inputEntries, pivots, candidates, 0, updates, 0, entries, visits,
     )
-
-    private fun report(work: LuBuildWork) = LuBuildReport(false, false, false, null, work, dense = true)
 
     private fun rejected(reason: LuBuildRejection): LuBuildResult {
         val work = work()
-        return LuBuildResult.Rejected(reason, work, report(work))
+        return LuBuildResult.Rejected(reason, LuBuildReport(work, dense = true))
     }
 }

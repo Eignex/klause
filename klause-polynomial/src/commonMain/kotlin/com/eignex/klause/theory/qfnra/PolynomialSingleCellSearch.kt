@@ -279,7 +279,6 @@ private class SingleCellCadSolver(
         findConstantFailure(level, atoms)?.let { return explainSingleAtomConflict(level, it, conflictLevel) }
         val eq = selectSimplestEquation(level, atoms)
         if (eq != null) {
-            if (assignValue) work.equationalRootLevels?.let { work.equationalRootLevels = countOne(it) }
             val eqSpec = specializePoly(level, eq.polynomial)
             val eqRoots = ensureRoots(level, eqSpec)
             if (eqRoots.isEmpty()) return explainSingleAtomConflict(level, eq, conflictLevel)

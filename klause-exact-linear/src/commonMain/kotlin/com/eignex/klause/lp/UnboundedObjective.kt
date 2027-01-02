@@ -47,7 +47,7 @@ fun Problem.objectiveUnboundedBelow(
         val activity = objectiveActivity(objective, token) ?: return@run null
         if (activity.isEmpty() || descentSidesClosed(objective)) return@run DescendingDirection.None
         val point = verifiedWitnessPoint(witness, token) ?: return@run null
-        val rows = branchRowsAt(witness, token, skipBoundedOnly = true) ?: return@run null
+        val rows = branchRowsAt(witness, token) ?: return@run null
         budget.run(rows, point.size, token) checked@{ checkedToken ->
             if (!point.satisfiesSourceRows(rows, checkedToken)) return@checked null
             val found = sourceDescendingDirection(
@@ -82,35 +82,23 @@ fun Problem.optimizeContinuousBranch(
 ): BranchOptimum {
     when (val found = objectiveUnboundedBelow(objective, witness, cancellation, onWork, lpTuning)) {
         is DescendingDirection.Found -> return BranchOptimum.Unbounded(found.direction)
-        null -> return BranchOptimum.Undecided
+        null -> return BranchOptimum.Undecided()
         DescendingDirection.None -> Unit
     }
-    if (objective.realCoefficientValues.none { it != 0.0 }) return BranchOptimum.Undecided
+    if (objective.realCoefficientValues.none { it != 0.0 }) return BranchOptimum.Undecided()
     val budget = SourceLpBudget(onWork = onWork, lpTuning = lpTuning)
     return budget.run(emptyList(), numRealVars + numIntVars, cancellation) { token ->
-        if (token()) return@run BranchOptimum.Undecided
-        val activity = objectiveActivity(objective, token) ?: return@run BranchOptimum.Undecided
-        if (activity.isEmpty()) return@run BranchOptimum.Undecided
-        val point = verifiedWitnessPoint(witness, token) ?: return@run BranchOptimum.Undecided
-        val rows = continuousBranchRowsAt(witness, point, token) ?: return@run BranchOptimum.Undecided
+        if (token()) return@run BranchOptimum.Undecided()
+        val activity = objectiveActivity(objective, token) ?: return@run BranchOptimum.Undecided()
+        if (activity.isEmpty()) return@run BranchOptimum.Undecided()
+        val point = verifiedWitnessPoint(witness, token) ?: return@run BranchOptimum.Undecided()
+        val rows = branchRowsAt(witness, token, point) ?: return@run BranchOptimum.Undecided()
         budget.run(rows, point.size, token) checked@{ checkedToken ->
-            if (!point.satisfiesSourceRows(rows, checkedToken)) return@checked BranchOptimum.Undecided
-            solveClosedBranchSlice(objective, witness, activity, point, rows, checkedToken, budget)
-        } ?: BranchOptimum.Undecided
-    } ?: BranchOptimum.Undecided
-}
-
-private fun Problem.solveClosedBranchSlice(
-    objective: LinearObjective,
-    witness: ExactWitness,
-    activity: Map<Int, BigFraction>,
-    point: List<BigFraction>,
-    rows: List<ExactRationalInequality>,
-    token: ExecutionControl,
-    budget: SourceLpBudget,
-): BranchOptimum {
-    val offset = BigFraction.ofLong(objective.constant) + boolObjectiveOffset(objective, witness)
-    return optimizeClosedRows(activity, point, rows, token, budget).shifted(offset)
+            if (!point.satisfiesSourceRows(rows, checkedToken)) return@checked BranchOptimum.Undecided()
+            val offset = BigFraction.ofLong(objective.constant) + boolObjectiveOffset(objective, witness)
+            optimizeClosedRows(activity, point, rows, checkedToken, budget).shifted(offset)
+        } ?: BranchOptimum.Undecided()
+    } ?: BranchOptimum.Undecided()
 }
 
 // The least [activity] over [rows] from a [point] that satisfies them, for rows that bound it. The closure is
@@ -124,18 +112,18 @@ internal fun optimizeClosedRows(
 ): BranchOptimum {
     var pointActivity = BigFraction.ZERO
     for ((column, coefficient) in activity) {
-        if (token()) return BranchOptimum.Undecided
+        if (token()) return BranchOptimum.Undecided()
         pointActivity += coefficient * point[column]
     }
     val closedRows = rows.map { ExactRationalInequality(it.columns, it.coefficients, it.rhs, strict = false) } +
         exactRow(activity, pointActivity)
     val solved = SourceLp(closedRows, point.size, budget).use { lp ->
         lp.solve(token, activity = rows.size)
-    } ?: return BranchOptimum.Undecided
-    val optPoint = solved.exactPrimal?.take(point.size) ?: return BranchOptimum.Undecided
-    val optActivity = solved.witness?.objective ?: return BranchOptimum.Undecided
-    val lowerBound = solved.lowerBound ?: return BranchOptimum.Undecided
-    if (lowerBound != optActivity) return BranchOptimum.Undecided
+    } ?: return BranchOptimum.Undecided()
+    val optPoint = solved.exactPrimal?.take(point.size) ?: return BranchOptimum.Undecided()
+    val optActivity = solved.witness?.objective ?: return BranchOptimum.Undecided()
+    val lowerBound = solved.lowerBound ?: return BranchOptimum.Undecided()
+    if (lowerBound != optActivity) return BranchOptimum.Undecided()
     return when {
         optPoint.satisfiesSourceRows(rows, token) -> BranchOptimum.Attained(optPoint, optActivity)
         optActivity < pointActivity -> BranchOptimum.Limit(optActivity)
@@ -225,102 +213,77 @@ private fun Problem.descentSidesClosed(objective: LinearObjective): Boolean {
 private fun Problem.branchRowsAt(
     witness: ExactWitness,
     token: ExecutionControl,
-    skipBoundedOnly: Boolean,
+    fixed: List<BigFraction>? = null,
 ): List<ExactRationalInequality>? {
     val rows = ArrayList<ExactRationalInequality>()
-    if (!appendDeclaredBounds(rows, token)) return null
-    for (factor in factors) {
+    if (fixed == null) for (integer in 0 until numIntVars) {
         if (token()) return null
-        if (skipBoundedOnly && movesNoRay(factor)) continue
-        if (!appendFactorBranchRows(factor, witness, rows, token)) return null
-    }
-    return rows.takeUnless { token() }
-}
-
-private fun Problem.continuousBranchRowsAt(
-    witness: ExactWitness,
-    point: List<BigFraction>,
-    token: ExecutionControl,
-): List<ExactRationalInequality>? {
-    val rows = ArrayList<ExactRationalInequality>()
-    for (real in 0 until numRealVars) {
-        if (token()) return null
-        token.charge(1L)
-        realLower[real].takeIf(Double::isFinite)?.let { rows += exactColumnLower(real, it.asFraction()) }
-        realUpper[real].takeIf(Double::isFinite)?.let { rows += exactColumnUpper(real, it.asFraction()) }
-    }
-    for (integer in 0 until numIntVars) {
-        if (token()) return null
-        token.charge(1L)
-        val column = numRealVars + integer
-        val fixed = point[column]
-        rows += exactColumnLower(column, fixed)
-        rows += exactColumnUpper(column, fixed)
-    }
-    for (factor in factors) {
-        if (token()) return null
-        if (factor.variables.reals.isEmpty()) continue
-        if (!appendFactorBranchRows(factor, witness, rows, token)) return null
-    }
-    return rows.takeUnless { token() }
-}
-
-private fun Problem.appendDeclaredBounds(
-    rows: MutableList<ExactRationalInequality>,
-    token: ExecutionControl,
-): Boolean {
-    for (integer in 0 until numIntVars) {
-        if (token()) return false
         token.charge(1L)
         val column = numRealVars + integer
         intBounds.lowerAsBigInteger(integer)?.let { rows += exactColumnLower(column, it.asFraction()) }
         intBounds.upperAsBigInteger(integer)?.let { rows += exactColumnUpper(column, it.asFraction()) }
     }
     for (real in 0 until numRealVars) {
-        if (token()) return false
+        if (token()) return null
         token.charge(1L)
         realLower[real].takeIf(Double::isFinite)?.let { rows += exactColumnLower(real, it.asFraction()) }
         realUpper[real].takeIf(Double::isFinite)?.let { rows += exactColumnUpper(real, it.asFraction()) }
     }
-    return true
+    if (fixed != null) for (column in numRealVars until fixed.size) {
+        if (token()) return null
+        token.charge(1L)
+        rows.fixColumn(column, fixed[column])
+    }
+    for (factor in factors) {
+        if (token()) return null
+        val fixedFactor = if (fixed == null) movesNoRay(factor) else factor.variables.reals.isEmpty()
+        if (fixedFactor) continue
+        val form = if (factor is Linear && factor.isImplied) {
+            if (!Lit.evaluate(factor.activatorLit, witness.truth(Lit.variable(factor.activatorLit)))) continue
+            factor.guardedForm
+        } else factor.linearForm
+        if (form == null || form is LinearForm.Relaxation) return null
+        val selected = form.appendBranchRows(numRealVars, witness, rows, validateAll = true) { row ->
+            if (token()) return null
+            token.charge(row.size.toLong() + 1L)
+            val constants = row.constants
+            if (constants is RealConstants &&
+                (!constants.bound.isFinite() || (0 until row.size).any { constants.exactCoeff(it) == null })
+            ) return null
+        }
+        if (!selected) return null
+    }
+    return rows.takeUnless { token() }
 }
 
-private fun Problem.appendFactorBranchRows(
-    factor: Factor,
+internal fun MutableList<ExactRationalInequality>.fixColumn(column: Int, value: BigFraction) {
+    add(exactColumnLower(column, value))
+    add(exactColumnUpper(column, value))
+}
+
+// A disjunction keeps the first satisfied alternative. Source validation also inspects the remaining coefficients.
+internal inline fun LinearForm.appendBranchRows(
+    realColumns: Int,
     witness: ExactWitness,
-    rows: MutableList<ExactRationalInequality>,
-    token: ExecutionControl,
+    target: MutableList<ExactRationalInequality>,
+    validateAll: Boolean,
+    admit: (LinearRow) -> Unit,
 ): Boolean {
-    val form = if (factor is Linear && factor.isImplied) {
-        if (!Lit.evaluate(factor.activatorLit, witness.truth(Lit.variable(factor.activatorLit)))) return true
-        factor.guardedForm ?: return false
-    } else {
-        factor.linearForm ?: return false
-    }
-    if (form is LinearForm.Relaxation) return false
-    val factorRows = if (factor is Linear && factor.isImplied) form.rows else factor.linearRows
-    val comparisons = factorRows.map { row ->
-        if (token()) return false
-        token.charge(row.size.toLong() + 1L)
-        val constants = row.constants
-        if (constants is RealConstants &&
-            (!constants.bound.isFinite() || (0 until row.size).any { constants.exactCoeff(it) == null })
-        ) {
-            return false
-        }
-        row.exactComparison(
-            numRealVars,
-            row.activator == LinearRow.ALWAYS || witness.truth(row.activator),
-            witness::truth,
+    var selected = false
+    for (row in rows) {
+        admit(row)
+        if (selected) continue
+        val comparison = row.exactComparison(
+            realColumns, row.activator == LinearRow.ALWAYS || witness.truth(row.activator), witness::truth,
         )
+        if (this is LinearForm.Disjunction) {
+            if (!comparison.holdsAt(witness)) continue
+            selected = true
+        }
+        comparison.rowsInto(target, witness)
+        if (selected && !validateAll) break
     }
-    if (form is LinearForm.Disjunction) {
-        val selected = comparisons.firstOrNull { it.holdsAt(witness) } ?: return false
-        selected.rowsInto(rows, witness)
-    } else {
-        for (comparison in comparisons) comparison.rowsInto(rows, witness)
-    }
-    return true
+    return this !is LinearForm.Disjunction || selected
 }
 
 // Such a factor's homogeneous row reads `0 ≤ 0`, so leaving it out relaxes nothing; this is the only way a

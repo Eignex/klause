@@ -57,7 +57,7 @@ internal fun QuadraticIncumbent.withNearestReals(
     if (narrowed === sample) return this
     val point = copy(sample = narrowed)
     val certificate = sample.witnessCertificate
-    val publication = certificate?.quadraticPublication
+    val publication = certificate?.quadraticPublication as? QuadraticWitnessPublication
     if (certificate != null && publication != null && publication.incumbent.sample === sample) {
         narrowed.witnessCertificate = EvidenceCertificate.published(
             certificate.model, QuadraticWitnessPublication(publication.invocation, point),

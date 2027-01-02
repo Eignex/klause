@@ -26,8 +26,6 @@ data class LuPivotPolicy(
 internal data class LuBuildWork(
     val inputEntries: Int,
     val pivots: Int,
-    val singletonPivots: Int,
-    val kernelDimension: Int,
     val candidates: Long,
     val columnMaximumEntries: Long,
     val schurUpdates: Long,
@@ -37,15 +35,15 @@ internal data class LuBuildWork(
 )
 
 internal data class LuBuildReport(
-    val proposedOrder: Boolean,
-    val reusedOrder: Boolean,
-    val fallback: Boolean,
-    val proposedWork: LuBuildWork?,
     val selectedWork: LuBuildWork,
+    val reusedOrder: Boolean = false,
+    val proposedWork: LuBuildWork? = null,
     val dense: Boolean = false,
     val denseRejectedWork: LuBuildWork? = null,
     val selectionUnits: Long = 0,
 ) {
+    val fallback: Boolean get() = proposedWork != null
+    val proposedOrder: Boolean get() = reusedOrder || fallback
     val units: Long = saturatedAdd(
         saturatedAdd(proposedWork?.units ?: 0, selectedWork.units),
         saturatedAdd(denseRejectedWork?.units ?: 0, selectionUnits),
@@ -63,14 +61,11 @@ internal enum class LuBuildRejection {
 }
 
 internal sealed interface LuBuildResult {
-    val work: LuBuildWork
     val report: LuBuildReport
+    val work: LuBuildWork get() = report.selectedWork
 
-    class Built(val factors: LuFactors, override val work: LuBuildWork, override val report: LuBuildReport) :
-        LuBuildResult
-
-    class Rejected(val reason: LuBuildRejection, override val work: LuBuildWork, override val report: LuBuildReport) :
-        LuBuildResult
+    class Built(val factors: LuFactors, override val report: LuBuildReport) : LuBuildResult
+    class Rejected(val reason: LuBuildRejection, override val report: LuBuildReport) : LuBuildResult
 }
 
 // Published buffers and symbolic coordinates are immutable; mutable solve state belongs to each owner.
@@ -125,25 +120,20 @@ internal class BasisFactors(matrix: SparseMatrix) {
         }
         var incidence = if (reuseScratch) retainedIncidence.also { retainedIncidence = null } else null
         try {
-            fun attempt(order: SymbolicLu?): LuAttemptResult {
+            fun attempt(order: SymbolicLu?, prior: LuBuildWork? = null): LuBuildResult {
                 val active = incidence?.also { it.reset() } ?: PackedLuIncidence(dimension, buffers.compactScratch)
                 incidence = null
-                val result = try {
-                    LuConstruction(source, columns, units, policy, order, active, buffers).build()
+                return try {
+                    LuConstruction(source, columns, units, policy, order, prior, active, buffers).build()
                 } finally {
                     incidence = active
                 }
-                return result
             }
 
-            val proposed = proposedOrder?.let { copyOrderProposal(it, dimension) }?.let(::attempt)
-            if (proposed is LuAttemptResult.Built) {
-                return proposed.result(LuBuildReport(true, true, false, null, proposed.work))
-            }
-            val fresh = attempt(null)
-            val fallback = proposedOrder != null
-            val proposedWork = if (fallback) proposed?.work ?: EMPTY_LU_BUILD_WORK else null
-            return fresh.result(LuBuildReport(fallback, false, fallback, proposedWork, fresh.work))
+            if (proposedOrder == null) return attempt(null)
+            val proposed = copyOrderProposal(proposedOrder, dimension)?.let { attempt(it) }
+            if (proposed is LuBuildResult.Built) return proposed
+            return attempt(null, proposed?.work ?: EMPTY_LU_BUILD_WORK)
         } finally {
             if (reuseScratch) {
                 incidence?.reset()
@@ -185,8 +175,8 @@ internal class BasisFactors(matrix: SparseMatrix) {
         val upper = SparseMatrix.wrap(n, n, IntArray(n + 1) { it }, IntArray(n) { it }, diagonal)
         val symbolic = SymbolicLu(rowOrder, IntArray(n) { it })
         val factors = LuFactors(columns, units, symbolic, lower, upper, lower, upper)
-        val work = LuBuildWork(n, n, n, 0, n.toLong(), 0, 0, 0, n)
-        return LuBuildResult.Built(factors, work, LuBuildReport(false, false, false, null, work))
+        val work = LuBuildWork(n, n, n.toLong(), 0, 0, 0, n)
+        return LuBuildResult.Built(factors, LuBuildReport(work))
     }
 }
 
@@ -222,7 +212,7 @@ private class LuBuffers(size: Int) {
     }
 }
 
-private val EMPTY_LU_BUILD_WORK = LuBuildWork(0, 0, 0, 0, 0, 0, 0, 0, 0)
+private val EMPTY_LU_BUILD_WORK = LuBuildWork(0, 0, 0, 0, 0, 0, 0)
 
 internal fun copyOrderProposal(proposal: SymbolicLu, dimension: Int): SymbolicLu? {
     val rows = proposal.rowOrder.copyOf()
@@ -242,24 +232,13 @@ fun IntArray.isPermutation(dimension: Int): Boolean {
     return true
 }
 
-private sealed interface LuAttemptResult {
-    val work: LuBuildWork
-
-    class Built(val factors: LuFactors, override val work: LuBuildWork) : LuAttemptResult
-    class Rejected(val reason: LuBuildRejection, override val work: LuBuildWork) : LuAttemptResult
-}
-
-private fun LuAttemptResult.result(report: LuBuildReport): LuBuildResult = when (this) {
-    is LuAttemptResult.Built -> LuBuildResult.Built(factors, work, report)
-    is LuAttemptResult.Rejected -> LuBuildResult.Rejected(reason, work, report)
-}
-
 private class LuConstruction(
     private val source: SparseMatrix,
     private val basisColumns: IntArray,
     private val unitRows: IntArray,
     private val policy: LuPivotPolicy,
     private val proposedOrder: SymbolicLu?,
+    private val prior: LuBuildWork?,
     private val storage: PackedLuIncidence,
     buffers: LuBuffers,
 ) {
@@ -286,8 +265,6 @@ private class LuConstruction(
     private var inputEntries = 0
     private var maxLoadedColumnLength = 0
     private var pivots = 0
-    private var singletonPivots = 0
-    private var kernelDimension = 0
     private var candidates = 0L
     private var maximumEntries = 0L
     private var schurUpdates = 0L
@@ -327,12 +304,10 @@ private class LuConstruction(
     }
 
     @Suppress("LongMethod", "CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
-    fun build(): LuAttemptResult {
+    fun build(): LuBuildResult {
         if (!load()) return rejected(stopReason(LuBuildRejection.NONFINITE_INPUT))
-        var inKernel = false
         while (pivots < n) {
             if (!permitted()) return rejected(stopReason(LuBuildRejection.WORK))
-            var isSingleton = false
             if (proposedOrder != null) {
                 val row = proposedOrder.rowOrder[pivots]
                 val col = proposedOrder.columnOrder[pivots]
@@ -349,14 +324,8 @@ private class LuConstruction(
                 }
                 if (peeled < 0) return rejected(stopReason(LuBuildRejection.WORK))
                 if (peeled > 0) continue
-                if (singleton()) {
-                    isSingleton = true
-                } else {
+                if (!singleton()) {
                     val remaining = n - pivots
-                    if (!inKernel) {
-                        inKernel = true
-                        kernelDimension = remaining
-                    }
                     if (shouldSwitchToDenseSchur(remaining)) {
                         val failure = finishDenseSchur(remaining)
                         if (failure != null) return rejected(failure)
@@ -366,7 +335,6 @@ private class LuConstruction(
                 }
             }
             if (!eliminate(pivotRow, pivotCol)) return rejected(stopReason(LuBuildRejection.ARITHMETIC_BREAKDOWN))
-            if (isSingleton) singletonPivots++
             rowOrder[pivots] = pivotRow
             columnOrder[pivots] = pivotCol
             pivots++
@@ -377,7 +345,9 @@ private class LuConstruction(
         // strictly ascending CSC indices for both each factor and its transpose without sorting.
         val (lt, l) = lowerTranspose.buildPair(n, symbolic.rowPosition, counts)
         val (u, ut) = upper.buildPair(n, symbolic.columnPosition, counts)
-        return LuAttemptResult.Built(LuFactors(basisColumns, unitRows, symbolic, l, u, lt, ut), work())
+        val factors = LuFactors(basisColumns, unitRows, symbolic, l, u, lt, ut)
+        val report = LuBuildReport(work(), reusedOrder = proposedOrder != null, proposedWork = prior)
+        return LuBuildResult.Built(factors, report)
     }
 
     // Peels a full wave of length-1 columns at once so each touched column is compacted in a single
@@ -417,7 +387,6 @@ private class LuConstruction(
                             }
                         }
                         storage.clearRow(row)
-                        singletonPivots++
                         pivots++
                     }
                 }
@@ -1044,11 +1013,12 @@ private class LuConstruction(
     }
 
     private fun work() = LuBuildWork(
-        inputEntries, pivots, singletonPivots, kernelDimension, candidates, maximumEntries,
+        inputEntries, pivots, candidates, maximumEntries,
         schurUpdates, fillCreated, lowerTranspose.size + upper.size,
     )
 
-    private fun rejected(reason: LuBuildRejection) = LuAttemptResult.Rejected(reason, work())
+    private fun rejected(reason: LuBuildRejection) =
+        LuBuildResult.Rejected(reason, LuBuildReport(work(), proposedWork = prior))
 }
 
 private class LuEntries {

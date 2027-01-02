@@ -52,7 +52,7 @@ internal class FlatZincCompiler(
     private val implied = ImpliedFactors()
     private var compilingImpliedConstraint = false
 
-    internal val params = HashMap<String, ParamValue>()
+    internal val params = HashMap<String, FznParam>()
     internal val boolVars get() = boolVarIdByName
     internal val intVars get() = intVarIdByName
     internal var floatRepresentations: Map<String, FloatRepresentation> = emptyMap()
@@ -243,7 +243,7 @@ internal class FlatZincCompiler(
             }
             validateParameterArray(name, type.element, arr)
             arrays[name] = arr
-            params[name] = ParamValue.Array(arr)
+            params[name] = FznParam.Array
             return
         }
         if (type.element is FznType.SetOfInt) {
@@ -442,10 +442,10 @@ internal class FlatZincCompiler(
         }
     }
 
-    private fun existingSetLayoutOrNull(expr: FznExpr): SetVarLayout? = when (expr) {
+    internal fun existingSetLayoutOrNull(expr: FznExpr): SetVarLayout? = when (expr) {
         is FznExpr.Ident -> setVarsByName[expr.name]
         is FznExpr.ArrayAccess -> (arrays[expr.name] as? FlatZincArray.SetVars)?.let { arr ->
-            arr.layouts[arrayOffset(arr.layouts.size, expr.index, expr.name)]
+            arr.layouts[arrayOffset(expr, arr)]
         }
         else -> null
     }
@@ -491,14 +491,6 @@ internal class FlatZincCompiler(
     internal fun constFloat(value: Double): FloatCoordinate =
         constFloatVars.getOrPut(value.toRawBits()) { newFloat(value) }
 
-    internal sealed interface ParamValue {
-        data class Bool(val value: Boolean) : ParamValue
-        data class Int(val value: Long) : ParamValue
-        data class Float(val value: Double) : ParamValue
-        data class IntSet(val set: FlatZincIntSet) : ParamValue
-        data class Array(val arr: FlatZincArray) : ParamValue
-    }
-
     internal fun compileSolve(): SolveDirective = when (val s = model.solve) {
         is FznSolve.Satisfy -> SolveDirective.Satisfy
 
@@ -513,29 +505,18 @@ internal class FlatZincCompiler(
         }
     }
 
-    private fun resolveObjective(e: FznExpr): Pair<Int, SolveDirective.ObjKind> = when (e) {
-        is FznExpr.IntLit -> constInt(e.value) to SolveDirective.ObjKind.Int
-
-        is FznExpr.FloatLit -> constFloat(e.value).varId to SolveDirective.ObjKind.Float
-
-        is FznExpr.BoolLit -> constBool(e.value) to SolveDirective.ObjKind.Bool
-
-        is FznExpr.Ident -> resolveNamedObjective(e.name)
-
-        else -> failHere("solve objective must be a variable name")
-    }
-
-    private fun resolveNamedObjective(name: String): Pair<Int, SolveDirective.ObjKind> {
-        when (val parameter = params[name]) {
-            is ParamValue.Int -> return constInt(parameter.value) to SolveDirective.ObjKind.Int
-            is ParamValue.Float -> return constFloat(parameter.value).varId to SolveDirective.ObjKind.Float
-            is ParamValue.Bool -> return constBool(parameter.value) to SolveDirective.ObjKind.Bool
-            else -> Unit
+    private fun resolveObjective(e: FznExpr): Pair<Int, SolveDirective.ObjKind> = when (val value = parameter(e)) {
+        is FznExpr.IntLit -> constInt(value.value) to SolveDirective.ObjKind.Int
+        is FznExpr.FloatLit -> constFloat(value.value).varId to SolveDirective.ObjKind.Float
+        is FznExpr.BoolLit -> constBool(value.value) to SolveDirective.ObjKind.Bool
+        else -> {
+            if (e !is FznExpr.Ident) failHere("solve objective must be a variable name")
+            val name = e.name
+            boolVars[name]?.let { it to SolveDirective.ObjKind.Bool }
+                ?: floatVars[name]?.let { it.varId to SolveDirective.ObjKind.Float }
+                ?: intVars[name]?.let { it to SolveDirective.ObjKind.Int }
+                ?: failHere("solve objective `$name` is not a declared variable")
         }
-        boolVars[name]?.let { return it to SolveDirective.ObjKind.Bool }
-        floatVars[name]?.let { return it.varId to SolveDirective.ObjKind.Float }
-        intVars[name]?.let { return it to SolveDirective.ObjKind.Int }
-        failHere("solve objective `$name` is not a declared variable")
     }
 
     private fun synthesizeOutputItems(): List<OutputItem> = buildList {

@@ -19,7 +19,7 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 internal class SharedCutPool(
     private val lock: Mutex = Mutex(concurrent = false),
     private val cap: Int = SHARED_CUT_POOL_CAP,
-) {
+) : SharedCutStore {
     private val cuts = ArrayList<SharedCut>()
     private val keys = HashSet<SourceCutKey>()
     private val origins = IntArrayList()

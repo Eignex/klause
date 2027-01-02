@@ -6,12 +6,11 @@ import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.RevisedSimplex
+import com.eignex.klause.lp.engine.SolverRequest
 import com.eignex.klause.lp.engine.simplexToleranceFor
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -161,25 +160,16 @@ private class NodeRetryProbeEngineFactory : LpEngineFactory by ProductionLpEngin
         injectAllNumerical = false
     }
 
-    override fun newPersistentSolver(
-        model: LpModel,
-        cancellation: ExecutionControl,
-        refactorUpdateLimit: Int,
-        iterationLimit: Int,
-        workLimit: Long,
-        trackDegeneracy: Boolean,
-        pricing: LpPricingOptions,
-        feasibilityTolerance: Double,
-    ): PersistentLpSolver {
+    override fun newPersistentSolver(request: SolverRequest): PersistentLpSolver {
         val delegate = RevisedSimplex(
-            model = model,
-            cancellation = cancellation,
-            refactorUpdateLimit = refactorUpdateLimit,
-            iterationLimit = iterationLimit,
-            workLimit = workLimit,
-            trackDegeneracy = trackDegeneracy,
-            pricing = pricing,
-            feasibilityTolerance = feasibilityTolerance,
+            model = request.model,
+            cancellation = request.cancellation,
+            refactorUpdateLimit = request.refactorUpdateLimit,
+            iterationLimit = request.iterationLimit,
+            workLimit = request.workLimit,
+            trackDegeneracy = request.trackDegeneracy,
+            pricing = request.pricing,
+            feasibilityTolerance = request.feasibilityTolerance,
         )
         return object : PersistentLpSolver by delegate {
             private var injectedTermination: LpFloatTermination? = null

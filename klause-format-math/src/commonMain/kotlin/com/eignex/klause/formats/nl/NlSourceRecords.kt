@@ -24,22 +24,6 @@ internal fun NlBytes.readNlInput(): NlInput {
     return NlInput(records, header)
 }
 
-internal inline fun <T> NlRecords.readTerms(
-    count: Int,
-    binary: Boolean,
-    jacobianOffsets: Boolean,
-    term: (line: NlLine, coefficientField: Int) -> T,
-): List<T> {
-    val result = ArrayList<T>()
-    val kind = if (jacobianOffsets) NlRecordKind.TERM_WITH_OFFSET else NlRecordKind.TERM
-    repeat(count) {
-        val line = read("linear term", kind)
-        val hasOffset = jacobianOffsets && (binary || line.fields.size == 3)
-        result.add(term(line, if (hasOffset) 2 else 1))
-    }
-    return result
-}
-
 internal data class NlBounds(
     val lower: BigFraction?,
     val upper: BigFraction?,
@@ -53,13 +37,6 @@ internal data class NlSyntaxBounds(
 )
 
 internal data class NlComplementarity(val column: Int, val lower: Boolean, val upper: Boolean)
-
-internal fun NlLine.readBounds(code: Int, exact: Boolean, checkpoint: (Long) -> Unit = {}): NlBounds? =
-    readSyntaxBounds(code, exact)?.let { sides ->
-        val lower = sides.lower?.toFraction(checkpoint)
-        val upper = if (sides.upper === sides.lower) lower else sides.upper?.toFraction(checkpoint)
-        NlBounds(lower, upper, sides.complementarity)
-    }
 
 internal fun NlLine.readSyntaxBounds(code: Int, exact: Boolean): NlSyntaxBounds? = when (code) {
     0 -> NlSyntaxBounds(number(1, exact), number(2, exact))

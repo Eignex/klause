@@ -445,7 +445,6 @@ internal fun checkExactPolynomialRegionInfeasibleCore(
             is BnbPropagationOutcome.Indeterminate, BnbPropagationOutcome.Paused -> null
             is BnbPropagationOutcome.Consistent -> {
                 val res = it.solveNodeLp(root, null, work)
-                work.envelopeQueries += it.lpQueries
                 if (res is BnbNodeLpResult.Infeasible && res.exactCertified) {
                     extractLpInfeasibleCore(
                         atoms = atoms,
@@ -713,10 +712,8 @@ class ExactPolynomialTighteningCursor(
             box.upper?.let { hi -> upper[variable] = hi }
         }
         yield(null)
-        var queriesBefore = opened.lpQueries
         if (!probeLpBounds) {
             val res = opened.solveNodeLp(root, null, work)
-            work.envelopeQueries += opened.lpQueries - queriesBefore
             if (res is BnbNodeLpResult.Infeasible && res.exactCertified) {
                 work.envelopeRefutations++
                 yield(PolynomialLpBounds(infeasible = true))
@@ -735,8 +732,6 @@ class ExactPolynomialTighteningCursor(
                     return@sequence
                 }
                 val (inf, bound) = opened.probeExactBound(variable, isUpper, work)
-                work.envelopeQueries += opened.lpQueries - queriesBefore
-                queriesBefore = opened.lpQueries
                 arithmetic.step()
                 if (inf) {
                     work.envelopeRefutations++

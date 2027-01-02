@@ -1,35 +1,3 @@
-public final class com/eignex/klause/portfolio/ArmFault {
-	public fun <init> (Ljava/lang/String;ILjava/lang/String;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()I
-	public final fun component3 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;ILjava/lang/String;)Lcom/eignex/klause/portfolio/ArmFault;
-	public static synthetic fun copy$default (Lcom/eignex/klause/portfolio/ArmFault;Ljava/lang/String;ILjava/lang/String;ILjava/lang/Object;)Lcom/eignex/klause/portfolio/ArmFault;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getArmId ()I
-	public final fun getReason ()Ljava/lang/String;
-	public final fun getWorkerLabel ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
-public final class com/eignex/klause/portfolio/AttributedImprovement {
-	public synthetic fun <init> (Ljava/lang/String;IJLcom/eignex/klause/result/MinimizeResult;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()I
-	public final fun component3-UwyO8pc ()J
-	public final fun component4 ()Lcom/eignex/klause/result/MinimizeResult;
-	public final fun copy-exY8QGI (Ljava/lang/String;IJLcom/eignex/klause/result/MinimizeResult;)Lcom/eignex/klause/portfolio/AttributedImprovement;
-	public static synthetic fun copy-exY8QGI$default (Lcom/eignex/klause/portfolio/AttributedImprovement;Ljava/lang/String;IJLcom/eignex/klause/result/MinimizeResult;ILjava/lang/Object;)Lcom/eignex/klause/portfolio/AttributedImprovement;
-	public fun equals (Ljava/lang/Object;)Z
-	public final fun getArmId ()I
-	public final fun getElapsed-UwyO8pc ()J
-	public final fun getResult ()Lcom/eignex/klause/result/MinimizeResult;
-	public final fun getWorkerLabel ()Ljava/lang/String;
-	public fun hashCode ()I
-	public fun toString ()Ljava/lang/String;
-}
-
 public final class com/eignex/klause/portfolio/BacktrackCatalog {
 	public static final field INSTANCE Lcom/eignex/klause/portfolio/BacktrackCatalog;
 	public final fun byLabel (Ljava/lang/String;)Lcom/eignex/klause/backtrack/BacktrackRecipe;
@@ -39,75 +7,10 @@ public final class com/eignex/klause/portfolio/BacktrackCatalog {
 	public final fun ranked (Lcom/eignex/klause/portfolio/Kind;)Ljava/util/List;
 }
 
-public final class com/eignex/klause/portfolio/EngineMix : java/lang/Enum {
-	public static final field ALNS Lcom/eignex/klause/portfolio/EngineMix;
-	public static final field BACKTRACK Lcom/eignex/klause/portfolio/EngineMix;
-	public static final field LOCAL_SEARCH Lcom/eignex/klause/portfolio/EngineMix;
-	public static final field MIXED Lcom/eignex/klause/portfolio/EngineMix;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/portfolio/EngineMix;
-	public static fun values ()[Lcom/eignex/klause/portfolio/EngineMix;
-}
-
-public final class com/eignex/klause/portfolio/Kind : java/lang/Enum {
-	public static final field COP Lcom/eignex/klause/portfolio/Kind;
-	public static final field CSP Lcom/eignex/klause/portfolio/Kind;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/portfolio/Kind;
-	public static fun values ()[Lcom/eignex/klause/portfolio/Kind;
-}
-
-public final class com/eignex/klause/portfolio/LocalSearchCatalog {
-	public static final field INSTANCE Lcom/eignex/klause/portfolio/LocalSearchCatalog;
-	public final fun byLabel (Ljava/lang/String;)Lcom/eignex/klause/localsearch/strategy/LocalSearchRecipe;
-	public final fun diverse (Lcom/eignex/klause/portfolio/Kind;ILcom/eignex/klause/stats/ProblemClass;)Ljava/util/List;
-	public static synthetic fun diverse$default (Lcom/eignex/klause/portfolio/LocalSearchCatalog;Lcom/eignex/klause/portfolio/Kind;ILcom/eignex/klause/stats/ProblemClass;ILjava/lang/Object;)Ljava/util/List;
-	public final fun labels ()Ljava/util/List;
-	public final fun labels (Lcom/eignex/klause/portfolio/Kind;)Ljava/util/List;
-	public final fun ranked (Lcom/eignex/klause/portfolio/Kind;)Ljava/util/List;
-}
-
-public final class com/eignex/klause/portfolio/Portfolio : com/eignex/klause/portfolio/PortfolioExecutor {
-	public static final field Companion Lcom/eignex/klause/portfolio/Portfolio$Companion;
-	public static final field DEFAULT_HALF_LIFE D
-	public static final field DEFAULT_PHASE_RETENTION D
-	public fun <init> (Ljava/util/List;Lcom/eignex/kumulant/bandit/UnivariateBandit;IJJDJJJDIDLcom/eignex/klause/stats/ProblemProfile;Lcom/eignex/klause/portfolio/WitnessCheck;Lkotlin/jvm/functions/Function1;[DLcom/eignex/klause/portfolio/PortfolioDiagnostics;Lkotlin/jvm/functions/Function1;)V
-	public synthetic fun <init> (Ljava/util/List;Lcom/eignex/kumulant/bandit/UnivariateBandit;IJJDJJJDIDLcom/eignex/klause/stats/ProblemProfile;Lcom/eignex/klause/portfolio/WitnessCheck;Lkotlin/jvm/functions/Function1;[DLcom/eignex/klause/portfolio/PortfolioDiagnostics;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public fun close ()V
-	public final fun getWorkers ()Ljava/util/List;
-	public fun minimize (Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/result/MinimizeResult;
-	public fun solve (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/result/SolveResult;
-}
-
-public final class com/eignex/klause/portfolio/Portfolio$Companion {
-	public final fun thompson (Ljava/util/List;IJDJJDIJJDLcom/eignex/klause/stats/ProblemProfile;Lcom/eignex/klause/portfolio/WitnessCheck;Lkotlin/jvm/functions/Function1;[DJLcom/eignex/klause/portfolio/PortfolioDiagnostics;Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/portfolio/Portfolio;
-	public static synthetic fun thompson$default (Lcom/eignex/klause/portfolio/Portfolio$Companion;Ljava/util/List;IJDJJDIJJDLcom/eignex/klause/stats/ProblemProfile;Lcom/eignex/klause/portfolio/WitnessCheck;Lkotlin/jvm/functions/Function1;[DJLcom/eignex/klause/portfolio/PortfolioDiagnostics;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/portfolio/Portfolio;
-}
-
 public final class com/eignex/klause/portfolio/PortfolioBuilder {
 	public static final field INSTANCE Lcom/eignex/klause/portfolio/PortfolioBuilder;
 	public final fun build (Lcom/eignex/klause/propagation/BakedProblem;Lcom/eignex/klause/portfolio/PortfolioScenario;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/objective/IncrementalObjective;Lcom/eignex/klause/localsearch/DefinitionalSweep;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/stats/ProblemProfile;)Ljava/util/List;
 	public static synthetic fun build$default (Lcom/eignex/klause/portfolio/PortfolioBuilder;Lcom/eignex/klause/propagation/BakedProblem;Lcom/eignex/klause/portfolio/PortfolioScenario;Lcom/eignex/klause/solver/objective/Objective;Lcom/eignex/klause/solver/objective/IncrementalObjective;Lcom/eignex/klause/localsearch/DefinitionalSweep;Lkotlin/jvm/functions/Function2;Lcom/eignex/klause/stats/ProblemProfile;ILjava/lang/Object;)Ljava/util/List;
-}
-
-public final class com/eignex/klause/portfolio/PortfolioDiagnostics {
-	public fun <init> (JJLkotlin/jvm/functions/Function1;)V
-	public synthetic fun <init> (JJLkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public final fun getOnEvent ()Lkotlin/jvm/functions/Function1;
-	public final fun getSeed ()J
-	public final fun getWorkLimit ()J
-}
-
-public abstract interface class com/eignex/klause/portfolio/PortfolioExecutor : java/lang/AutoCloseable {
-	public abstract fun minimize (Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/result/MinimizeResult;
-	public static synthetic fun minimize$default (Lcom/eignex/klause/portfolio/PortfolioExecutor;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/result/MinimizeResult;
-	public abstract fun solve (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/result/SolveResult;
-	public static synthetic fun solve$default (Lcom/eignex/klause/portfolio/PortfolioExecutor;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/result/SolveResult;
-}
-
-public final class com/eignex/klause/portfolio/PortfolioExecutor$DefaultImpls {
-	public static synthetic fun minimize$default (Lcom/eignex/klause/portfolio/PortfolioExecutor;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/result/MinimizeResult;
-	public static synthetic fun solve$default (Lcom/eignex/klause/portfolio/PortfolioExecutor;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/result/SolveResult;
 }
 
 public final class com/eignex/klause/portfolio/PortfolioScenario {
@@ -188,36 +91,6 @@ public final class com/eignex/klause/portfolio/PortfolioScenario$Companion {
 	public static synthetic fun sequential$default (Lcom/eignex/klause/portfolio/PortfolioScenario$Companion;Lcom/eignex/klause/portfolio/Kind;Lcom/eignex/klause/portfolio/EngineMix;JIILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioScenario;
 }
 
-public final class com/eignex/klause/portfolio/PortfolioWorker : java/lang/AutoCloseable {
-	public static final field Companion Lcom/eignex/klause/portfolio/PortfolioWorker$Companion;
-	public fun close ()V
-	public final fun getAcceptsInstructionBudget ()Z
-	public final fun getArmId ()I
-	public final fun getLabel ()Ljava/lang/String;
-	public final fun improvements (Lkotlin/jvm/functions/Function0;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/solution/Sample;Ljava/lang/Long;)Lkotlin/sequences/Sequence;
-	public static synthetic fun improvements$default (Lcom/eignex/klause/portfolio/PortfolioWorker;Lkotlin/jvm/functions/Function0;Lcom/eignex/klause/util/ExecutionControl;Lcom/eignex/klause/solution/Sample;Ljava/lang/Long;ILjava/lang/Object;)Lkotlin/sequences/Sequence;
-	public final fun newResumableSearch (Lkotlin/jvm/functions/Function0;)Lcom/eignex/klause/engine/ResumableSearch;
-	public final fun newResumableSolve ()Lcom/eignex/klause/engine/ResumableSolve;
-	public final fun samples (Lcom/eignex/klause/util/ExecutionControl;)Lkotlin/sequences/Sequence;
-	public final fun solve (Lcom/eignex/klause/util/ExecutionControl;Ljava/lang/Long;)Lcom/eignex/klause/result/SolveResult;
-	public static synthetic fun solve$default (Lcom/eignex/klause/portfolio/PortfolioWorker;Lcom/eignex/klause/util/ExecutionControl;Ljava/lang/Long;ILjava/lang/Object;)Lcom/eignex/klause/result/SolveResult;
-}
-
-public final class com/eignex/klause/portfolio/PortfolioWorker$Companion {
-	public final fun of (Ljava/lang/String;ILcom/eignex/klause/engine/Session;Lcom/eignex/klause/engine/SolverParams;Lcom/eignex/klause/solver/objective/Objective;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;)Lcom/eignex/klause/portfolio/PortfolioWorker;
-	public static synthetic fun of$default (Lcom/eignex/klause/portfolio/PortfolioWorker$Companion;Ljava/lang/String;ILcom/eignex/klause/engine/Session;Lcom/eignex/klause/engine/SolverParams;Lcom/eignex/klause/solver/objective/Objective;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lcom/eignex/klause/portfolio/PortfolioWorker;
-}
-
-public final class com/eignex/klause/portfolio/ProblemProfileKt {
-	public static final fun hasFiniteIntegerRanges (Lcom/eignex/klause/ir/Problem;)Z
-	public static final fun problemClassOf (Lcom/eignex/klause/ir/Problem;)Lcom/eignex/klause/stats/ProblemClass;
-	public static final fun problemProfileOf (Lcom/eignex/klause/ir/Problem;Z)Lcom/eignex/klause/stats/ProblemProfile;
-}
-
-public abstract interface class com/eignex/klause/portfolio/WitnessCheck {
-	public abstract fun refute (Lcom/eignex/klause/solution/Sample;Ljava/lang/Double;)Ljava/lang/String;
-}
-
 public abstract interface class com/eignex/klause/presolve/OpenPresolveResult {
 }
 
@@ -255,7 +128,6 @@ public final class com/eignex/klause/solver/SampleExactRealsKt {
 }
 
 public final class com/eignex/klause/solver/evidence/ProblemSourceEvidenceKt {
-	public static final fun sourceCondition (Lcom/eignex/klause/solution/Assumptions;)Lcom/eignex/klause/evidence/SourceCondition;
 	public static final fun sourceProofContext (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/evidence/SourceProofContext;
 	public static synthetic fun sourceProofContext$default (Lcom/eignex/klause/ir/Problem;Lcom/eignex/klause/evidence/SourceScope;Lcom/eignex/klause/solver/objective/LinearObjective;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/evidence/SourceProofContext;
 }
@@ -913,29 +785,6 @@ public final class com/eignex/klause/solver/plan/ExecutionDeclineCause : java/la
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/plan/ExecutionDeclineCause;
 	public static fun values ()[Lcom/eignex/klause/solver/plan/ExecutionDeclineCause;
-}
-
-public final class com/eignex/klause/solver/plan/ExecutionOperation : java/lang/Enum {
-	public static final field APPROXIMATE_COUNT Lcom/eignex/klause/solver/plan/ExecutionOperation;
-	public static final field ENUMERATE Lcom/eignex/klause/solver/plan/ExecutionOperation;
-	public static final field EXACT_COUNT Lcom/eignex/klause/solver/plan/ExecutionOperation;
-	public static final field OPTIMIZE Lcom/eignex/klause/solver/plan/ExecutionOperation;
-	public static final field SAMPLE Lcom/eignex/klause/solver/plan/ExecutionOperation;
-	public static final field SATISFY Lcom/eignex/klause/solver/plan/ExecutionOperation;
-	public static final field UNIFORM_SAMPLE Lcom/eignex/klause/solver/plan/ExecutionOperation;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/plan/ExecutionOperation;
-	public static fun values ()[Lcom/eignex/klause/solver/plan/ExecutionOperation;
-}
-
-public final class com/eignex/klause/solver/plan/ExecutionStrategy : java/lang/Enum {
-	public static final field ALNS Lcom/eignex/klause/solver/plan/ExecutionStrategy;
-	public static final field COMPLETE Lcom/eignex/klause/solver/plan/ExecutionStrategy;
-	public static final field LOCAL_SEARCH Lcom/eignex/klause/solver/plan/ExecutionStrategy;
-	public static final field MIXED Lcom/eignex/klause/solver/plan/ExecutionStrategy;
-	public static fun getEntries ()Lkotlin/enums/EnumEntries;
-	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/plan/ExecutionStrategy;
-	public static fun values ()[Lcom/eignex/klause/solver/plan/ExecutionStrategy;
 }
 
 public final class com/eignex/klause/solver/plan/FactorOwner : java/lang/Enum {

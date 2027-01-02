@@ -42,18 +42,14 @@ internal fun LpRelaxation.leafResult(
         certified.verdict != LpVerdict.INFEASIBLE) {
         return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
     }
-    certified.floatOptimum?.let { float ->
-        return LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, floatReals(float.primal, problem, realPins))
-    }
-    certified.floatUnboundedness?.let { return toleranceUnboundedLeaf(it, problem, objective, sample, realPins) }
     if (certified.verdict == LpVerdict.INFEASIBLE) {
         return LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray(), refutingFactors = factorsOf(certified))
     }
-    val exact = exactLeafResult(certified, problem, objective, sample, realPins)
-    return if (exact.verdict in setOf(LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND)) {
-        LeafRealResult(exact.verdict, exact.reals, exact.exactReals,
+    val point = leafPoint(certified, problem, objective, sample, realPins)
+    return if (certified.floatUnboundedness == null && !point.hasPoint) {
+        LeafRealResult(point.verdict, point.reals, point.exactReals,
             uncertifiedReals = certified.float?.let { floatReals(it.primal, problem, realPins) })
-    } else exact
+    } else point
 }
 
 internal fun LpRelaxation.factorsOf(certified: CertifiedLpResult): IntArray {
@@ -71,13 +67,17 @@ internal fun LpRelaxation.factorsOf(certified: CertifiedLpResult): IntArray {
 }
 
 // An UNBOUNDED certificate keeps its ray only when provesUnbounded accepts it, else stands as FEASIBLE.
-internal fun LpRelaxation.exactLeafResult(
+internal fun LpRelaxation.leafPoint(
     certified: CertifiedLpResult,
     problem: Problem,
     objective: LinearObjective?,
     sample: Sample,
     realPins: DoubleArray? = null,
 ): LeafRealResult {
+    certified.floatOptimum?.let { float ->
+        return LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, floatReals(float.primal, problem, realPins))
+    }
+    certified.floatUnboundedness?.let { return toleranceUnboundedLeaf(it, problem, objective, sample, realPins) }
     if (problem.factors.any { it is Product && it.isReal && it.finiteChoices?.hasGuards != true }) {
         return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
     }
@@ -98,7 +98,7 @@ internal fun LpRelaxation.exactLeafResult(
 
 // A numerical unboundedness keeps its float ray only when the factors themselves recede along it from its iterate
 // within the source tolerance; otherwise the iterate is a private proposal for an original-source check.
-internal fun LpRelaxation.toleranceUnboundedLeaf(
+private fun LpRelaxation.toleranceUnboundedLeaf(
     recession: FloatLpRecession,
     problem: Problem,
     objective: LinearObjective?,
@@ -153,7 +153,12 @@ class LeafRealResult(
     // Whether the reals are a float point that tolerance semantics accept rather than an exact completion.
     val toleranceCompletion: Boolean =
         verdict == LpVerdict.TOLERANCE_OPTIMUM || (verdict == LpVerdict.UNBOUNDED && exactReals == null),
-)
+) {
+    internal val hasPoint: Boolean get() = when (verdict) {
+        LpVerdict.FEASIBLE, LpVerdict.ATTAINED_OPTIMUM, LpVerdict.TOLERANCE_OPTIMUM, LpVerdict.UNBOUNDED -> true
+        else -> false
+    }
+}
 
 internal fun Problem.emptyRealDomainLeaf(): LeafRealResult? = if (hasEmptyRealDomain()) {
     LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray())

@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.flatzinc
 
+import com.eignex.klause.formats.flatzinc.FlatZincArray.Vars.ElementKind
 import com.eignex.klause.ir.SearchGroup
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.ValueSelection
@@ -59,39 +60,31 @@ private fun FlatZincCompiler.compileSearchBlock(a: FznAnnotation): SearchGroup? 
 }
 
 private fun FlatZincCompiler.collectSearchVars(e: FznExpr, bools: IntArrayList, ints: IntArrayList) {
-    fun collectArray(name: String, index: Int? = null) {
-        val array = arrays[name] as? FlatZincArray.Vars ?: return
-        val target = when (array.elementKind) {
-            FlatZincArray.Vars.ElementKind.Bool -> bools
-            FlatZincArray.Vars.ElementKind.Int -> ints
-            FlatZincArray.Vars.ElementKind.Float -> return
-        }
-        if (index == null) {
-            for (id in array.varIds) target.add(id)
-        } else if (index in array.varIds.indices) {
-            target.add(array.varIds[index])
-        }
+    if (e is FznExpr.ArrayLit) {
+        for (element in e.elements) collectSearchVars(element, bools, ints)
+        return
     }
-
-    when (e) {
-        is FznExpr.Ident -> {
-            val name = e.name
-            boolVars[name]?.let {
-                bools.add(it)
-                return
-            }
-            intVars[name]?.let {
-                ints.add(it)
-                return
-            }
-            if (name in floatVars) return
-            val set = setVarsByName[name]
-            if (set == null) collectArray(name) else for (id in set.indicatorBoolIds) bools.add(id)
-        }
-        is FznExpr.ArrayLit -> for (el in e.elements) collectSearchVars(el, bools, ints)
-        is FznExpr.ArrayAccess -> collectArray(e.name, e.index - 1)
-        else -> Unit
+    declaredId(e, ElementKind.Bool)?.let {
+        bools.add(it)
+        return
     }
+    declaredId(e, ElementKind.Int)?.let {
+        ints.add(it)
+        return
+    }
+    if (e !is FznExpr.Ident) return
+    val set = setVarsByName[e.name]
+    if (set != null) {
+        for (id in set.indicatorBoolIds) bools.add(id)
+        return
+    }
+    val array = arrays[e.name] as? FlatZincArray.Vars ?: return
+    val target = when (array.elementKind) {
+        ElementKind.Bool -> bools
+        ElementKind.Int -> ints
+        ElementKind.Float -> return
+    }
+    for (id in array.varIds) target.add(id)
 }
 
 internal fun mapValueStrategy(name: String): ValueSelection? = when (name) {

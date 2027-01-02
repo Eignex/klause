@@ -7,21 +7,20 @@ import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.certificationObserver
 import com.eignex.klause.lp.engine.CertifiedLpResult
-import com.eignex.klause.lp.engine.ComponentLpSolverCapability
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBoundTrail
 import com.eignex.klause.lp.engine.LpClaim
+import com.eignex.klause.lp.engine.LpCounterResults
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpRefinementLimits
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolveSession
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
-import com.eignex.klause.lp.engine.ResumableLpSolver
 import com.eignex.klause.lp.engine.VarStatus
 import com.eignex.klause.lp.engine.newLpSolver
+import com.eignex.klause.lp.engine.solveFloating
 import com.eignex.klause.lp.engine.strongerThan
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.solution.Sample
@@ -38,7 +37,6 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.numeric.MeasuredReal
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.work.WorkCursor
-import com.eignex.klause.util.work.WorkStep
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.saturatedAdd
@@ -158,37 +156,12 @@ class LeafRealSolver(
                 ?: return@WorkCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
             val relaxation = relaxation(sample, cancellation, realPins = realPins)
                 ?: return@WorkCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-            val accept = toleranceCheck.floatingOptimumAcceptance()
-            var refused = false
-            val certified = await(solvers.openSolve(
-                relaxation.model,
-                cancellation = cancellation,
-                workLimit = workLimit,
-                observer = sink?.certificationObserver(LpRoute.STANDALONE),
-                floatAccept = accept?.let { check ->
-                    { result ->
-                        check(sample.copy(reals = relaxation.floatReals(result.primal, problem, realPins))).also {
-                            if (!it) refused = true
-                        }
-                    }
-                },
-                claim = if (objective == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM,
-                acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
-                refinementLimits = refinementLimits,
-                continuationLimits = continuationLimits,
-                citeFloatInfeasibility = citeFloatInfeasibility,
-            ))
-            val target = retryTargetForFloatLeaf(
-                certified, relaxation, problem, sample, accept, toleranceCheck.unscaledOptimumAcceptance(), refused,
-                context.numericalDeductions, realPins,
-            )
-            val polished = if (target != null && !cancellation()) {
-                await(openRetryRefusedFloatLeaf(
-                    relaxation, problem, sample, target, cancellation, context, pricing, sink,
-                ))
-            } else null
-            val result = (polished ?: relaxation.leafResult(certified, problem, objective, sample, sink, realPins))
-                .checkedEncoding(encoded, sample, cancellation)
+            val result = solvePreparedLeaf(
+                solvers, relaxation, problem, objective, sample, cancellation, toleranceCheck, sink,
+                realPins, workLimit, refinementLimits, continuationLimits, citeFloatInfeasibility,
+            ) { certified, _, polished ->
+                polished ?: relaxation.leafResult(certified, problem, objective, sample, sink, realPins)
+            }.checkedEncoding(encoded, sample, cancellation)
             if (cancellation()) LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
             else result.also { it.observeConsumption(sink) }
         }.also { activeSolve = it }
@@ -292,6 +265,57 @@ class LeafRealSolver(
         closed = true
         release(true)
     }
+}
+
+@Suppress("LongParameterList")
+internal suspend inline fun WorkCursor<*>.solvePreparedLeaf(
+    solvers: LpSolveSession,
+    relaxation: LpRelaxation,
+    problem: Problem,
+    objective: LinearObjective?,
+    sample: Sample,
+    cancellation: ExecutionControl,
+    noinline toleranceCheck: ((Sample) -> Boolean)?,
+    sink: LpStatsSink?,
+    realPins: DoubleArray? = null,
+    workLimit: Long = 0L,
+    refinementLimits: LpRefinementLimits? = null,
+    continuationLimits: ExactContinuationLimits = solvers.context.continuationLimits,
+    citeFloatInfeasibility: Boolean = true,
+    counterResults: LpCounterResults? = null,
+    finish: (CertifiedLpResult, Boolean, LeafRealResult?) -> LeafRealResult,
+): LeafRealResult {
+    val accept = toleranceCheck.floatingOptimumAcceptance()
+    var refused = false
+    val certified = await(solvers.openSolve(
+        relaxation.model,
+        cancellation = cancellation,
+        workLimit = workLimit,
+        observer = sink?.certificationObserver(LpRoute.STANDALONE),
+        floatAccept = accept?.let { check ->
+            { result ->
+                check(sample.copy(reals = relaxation.floatReals(result.primal, problem, realPins))).also {
+                    if (!it) refused = true
+                }
+            }
+        },
+        claim = if (objective == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM,
+        acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
+        counterResults = counterResults,
+        refinementLimits = refinementLimits,
+        continuationLimits = continuationLimits,
+        citeFloatInfeasibility = citeFloatInfeasibility,
+    ))
+    val target = retryTargetForFloatLeaf(
+        certified, relaxation, problem, sample, accept, toleranceCheck.unscaledOptimumAcceptance(), refused,
+        solvers.context.numericalDeductions, realPins,
+    )
+    val polished = if (target != null && !cancellation()) {
+        await(openRetryRefusedFloatLeaf(
+            relaxation, problem, sample, target, cancellation, solvers.context, solvers.pricing, sink,
+        ))
+    } else null
+    return finish(certified, refused, polished)
 }
 
 private const val LONG_HALF_BITS: Int = 32
@@ -562,38 +586,17 @@ internal fun openRetryRefusedFloatLeaf(
         relaxation, problem, sample, target, cancellation, context, pricing,
     ) { solver ->
         val observer = sink?.certificationObserver(LpRoute.STANDALONE)
-        var reported = LpSolveMetrics()
         var solverWork = 0L
-        fun totalWork(current: Long): Long {
-            solverWork = maxOf(solverWork, current)
-            return saturatedAdd(completedWork, solverWork)
+        val result = solveFloating(solver, observer, cumulative = { work ->
+            solverWork = maxOf(solverWork, work)
+            saturatedAdd(completedWork, solverWork)
+        }) { work ->
+            if (cancellation()) return@WorkCursor null
+            checkpoint(work)
+            if (cancellation()) return@WorkCursor null
+            true
         }
-        fun report(finished: Boolean) {
-            val actual = solver.lastMetrics
-            val emitted = if (finished) actual else actual.copy(warmHits = 0)
-            val delta = emitted - reported
-            reported = emitted
-            observer?.observeSolveProgress(delta, solver is ComponentLpSolverCapability, finished)
-        }
-        try {
-            if (solver is ResumableLpSolver) {
-                solver.openSolve(null).use { numerical ->
-                    var step = numerical.advance(shouldPause = { shouldPause(totalWork(solver.currentWork)) })
-                    while (step is WorkStep.Paused) {
-                        report(finished = false)
-                        if (cancellation()) return@WorkCursor null
-                        checkpoint(totalWork(solver.currentWork))
-                        if (cancellation()) return@WorkCursor null
-                        step = numerical.advance(shouldPause = { shouldPause(totalWork(solver.currentWork)) })
-                    }
-                    (step as WorkStep.Completed).value
-                }
-            } else {
-                solver.solve()
-            }
-        } finally {
-            completedWork = saturatedAdd(completedWork, maxOf(solverWork, solver.lastMetrics.workOps))
-            report(finished = true)
-        }
+        completedWork = saturatedAdd(completedWork, maxOf(solverWork, solver.lastMetrics.workOps))
+        result
     }
 }

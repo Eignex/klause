@@ -67,7 +67,6 @@ internal object ExactSpatialObbtProber {
         col: Int,
         upper: Boolean,
         stop: ExecutionControl,
-        onQuery: () -> Unit = {},
         onRefutation: () -> Unit = {},
     ): Pair<Boolean, BigFraction?> {
         val solver = driver.solver
@@ -78,7 +77,6 @@ internal object ExactSpatialObbtProber {
         val probeObj = ExactLpObjective(List(numVars) { if (it == col) sign else zero }, sense = Sense.MINIMIZE)
         return try {
             if (!solver.replaceObjective(probeObj, stop)) return false to null
-            onQuery()
             val certified = solver.solve(
                 warm = null,
                 token = stop,
@@ -108,13 +106,12 @@ internal object ExactSpatialObbtProber {
         exactBox: ExactBox,
         fitsLp: (BigFraction) -> Boolean,
         stop: ExecutionControl,
-        onQuery: () -> Unit = {},
         onRefutation: () -> Unit = {},
     ): List<BnbBoundChange>? {
         val changes = ArrayList<BnbBoundChange>(2)
 
         fun closeSide(upper: Boolean): Boolean {
-            val (inf, bound) = probeBound(driver, col, upper, stop, onQuery, onRefutation)
+            val (inf, bound) = probeBound(driver, col, upper, stop, onRefutation)
             if (inf) return false
             if (bound != null && fitsLp(bound)) {
                 changes.add(BnbBoundChange(col, upper, bound))
@@ -202,7 +199,6 @@ class ExactSpatialBnbAdapter(
             col = col,
             upper = upper,
             stop = stop,
-            onQuery = { lpQueries++ },
             onRefutation = { lpRefutations++ },
         )
 
@@ -270,7 +266,6 @@ class ExactSpatialBnbAdapter(
             claim = if (config.satisfactionOnly) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM,
             sink = sink,
             stop = stop.includingStop(ExecutionControl { shouldPause() }),
-            onQuery = { lpQueries++ },
             onRefutation = { lpRefutations++ },
             fallback = { res, iters ->
                 BnbNodeLpResult.Optimal(
@@ -433,7 +428,6 @@ class ExactSpatialBnbAdapter(
             exactBox = nodeExactBoxes[col],
             fitsLp = { it.fitsSpatialLp() },
             stop = stop,
-            onQuery = { lpQueries++ },
             onRefutation = { lpRefutations++ },
         )
 
@@ -451,19 +445,13 @@ class ExactSpatialBnbAdapter(
             if (config.lazyTranscendentalEstimators && op.operator.isTranscendental()) {
                 val freeCut = freeExactTranscendentalCut(op.operator)
                 if (freeCut != null) {
-                    exactCutToLocalRow(op, freeCut)?.let {
-                        rows.add(it)
-                        initialEstimatorCutsAdded++
-                    }
+                    exactCutToLocalRow(op, freeCut)?.let(rows::add)
                 }
                 continue
             }
             val argBoxes = List(op.arguments.size) { nodeExactBoxes[op.arguments[it]] }
             for (cut in exactEstimators(op, argBoxes, anchor = null)) {
-                exactCutToLocalRow(op, cut)?.let {
-                    rows.add(it)
-                    initialEstimatorCutsAdded++
-                }
+                exactCutToLocalRow(op, cut)?.let(rows::add)
             }
         }
         return rows

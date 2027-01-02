@@ -5,18 +5,17 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.shl
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LpCaptureTest {
     @Test
-    fun `row state keys should distinguish identity lifetime tombstones and retired high water`() {
+    fun `row authority should distinguish identity lifetime tombstones and retired high water`() {
         val source = exactModel(listOf(exactColumn(), exactColumn()), rhs = longArrayOf(0L))
         val original = LpExactState(source)
-        val key = assertNotNull(LpExactCapture.stateKey(original))
         val variants = listOf(
             LpExactState(source, rows = LpScopedRows(listOf(LpRowIdentity(1, null)), 1)),
             LpExactState(source, rows = LpScopedRows(listOf(LpRowIdentity(0, 0)), 0)),
@@ -24,35 +23,49 @@ class LpCaptureTest {
             LpExactState(source, rows = LpScopedRows(listOf(LpRowIdentity(0, null)), 2)),
             LpExactState(source, rowRevision = 1),
         )
-        for (variant in variants) {
-            assertFalse(original.fullAuthorityEquals(variant))
-            assertFalse(key.contentEquals(assertNotNull(LpExactCapture.stateKey(variant))))
-        }
+        for (variant in variants) assertFalse(original.fullAuthorityEquals(variant))
     }
 
     @Test
-    fun `exact state keys should distinguish weaker witnesses and restored revisions`() {
+    fun `exact authority should distinguish weaker witnesses and restored revisions`() {
         val model = exactModel(listOf(exactColumn(0L)))
         val trail = LpBoundTrail(model)
-        val first = assertNotNull(LpExactCapture.stateKey(trail.state))
+        val first = trail.state
         assertTrue(trail.push(ExecutionControl.Never))
         assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(-1L)), 1L, ExecutionControl.Never))
-        val weak = assertNotNull(LpExactCapture.stateKey(trail.state))
         assertTrue(trail.state.model.sameAuthority(model))
-        assertFalse(first.contentEquals(weak))
+        assertFalse(first.fullAuthorityEquals(trail.state))
         assertTrue(trail.pop(0, ExecutionControl.Never))
-        val popped = assertNotNull(LpExactCapture.stateKey(trail.state))
         assertTrue(trail.state.model.sameAuthority(model))
-        assertFalse(first.contentEquals(popped))
-        assertContentEquals(popped, LpExactCapture.stateKey(trail.state))
+        assertFalse(first.fullAuthorityEquals(trail.state))
     }
 
     @Test
-    fun `the exact state key should decline oversized rational bytes below the value budget`() {
-        val large = ExactLpNumber.of(BigFraction.ofInteger(BIG_ONE shl 4096))
-        val model = exactModel(List(40) { ExactLpColumn(ExactLpBounds(lower = ExactLpSide(large))) })
+    fun `a different changed-column set should not reuse checked evidence`() {
+        val model = exactModel(listOf(exactColumn(0L)))
+        val first = assertNotNull(LpExactState(model).ownerWorkingModel())
+        val changed = assertNotNull(LpExactState(model, changedColumns = listOf(0)).ownerWorkingModel())
+        val cache = LpCounterResults()
+        val point = ExactLpWitness(listOf(BigFraction.ZERO), BigFraction.ZERO)
+        cache.remember(first, CertifiedLpResult(witness = point), ProductionLpCertificationPolicy)
 
-        assertNull(LpExactCapture.stateKey(LpExactState(model)))
+        assertSame(point, cache.read(first, ProductionLpCertificationPolicy)?.witness)
+        assertNull(cache.read(changed, ProductionLpCertificationPolicy))
+    }
+
+    @Test
+    fun `the checked package should decline oversized rational bytes below the value budget`() {
+        val model = exactModel(List(150) { exactColumn(0L) })
+        val working = assertNotNull(LpExactState(model).ownerWorkingModel())
+        val cache = LpCounterResults()
+        val large = BigFraction.ofInteger(BIG_ONE shl 4096)
+        for (value in listOf(BigFraction.ZERO, large)) {
+            val point = ExactLpWitness(List(model.n) { value }, BigFraction.ZERO)
+            cache.remember(working, CertifiedLpResult(witness = point), ProductionLpCertificationPolicy)
+
+            val result = cache.read(working, ProductionLpCertificationPolicy)
+            if (value.isZero) assertSame(point, result?.witness) else assertNull(result)
+        }
     }
 
     @Test
@@ -78,13 +91,20 @@ class LpCaptureTest {
             { assertNotNull(it.doubleView).cost[0] = 0.0 },
             { assertNotNull(it.doubleView).lower[1] = 0.0 },
             { assertNotNull(it.doubleView).upper[1] = 0.0 },
+            { assertNotNull(it.doubleView).hasLower[0] = true },
+            { assertNotNull(it.doubleView).hasUpper[0] = true },
+            { assertNotNull(it.doubleView).objConstant = 0.0 },
+            { assertNotNull(it.doubleView).shifts.value.rows[0] = 1 },
+            { assertNotNull(it.doubleView).shifts.value.columns[0] = 1 },
+            { assertNotNull(it.doubleView).shifts.value.lowerColumns[0] = 1 },
         )
-        val key = assertNotNull(exactLpStateKey(mixedAuthorityModel()))
-
-        assertContentEquals(key, exactLpStateKey(mixedAuthorityModel()))
         for ((index, edit) in edits.withIndex()) {
-            val edited = assertNotNull(exactLpStateKey(mixedAuthorityModel().also(edit)), "edit $index")
-            assertFalse(key.contentEquals(edited), "edit $index")
+            val model = mixedAuthorityModel()
+            val key = assertNotNull(LpStateKey.capture(model))
+            assertSame(key, LpStateKey.capture(mixedAuthorityModel(), key))
+            edit(model)
+            assertNotNull(LpStateKey.capture(model, key), "edit $index")
+            assertFalse(key.matches(model), "edit $index")
         }
     }
 
@@ -125,6 +145,10 @@ class LpCaptureTest {
                 doubleArrayOf(Double.POSITIVE_INFINITY, -0.0, 0.0, Double.NEGATIVE_INFINITY),
                 booleanArrayOf(false, true, false, true),
                 Double.fromBits(nanBits),
+                shifts = lazyOf(LpExactShifts(
+                    intArrayOf(0), listOf(BigFraction.ONE), intArrayOf(0), listOf(BigFraction.ONE),
+                    intArrayOf(0), listOf(BigFraction.ZERO),
+                )),
                 lower = doubleArrayOf(Double.NEGATIVE_INFINITY, -0.0, 0.0, Double.POSITIVE_INFINITY),
                 hasLower = booleanArrayOf(false, true, true, true),
             ),

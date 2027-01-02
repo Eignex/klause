@@ -116,7 +116,7 @@ class OpenWitnessTest {
         val publication = assertIs<CompletedEnginePublication.Witness>(
             assertNotNull(sample.witnessCertificate).publication,
         )
-        assertSame(request.preparedPlan, publication.invocation.preparedPlan)
+        assertSame(request.preparedPlan, publication.invocation.preparedPlan.planIdentity)
         assertEquals(BigFraction.ofLong(3).reciprocal(), assertNotNull(publication.sample.exactReals).single())
         assertNull(publication.value)
         assertEquals(

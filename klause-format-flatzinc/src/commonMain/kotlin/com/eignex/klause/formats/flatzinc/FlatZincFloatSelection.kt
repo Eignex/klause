@@ -19,15 +19,7 @@ internal fun FlatZincCompiler.emitRealMinMax(c: FznConstraint, max: Boolean) {
 
 internal fun FlatZincCompiler.emitRealArrayMinMax(c: FznConstraint, max: Boolean) {
     expectArity(c, 2)
-    val operands = when (val array = c.args[1]) {
-        is FznExpr.ArrayLit -> array.elements.map(::resolveFloatVarOrConst)
-        is FznExpr.Ident -> when (val resolved = arrays[array.name]) {
-            is FlatZincArray.FloatParam -> resolved.values.map(FloatRef::Const)
-            is FlatZincArray.IntParam -> resolved.values.map { FloatRef.Const(exactFloatInteger(it)) }
-            else -> evalFloatVarArray(array).map(FloatRef::Var)
-        }
-        else -> evalFloatVarArray(array).map(FloatRef::Var)
-    }
+    val operands = floatArray<FloatRef>(c.args[1], ::resolveFloatVarOrConst, FloatRef::Const) { it.map(FloatRef::Var) }
     if (operands.isEmpty()) failHere("float array extremum over an empty array")
     postRealExtremum(operands, c.args[0], max)
 }

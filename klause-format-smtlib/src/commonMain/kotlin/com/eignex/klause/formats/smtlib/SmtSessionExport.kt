@@ -212,13 +212,8 @@ private fun captureScalar(
     objectiveOnly: Boolean,
 ): SmtLibPolynomialProblem? {
     if (objectiveOnly && commands.none { it.headText == "minimize" || it.headText == "maximize" }) return null
-    val scalar = try {
-        commands.map(::scalarCommand)
-    } catch (_: UnsupportedSmtException) {
-        return null
-    }
     return try {
-        captureSmtFormula(scalar, cancellation, semantics, script, objectiveOnly)
+        captureSmtFormula(script, commands, cancellation, semantics, objectiveOnly)
     } catch (unsupported: UnsupportedSmtException) {
         if (objectiveOnly && "objective must be quadratic" in unsupported.message.orEmpty()) throw unsupported
         null

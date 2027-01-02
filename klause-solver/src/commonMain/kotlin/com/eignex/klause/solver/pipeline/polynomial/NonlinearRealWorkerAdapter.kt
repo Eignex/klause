@@ -390,7 +390,8 @@ internal object NonlinearRealWorkerAdapter {
         private val cancellation = cancellation or ExecutionControl {
             invocation.workExhausted || invocation.lastUnknown?.reason == QfNraReason.ResourceLimit
         }
-        private val finite: BakedProblem = bakeFinite(binding.preparedPlan, model.finite, this.cancellation)
+        private val finite: BakedProblem =
+            bakeFinite(binding.preparedPlan.planIdentity as PreparedSourcePlan, model.finite, this.cancellation)
 
         private val enforcingFactors = model.finiteEnforcingFactors
         private val pointCheck = FinitePointCheck(finite, enforcingFactors)

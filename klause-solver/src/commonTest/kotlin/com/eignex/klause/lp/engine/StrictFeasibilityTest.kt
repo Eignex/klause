@@ -24,14 +24,14 @@ class StrictFeasibilityTest {
             LpRefinementLimits(maxWork = 2) to LpRefinementDecline.WORK,
         )
         for ((limits, decline) in cases) {
-            LpScopedSolver(LpExactState(source)).use { owner ->
+            val factory = persistentEngineFactory { error("unexpected auxiliary solve") }
+            LpScopedSolver(LpExactState(source), context = LpSolveContext(engineFactory = factory)).use { owner ->
                 val result = owner.refine(owner.state, limits)
 
                 assertEquals(decline, result.metrics.decline)
                 assertEquals(0, result.metrics.strictAttempts)
                 assertTrue(owner.refinementCache.work < source.numVars)
                 assertNull(result.witness)
-                assertNull(owner.lastWorkingMetrics)
             }
         }
     }
@@ -67,12 +67,12 @@ class StrictFeasibilityTest {
         val source = exactModel(
             listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero, strict = true), ExactLpSide(tiny)), integral = false)),
         )
-        LpScopedSolver(LpExactState(source)).use { owner ->
+        val factory = persistentEngineFactory { error("unexpected auxiliary solve") }
+        LpScopedSolver(LpExactState(source), context = LpSolveContext(engineFactory = factory)).use { owner ->
             val result = owner.refine(owner.state, LpRefinementLimits(maxBits = 24))
 
             assertEquals(LpRefinementDecline.BITS, result.metrics.decline)
             assertNull(result.witness)
-            assertNull(owner.lastWorkingMetrics)
             assertTrue(owner.refinementCache.work > 0L)
         }
     }
@@ -239,6 +239,7 @@ class StrictFeasibilityTest {
         val source = unitInterval()
         for (failAfterSolve in listOf(false, true)) {
             var fail = true
+            var childClosed = false
             val factory = persistentDecorator { engine, _ ->
                 object : PersistentLpSolver by engine {
                     override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
@@ -246,6 +247,11 @@ class StrictFeasibilityTest {
                         val result = engine.resolveBounds(allowance)
                         if (fail) error("injected auxiliary failure")
                         return result
+                    }
+
+                    override fun close() {
+                        engine.close()
+                        childClosed = true
                     }
                 }
             }
@@ -255,7 +261,7 @@ class StrictFeasibilityTest {
                 }
                 val spent = owner.refinementCache.work
                 assertEquals(owner.refinementCache.lastMetrics.observedPivots, owner.refinementCache.pivots)
-                assertEquals(0L, assertNotNull(owner.lastWorkingMetrics).owners.currentOwners)
+                assertTrue(childClosed)
                 fail = false
 
                 assertNotNull(owner.solve(refinementLimits = LpRefinementLimits(maxWork = 2_000_000))?.witness)

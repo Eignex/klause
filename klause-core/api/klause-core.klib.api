@@ -244,6 +244,35 @@ final enum class com.eignex.klause.result/TerminationReason : kotlin/Enum<com.ei
     final fun values(): kotlin/Array<com.eignex.klause.result/TerminationReason> // com.eignex.klause.result/TerminationReason.values|values#static(){}[0]
 }
 
+final enum class com.eignex.klause.solver.plan/ExecutionOperation : kotlin/Enum<com.eignex.klause.solver.plan/ExecutionOperation> { // com.eignex.klause.solver.plan/ExecutionOperation|null[0]
+    enum entry APPROXIMATE_COUNT // com.eignex.klause.solver.plan/ExecutionOperation.APPROXIMATE_COUNT|null[0]
+    enum entry ENUMERATE // com.eignex.klause.solver.plan/ExecutionOperation.ENUMERATE|null[0]
+    enum entry EXACT_COUNT // com.eignex.klause.solver.plan/ExecutionOperation.EXACT_COUNT|null[0]
+    enum entry OPTIMIZE // com.eignex.klause.solver.plan/ExecutionOperation.OPTIMIZE|null[0]
+    enum entry SAMPLE // com.eignex.klause.solver.plan/ExecutionOperation.SAMPLE|null[0]
+    enum entry SATISFY // com.eignex.klause.solver.plan/ExecutionOperation.SATISFY|null[0]
+    enum entry UNIFORM_SAMPLE // com.eignex.klause.solver.plan/ExecutionOperation.UNIFORM_SAMPLE|null[0]
+
+    final val entries // com.eignex.klause.solver.plan/ExecutionOperation.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.solver.plan/ExecutionOperation> // com.eignex.klause.solver.plan/ExecutionOperation.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.eignex.klause.solver.plan/ExecutionOperation // com.eignex.klause.solver.plan/ExecutionOperation.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.eignex.klause.solver.plan/ExecutionOperation> // com.eignex.klause.solver.plan/ExecutionOperation.values|values#static(){}[0]
+}
+
+final enum class com.eignex.klause.solver.plan/ExecutionStrategy : kotlin/Enum<com.eignex.klause.solver.plan/ExecutionStrategy> { // com.eignex.klause.solver.plan/ExecutionStrategy|null[0]
+    enum entry ALNS // com.eignex.klause.solver.plan/ExecutionStrategy.ALNS|null[0]
+    enum entry COMPLETE // com.eignex.klause.solver.plan/ExecutionStrategy.COMPLETE|null[0]
+    enum entry LOCAL_SEARCH // com.eignex.klause.solver.plan/ExecutionStrategy.LOCAL_SEARCH|null[0]
+    enum entry MIXED // com.eignex.klause.solver.plan/ExecutionStrategy.MIXED|null[0]
+
+    final val entries // com.eignex.klause.solver.plan/ExecutionStrategy.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.solver.plan/ExecutionStrategy> // com.eignex.klause.solver.plan/ExecutionStrategy.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.eignex.klause.solver.plan/ExecutionStrategy // com.eignex.klause.solver.plan/ExecutionStrategy.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.eignex.klause.solver.plan/ExecutionStrategy> // com.eignex.klause.solver.plan/ExecutionStrategy.values|values#static(){}[0]
+}
+
 final enum class com.eignex.klause.solver.search/SearchBranchKind : kotlin/Enum<com.eignex.klause.solver.search/SearchBranchKind> { // com.eignex.klause.solver.search/SearchBranchKind|null[0]
     enum entry Arithmetic // com.eignex.klause.solver.search/SearchBranchKind.Arithmetic|null[0]
     enum entry Boolean // com.eignex.klause.solver.search/SearchBranchKind.Boolean|null[0]
@@ -8153,6 +8182,7 @@ final fun (com.eignex.klause.ir/Problem).com.eignex.klause.factor.bool/isClausal
 final fun (com.eignex.klause.ir/Problem).com.eignex.klause.solver.objective/maximizeInt(kotlin/Int): com.eignex.klause.solver.objective/LinearObjective // com.eignex.klause.solver.objective/maximizeInt|maximizeInt@com.eignex.klause.ir.Problem(kotlin.Int){}[0]
 final fun (com.eignex.klause.ir/Problem).com.eignex.klause.solver.objective/minimizeInt(kotlin/Int): com.eignex.klause.solver.objective/LinearObjective // com.eignex.klause.solver.objective/minimizeInt|minimizeInt@com.eignex.klause.ir.Problem(kotlin.Int){}[0]
 final fun (com.eignex.klause.ir/WeightedClauseSource).com.eignex.klause.solver.objective/evaluateCost(com.eignex.klause.solution/Sample): com.eignex.util.numbers/BigFraction // com.eignex.klause.solver.objective/evaluateCost|evaluateCost@com.eignex.klause.ir.WeightedClauseSource(com.eignex.klause.solution.Sample){}[0]
+final fun (com.eignex.klause.solution/Assumptions).com.eignex.klause.solver.evidence/sourceCondition(): com.eignex.klause.evidence/SourceCondition // com.eignex.klause.solver.evidence/sourceCondition|sourceCondition@com.eignex.klause.solution.Assumptions(){}[0]
 final fun (com.eignex.klause.solver.incumbent/IncumbentSource<*, kotlin/Double>).com.eignex.klause.solver.incumbent/bound(): kotlin/Double // com.eignex.klause.solver.incumbent/bound|bound@com.eignex.klause.solver.incumbent.IncumbentSource<*,kotlin.Double>(){}[0]
 final fun (com.eignex.klause.solver.objective/LinearObjective).com.eignex.klause.solver.objective/toQuadraticObjectiveSpec(): com.eignex.klause.ir/QuadraticObjectiveSpec // com.eignex.klause.solver.objective/toQuadraticObjectiveSpec|toQuadraticObjectiveSpec@com.eignex.klause.solver.objective.LinearObjective(){}[0]
 final fun (com.eignex.klause.solver.open/OpenTheoryAssignment).com.eignex.klause.solver.open/algebraicRealValue(kotlin/Int): com.eignex.klause.util/AlgebraicReal? // com.eignex.klause.solver.open/algebraicRealValue|algebraicRealValue@com.eignex.klause.solver.open.OpenTheoryAssignment(kotlin.Int){}[0]

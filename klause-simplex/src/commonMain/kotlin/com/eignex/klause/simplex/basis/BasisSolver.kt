@@ -147,7 +147,7 @@ interface BasisSolver : AutoCloseable {
     val singular: Boolean
     val rcond: Double
     val kernel: BasisKernel? get() = null
-    val basisWork: BasisWork? get() = null
+    val lastBasisBuild: BasisBuildWork? get() = null
     val basisOperationWork: BasisOperationWork? get() = null
 
     fun refactorize(basicIndex: IntArray): Boolean

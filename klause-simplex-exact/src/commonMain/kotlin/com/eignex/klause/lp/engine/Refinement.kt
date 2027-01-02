@@ -289,13 +289,13 @@ private class RefinementRun(
         first: Boolean,
     ): Pair<LpSolver, FloatLpResult?>? {
         val allowance = if (first) firstAllowance else meter.allowance(false)
-        scope.restrictPreparation(LpCertificationGrant(meter.remainingWork, meter.remainingAllocation))
-        val beforeSetup = scope.metrics.owners
+        scope.restrictPreparation(meter.remainingWork, meter.remainingAllocation)
+        val beforeSetup = scope.metrics
         val beforeWork = meter.spentWork
         val prepared = try {
             scope.prepareFloat(allowance.work)
         } finally {
-            chargePreparation(beforeSetup, scope.metrics.owners)
+            chargePreparation(beforeSetup, scope.metrics)
         }
         if (!prepared) return null
         val remaining = minOf(allowance.work - (meter.spentWork - beforeWork), meter.remainingWork)
@@ -304,29 +304,25 @@ private class RefinementRun(
         return try {
             scope.solveRefinementFloat(warm, allowance.copy(work = remaining))
         } finally {
-            val after = scope.metrics
-            val preparation = after.solves.preparationOps - before.solves.preparationOps
-            val work = after.solves.workOps - before.solves.workOps
-            val pivots = after.solves.pivots - before.solves.pivots
-            chargePreparation(before.owners, after.owners)
-            meter.completed(saturatedAdd(preparation, work), pivots = pivots)
+            val solve = scope.lastMetrics
+            chargePreparation(before, scope.metrics)
+            meter.completed(saturatedAdd(solve.preparationOps, solve.workOps), pivots = solve.pivots)
             meter.metrics = meter.metrics.copy(
-                floatWork = saturatedAdd(meter.metrics.floatWork, work),
-                preparationWork = saturatedAdd(meter.metrics.preparationWork, preparation),
-                floatFactors = meter.metrics.floatFactors + after.solves.refactorizations -
-                    before.solves.refactorizations,
-                observedPivots = meter.metrics.observedPivots + pivots,
+                floatWork = saturatedAdd(meter.metrics.floatWork, solve.workOps),
+                preparationWork = saturatedAdd(meter.metrics.preparationWork, solve.preparationOps),
+                floatFactors = meter.metrics.floatFactors + solve.refactorizations,
+                observedPivots = meter.metrics.observedPivots + solve.pivots,
             )
         }
     }
 
     private fun replaceResidual(scope: LpWorkingScope, working: LpWorkingModel): Boolean {
-        val before = scope.metrics.owners
-        scope.restrictPreparation(LpCertificationGrant(meter.remainingWork, meter.remainingAllocation))
+        val before = scope.metrics
+        scope.restrictPreparation(meter.remainingWork, meter.remainingAllocation)
         return try {
             scope.replaceState(working)
         } finally {
-            chargePreparation(before, scope.metrics.owners)
+            chargePreparation(before, scope.metrics)
         }
     }
 
