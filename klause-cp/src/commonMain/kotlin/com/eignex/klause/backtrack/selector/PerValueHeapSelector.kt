@@ -54,7 +54,7 @@ abstract class PerValueHeapSelector :
             minFrontierKey = Double.POSITIVE_INFINITY
             if (frontier.size > 0) scanFrontier(session, tier, state)
             scanHeap(session, tier, state)
-            if (frontier.size > 0 && secondScore > Double.NEGATIVE_INFINITY && minFrontierKey / 2.0 <= secondScore) {
+            if (frontier.size > 0 && secondScore > Double.NEGATIVE_INFINITY && minFrontierKey / 2.0 < secondScore) {
                 evictColdFrontier(heap)
             }
             if (bestSlot >= 0) return tier.variableAt(bestSlot)
@@ -85,14 +85,16 @@ abstract class PerValueHeapSelector :
         while (heap.size > 0) {
             val slot = heap.peekMax()
             val key = heap.keyOf(slot)
+            val upper = key / 2.0
             // dom ≥ 2 when free, so key / 2 bounds every remaining score.
-            if (key / 2.0 <= bestScore) break
+            if (upper < bestScore || (upper == bestScore && key < bestKey)) break
             if (slot < boolCount) {
                 if (!tier.isOpen(slot, state)) {
                     heap.extractMax()
                     continue
                 }
                 // An open Boolean has dom == 2, so key / 2 beats every remaining heap entry.
+                if (bestScore > secondScore) secondScore = bestScore
                 bestSlot = slot
                 break
             }
@@ -108,7 +110,7 @@ abstract class PerValueHeapSelector :
         var write = 0
         for (i in 0 until frontier.size) {
             val slot = frontier[i]
-            if (heap.keyOf(slot) / 2.0 <= secondScore) heap.restore(slot) else frontier[write++] = slot
+            if (heap.keyOf(slot) / 2.0 < secondScore) heap.restore(slot) else frontier[write++] = slot
         }
         frontier.truncateTo(write)
     }
