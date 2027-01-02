@@ -20,6 +20,7 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.meta.alns.Alns
+import com.eignex.klause.meta.alns.BacktrackRepair
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.meta.coreguided.CoreGuidedSolver
 import com.eignex.klause.portfolio.ArmFamily
@@ -76,6 +77,9 @@ private const val EXIT_OK = 0
 private const val EXIT_ERROR = 2
 private const val EXIT_UNSOUND = 3
 private val COMPRESSION_EXTS = setOf("gz", "xz", "bz2", "zst")
+
+// Caps discrete local-search arms to the top three distinct recipes; extra lanes stay with complete and ALNS arms.
+private const val MAX_PORTFOLIO_LS_ARMS = 3
 
 private class SatIoException(message: String, cause: Throwable) : RuntimeException(message, cause)
 
@@ -266,15 +270,19 @@ private fun buildDiscretePortfolio(
     val clausePool = SharedClausePool(Mutex(parallelism > 1), booleanOnly = target.numIntVars == 0)
     val solutions = IncumbentExchange.minimizing<Sample>()
     val workers = mutableListOf<PortfolioWorker>()
-    var nextId = 0
     fun newBt() = BacktrackSolver(target, clauseEliminator = PresolveClauseEliminator)
+    fun lsParams(id: Int, shaped: Boolean) = LocalSearchParams(
+        randomSeed = seed + id, costShaping = if (shaped) CostShaping.Linear() else CostShaping.FeasibilityFirst,
+        normalizeWeightsByClass = shaped, nodeBudget = budget, pooledIncumbents = solutions,
+    )
     fun addBt(label: String, params: BacktrackParams, coreGuided: Boolean = false) {
-        val id = nextId++
-        val maxVars = if (coreGuided) target.numBoolVars else Int.MAX_VALUE
-        val exchange = PoolClauseExchange(clausePool, id, maxExportBoolVars = maxVars)
+        val id = workers.size
+        val limit = if (coreGuided) target.numBoolVars else Int.MAX_VALUE
+        val exchange = PoolClauseExchange(clausePool, id, conditioned = coreGuided, maxExportBoolVars = limit)
         val solver = if (coreGuided) CoreGuidedSolver(target) else newBt()
         workers += PortfolioWorker.of(
             label, id, solver.session(), params.copy(clauseExchange = exchange, nodeBudget = budget), objective,
+            withSharedIncumbents = if (coreGuided) null else { p, shared -> p.copy(sharedIncumbents = shared) },
             withBound = { p, bound -> p.copy(objectiveBoundSupplier = bound) },
         ).also {
             it.restartingSearch = true
@@ -284,38 +292,34 @@ private fun buildDiscretePortfolio(
     try {
         addBt("bt/sat-optimized", BacktrackPresets.satOptimized(randomSeed = seed))
         addBt("bt/conflict-driven", BacktrackPresets.conflictDriven(randomSeed = seed + 1L))
-        if (objective != null && CoreGuidedSearch.scalarProofs(target, objective)) {
-            addBt("bt/core-guided", BacktrackPresets.satOptimized(randomSeed = seed + 2L), coreGuided = true)
-        }
-        val ranked = LocalSearchCatalog.rankedArms(kind, profile)
-        for (arm in LocalSearchCatalog.compatibleArms(ranked, hasRealColumns = false, linearObjective = true)
-            .take(minOf(maxOf(1, parallelism - 1), 3))
-        ) {
-            val id = nextId++
+        if (objective != null && CoreGuidedSearch.admits(target, objective) &&
+            CoreGuidedSearch.scalarProofs(target, objective)
+        ) addBt("bt/core-guided", BacktrackPresets.satOptimized(randomSeed = seed + 2L), coreGuided = true)
+        for (arm in LocalSearchCatalog.compatibleArms(
+            LocalSearchCatalog.rankedArms(kind, profile), hasRealColumns = false, linearObjective = true,
+        ).take(minOf(maxOf(1, parallelism - 1), MAX_PORTFOLIO_LS_ARMS))) {
+            val id = workers.size
             val recipe = LocalSearchCatalog.recipe(arm)
-            val ratchet = objective != null && recipe.feasibleDescent == FeasibleDescent.RatchetAsConstraint
-            val (lsProblem, boundHandle) = if (ratchet) objectiveBoundOverlay(target, objective) ?: (target to null)
-            else target to null
-            val solver = LocalSearchSolver(lsProblem, recipe.strategy, optimizeStrategy = recipe.optimizeStrategy)
-                .apply { objectiveBound = boundHandle }
-            val params = LocalSearchParams(
-                randomSeed = seed + id, costShaping = CostShaping.Linear(), normalizeWeightsByClass = true,
-                nodeBudget = budget, pooledIncumbents = solutions,
-            )
-            workers += localSearchWorker("ls/${recipe.label}", id, solver.session(), params, objective)
+            val overlay = if (objective != null && recipe.feasibleDescent == FeasibleDescent.RatchetAsConstraint) {
+                objectiveBoundOverlay(target, objective)
+            } else null
+            val solver = LocalSearchSolver(
+                overlay?.first ?: target, recipe.strategy, optimizeStrategy = recipe.optimizeStrategy,
+            ).apply { objectiveBound = overlay?.second }
+            workers += localSearchWorker("ls/${recipe.label}", id, solver.session(), lsParams(id, true), objective)
         }
         if (objective != null) {
-            val id = nextId++
+            val id = workers.size
             val alns = Alns(
-                inner = LocalSearchSolver(target), backtrack = newBt(),
+                inner = LocalSearchSolver(target), repairOperators = BacktrackRepair.Defaults, backtrack = newBt(),
                 backtrackParams = BacktrackPresets.conflictDriven(randomSeed = seed + id).copy(nodeBudget = budget),
                 pooledIncumbents = solutions, rng = Random(seed + id),
             )
-            val params = LocalSearchParams(randomSeed = seed + id, nodeBudget = budget, pooledIncumbents = solutions)
-            workers += localSearchWorker("alns/default", id, alns.session(), params, objective).also {
-                it.family = ArmFamily.Lns
-                it.improvementOnly = true
-            }
+            workers += localSearchWorker("alns/default", id, alns.session(), lsParams(id, shaped = false), objective)
+                .also {
+                    it.family = ArmFamily.Lns
+                    if (parallelism == 1) it.improvementOnly = true
+                }
         }
         return Portfolio.thompson(workers, lanes = parallelism, seed = seed, profile = profile).also {
             it.nodeBudget = budget
