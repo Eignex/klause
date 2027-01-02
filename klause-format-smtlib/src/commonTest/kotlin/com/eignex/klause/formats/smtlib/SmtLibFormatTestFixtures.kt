@@ -49,6 +49,19 @@ internal fun admitSmt(
     semanticOverrides: SemanticOverrides = SemanticOverrides(),
 ): SmtLibProblem = SmtLib.parse(openSource, semanticOverrides = semanticOverrides).admit()
 
+// Declares the space separated names, Booleans before integers before reals, and asserts every formula in turn.
+internal fun admitAssertions(
+    vararg assertions: String,
+    bools: String = "",
+    ints: String = "",
+    reals: String = "",
+): SmtLibProblem {
+    fun declare(names: String, sort: String) =
+        names.split(' ').filter { it.isNotEmpty() }.map { "(declare-const $it $sort)" }
+    val declarations = declare(bools, "Bool") + declare(ints, "Int") + declare(reals, "Real")
+    return admitSmt((declarations + assertions.map { "(assert $it)" }).joinToString("\n"))
+}
+
 internal fun SmtLibProblem.solveSource(): OpenTheoryResult {
     (source.formula as? AttachedSourceFormula.Session)?.session?.let { session ->
         return (session.solve(TheoryParams(randomSeed = 0L), optimize = false, maximize = false)
