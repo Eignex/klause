@@ -71,19 +71,20 @@ internal fun PropagationState.filterFixedDistinct(
     }
 
     // Shared reason arrays let Hall explanations collapse holes made by the same owner.
-    val reasons = MutableIntObjectMap<IntArray>()
+    // A cascade visits each owner once. Only a batch needs the same reason across multiple targets.
+    val reasons = if (batch) MutableIntObjectMap<IntArray>() else null
     fun reason(owner: Int): IntArray? {
         if (offsets != null && currentLevel == 0) return null
         val variable = vars[owner]
         val key = if (offsets == null) variable else owner
-        val cached = reasons[key]
+        val cached = reasons?.get(key)
         if (cached != null) return if (cached === NO_FIXED_REASON) null else cached
         val built = if (offsets == null) {
             hallReason(this, intArrayOf(variable), premises)
         } else {
             fixedHallReason(variable, intDomains[variable].min, undo.size, currentLevel).takeIf { it.isNotEmpty() }
         }
-        reasons.put(key, built ?: NO_FIXED_REASON)
+        reasons?.put(key, built ?: NO_FIXED_REASON)
         return built
     }
 
@@ -124,8 +125,9 @@ internal fun PropagationState.filterFixedDistinct(
                     val raw = intDomains[vars[owner]].min
                     if (except != null && raw in except) continue
                     val value = if (offsets == null) raw else translated(raw, owner, i) ?: continue
-                    if (value !in intDomains[target]) continue
-                    val fixed = intDomains[target].isFixed
+                    val current = intDomains[target]
+                    if (value !in current) continue
+                    val fixed = current.isFixed
                     if (offsets == null && fixed) return conflict(owner, i)
                     val why = reason(owner)
                     if (fixed || !excludeIntValue(target, value, why)) return conflict(owner, i)
@@ -146,8 +148,9 @@ internal fun PropagationState.filterFixedDistinct(
             if (i == owner) continue
             val target = vars[i]
             val value = if (offsets == null) raw else translated(raw, owner, i) ?: continue
-            if (value !in intDomains[target]) continue
-            if (intDomains[target].isFixed || !excludeIntValue(target, value, why)) return conflict(owner, i)
+            val domain = intDomains[target]
+            if (value !in domain) continue
+            if (domain.isFixed || !excludeIntValue(target, value, why)) return conflict(owner, i)
             enqueueFixed(i)?.let { return it }
         }
     }
