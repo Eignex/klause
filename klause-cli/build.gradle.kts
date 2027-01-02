@@ -80,6 +80,7 @@ kotlin {
             }
         }
         jvmTest.dependencies {
+            implementation(project(path = ":klause-cli-core", configuration = "jvmTestSupport"))
             implementation(project(":klause-format-flatzinc"))
             implementation(project(":klause-format-math"))
             implementation(project(":klause-format-smtlib"))

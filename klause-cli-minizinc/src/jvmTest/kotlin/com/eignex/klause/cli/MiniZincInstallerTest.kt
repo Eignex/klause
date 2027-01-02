@@ -1,5 +1,6 @@
 package com.eignex.klause.cli
 
+import com.eignex.klause.cli.minizinc.BuildInfo
 import com.eignex.klause.cli.minizinc.EmbeddedMznLib
 import java.nio.file.Files
 import kotlin.test.Test

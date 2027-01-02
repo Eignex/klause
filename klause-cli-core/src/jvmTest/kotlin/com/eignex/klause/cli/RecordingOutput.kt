@@ -1,17 +1,25 @@
 package com.eignex.klause.cli
 
-import com.eignex.klause.cli.mode.SmtSessionOutput
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
+import com.eignex.klause.cli.stats.RunTimes
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.assertIs
 
+open class NoopOutputProtocol : OutputProtocol {
+    override fun onSolution(rendered: String, objective: Long?, continuousObjective: Double?) {}
+    override fun onExactSolution(rendered: String, objective: BigFraction) {}
+    override fun onComplete(verdict: Verdict) {}
+    override fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long) {}
+}
+
 // Accepts every arithmetic incumbent and keeps it with the terminal callbacks, which `delegate` does not receive.
 // Every other callback still reaches `delegate`.
-internal open class RecordingOutput(delegate: OutputProtocol = SmtSessionOutput()) : OutputProtocol by delegate {
+open class RecordingOutput(delegate: OutputProtocol = NoopOutputProtocol()) : OutputProtocol by delegate {
     val incumbents = mutableListOf<Pair<String, SourceValue>>()
     var sourceResult: SourceExecutionResult? = null
         private set

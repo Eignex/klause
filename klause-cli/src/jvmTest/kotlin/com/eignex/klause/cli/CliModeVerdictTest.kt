@@ -393,7 +393,7 @@ class CliModeVerdictTest {
     }
 }
 
-internal fun solveFlatZinc(model: String, vararg args: String): String {
+private fun solveFlatZinc(model: String, vararg args: String): String {
     val source = sourceFile(".fzn", model)
     val parsed = parseSolveOptions(arrayOf(*args))
     val options = parsed.copy(

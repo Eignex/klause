@@ -5,8 +5,12 @@ import com.eignex.klause.cli.CliProfile
 import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.cli.runCliMain
 
+internal val SMT_PROFILE: CliProfile = CliProfile(
+    CliIdentity(BuildInfo.ID, BuildInfo.NAME, BuildInfo.VERSION, BuildInfo.versionLine()),
+    listOf(SmtLibMode),
+)
+
 /** Runs the standalone SMT-LIB2 CLI. */
 fun main(args: Array<String>) {
-    val identity = CliIdentity(BuildInfo.ID, BuildInfo.NAME, BuildInfo.VERSION, BuildInfo.versionLine())
-    runCliMain(args, CliProfile(identity, listOf(SmtLibMode)))
+    runCliMain(args, SMT_PROFILE)
 }

@@ -87,5 +87,8 @@ kotlin {
                 implementation("co.touchlab:kermit:2.1.0")
             }
         }
+        jvmTest.dependencies {
+            implementation(project(path = ":klause-cli-core", configuration = "jvmTestSupport"))
+        }
     }
 }

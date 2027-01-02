@@ -17,5 +17,8 @@ kotlin {
             implementation(project(":klause-format-smtlib"))
             implementation("co.touchlab:kermit:2.1.0")
         }
+        jvmTest.dependencies {
+            implementation(project(path = ":klause-cli-core", configuration = "jvmTestSupport"))
+        }
     }
 }
