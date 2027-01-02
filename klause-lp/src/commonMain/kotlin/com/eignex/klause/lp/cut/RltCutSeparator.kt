@@ -5,8 +5,9 @@ import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.bool.internals.permitsLongPseudoBoolean
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
@@ -14,18 +15,15 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.lp.statesLowerBound
 import com.eignex.klause.lp.statesUpperBound
-import com.eignex.klause.model.PbOp
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.argsortBy
+import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableLongObjectMap
 import com.eignex.util.collections.sortedKeys
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.CheckedLongOverflowException
-import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
-import com.eignex.util.numbers.subExact
 
 // Affine representation of `x_a * x_b = sign * x[wCol] + ca * x_a + cb * x_b + c0` with `a <= b`.
 @InternalKlauseApi
@@ -219,10 +217,7 @@ class RltCutSeparator : CutSeparator {
 
     private class FiniteRltState(
         val system: RltSystem,
-        val hasLower: BooleanArray,
-        val lowerBounds: LongArray,
-        val hasUpper: BooleanArray,
-        val upperBounds: LongArray,
+        val bounds: IntBounds?,
         val isBinary: BooleanArray,
     )
 
@@ -230,7 +225,7 @@ class RltCutSeparator : CutSeparator {
         val state = if (cachedRelaxation === ctx.relaxation) {
             cachedState
         } else {
-            val built = buildFiniteRltState(ctx.problem, ctx.relaxation)
+            val built = buildFiniteRltState(ctx.problem, ctx.relaxation, ctx.quadraticProducts)
             cachedRelaxation = ctx.relaxation
             cachedState = built
             built
@@ -239,10 +234,7 @@ class RltCutSeparator : CutSeparator {
         return state.system.separate(
             LongRltLane(
                 primal = ctx.primal,
-                hasLower = state.hasLower,
-                lowerBounds = state.lowerBounds,
-                hasUpper = state.hasUpper,
-                upperBounds = state.upperBounds,
+                bounds = state.bounds,
                 isBinary = state.isBinary,
                 feasibilityTolerance = ctx.feasibilityTolerance,
                 tuning = ctx.tuning,
@@ -254,73 +246,35 @@ class RltCutSeparator : CutSeparator {
         ).mapNotNull { it.intCut }
     }
 
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
+    @Suppress("CyclomaticComplexMethod", "LongMethod")
     private fun buildFiniteRltState(
         problem: Problem,
         relaxation: LpRelaxation,
+        extracted: FiniteQuadraticProducts,
     ): FiniteRltState? {
-        val extracted = extractFiniteQuadraticProducts(problem, relaxation)
         if (extracted.products.isEmpty()) return null
         val n = relaxation.model.n
         val canonical = extracted.canonicalCol
-        val hasLo = BooleanArray(n)
-        val lo = LongArray(n)
-        val hasHi = BooleanArray(n)
-        val hi = LongArray(n)
-        fun tightenLo(col: Int, value: Long) {
-            val c = canonical[col]
-            if (!hasLo[c] || value > lo[c]) {
-                hasLo[c] = true
-                lo[c] = value
-            }
-        }
-        fun tightenHi(col: Int, value: Long) {
-            val c = canonical[col]
-            if (!hasHi[c] || value < hi[c]) {
-                hasHi[c] = true
-                hi[c] = value
-            }
-        }
+        val bounds = IntBounds.Tightening(LongArray(n), LongArray(n), Bits.full(n), Bits.full(n))
         for (b in 0 until problem.numBoolVars) {
             val col = relaxation.boolColOf.getOrElse(b) { -1 }
             if (col >= 0) {
-                tightenLo(col, 0L)
-                tightenHi(col, 1L)
+                bounds.atLeast(canonical[col], 0L)
+                bounds.atMost(canonical[col], 1L)
             }
         }
         for (v in 0 until problem.numIntVars) {
             val col = relaxation.intColOf.getOrElse(v) { -1 }
             if (col < 0) continue
             val dom = problem.rootDomainOf(v)
-            if (problem.statesLowerBound(v)) tightenLo(col, dom.min)
-            if (problem.statesUpperBound(v)) tightenHi(col, dom.max)
+            if (problem.statesLowerBound(v)) bounds.atLeast(canonical[col], dom.min)
+            if (problem.statesUpperBound(v)) bounds.atMost(canonical[col], dom.max)
         }
 
         val rows = ArrayList<RltLinearRow>()
         val merged = MutableIntLongMap()
-        var bound = 0L
 
-        fun startRow(rhs: Long) {
-            merged.clear()
-            bound = rhs
-        }
-
-        fun addTerm(rawCol: Int, weight: Long): Boolean {
-            if (rawCol < 0) return false
-            val col = canonical[rawCol]
-            val next = addExact(merged.getOrDefault(col, 0L), weight)
-            if (next == 0L) merged.remove(col) else merged.put(col, next)
-            return true
-        }
-
-        fun addLiteral(lit: Int, weight: Long): Boolean {
-            val rawCol = relaxation.boolColOf.getOrElse(Lit.variable(lit)) { -1 }
-            if (Lit.isPositive(lit)) return addTerm(rawCol, weight)
-            bound = subExact(bound, weight)
-            return addTerm(rawCol, mulExact(-1L, weight))
-        }
-
-        fun emitRow(flip: Boolean) {
+        fun emitRow(bound: Long, flip: Boolean) {
             if (merged.size < 2) return
             val cols = merged.sortedKeys()
             val rhs = if (flip) mulExact(-1L, bound) else bound
@@ -340,40 +294,26 @@ class RltCutSeparator : CutSeparator {
         }
 
         for (factor in problem.factors) {
-            try {
-                if (factor is Linear && factor.isUnconditional && factor.isSingleComparison &&
-                    factor.realVars.isEmpty() && !factor.hasRealStorage && factor.size >= 2
-                ) {
-                    val constants = factor.integerConstants ?: continue
-                    startRow(constants.bound)
-                    var k = 0
-                    if (!factor.boolLits.all { addLiteral(it, constants.coeff(k++)) }) continue
-                    val complete = factor.vars.all { v ->
-                        addTerm(relaxation.intColOf.getOrElse(v) { -1 }, constants.coeff(k++))
-                    }
-                    if (!complete) continue
-                    if (factor.op == LinearOp.LE || factor.op == LinearOp.EQ) emitRow(flip = false)
-                    if (factor.op == LinearOp.GE || factor.op == LinearOp.EQ) emitRow(flip = true)
-                } else if (factor is PseudoBoolean && permitsLongPseudoBoolean(factor.constants) &&
-                    factor.literals.size >= 2
-                ) {
-                    startRow(factor.bound)
-                    var k = 0
-                    if (!factor.literals.all { addLiteral(it, factor.weights[k++]) }) continue
-                    if (factor.op == PbOp.LE || factor.op == PbOp.EQ) emitRow(flip = false)
-                    if (factor.op == PbOp.GE || factor.op == PbOp.EQ) emitRow(flip = true)
-                }
-            } catch (_: CheckedLongOverflowException) {
-                // A direction whose integers overflow has no row.
+            val row: LinearRow = when (factor) {
+                is Linear -> if (factor.isUnconditional && factor.isSingleComparison &&
+                    factor.realVars.isEmpty() && !factor.hasRealStorage
+                ) factor else continue
+                is PseudoBoolean -> if (permitsLongPseudoBoolean(factor.constants)) factor else continue
+                else -> continue
+            }
+            if (row.size < 2) continue
+            merged.clear()
+            row.readProductRow(relaxation, { rawCol, weight ->
+                merged.addCoefficient(canonical[rawCol], weight)
+            }) { bound ->
+                if (row.relation == LinearOp.LE || row.relation == LinearOp.EQ) emitRow(bound, flip = false)
+                if (row.relation == LinearOp.GE || row.relation == LinearOp.EQ) emitRow(bound, flip = true)
             }
         }
         if (rows.isEmpty()) return null
         return FiniteRltState(
             system = RltSystem(n, rows, extracted.products),
-            hasLower = hasLo,
-            lowerBounds = lo,
-            hasUpper = hasHi,
-            upperBounds = hi,
+            bounds = bounds.build(),
             isBinary = extracted.isBinaryCol,
         )
     }

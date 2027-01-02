@@ -1,14 +1,17 @@
 package com.eignex.klause.lp.cut
 
 import com.eignex.klause.arithmetic.nonlinear.RealBox
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
+import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -130,33 +133,38 @@ class RltCutSeparatorTest {
     }
 
     @Test
-    fun `finite RLT separator emits valid exact cut from linear row and integer products`() {
-        val problem = intProblem(
+    fun `finite RLT separator cuts off a fractional point for equivalent integer and Boolean rows`() {
+        val integers = intProblem(
             Array(5) { IntDomain(0L, 1L) },
             Linear(longArrayOf(1L, 1L, 1L), intArrayOf(0, 1, 2), LinearOp.LE, 2L),
             Product(0, 1, 3),
             Product(0, 2, 4),
         )
-        val session = PropagationSession(problem)
-        val rel = CpToLpRelaxation(problem, LinearObjective(intCoefficients = LongArray(5) { 1L })).build(session)
-        val primal = DoubleArray(rel.model.n)
-        primal[rel.intColOf[0]] = 2.0 / 3.0
-        primal[rel.intColOf[1]] = 2.0 / 3.0
-        primal[rel.intColOf[2]] = 2.0 / 3.0
-        primal[rel.intColOf[3]] = 2.0 / 3.0
-        primal[rel.intColOf[4]] = 2.0 / 3.0
+        val gates = andClauses(6, 0, 2) + andClauses(8, 0, 4)
+        val booleans = boolProblem(
+            5, *gates.toTypedArray(), PseudoBoolean(longArrayOf(1, 1, 1), intArrayOf(1, 3, 5), PbOp.GE, 1),
+        )
+        for (problem in listOf(integers, booleans)) {
+            val session = PropagationSession(problem)
+            val objective = LinearObjective(
+                intCoefficients = LongArray(problem.numIntVars) { 1L },
+                boolWeights = LongArray(problem.numBoolVars) { 1L },
+            )
+            val rel = CpToLpRelaxation(problem, objective).build(session)
+            val columns = if (problem === integers) rel.intColOf else rel.boolColOf
+            val primal = DoubleArray(rel.model.n)
+            for (i in 0 until 5) primal[columns[i]] = 2.0 / 3.0
 
-        val cuts = RltCutSeparator().separate(CutContext(problem, rel, primal, session))
-        val cut = cuts.first()
-        assertEquals(CutFamily.RLT, cut.family)
-        assertEquals(Relation.LE, cut.rel)
-        assertEquals(0L, cut.rhs)
-        // Check tight feasible corner (x0=1, x1=1, x2=0, w01=1, w02=0) satisfies cut tightly.
-        val corner = LongArray(rel.model.n)
-        corner[rel.intColOf[0]] = 1L
-        corner[rel.intColOf[1]] = 1L
-        corner[rel.intColOf[3]] = 1L
-        val lhsCorner = (0 until cut.terms.size).sumOf { cut.terms.coefficientAt(it) * corner[cut.terms.columnAt(it)] }
-        assertEquals(0L, lhsCorner)
+            val cut = RltCutSeparator().separate(CutContext(problem, rel, primal, session)).first()
+
+            assertEquals(CutFamily.RLT, cut.family)
+            assertEquals(Relation.LE, cut.rel)
+            assertEquals(0L, cut.rhs)
+            // The feasible corner x0=x1=1 and x2=0 is tight.
+            val corner = LongArray(rel.model.n)
+            for (i in intArrayOf(0, 1, 3)) corner[columns[i]] = 1L
+            val lhs = (0 until cut.terms.size).sumOf { cut.terms.coefficientAt(it) * corner[cut.terms.columnAt(it)] }
+            assertEquals(cut.rhs, lhs)
+        }
     }
 }

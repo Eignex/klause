@@ -4,9 +4,12 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
@@ -497,6 +500,41 @@ class BqpProductGraph(
     }
 }
 
+// A negated literal contributes its weight to the constant. Commit the row only after every column maps.
+internal inline fun LinearRow.readProductRow(
+    relaxation: LpRelaxation,
+    add: (Int, Long) -> Unit,
+    commit: (Long) -> Unit,
+) {
+    val words = constants as? IntegerConstants ?: return
+    var rhs = words.bound
+    try {
+        for (k in 0 until size) {
+            val term = ref(k)
+            val weight = words.coeff(k)
+            if (Term.isBool(term)) {
+                val lit = Term.lit(term)
+                val col = relaxation.boolColOf.getOrElse(Lit.variable(lit)) { -1 }
+                if (col < 0) return
+                if (Lit.isPositive(lit)) {
+                    add(col, weight)
+                } else {
+                    rhs = subExact(rhs, weight)
+                    add(col, mulExact(-1L, weight))
+                }
+            } else {
+                if (!Term.isInt(term)) return
+                val col = relaxation.intColOf.getOrElse(Term.intVar(term)) { -1 }
+                if (col < 0) return
+                add(col, weight)
+            }
+        }
+        commit(rhs)
+    } catch (_: CheckedLongOverflowException) {
+        // An overflowing direction cannot justify a cut.
+    }
+}
+
 // Shared binary/discrete product structure extracted from a finite `Problem` + `LpRelaxation`.
 @InternalKlauseApi
 class FiniteQuadraticProducts(
@@ -542,60 +580,22 @@ fun extractFiniteQuadraticProducts(
             factor.realVars.isNotEmpty() || factor.hasRealStorage ||
             factor.op != LinearOp.EQ || factor.size != 2
         ) continue
-        val constants = factor.integerConstants ?: continue
-        var c0 = -1
-        var c1 = -1
-        var a0 = 0L
-        var a1 = 0L
-        var rhs = constants.bound
-        var idx = 0
-        var ok = true
-        try {
-            for (lit in factor.boolLits) {
-                val col = relaxation.boolColOf.getOrElse(Lit.variable(lit)) { -1 }
-                if (col < 0) {
-                    ok = false
-                    break
-                }
-                val raw = constants.coeff(idx)
-                val coeff = if (Lit.isPositive(lit)) raw else {
-                    rhs = subExact(rhs, raw)
-                    mulExact(-1L, raw)
-                }
-                if (idx == 0) {
-                    c0 = col
-                    a0 = coeff
-                } else {
-                    c1 = col
-                    a1 = coeff
-                }
-                idx++
+        var first = -1
+        var second = -1
+        var a = 0L
+        var b = 0L
+        factor.readProductRow(relaxation, { col, weight ->
+            if (first < 0) {
+                first = col
+                a = weight
+            } else {
+                second = col
+                b = weight
             }
-            if (ok) {
-                for (v in factor.vars) {
-                    val col = relaxation.intColOf.getOrElse(v) { -1 }
-                    if (col < 0) {
-                        ok = false
-                        break
-                    }
-                    val raw = constants.coeff(idx)
-                    if (idx == 0) {
-                        c0 = col
-                        a0 = raw
-                    } else {
-                        c1 = col
-                        a1 = raw
-                    }
-                    idx++
-                }
+        }) { rhs ->
+            if (rhs == 0L && a != 0L && b != Long.MIN_VALUE && a == -b && first != second) {
+                equal.union(first, second)
             }
-        } catch (_: CheckedLongOverflowException) {
-            ok = false
-        }
-        if (ok && idx == 2 && rhs == 0L && a0 != 0L &&
-            a0 != Long.MIN_VALUE && a1 != Long.MIN_VALUE && a0 == -a1 && c0 != c1
-        ) {
-            equal.union(c0, c1)
         }
     }
     val smallestOf = IntArray(numCols) { -1 }
@@ -748,7 +748,7 @@ class BqpCutSeparator : CutSeparator {
         val graph = if (cachedRelaxation === ctx.relaxation) {
             cachedGraph
         } else {
-            val extracted = extractFiniteQuadraticProducts(ctx.problem, ctx.relaxation).bqpGraph
+            val extracted = ctx.quadraticProducts.bqpGraph
             cachedRelaxation = ctx.relaxation
             cachedGraph = extracted
             extracted
@@ -767,7 +767,7 @@ class BqpCutSeparator : CutSeparator {
     }
 }
 
-private fun cutSignature(cols: IntArray, coeffs: LongArray, rhs: Long): String = buildString {
+internal fun cutSignature(cols: IntArray, coeffs: LongArray, rhs: Long): String = buildString {
     append(rhs)
     for (i in cols.indices) append(':').append(cols[i]).append(',').append(coeffs[i])
 }
