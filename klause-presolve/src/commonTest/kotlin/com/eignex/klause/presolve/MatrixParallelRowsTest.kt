@@ -581,7 +581,8 @@ class MatrixParallelRowsTest {
         Presolver.runSource(
             problem,
             PresolveConfig.parse("off,+clause-subsume"),
-            PresolveContext(cancellation = budget.slice(1_000L), presolveBudget = budget),
+            PresolveContext(presolveBudget = budget),
+            cancellation = budget.slice(600L),
         )
 
         val finiteMatrix = assertNotNull(PresolveMatrixCodec.load(problem))
