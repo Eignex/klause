@@ -13,7 +13,6 @@ import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.rootDomainOf
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
@@ -168,18 +167,6 @@ fun pumpFlips(
     (0 until fractional.size).sortedByDescending { fractions[it] }.take(count).map { fractional[it] }
 }
 
-@InternalKlauseApi
-sealed interface PumpPinOutcome<out T> {
-    @InternalKlauseApi
-    data class Accepted<T>(val value: T) : PumpPinOutcome<T>
-
-    @InternalKlauseApi
-    data object Continue : PumpPinOutcome<Nothing>
-
-    @InternalKlauseApi
-    data object Stop : PumpPinOutcome<Nothing>
-}
-
 // Feasibility pump rounds (Fischetti, Glover and Lodi, Math. Program. 104, 2005): alternate between an LP iterate and
 // its integer rounding, perturbing a rounding seen before. `advance` leaves the caller with an accepted witness, or
 // returns the iterate closest to the targets; a null from either step ends the pump.
@@ -214,68 +201,6 @@ inline fun <P : Any, R : Any> pumpRounds(
         }
         iterate = advance(iterate, targets) ?: return
     }
-}
-
-// The pump over a finite relaxation, re-solving under the L1-distance objective toward the rounding. Callers supply the
-// distance re-solve and the pinning, so each keeps its own work accounting, components and witness checks.
-@InternalKlauseApi
-@Suppress("LongParameterList")
-fun <T> runFeasibilityPump(
-    problem: Problem,
-    initialRelaxation: LpRelaxation,
-    initialPrimal: DoubleArray,
-    initialSeed: Sample? = null,
-    rounds: Int,
-    maxRestarts: Int,
-    minFlip: Int,
-    randomSeed: Long = 0L,
-    integralityTolerance: Double = lpIntegralityTolerance(),
-    stop: ExecutionControl,
-    solveDistanceLp: (LinearObjective, ExecutionControl) -> Pair<LpRelaxation, DoubleArray>?,
-    tryPinAndAccept: (LpRelaxation, LongArray, BooleanArray, ExecutionControl) -> PumpPinOutcome<T>,
-): T? {
-    val seed = initialSeed?.takeIf {
-        it.numIntVars == problem.numIntVars && it.numBoolVars == problem.numBoolVars
-    }
-    pumpRounds(
-        initialRelaxation to initialPrimal, rounds, maxRestarts, minFlip, randomSeed, stop,
-        roundedTargets = { step, (relaxation, primal) ->
-            val intTarget = LongArray(problem.numIntVars) { v ->
-                val col = relaxation.intColOf[v]
-                val d = problem.rootDomainOf(v)
-                if (step == 0 && seed != null) {
-                    seed.intValue(v).coerceIn(d.min, d.max)
-                } else if (col in 0 until primal.size) {
-                    round(primal[col]).toLong().coerceIn(d.min, d.max)
-                } else {
-                    d.min
-                }
-            }
-            val boolTarget = BooleanArray(problem.numBoolVars) { b ->
-                val col = relaxation.boolColOf[b]
-                if (step == 0 && seed != null) {
-                    seed.boolValue(b)
-                } else {
-                    col in 0 until primal.size && primal[col] >= 0.5
-                }
-            }
-            intTarget to boolTarget
-        },
-        keyOf = { (ints, bools) -> pumpTargetKey(ints, bools) },
-        perturb = { (relaxation, primal), (ints, bools), flips, rng ->
-            perturbPumpRounding(problem, relaxation, primal, ints, bools, flips, rng, integralityTolerance)
-        },
-    ) { (relaxation, _), (ints, bools) ->
-        when (val pin = tryPinAndAccept(relaxation, ints, bools, stop)) {
-            is PumpPinOutcome.Accepted -> return pin.value
-            PumpPinOutcome.Stop -> return null
-            PumpPinOutcome.Continue -> Unit
-        }
-        if (stop()) return null
-        val distance = buildPumpDistanceObjective(problem, relaxation, ints, bools) ?: return null
-        solveDistanceLp(distance, stop)
-    }
-    return null
 }
 
 @InternalKlauseApi

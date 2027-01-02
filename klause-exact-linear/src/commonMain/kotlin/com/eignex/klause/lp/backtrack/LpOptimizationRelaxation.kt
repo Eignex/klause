@@ -259,7 +259,8 @@ internal class LpOptimizationRelaxation(
 
     private inner class RootPhase : BacktrackRootRelaxation {
         override val effectiveWorkLimit: Long get() = lpEngine.effectiveRootWorkLimit()
-        override val roundingQueryPaused: Boolean get() = lpEngine.rootRoundingQueryPaused
+        override val roundingQueryPaused: Boolean
+            get() = lpEngine.rootRoundingQueryPaused || step?.pending == true || pump?.pending == true
 
         override fun prepareLayout(stop: ExecutionControl, pause: ExecutionControl): Boolean =
             if (lpEngine.isLpTree) true else lpEngine.prepareRootLayout(stop, pause)
@@ -299,10 +300,13 @@ internal class LpOptimizationRelaxation(
 
         private var step: LpRootStep? = null
         private var stepOpened = false
+        private var pump: RootFeasibilityPump? = null
 
         fun closeStep() {
             step?.close()
             step = null
+            pump?.close()
+            pump = null
         }
 
         // The step stays open while the roundings run: its LP completes their continuous columns.
@@ -335,24 +339,29 @@ internal class LpOptimizationRelaxation(
                 }
             }
             val initial = host.pooledInitial()
-            val stepPending = advanceStep(host, rootToken, initial, ::accept)
-            if (stepPending) return BacktrackRootPrimalResult(roundingPending = true)
-            if (step?.refuted == true) return BacktrackRootPrimalResult(refuted = true)
-            if (installed != null || (lpEngine.isLpTree && step != null)) return BacktrackRootPrimalResult(installed)
-            if (handoffRootBound(host)) return BacktrackRootPrimalResult(incumbent = null, roundingPending = false)
-            val rounded = lpEngine.lpRoundingProbe(objective, rootToken, initial = initial, accept = ::accept)
-            lpEngine.continuedRootLowerBound?.let { publishRootLpBound(host, it) }
-            if (handoffRootBound(host, afterQuery = true)) {
-                return BacktrackRootPrimalResult(incumbent = installed, roundingPending = false)
+            if (pump == null) {
+                val stepPending = advanceStep(host, rootToken, initial, ::accept)
+                if (stepPending) return BacktrackRootPrimalResult(roundingPending = true)
+                if (step?.refuted == true) return BacktrackRootPrimalResult(refuted = true)
+                if (installed != null) return BacktrackRootPrimalResult(installed)
+                if (handoffRootBound(host)) return BacktrackRootPrimalResult(incumbent = null, roundingPending = false)
+                val rounded = lpEngine.lpRoundingProbe(objective, rootToken, initial = initial, accept = ::accept)
+                lpEngine.continuedRootLowerBound?.let { publishRootLpBound(host, it) }
+                if (handoffRootBound(host, afterQuery = true)) {
+                    return BacktrackRootPrimalResult(incumbent = installed, roundingPending = false)
+                }
+                if (rounded == null && canResumeRootWork(host, lpEngine.rootRoundingInterrupted)) {
+                    return BacktrackRootPrimalResult(incumbent = null, roundingPending = true)
+                }
+                lpEngine.rootRoundingWarmStart = null
+                if (rounded != null || lpEngine.rootRoundingAbandoned) {
+                    return BacktrackRootPrimalResult(incumbent = installed, roundingPending = false)
+                }
+                pump = RootFeasibilityPump(lpEngine, objective, initial, tuning)
             }
-            if (rounded == null && canResumeRootWork(host, lpEngine.rootRoundingInterrupted)) {
-                return BacktrackRootPrimalResult(incumbent = null, roundingPending = true)
-            }
-            lpEngine.rootRoundingWarmStart = null
-            if (rounded == null && !lpEngine.rootRoundingAbandoned) {
-                lpEngine.lpFeasibilityPump(objective, rootToken, initial = initial, accept = ::accept, tuning = tuning)
-            }
-            return BacktrackRootPrimalResult(incumbent = installed, roundingPending = false)
+            val currentPump = checkNotNull(pump).also { it.advance(rootToken, ::accept) }
+            val pending = installed == null && currentPump.pending && canResumeRootWork(host, interrupted = true)
+            return BacktrackRootPrimalResult(incumbent = installed, roundingPending = pending)
         }
 
         private fun handoffRootBound(host: BacktrackRootHost, afterQuery: Boolean = false): Boolean {
@@ -391,7 +400,8 @@ internal class LpOptimizationRelaxation(
             }
             val current = step ?: return !stepOpened && canResumeRootWork(host, interrupted = true)
             if (!current.pending) return false
-            current.advance(token, initial, { publishRootLpBound(host, it) }, accept)
+            val deferDive = pausable && host.decisionLimit > 0L && lpEngine.rootSliceWorkAllowance() != null
+            current.advance(token, initial, { publishRootLpBound(host, it) }, deferDive, accept)
             if (current.pending && canResumeRootWork(host, interrupted = true)) return true
             current.abandon()
             return false

@@ -24,17 +24,18 @@ import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.primal.LpRoundingMode
-import com.eignex.klause.lp.primal.PumpPinOutcome
+import com.eignex.klause.lp.primal.buildPumpDistanceObjective
+import com.eignex.klause.lp.primal.perturbPumpRounding
 import com.eignex.klause.lp.primal.pinTowardLp
 import com.eignex.klause.lp.primal.pumpColTarget
 import com.eignex.klause.lp.primal.pumpTargetKey
-import com.eignex.klause.lp.primal.runFeasibilityPump
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.lp.relaxation.SessionDomains
 import com.eignex.klause.lp.relaxation.modelUnder
 import com.eignex.klause.lp.relaxation.withModel
+import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -43,6 +44,9 @@ import com.eignex.klause.util.MutableExecutionControl
 import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.work.WorkStep
 import com.eignex.util.numbers.CheckedLongOverflowException
+import com.eignex.util.numbers.saturatedAdd
+import kotlin.math.round
+import kotlin.random.Random
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
@@ -189,7 +193,7 @@ internal fun LpEngine.lpRoundingProbe(
             }
             if (sample == null) return null
             outcome = "PROPOSED"
-            if (!seen.add(pumpKey(sample.ints, sample.bools))) {
+            if (!seen.add(pumpTargetKey(sample.ints, sample.bools))) {
                 completeStage(stage)
                 return null
             }
@@ -297,115 +301,179 @@ internal fun LpEngine.lpFeasibilityPump(
     initial: Sample? = null,
     tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
     accept: (Sample) -> Sample? = { it },
-): Sample? {
-    val components = if (automaticRootPumpComponents) PumpComponentOwner(this, tuning) else null
-    return components.use { feasibilityPump(objective, cancellation, initial, accept, it, tuning) }
-}
+): Sample? = RootFeasibilityPump(this, objective, initial, tuning).use { it.advance(cancellation, accept) }
 
-private fun LpEngine.feasibilityPump(
-    objective: LinearObjective,
-    cancellation: ExecutionControl,
-    initial: Sample?,
-    accept: (Sample) -> Sample?,
-    components: PumpComponentOwner?,
-    tuning: BacktrackTuning,
-): Sample? {
-    val initialSolved = solveRelaxation(objective, cancellation, components = components) ?: return null
-    var preparedRoot = if (sourcePreparation == LpSourcePreparation.ADMITTED) {
-        admitPumpPreparation(initialSolved.first, cancellation, tuning)
-    } else null
-    return runFeasibilityPump(
-        problem = problem,
-        initialRelaxation = initialSolved.first,
-        initialPrimal = initialSolved.second,
-        initialSeed = initial,
-        rounds = tuning.pumpRounds,
-        maxRestarts = tuning.pumpMaxRestarts,
-        minFlip = tuning.pumpMinFlip,
-        randomSeed = params.randomSeed ?: 0L,
-        integralityTolerance = lpIntegralityTolerance(solveContext.feasibilityTolerance),
-        stop = cancellation,
-        solveDistanceLp = { distance, stop ->
-            val next = solveRelaxation(distance, stop, preparedRoot, components)
-            if (preparedRoot?.valid == false) preparedRoot = null
-            next
-        },
-        tryPinAndAccept = { relaxation, intTarget, boolTarget, stop ->
-            val started = TimeSource.Monotonic.markNow()
-            val session = PropagationSession(problem, stop)
-            var outcome = "PINNING_DECLINED"
-            var failedPinning = false
-            var acceptedSample: Sample? = null
-            var cancelled = false
-            try {
-                try {
-                    if (!session.isUnsatAtRoot) {
-                        val sample = pinToward(session, relaxation) { col ->
-                            pumpColTarget(relaxation, intTarget, boolTarget, col)
-                        }
-                        if (session.probeCancelled) {
-                            cancelled = true
-                        } else {
-                            if (sample != null && !session.fixpointCancelled && !stop()) {
-                                outcome = "PROPOSED"
-                                acceptedSample = accept(sample)
-                            }
-                            failedPinning = sample == null && !session.fixpointCancelled
-                        }
-                    }
-                } finally {
-                    primalPropagationWork += session.work
-                    if (session.fixpointCancelled || session.probeCancelled) outcome = "CANCELLED"
-                    sink.lp.observePrimalPhase("PRIMAL_PUMP_ROUND", outcome, started.elapsedNow().inWholeNanoseconds)
-                }
-                when {
-                    cancelled -> PumpPinOutcome.Stop
-                    acceptedSample != null -> PumpPinOutcome.Accepted(acceptedSample)
-                    failedPinning && components?.continueAfterFailedPinning(session, stop) == false ->
-                        PumpPinOutcome.Stop
-                    else -> PumpPinOutcome.Continue
-                }
-            } finally {
-                session.releaseRetainedState()
+// Resumable feasibility pump held across slices while root primal work pauses at a slice boundary.
+internal class RootFeasibilityPump(
+    private val engine: LpEngine,
+    private val objective: LinearObjective,
+    initial: Sample? = null,
+    private val tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+) : AutoCloseable {
+    private val problem = engine.problem
+    private val seed = initial?.takeIf { it.numIntVars == problem.numIntVars && it.numBoolVars == problem.numBoolVars }
+    private val components = if (engine.automaticRootPumpComponents) PumpComponentOwner(engine, tuning) else null
+    private val seen = HashSet<String>()
+    private val rng = Random(engine.params.randomSeed ?: 0L)
+    private var preparedRoot: PumpPreparation? = null
+    private var iterate: Pair<LpRelaxation, DoubleArray>? = null
+    private var pendingTargets: Pair<LongArray, BooleanArray>? = null
+    private var pendingDistance: LinearObjective? = null
+    private var step = 0
+    private var restarts = 0
+    private var retried = false
+    var pending = true
+        private set
+
+    fun advance(cancellation: ExecutionControl, accept: (Sample) -> Sample?): Sample? {
+        if (!pending || tuning.pumpRounds == 0) return null.also { pending = false }
+        if (iterate == null) {
+            val solved = solveStep(objective, cancellation, initial = true) ?: return null
+            iterate = solved
+            if (engine.sourcePreparation == LpSourcePreparation.ADMITTED) {
+                preparedRoot = engine.admitPumpPreparation(solved.first, cancellation, tuning)
             }
-        },
-    )
-}
+        }
+        while (step < tuning.pumpRounds) {
+            if (cancellation()) return null
+            pendingDistance?.let { distance ->
+                iterate = solveStep(distance, cancellation, initial = false) ?: return null
+                pendingDistance = null
+                if (cancellation()) return null
+            }
+            val (relaxation, primal) = checkNotNull(iterate)
+            val targets = pendingTargets ?: nextTargets(relaxation, primal) ?: return null.also { pending = false }
+            pendingTargets = targets
+            tryPinAndAccept(relaxation, targets, cancellation, accept)?.let { return it.also { pending = false } }
+            if (!pending || pendingTargets != null) return null
+            if (++step >= tuning.pumpRounds) return null.also { pending = false }
+            pendingDistance = buildPumpDistanceObjective(problem, relaxation, targets.first, targets.second)
+                ?: return null.also { pending = false }
+        }
+        return null.also { pending = false }
+    }
 
-private fun pumpKey(intTarget: LongArray, boolTarget: BooleanArray): String = pumpTargetKey(intTarget, boolTarget)
+    private fun solveStep(
+        obj: LinearObjective, stop: ExecutionControl, initial: Boolean,
+    ): Pair<LpRelaxation, DoubleArray>? {
+        var sliceStopped = false
+        val solved = engine.solveRelaxation(
+            obj, stop, if (initial) null else preparedRoot, components, onSliceStop = { sliceStopped = true },
+        )
+        if (!initial && preparedRoot?.valid == false) preparedRoot = null
+        if (solved != null) return solved.also { retried = false }
+        if (sliceStopped && !retried) retried = true else pending = false
+        return null
+    }
+
+    private fun nextTargets(relaxation: LpRelaxation, primal: DoubleArray): Pair<LongArray, BooleanArray>? {
+        val ints = LongArray(problem.numIntVars) { v ->
+            val d = problem.rootDomainOf(v)
+            val col = relaxation.intColOf[v]
+            when {
+                step == 0 && seed != null -> seed.intValue(v)
+                col in primal.indices -> round(primal[col]).toLong()
+                else -> d.min
+            }.coerceIn(d.min, d.max)
+        }
+        val bools = BooleanArray(problem.numBoolVars) { b ->
+            val col = relaxation.boolColOf[b]
+            if (step == 0 && seed != null) seed.boolValue(b) else col in primal.indices && primal[col] >= 0.5
+        }
+        if (!seen.add(pumpTargetKey(ints, bools))) {
+            if (++restarts > tuning.pumpMaxRestarts) return null
+            val minFlip = tuning.pumpMinFlip.toLong()
+            val flips = saturatedAdd(minFlip, rng.nextLong(minFlip + 1L)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val tol = lpIntegralityTolerance(engine.solveContext.feasibilityTolerance)
+            perturbPumpRounding(problem, relaxation, primal, ints, bools, flips, rng, tol)
+            seen.add(pumpTargetKey(ints, bools))
+        }
+        return ints to bools
+    }
+
+    private fun tryPinAndAccept(
+        relaxation: LpRelaxation, targets: Pair<LongArray, BooleanArray>, stop: ExecutionControl,
+        accept: (Sample) -> Sample?,
+    ): Sample? {
+        val started = TimeSource.Monotonic.markNow()
+        val session = PropagationSession(problem, stop)
+        var outcome = "PINNING_DECLINED"
+        var failedPinning = false
+        var accepted: Sample? = null
+        try {
+            if (!session.isUnsatAtRoot) {
+                val sample = engine.pinToward(session, relaxation) { col ->
+                    pumpColTarget(relaxation, targets.first, targets.second, col)
+                }
+                if (!session.probeCancelled) {
+                    if (sample != null && !session.fixpointCancelled && !stop()) {
+                        outcome = "PROPOSED"
+                        accepted = accept(sample)
+                    }
+                    failedPinning = sample == null && !session.fixpointCancelled
+                }
+            }
+            if (accepted != null) return accepted
+            if (session.probeCancelled || session.fixpointCancelled || stop()) {
+                if (retried) pending = false else retried = true
+            } else {
+                retried = false
+                pendingTargets = null
+                if (failedPinning && components?.continueAfterFailedPinning(session, stop) == false) pending = false
+            }
+            return null
+        } finally {
+            engine.primalPropagationWork += session.work
+            if (session.fixpointCancelled || session.probeCancelled) outcome = "CANCELLED"
+            engine.sink.lp.observePrimalPhase("PRIMAL_PUMP_ROUND", outcome, started.elapsedNow().inWholeNanoseconds)
+            session.releaseRetainedState()
+        }
+    }
+
+    override fun close() {
+        pending = false
+        components?.close()
+    }
+}
 
 private fun LpEngine.solveRelaxation(
-    obj: LinearObjective,
-    cancellation: ExecutionControl,
-    previous: PumpPreparation? = null,
-    components: PumpComponentOwner? = null,
+    obj: LinearObjective, cancellation: ExecutionControl, previous: PumpPreparation? = null,
+    components: PumpComponentOwner? = null, onSliceStop: () -> Unit = {},
 ): Pair<LpRelaxation, DoubleArray>? {
-    if (cancellation() || lpWorkAllowanceSpent()) return null
+    if (lpWorkAllowanceSpent()) return null
+    if (cancellation()) return null.also { onSliceStop() }
     val retained = components?.rebind(obj, cancellation)
     if (components != null && retained != null) {
-        val result = components.solveRebound(retained, cancellation)
-        if (result != null) return retained.relaxation to result.primal
+        components.solveRebound(retained, cancellation)?.let { return retained.relaxation to it.primal }
     }
-    if (cancellation() || lpWorkAllowanceSpent() || (components != null && rootPumpRemainingWork() == 0L)) return null
+    if (lpWorkAllowanceSpent() || (components != null && rootPumpRemainingWork() == 0L)) return null
+    if (cancellation()) return null.also { onSliceStop() }
     val stamp = components?.captureSource(cancellation)
     val prepared = previous?.let { preparePumpObjective(it, obj, cancellation) }
-    if (cancellation() || lpWorkAllowanceSpent()) return null
-    val relaxation = prepared ?: buildPumpRelaxation(obj, cancellation) ?: return null
-    if (relaxation.model.n == 0 || cancellation() || lpWorkAllowanceSpent()) return null
+    val relaxation = if (lpWorkAllowanceSpent()) null else prepared ?: buildPumpRelaxation(obj, cancellation)
+    if (relaxation == null || relaxation.model.n == 0 || lpWorkAllowanceSpent()) {
+        if (cancellation() && !lpWorkAllowanceSpent()) onSliceStop()
+        return null
+    }
     val result = try {
         val component = if (components != null && stamp != null) {
             components.solveFirst(relaxation, stamp, cancellation)
         } else null
-        if (component != null) {
-            component
-        } else if (
-            cancellation() || lpWorkAllowanceSpent() ||
-            (components != null && rootPumpRemainingWork() == 0L)
-        ) {
-            return null
-        } else {
-            solvePrimalRelaxation(relaxation, obj, problem, cancellation, primal = true)
-                ?: solvePrimalRelaxation(relaxation, obj, problem, cancellation, primal = false)
+        when {
+            component != null -> component
+            lpWorkAllowanceSpent() || (components != null && rootPumpRemainingWork() == 0L) -> return null
+            cancellation() -> return null.also { onSliceStop() }
+            else -> {
+                var sliceStopped = false
+                val markStop = {
+                    sliceStopped = true
+                    onSliceStop()
+                }
+                solvePrimalRelaxation(relaxation, obj, problem, cancellation, primal = true, onSliceStop = markStop)
+                    ?: if (sliceStopped) null else solvePrimalRelaxation(
+                        relaxation, obj, problem, cancellation, primal = false, onSliceStop = markStop,
+                    )
+            }
         }
     } catch (_: CheckedLongOverflowException) {
         return null
@@ -596,24 +664,28 @@ private fun LpEngine.solvePrimalRelaxation(
     warm: Basis? = null,
     retainCursor: Boolean = false,
     baseline: Double = Double.NaN,
+    onSliceStop: (() -> Unit)? = null,
     observeResult: ((FloatLpResult?, LpFloatTermination?) -> Unit)? = null,
 ): FloatLpResult? {
     requireOpen()
     val model = relaxation.model
-    if (cancellation()) return null
-    val sameRootScope = !primal && isEngineRootScope(targetObjective, sourceProblem)
     val offered = rootSliceWorkAllowance()
     val rootRemaining = rootPrimalRemainingWork()
-    if ((rootRemaining != null && rootRemaining <= 0L) || (offered != null && offered <= 0L)) {
-        if (offered != null && offered <= 0L && (rootRemaining == null || rootRemaining > 0L) && retainCursor) {
-            rootRoundingInterrupted = true
-            if (rootRoundingWarmStart?.relaxation !== relaxation) {
-                rootRoundingWarmStart = RootRoundingWarmStart(targetObjective, relaxation, warm,
-                    sourceProblem = sourceProblem)
+    val rootAvailable = rootRemaining == null || rootRemaining > 0L
+    if (cancellation() || !rootAvailable || (offered != null && offered <= 0L)) {
+        if (rootAvailable) {
+            onSliceStop?.invoke()
+            if (retainCursor && offered != null && offered <= 0L && !cancellation()) {
+                rootRoundingInterrupted = true
+                if (rootRoundingWarmStart?.relaxation !== relaxation) {
+                    rootRoundingWarmStart = RootRoundingWarmStart(targetObjective, relaxation, warm,
+                        sourceProblem = sourceProblem)
+                }
             }
         }
         return null
     }
+    val sameRootScope = !primal && isEngineRootScope(targetObjective, sourceProblem)
     val quantum = rootPrimalQueryWorkBudget() ?: 0L
     val existing = pendingRootSolve?.takeIf { !primal && retainCursor && it.relaxation.model === model }
     if (existing != null || (!primal && warm == null && retainCursor)) {
@@ -628,9 +700,17 @@ private fun LpEngine.solvePrimalRelaxation(
     ) {
         rootRoundingUnproductiveWorkLimit()
     } else 0L
-    val simplex = newRootPrimalSolver(model, cancellation, maxWork = unproductiveCap)
+    val simplex = newRootPrimalSolver(model, cancellation, maxWork = unproductiveCap, sliceBound = retainCursor)
+    val observe = onSliceStop?.let { mark ->
+        { iterate: FloatLpResult?, term: LpFloatTermination? ->
+            observeResult?.invoke(iterate, term)
+            if (iterate?.optimal != true && offered != null && rootAvailable && term == LpFloatTermination.CANCELLED) {
+                mark()
+            }
+        }
+    } ?: observeResult
     return finishRootSolve(relaxation, simplex, simplex, simplex::lastMetrics, started, primal, sameRootScope,
-        cancellation, observeResult) {
+        cancellation, observe) {
         if (primal) simplex.solvePrimal(warm) else simplex.solve(warm)
     }
 }
@@ -639,8 +719,10 @@ private fun LpEngine.newRootPrimalSolver(
     model: LpModel,
     cancellation: ExecutionControl,
     maxWork: Long = 0L,
+    sliceBound: Boolean = true,
 ): TableauCutSolver {
-    val baseLimit = rootPrimalQueryWorkBudget()?.coerceAtLeast(1L) ?: 0L
+    val budget = if (sliceBound) rootPrimalQueryWorkBudget() else rootPrimalRemainingWork()
+    val baseLimit = budget?.coerceAtLeast(1L) ?: 0L
     val workLimit = when {
         maxWork <= 0L -> baseLimit
         baseLimit <= 0L -> maxWork

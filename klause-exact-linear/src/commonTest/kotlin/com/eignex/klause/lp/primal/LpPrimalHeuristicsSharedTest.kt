@@ -15,7 +15,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -84,50 +83,6 @@ class LpPrimalHeuristicsSharedTest {
                 assertEquals(guide.bools[0], leaf.bools[0])
                 assertEquals(guide.ints[0], leaf.ints[0])
             }
-        } finally {
-            session.releaseRetainedState()
-        }
-    }
-
-    @Test
-    fun `runFeasibilityPump escapes repeated roundings via perturbation`() {
-        val problem = intProblem(
-            Array(2) { IntDomain(0, 1) },
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-        ).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1L, 1L))
-        val session = PropagationSession(problem)
-        try {
-            val relaxation = CpToLpRelaxation(problem, objective).build(session)
-            val stuckPrimal = DoubleArray(relaxation.model.n) { 0.4 }
-            val rejected = listOf(0L, 0L)
-            val seenTargets = ArrayList<List<Long>>()
-
-            val witness = runFeasibilityPump(
-                problem = problem,
-                initialRelaxation = relaxation,
-                initialPrimal = stuckPrimal,
-                rounds = 5,
-                maxRestarts = 2,
-                minFlip = 1,
-                randomSeed = 7L,
-                stop = ExecutionControl.Never,
-                solveDistanceLp = { _, _ -> relaxation to stuckPrimal },
-                tryPinAndAccept = { _, intTarget, _, _ ->
-                    val target = intTarget.toList()
-                    seenTargets += target
-                    if (target == rejected || target.sum() < 1L) {
-                        PumpPinOutcome.Continue
-                    } else {
-                        PumpPinOutcome.Accepted(Sample(BooleanArray(0), intTarget.copyOf()))
-                    }
-                },
-            )
-
-            val found = assertNotNull(witness)
-            assertEquals(rejected, seenTargets.first())
-            assertNotEquals(rejected, found.ints.toList())
-            assertTrue(found.ints.sum() >= 1L)
         } finally {
             session.releaseRetainedState()
         }

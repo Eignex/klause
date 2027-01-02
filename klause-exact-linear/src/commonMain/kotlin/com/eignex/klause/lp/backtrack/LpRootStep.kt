@@ -51,7 +51,7 @@ internal class LpRootStep private constructor(
     private val relaxation: LpRelaxation,
     private val driver: BnbNodeLpDriver,
 ) : AutoCloseable {
-    private enum class Stage { SOLVE, SEPARATE, DONE }
+    private enum class Stage { SOLVE, SEPARATE, DIVE, DONE }
 
     private val solver get() = driver.solver
     private val tolerance = engine.solveContext.feasibilityTolerance
@@ -80,16 +80,23 @@ internal class LpRootStep private constructor(
         stage = Stage.DONE
     }
 
-    // Runs until done or until `stop`, which may end the slice only. Returns the accepted incumbent, if any.
+    // Runs until done or until `stop`, which may end the slice only. When `deferDive` is true, a slice that solved or
+    // separated pauses before diving so the dive starts with a fresh slice. Returns the accepted incumbent, if any.
     fun advance(
-        stop: ExecutionControl, guide: Sample?, onBound: (Double) -> Unit = {}, accept: (Sample) -> Sample?,
+        stop: ExecutionControl, guide: Sample?, onBound: (Double) -> Unit = {}, deferDive: Boolean = false,
+        accept: (Sample) -> Sample?,
     ): Sample? {
         val started = TimeSource.Monotonic.markNow()
         val entered = stage
         var found: Sample? = null
         try {
             if (stage == Stage.SOLVE && !stop()) solveRoot(stop, onBound)
-            if (stage == Stage.SEPARATE && !stop()) found = separate(stop, guide, accept, onBound)
+            if (stage == Stage.SEPARATE && !stop()) separate(stop, onBound)
+            val defer = deferDive && !open && engine.params.lpPlan.cuts && entered != Stage.DIVE
+            if (stage == Stage.DIVE && !stop() && !defer) {
+                stage = Stage.DONE
+                found = dive(stop, guide, accept)
+            }
             return found
         } finally {
             val outcome = if (found != null) "PROPOSED" else if (pending) "PAUSED_$stage" else "DONE_FROM_$entered"
@@ -127,15 +134,13 @@ internal class LpRootStep private constructor(
         return solved?.second?.takeIf { it.optimal }
     }
 
-    private fun separate(
-        stop: ExecutionControl, guide: Sample?, accept: (Sample) -> Sample?, onBound: (Double) -> Unit,
-    ): Sample? {
+    private fun separate(stop: ExecutionControl, onBound: (Double) -> Unit) {
         if (!open && engine.params.lpPlan.cuts) {
             if (resolving) {
                 val resumed = solve(null, stop)
                 if (resumed == null) {
                     if (refuted || !stop() || lifetime()) stage = Stage.DONE
-                    return null
+                    return
                 }
                 resolving = false
                 point = resumed
@@ -147,15 +152,17 @@ internal class LpRootStep private constructor(
                 onModelCutWork = engine::noteRootOverhead, tuning = cutTuning, progress = progress,
                 resolve = { cuts, previous -> append(cuts, previous, stop) },
             )
-            if (resolving || !progress.completed) return null
+            if (resolving || !progress.completed) return
         }
-        stage = Stage.DONE
-        if (refuted) return null
+        if (refuted) {
+            stage = Stage.DONE
+            return
+        }
         if (rows.isNotEmpty()) relaxer.globalRows = rows
         engine.installRootRelaxation(point?.basis, invalidateLayout = rows.isNotEmpty())
         engine.sink.lp.observeCuts(rows.size)
         publishBound(onBound)
-        return if (!stop()) dive(stop, guide, accept) else null
+        stage = Stage.DIVE
     }
 
     private fun append(

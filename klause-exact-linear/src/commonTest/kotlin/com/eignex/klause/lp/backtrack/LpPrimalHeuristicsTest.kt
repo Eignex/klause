@@ -38,6 +38,7 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -85,6 +86,66 @@ class LpPrimalHeuristicsTest {
 
         assertEquals(initial.ints.toList(), proposed.first())
         assertNotEquals(initial.ints.toList(), sample.ints.toList())
+    }
+
+    @Test
+    fun `the feasibility pump should escape repeated roundings via perturbation`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, emptyArray())
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
+        val factory = tableauEngineFactory { delegate, _ ->
+            object : TableauCutSolver by delegate {
+                override fun solve(warm: Basis?): FloatLpResult? = delegate.solve(warm)?.let { result ->
+                    FloatLpResult(result.basis, result.objective, result.duals, DoubleArray(result.primal.size) { 0.4 })
+                }
+                override fun solvePrimal(warm: Basis?): FloatLpResult? = solve(warm)
+            }
+        }
+        val proposed = ArrayList<List<Long>>()
+        val found = boundingEngine(problem, objective, SolveStatsSink("pump-perturb"), LpSolveContext(factory))
+            .use { engine ->
+                assertNotNull(
+                    engine.lpFeasibilityPump(objective, ExecutionControl.Never) { sample ->
+                        val ints = sample.ints.toList()
+                        proposed += ints
+                        sample.takeIf { ints != listOf(0L, 0L) }
+                    },
+                )
+            }
+
+        assertEquals(listOf(0L, 0L), proposed.first())
+        assertNotEquals(listOf(0L, 0L), found.ints.toList())
+        assertTrue(found.ints.sum() >= 1L)
+    }
+
+    @Test
+    fun `the feasibility pump should resume across slices after a slice work stop`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, emptyArray())
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
+        var offered = 1_000L
+        LpEngine(
+            problem,
+            objective,
+            LpParams(lpPlan = LpPlan(bounding = true, probe = true, rootMaxWork = 200_000_000L)),
+            SolveStatsSink(backend = "pump-slice-resume"),
+            LpSolveContext(),
+            rootWorkAllowance = { offered },
+        ).use { engine ->
+            RootFeasibilityPump(engine, objective).use { pump ->
+                val accept: (Sample) -> Sample? = { sample ->
+                    if (sample.ints.toList() == listOf(0L, 0L)) {
+                        offered = 0L
+                        null
+                    } else sample
+                }
+                assertNull(pump.advance(ExecutionControl.Never, accept))
+                assertTrue(pump.pending)
+
+                offered = 100_000L
+                val resumed = assertNotNull(pump.advance(ExecutionControl.Never, accept))
+                assertNotEquals(listOf(0L, 0L), resumed.ints.toList())
+                assertFalse(pump.pending)
+            }
+        }
     }
 
     @Test
