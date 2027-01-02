@@ -357,7 +357,7 @@ internal class LpOptimizationRelaxation(
                 if (rounded != null || lpEngine.rootRoundingAbandoned) {
                     return BacktrackRootPrimalResult(incumbent = installed, roundingPending = false)
                 }
-                pump = RootFeasibilityPump(lpEngine, objective, initial, tuning)
+                pump = RootFeasibilityPump(lpEngine, objective, initial, tuning, step)
             }
             val currentPump = checkNotNull(pump).also { it.advance(rootToken, ::accept) }
             val pending = installed == null && currentPump.pending && canResumeRootWork(host, interrupted = true)

@@ -10,6 +10,7 @@ import com.eignex.klause.lp.bounding.PendingRootSolve
 import com.eignex.klause.lp.bounding.RootRoundingStage
 import com.eignex.klause.lp.bounding.RootRoundingWarmStart
 import com.eignex.klause.lp.bounding.checkOrdinaryRootBound
+import com.eignex.klause.lp.bounding.nonzeros
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpFloatTermination
@@ -309,14 +310,18 @@ internal class RootFeasibilityPump(
     private val objective: LinearObjective,
     initial: Sample? = null,
     private val tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+    private val rootStep: LpRootStep? = null,
 ) : AutoCloseable {
     private val problem = engine.problem
     private val seed = initial?.takeIf { it.numIntVars == problem.numIntVars && it.numBoolVars == problem.numBoolVars }
-    private val components = if (engine.automaticRootPumpComponents) PumpComponentOwner(engine, tuning) else null
+    private val components = if (rootStep?.pumpInitial() == null && engine.automaticRootPumpComponents) {
+        PumpComponentOwner(engine, tuning)
+    } else null
     private val seen = HashSet<String>()
     private val rng = Random(engine.params.randomSeed ?: 0L)
     private var preparedRoot: PumpPreparation? = null
     private var iterate: Pair<LpRelaxation, DoubleArray>? = null
+    private var lastBasis: Basis? = null
     private var pendingTargets: Pair<LongArray, BooleanArray>? = null
     private var pendingDistance: LinearObjective? = null
     private var step = 0
@@ -328,10 +333,12 @@ internal class RootFeasibilityPump(
     fun advance(cancellation: ExecutionControl, accept: (Sample) -> Sample?): Sample? {
         if (!pending || tuning.pumpRounds == 0) return null.also { pending = false }
         if (iterate == null) {
-            val solved = solveStep(objective, cancellation, initial = true) ?: return null
-            iterate = solved
-            if (engine.sourcePreparation == LpSourcePreparation.ADMITTED) {
-                preparedRoot = engine.admitPumpPreparation(solved.first, cancellation, tuning)
+            iterate = rootStep?.pumpInitial() ?: run {
+                val solved = solveStep(objective, cancellation, initial = true) ?: return null
+                if (engine.sourcePreparation == LpSourcePreparation.ADMITTED) {
+                    preparedRoot = engine.admitPumpPreparation(solved.first, cancellation, tuning)
+                }
+                solved
             }
         }
         while (step < tuning.pumpRounds) {
@@ -357,12 +364,20 @@ internal class RootFeasibilityPump(
         obj: LinearObjective, stop: ExecutionControl, initial: Boolean,
     ): Pair<LpRelaxation, DoubleArray>? {
         var sliceStopped = false
-        val solved = engine.solveRelaxation(
-            obj, stop, if (initial) null else preparedRoot, components, onSliceStop = { sliceStopped = true },
-        )
-        if (!initial && preparedRoot?.valid == false) preparedRoot = null
+        val activeStep = rootStep?.takeIf { !initial && it.pumpInitial() != null }
+        val solved = activeStep?.solvePumpObjective(obj, stop) { sliceStopped = true } ?: run {
+            val result = engine.solveRelaxation(
+                obj, stop, if (initial) null else preparedRoot, components, if (initial) null else lastBasis,
+            ) { sliceStopped = true }
+            if (!initial && preparedRoot?.valid == false) preparedRoot = null
+            result?.also { lastBasis = it.second.basis }?.let { it.first to it.second.primal }
+        }
         if (solved != null) return solved.also { retried = false }
-        if (sliceStopped && !retried) retried = true else pending = false
+        when {
+            activeStep?.pumpPaused == true -> retried = false
+            sliceStopped && !retried -> retried = true
+            else -> pending = false
+        }
         return null
     }
 
@@ -438,13 +453,13 @@ internal class RootFeasibilityPump(
 
 private fun LpEngine.solveRelaxation(
     obj: LinearObjective, cancellation: ExecutionControl, previous: PumpPreparation? = null,
-    components: PumpComponentOwner? = null, onSliceStop: () -> Unit = {},
-): Pair<LpRelaxation, DoubleArray>? {
+    components: PumpComponentOwner? = null, warm: Basis? = null, onSliceStop: () -> Unit = {},
+): Pair<LpRelaxation, FloatLpResult>? {
     if (lpWorkAllowanceSpent()) return null
     if (cancellation()) return null.also { onSliceStop() }
     val retained = components?.rebind(obj, cancellation)
     if (components != null && retained != null) {
-        components.solveRebound(retained, cancellation)?.let { return retained.relaxation to it.primal }
+        components.solveRebound(retained, cancellation)?.let { return retained.relaxation to it }
     }
     if (lpWorkAllowanceSpent() || (components != null && rootPumpRemainingWork() == 0L)) return null
     if (cancellation()) return null.also { onSliceStop() }
@@ -469,16 +484,17 @@ private fun LpEngine.solveRelaxation(
                     sliceStopped = true
                     onSliceStop()
                 }
-                solvePrimalRelaxation(relaxation, obj, problem, cancellation, primal = true, onSliceStop = markStop)
-                    ?: if (sliceStopped) null else solvePrimalRelaxation(
-                        relaxation, obj, problem, cancellation, primal = false, onSliceStop = markStop,
-                    )
+                solvePrimalRelaxation(
+                    relaxation, obj, problem, cancellation, primal = true, warm = warm, onSliceStop = markStop,
+                ) ?: if (sliceStopped) null else solvePrimalRelaxation(
+                    relaxation, obj, problem, cancellation, primal = false, warm = warm, onSliceStop = markStop,
+                )
             }
         }
     } catch (_: CheckedLongOverflowException) {
         return null
     } ?: return null
-    return relaxation to result.primal
+    return relaxation to result
 }
 
 private fun LpEngine.buildPumpRelaxation(
@@ -533,17 +549,17 @@ private fun LpEngine.admitPumpPreparation(
     var outcome = "LAYOUT"
     var work = 0L
     try {
-        if (problem.numRealVars != 0 || model.doubleView != null || model.exactState != null ||
-            model.sense != Sense.MINIMIZE || base.circuitArcs.isNotEmpty() || base.gatedRows.isNotEmpty() ||
-            model.n != base.colVarId.size || model.n != base.colIsBool.size
+        if (model.exactState != null || model.sense != Sense.MINIMIZE || base.circuitArcs.isNotEmpty() ||
+            base.gatedRows.isNotEmpty() || model.n != base.colVarId.size || model.n != base.colIsBool.size
         ) return null
-        val construction = (model.n.toLong() + model.m + model.csc.rowIdx.size) * LpNodeOverhead.BUILD
+        val nnz = model.nonzeros()
+        val construction = (model.n.toLong() + model.m + nnz) * LpNodeOverhead.BUILD
         val domains = if (problem.declaredIntDomains.stableEndpoints) 0 else problem.numIntVars
         val admission = model.n.toLong() + model.m + 3L * domains + 1L
         val objectiveWork = 3L * model.n + model.m + 3L * domains + 1L
         outcome = "COST"
         if (construction <= admission + objectiveWork) return null
-        val storage = 128L + 64L * model.n + 32L * model.m + 3L * model.csc.rowIdx.size +
+        val storage = 128L + 64L * model.n + 32L * model.m + 3L * nnz +
             base.intColOf.size + base.boolColOf.size + base.hullFactorIds.size + 2L * domains +
             (base.preparationTemplates?.storageUnits ?: 0L)
         outcome = "STORAGE"
@@ -561,7 +577,7 @@ private fun LpEngine.admitPumpPreparation(
         if (lpWorkAllowanceSpent()) return null
         outcome = "LAYOUT"
         for (column in 0 until model.n) {
-            if (base.colVarId[column] < 0 || base.colRealId[column] >= 0 ||
+            if ((base.colVarId[column] < 0 && base.colRealId[column] < 0) ||
                 base.colReq[column] != null || base.colPresence[column] != null
             ) return null
             outcome = "CANCELLED"

@@ -211,6 +211,45 @@ class LpPrimalHeuristicsTest {
         assertEquals(1.0, sink.snapshot().lp.rootPasses.sum)
     }
 
+    @Test
+    fun `the standalone feasibility pump should warm start distance solves on mixed models`() {
+        val problem = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.GE, 0.0),
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.4),
+            intDomains = arrayOf(IntDomain(0, 5)),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(1.0),
+        )
+        val objective = LinearObjective(intCoefficients = longArrayOf(1))
+        var warmStarts = 0
+        val factory = tableauEngineFactory { delegate, _ ->
+            object : TableauCutSolver by delegate {
+                override fun solve(warm: Basis?): FloatLpResult? {
+                    if (warm != null) warmStarts++
+                    return delegate.solve(warm)
+                }
+                override fun solvePrimal(warm: Basis?): FloatLpResult? {
+                    if (warm != null) warmStarts++
+                    return delegate.solvePrimal(warm)
+                }
+            }
+        }
+        var declined: Long? = null
+
+        val found = boundingEngine(problem, objective, SolveStatsSink("mixed-pump-warm"), LpSolveContext(factory))
+            .use { engine ->
+                assertNotNull(
+                    engine.lpFeasibilityPump(objective, ExecutionControl.Never) { sample ->
+                        if (declined == null) declined = sample.ints.single()
+                        sample.takeIf { it.ints.single() != declined }
+                    },
+                )
+            }
+
+        assertNotEquals(declined, found.ints.single())
+        assertTrue(warmStarts > 0)
+    }
+
     private val producers: List<Pair<String, LpEngine.(LinearObjective, ExecutionControl) -> Sample?>> = listOf(
         "the rounding probe" to { objective, token -> lpRoundingProbe(objective, token) },
         "the feasibility pump" to { objective, token -> lpFeasibilityPump(objective, token) },
