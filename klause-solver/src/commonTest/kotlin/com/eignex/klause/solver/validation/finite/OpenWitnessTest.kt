@@ -1,8 +1,10 @@
 package com.eignex.klause.solver.validation.finite
 
+import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.arithmetic.RealFunction
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
@@ -150,5 +152,19 @@ class OpenWitnessTest {
         assertIs<Verification.Indeterminate>(verifyOpenWitness(source, valid, ExecutionControl { true }))
         assertIs<Verification.Rejected>(verifyOpenWitness(source, invalid))
         assertIs<Verification.Accepted<*, *>>(verifyOpenWitness(source, valid))
+    }
+
+    @Test
+    fun `default open witness check should omit transcendental arithmetic unless requested`() {
+        val source = Problem(0, 0, emptyArray(), arrayOf(RealFunction(RealFunction.Kind.EXP, 0, 1)),
+            numRealVars = 2, realLower = doubleArrayOf(0.0, 0.0), realUpper = doubleArrayOf(1.0, 2.0))
+        val point = Sample(booleanArrayOf(), longArrayOf(), reals = doubleArrayOf(0.0, 1.0),
+            exactReals = listOf(BigFraction.ZERO, BigFraction.ONE))
+
+        assertIs<Verification.Indeterminate>(verifyOpenWitness(source, point))
+        assertIs<Verification.Accepted<*, *>>(
+            verifyOpenWitness(source, point, ExecutionControl.Never, PropagationProblem(source),
+                ::TranscendentalArithmetic),
+        )
     }
 }

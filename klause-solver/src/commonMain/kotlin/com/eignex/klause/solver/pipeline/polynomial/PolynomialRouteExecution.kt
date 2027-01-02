@@ -58,7 +58,7 @@ internal fun SourceRouteRun.executePolynomialRoute(route: SourceProblemRoute.Pol
         route.request
     } else {
         PolynomialTheoryRequest(
-            route.request.problem,
+            route.request.problemOrNull,
             route.preparedPlan.linearWorkingPlan(),
             gapTolerance = linearSource.workingGapTolerance(),
         )

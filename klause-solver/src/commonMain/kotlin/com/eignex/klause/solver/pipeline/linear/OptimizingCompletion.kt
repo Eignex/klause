@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.linear
 
-import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -21,7 +20,7 @@ internal class OptimizingCompletion(
     objective: LinearObjective,
     private val theory: CandidateCompletion,
 ) : CandidateCompletion, AutoCloseable {
-    private val leaf = LeafRealCompletion(model, objective, null, realArithmetic = ::TranscendentalArithmetic)
+    private val leaf = LeafRealCompletion(model, objective, null)
 
     override fun close() = leaf.close()
 

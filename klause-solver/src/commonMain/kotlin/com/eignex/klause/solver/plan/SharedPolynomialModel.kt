@@ -9,6 +9,8 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.RealConstants
+import com.eignex.klause.ir.SourceBoolId
+import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
@@ -16,8 +18,6 @@ import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.validation.finite.FinitePointCheck
-import com.eignex.klause.solver.validation.statesStrictMargin
-import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncodingAttribution
@@ -37,11 +37,13 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 internal class SharedPolynomialModel private constructor(
     val source: Problem,
     val finite: Problem,
-    val service: PolynomialTheoryService,
+    val serviceOrNull: PolynomialTheoryService?,
     val integerColumns: Map<Int, Int>,
     val finiteFactorIndices: List<Int>,
     val encodingAttributions: List<EncodingAttribution>,
 ) {
+    val service: PolynomialTheoryService
+        get() = checkNotNull(serviceOrNull) { "numerical polynomial model has no exact theory service" }
     val finiteEnforcingFactors: Set<Int> = run {
         val attributed = BooleanArray(source.numFactors)
         for (attribution in encodingAttributions) attributed[attribution.sourceFactorIndex] = true
@@ -107,7 +109,8 @@ internal class SharedPolynomialModel private constructor(
                 selectedFactors, cancellation = stop,
                 onFailure = onFailure, onDecline = onDecline)
                 ?: return null
-            val lowering = PolynomialRealLowering(source.numRealVars)
+            val numerical = numericalTolerance && sourceFormula == null
+            val lowering = if (numerical) null else PolynomialRealLowering(source.numRealVars)
             val integerIds = LinkedHashMap<Int, Int>()
             fun real(id: Int): PolynomialExpression = PolynomialExpression.Variable(SourceRealId(id))
             val formulas = ArrayList<PolynomialRealFormula>()
@@ -115,31 +118,27 @@ internal class SharedPolynomialModel private constructor(
             val kept = ArrayList<Int>()
             val attributions = ArrayList<EncodingAttribution>()
             val conditions = EncodingConditions.of(request.fixedIntegers, request.fixedBooleans)
-            val installationStop = request.cancellation
-            // An unconditional strict real row is stated as its closed margin row, the row acceptance and the finite
-            // lane read.
-            val margin = if (sourceFormula == null) {
-                source.semantics.effective.feasibilityTolerance.strictMargin()
-            } else BigFraction.ZERO
-            val strictScale by lazy(LazyThreadSafetyMode.NONE) { source.toleranceRowScale(installationStop) }
             var selectedIndex = 0
             for ((index, factor) in source.factors.withIndex()) {
                 if (stopped(1)) return null
                 if (projections.hasFinitePeer(index)) kept += index
                 if (!participating[index]) continue
-                if (numericalTolerance && factor is RealFunction) {
-                    formulas += PolynomialRealFormula.Constant(true)
+                if (numericalTolerance && factor is RealFunction) continue
+                if (lowering == null) {
+                    attributions += EncodingAttribution(
+                        index, factor.boolVars.map(::SourceBoolId), factor.intVars.map(::SourceIntId),
+                        factor.variables.reals.map(::SourceRealId), conditions = conditions,
+                    )
                     continue
                 }
                 val selected = request.encoders[selectedIndex++]
-                val encoding = PolynomialEncodingContext(index, factor, lowering, installationStop,
+                val encoding = PolynomialEncodingContext(index, factor, lowering, request.cancellation,
                     integerCoordinate = { integerIds.getOrPut(it) { lowering.opaqueReal().id.index } },
                     realCoordinate = { it },
                     fixedIntegers = request.fixedIntegers, fixedBooleans = request.fixedBooleans,
                     conditions = conditions)
                 val decline = try {
-                    if (factor.statesStrictMargin(margin)) encoding.strictRow(margin, strictScale)
-                    else selected.install(factor, encoding)
+                    selected.install(factor, encoding)
                 } catch (_: PolynomialSourceInterrupted) {
                     EncoderDecline.RESOURCE
                 }
@@ -157,6 +156,7 @@ internal class SharedPolynomialModel private constructor(
                 val lower = source.realLower[id]
                 val upper = source.realUpper[id]
                 if (lower.isNaN() || upper.isNaN()) return null
+                if (lowering == null) continue
                 if (lower == Double.POSITIVE_INFINITY || upper == Double.NEGATIVE_INFINITY) {
                     formulas += PolynomialRealFormula.Constant(false)
                 }
@@ -171,12 +171,15 @@ internal class SharedPolynomialModel private constructor(
                 }
             }
             if (stopped(immediate = true)) return null
-            val formula = lowering.formula(formulas)
-            if (stopped(immediate = true)) return null
+            val service = lowering?.let {
+                val formula = it.formula(formulas)
+                if (stopped(immediate = true)) return null
+                PolynomialTheoryService(formula, source.numBoolVars, it.realCount, fixedReals)
+            }
             return SharedPolynomialModel(
                 source,
                 source.finiteFactorPeer(kept),
-                PolynomialTheoryService(formula, source.numBoolVars, lowering.realCount, fixedReals),
+                service,
                 integerIds.toMap(),
                 kept.toList(),
                 attributions.toList(),

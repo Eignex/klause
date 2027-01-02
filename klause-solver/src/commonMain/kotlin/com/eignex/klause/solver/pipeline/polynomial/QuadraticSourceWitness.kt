@@ -99,7 +99,9 @@ private suspend fun SequenceScope<SourceEvidenceCheck?>.checkQuadraticIrWitness(
         scope.arithmetic.step()
         values[column] = algebraic.rational(BigFraction.ofInteger(point.exactIntValue(id)))
     }
-    return checkProjectedPolynomialFormula(model.service.formula, model.service.boolCount, model.service.realCount,
+    val service = model.serviceOrNull
+        ?: return SourceEvidenceCheck.Unavailable("numerical polynomial source has no exact formula")
+    return checkProjectedPolynomialFormula(service.formula, service.boolCount, service.realCount,
         point.bools, values, scope)
 }
 

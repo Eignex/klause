@@ -1,7 +1,6 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
-import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.engine.SearchEvent
@@ -120,7 +119,7 @@ object PortfolioBuilder {
         localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
         backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
         lpTuning: LpTuning = LpTuning.DEFAULT,
-        realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::TranscendentalArithmetic,
+        realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::ExactRationalArithmetic,
     ): List<FinitePortfolioFactory> {
         val observe: (String, WorkerEligibility) -> Unit = { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,

@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.linear
 
-import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -127,7 +126,7 @@ internal class OpenExactNeighborhood(
             if (sample.exactInts?.any { !it.fitsLong() } == true ||
                 model.factors.any { it is ExactSearchRow || it is EncodedTheoryFactor }
             ) {
-                verifyRealCoordinates(model, sample, stop, ::TranscendentalArithmetic)
+                verifyRealCoordinates(model, sample, stop)
             } else {
                 verifyOpenWitness(model, sample, stop, witnessProjection)
             }
