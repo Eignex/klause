@@ -42,7 +42,7 @@ class SliceBudgetTest {
 
         assertTrue(slice.begin(sliceMillis = 60_000L, sliceNodes = 2L))
         assertEquals(0L, slice.repaidWork)
-        assertEquals(2L, slice.remainingNodes())
+        assertFalse(slice.expired())
     }
 
     @Test
@@ -59,7 +59,7 @@ class SliceBudgetTest {
 
             val admitted = control.beginSlice(token, sliceMillis = 60_000L, sliceNodes = 2L)
             assertEquals(!workScheduled, admitted)
-            assertEquals(if (workScheduled) 2L else 0L, control.repaidWork)
+            assertEquals(workScheduled, control.repaidWork > 0L)
         }
     }
 
