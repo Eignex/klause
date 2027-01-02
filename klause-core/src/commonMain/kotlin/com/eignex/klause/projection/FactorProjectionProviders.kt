@@ -19,26 +19,12 @@ class FactorProjectionProviders private constructor(
     @InternalKlauseApi
     val usesBuiltInRoleProviders: Boolean = roles.values.all { it.isBuiltIn }
 
-    @InternalKlauseApi
-    val uniformFastPath: UniformFactorFastPath? = run {
-        if (!usesBuiltInRoleProviders || !keyedRoles.values.all { it.isBuiltIn }) return@run null
-        var common: UniformFactorFastPath? = null
-        for (binding in roles.values) {
-            val fastPath = binding.uniformFastPath ?: return@run null
-            if (common == null) common = fastPath else if (common.token != fastPath.token) return@run null
-        }
-        for (binding in keyedRoles.values) {
-            val fastPath = binding.uniformFastPath ?: return@run null
-            if (common == null) common = fastPath else if (common.token != fastPath.token) return@run null
-        }
-        common
-    }
+    internal val canShareClauseDescriptors: Boolean = (roles.isNotEmpty() || keyedRoles.isNotEmpty()) &&
+        usesBuiltInRoleProviders && roles.values.all { it.uniformOnClauses } &&
+        keyedRoles.values.all { it.isBuiltIn && it.uniformOnClauses }
 
     @InternalKlauseApi
     fun isBuiltIn(key: ProjectionRoleKey<*>): Boolean = roles[key]?.isBuiltIn == true
-
-    @InternalKlauseApi
-    fun isBuiltIn(key: ProjectionKeyedRoleKey<*, *>): Boolean = keyedRoles[key]?.isBuiltIn == true
 
     @Suppress("UNCHECKED_CAST")
     @InternalKlauseApi

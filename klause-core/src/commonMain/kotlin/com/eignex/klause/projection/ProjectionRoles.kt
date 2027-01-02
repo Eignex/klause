@@ -19,15 +19,6 @@ class ProjectionRoleKey<D : Any>(val name: String)
 class ProjectionKeyedRoleKey<K : Any, D : Any>(val name: String)
 
 @InternalKlauseApi
-const val CLAUSE_FAST_PATH_TOKEN: String = "clause"
-
-@InternalKlauseApi
-class UniformFactorFastPath(
-    val token: Any,
-    val matches: (Factor) -> Boolean,
-)
-
-@InternalKlauseApi
 class FactorCapabilityBuilder {
     var propagation: PropagationCapability = PropagationCapability.UNSUPPORTED
     var propagationCheck: AssignmentCheckCapability = AssignmentCheckCapability.UNSUPPORTED
@@ -61,7 +52,7 @@ class ProjectionRoleBinding<D : Any>(
     val isBuiltIn: Boolean,
     val select: (Factor) -> D?,
     val contributeCapabilities: ((D?, FactorCapabilityBuilder) -> Unit)? = null,
-    val uniformFastPath: UniformFactorFastPath? = null,
+    val uniformOnClauses: Boolean = false,
     val createPreparationState: (() -> RolePreparationState)? = null,
     val support: Any? = null,
     val selectWithProviders: ((Factor, FactorProjectionProviders) -> D?)? = null,
@@ -83,7 +74,7 @@ class ProjectionKeyedRoleBinding<K : Any, D : Any>(
     val isBuiltIn: Boolean,
     val select: (Factor, K) -> D,
     val remap: ((D, VarRemap) -> D)? = null,
-    val uniformFastPath: UniformFactorFastPath? = null,
+    val uniformOnClauses: Boolean = false,
     val hasRequirements: ((D) -> Boolean)? = null,
 ) {
     @Suppress("UNCHECKED_CAST")

@@ -5,21 +5,17 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.objective.ObjectiveBoundFactor
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.PropagationCapability
-import com.eignex.klause.projection.CLAUSE_FAST_PATH_TOKEN
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.projection.ProjectionRoleBinding
 import com.eignex.klause.projection.ProjectionRoleKey
 import com.eignex.klause.projection.ProjectionSlotKey
 import com.eignex.klause.projection.ProjectionTable
-import com.eignex.klause.projection.UniformFactorFastPath
 
 @InternalKlauseApi
 val PropagationProjectionRole = ProjectionRoleKey<PropagationProjection>("propagation")
 
 private val OriginalChecksSlot = ProjectionSlotKey<SelectedProjectionChecks?>("originalChecks")
-
-private val clauseFastPath = UniformFactorFastPath(CLAUSE_FAST_PATH_TOKEN) { it is Clause }
 
 @InternalKlauseApi
 fun propagationRoleBinding(
@@ -36,7 +32,7 @@ fun propagationRoleBinding(
             builder.propagationCheck = descriptor?.assignmentCheck ?: AssignmentCheckCapability.UNSUPPORTED
             builder.propagationInertReason = descriptor?.inertReason
         },
-        uniformFastPath = if (builtIn) clauseFastPath else null,
+        uniformOnClauses = builtIn,
         support = CpRootBakeSupport,
     )
 }
@@ -68,8 +64,7 @@ val PreparedFactorProjections.nativePropagation: Boolean
 
 @InternalKlauseApi
 val PreparedFactorProjections.allBuiltInClauses: Boolean
-    get() = uniformFastPathToken == CLAUSE_FAST_PATH_TOKEN ||
-        (nativePropagation && problem.factors.all { it is Clause })
+    get() = uniformClauses || (nativePropagation && problem.factors.all { it is Clause })
 
 @InternalKlauseApi
 val PreparedFactorProjections.originalChecks: SelectedProjectionChecks?
