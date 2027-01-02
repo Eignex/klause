@@ -11,43 +11,28 @@ import com.eignex.util.numbers.shl
 internal class DyadicWitnessBase(private val arithmetic: PolynomialArithmetic) {
     fun base(
         atoms: List<PolynomialAtom>,
-        counts: List<Int>,
         seed: List<BigFraction>,
         active: Set<Int>,
         fixed: Map<Int, BigFraction>,
-        coupledTerms: List<List<PolynomialTerm>>?,
         work: QfNraWork?,
     ): List<BigFraction>? {
         arithmetic.step()
-        if (counts.size != atoms.size) return null
-        repeat(2 * atoms.size + seed.size + 3) { arithmetic.step() }
-        val payloads = ArrayList<List<PolynomialTerm>>()
+        repeat(atoms.size + seed.size + 2) { arithmetic.step() }
         val selected = IntArray(atoms.size) { -1 }
         val weights = DyadicWeights(seed.size)
         var total = 0
-        for ((index, atom) in atoms.withIndex()) {
+        for (atom in atoms) {
             arithmetic.step()
-            val count = counts[index]
-            if (count < 0 || count > MAX_WITNESS_TERMS - total) return null
+            val count = atom.polynomial.termCount
+            if (count > MAX_WITNESS_TERMS - total) return null
             total += count
-            val terms = coupledTerms?.let {
-                arithmetic.step()
-                it[index]
-            } ?: run {
-                arithmetic.chargeSteps(count * (seed.size + 1L) + 1L)
-                chargeDyadicSorting(count, seed.size)
-                atom.polynomial.terms
-            }
-            if (terms.size != count) return null
-            arithmetic.step()
-            payloads.add(terms)
         }
         work?.dyadicPreExtraction = false
         for (pass in 0 until MAX_WITNESS_PASSES) {
             var changed = false
             for (index in atoms.indices) {
                 arithmetic.step()
-                val terms = payloads[index]
+                val terms = atoms[index].polynomial.terms
                 if (terms.isEmpty()) {
                     if (!atoms[index].holds(0)) return null
                     continue
@@ -64,8 +49,9 @@ internal class DyadicWitnessBase(private val arithmetic: PolynomialArithmetic) {
         for (index in atoms.indices) {
             arithmetic.step()
             if (selected[index] < 0) continue
-            dyadicGuide(payloads[index], selected[index],
-                dyadicOrientation(atoms[index].relation, payloads[index]),
+            val terms = atoms[index].polynomial.terms
+            dyadicGuide(terms, selected[index],
+                dyadicOrientation(atoms[index].relation, terms),
                 weights, active, fixed, false) ?: return null
         }
         repeat(seed.size + 1) { arithmetic.step() }
@@ -75,21 +61,6 @@ internal class DyadicWitnessBase(private val arithmetic: PolynomialArithmetic) {
         }
         arithmetic.step()
         return base.takeIf { it.all(arithmetic::admitsWitnessFraction) }
-    }
-
-    private fun chargeDyadicSorting(count: Int, coordinates: Int) {
-        arithmetic.step()
-        require(count in 0..MAX_WITNESS_TERMS && coordinates >= 0)
-        if (count <= 1) return
-        var remaining = count - 1
-        var levels = 0L
-        while (remaining > 0) {
-            arithmetic.step()
-            levels++
-            remaining = remaining ushr 1
-        }
-        // Cached monomial comparisons visit at most one entry per original coordinate.
-        arithmetic.chargeSteps(count * levels * (coordinates + 1L))
     }
 
     private fun dyadicOrientation(relation: PolynomialRelation, terms: List<PolynomialTerm>): Int {

@@ -126,7 +126,5 @@ internal class CoupledProbe(
     private val seed = List(source.realCount) { fixed[it] ?: BigFraction.ZERO }
     val probe = WitnessProbe(formula, source.boolCount, arithmetic, AlgebraicArithmetic(arithmetic), work)
 
-    // The dyadic base is tried only when the term counts are given.
-    fun propose(atomTermCounts: List<Int>? = guides.map { it.polynomial.terms.size }): QfNraAssignment? =
-        probe.coupled(guides, seed, fixed, atomTermCounts = atomTermCounts)
+    fun propose(): QfNraAssignment? = probe.coupled(guides, seed, fixed)
 }

@@ -25,7 +25,7 @@ class QfNraSolverProposalTest {
             val source = polynomialSource("(and (= $expression $total) (> x z) (> z 0) (> (* x z) 0))", reals = "x y z")
             val fixed = mapOf(1 to BigFraction.ofLong(fixedValue))
 
-            val assignment = assertIs<QfNraAssignment>(CoupledProbe(source, fixed).propose(atomTermCounts = null))
+            val assignment = assertIs<QfNraAssignment>(CoupledProbe(source, fixed).propose())
 
             val x = assignment.realValue(0)
             val y = assignment.realValue(1)
@@ -49,7 +49,7 @@ class QfNraSolverProposalTest {
                 "(and ($relation (^ x 9) 0) (> (* x y) 0) (> x y) (> x 0) (> y 0) (> z 0))", reals = "x y z",
             )
 
-            val assignment = CoupledProbe(source).propose(atomTermCounts = null)
+            val assignment = CoupledProbe(source).propose()
 
             if (relation == "<") {
                 assertNull(assignment)
@@ -67,7 +67,7 @@ class QfNraSolverProposalTest {
     fun `coupled sector proposals should move both coordinates from a zero product`() {
         val source = polynomialSource("(and (>= (* x y) 1) (> x 0) (> y 0))", reals = "x y")
 
-        val assignment = assertIs<QfNraAssignment>(CoupledProbe(source).propose(atomTermCounts = null))
+        val assignment = assertIs<QfNraAssignment>(CoupledProbe(source).propose())
 
         val x = assignment.realValue(0)
         val y = assignment.realValue(1)
@@ -97,7 +97,7 @@ class QfNraSolverProposalTest {
         val source = polynomialSource("(and (>= (* x y) 1) (> y 0) (> z 0))", reals = "x y z")
         val fixed = mapOf(0 to BigFraction.ZERO)
 
-        val assignment = CoupledProbe(source, fixed).propose(atomTermCounts = null)
+        val assignment = CoupledProbe(source, fixed).propose()
 
         assertNull(assignment)
     }
@@ -131,7 +131,7 @@ class QfNraSolverProposalTest {
         )
         val coupledProbe = CoupledProbe(source)
 
-        val coupled = coupledProbe.propose(atomTermCounts = null)
+        val coupled = coupledProbe.propose()
         val value = (BigFraction.of(parseBigInt(coefficient), bigIntOf(1)) + BigFraction.ONE).reciprocal()
         val fallback = coupledProbe.probe.candidate(
             mapOf(0 to algebraic.rational(value), 1 to algebraic.rational(value)),

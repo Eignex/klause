@@ -3,7 +3,6 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialTerm
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.util.numbers.BigFraction
@@ -24,14 +23,12 @@ class PolynomialWitnessSupports(
 
     fun point(
         atoms: List<PolynomialAtom>,
-        payloads: List<List<PolynomialTerm>>,
         realCount: Int,
         fixed: Map<Int, BigFraction>,
         takeAxis: () -> Boolean,
         takeProposal: () -> Boolean,
     ): Map<Int, BigFraction>? {
-        if (atoms.size != payloads.size) return null
-        val rows = rows(atoms, payloads, realCount) ?: return null
+        val rows = rows(atoms, realCount) ?: return null
         val point = LinkedHashMap<Int, BigFraction>()
         for (variable in 0 until realCount) {
             arithmetic.step()
@@ -126,19 +123,17 @@ class PolynomialWitnessSupports(
 
     private fun rows(
         atoms: List<PolynomialAtom>,
-        payloads: List<List<PolynomialTerm>>,
         realCount: Int,
     ): List<Row>? {
         var count = 0
         val rows = ArrayList<Row>()
-        for ((index, atom) in atoms.withIndex()) {
+        for (atom in atoms) {
             arithmetic.step()
-            val payload = payloads[index]
-            if (payload.size > maximumTerms - count) return null
-            count += payload.size
+            if (atom.polynomial.termCount > maximumTerms - count) return null
+            count += atom.polynomial.termCount
             val terms = ArrayList<Term>()
             val referenced = HashSet<Int>()
-            for (term in payload) {
+            for (term in atom.polynomial.terms) {
                 if (!rationals.admitted(term.coefficient)) return null
                 val powers = ArrayList<Pair<Int, Int>>()
                 for (variable in term.monomial.variables) {
