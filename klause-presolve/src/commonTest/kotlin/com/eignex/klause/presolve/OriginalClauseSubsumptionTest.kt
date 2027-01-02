@@ -360,4 +360,33 @@ class OriginalClauseSubsumptionTest {
         assertTrue(matrix.isLive(0))
         assertTrue(matrix.isLive(1))
     }
+
+    @Test
+    fun `width bucketing should simplify trailing unit clauses before scanning earlier wide clauses`() {
+        val filler = List(64) { i ->
+            clause(0, 2 * (i + 1), 2 * (i + 2), 2 * (i + 3))
+        }
+        val unitVar = 70
+        val trailing = listOf(
+            clause(2 * unitVar, 2 * (unitVar + 1), 2 * (unitVar + 2)),
+            clause(2 * unitVar + 1, 2 * (unitVar + 1), 2 * (unitVar + 2)),
+            clause(2 * unitVar),
+        )
+        val problem = Problem(unitVar + 3, 0, emptyArray(), filler + trailing)
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
+        val budget = PresolveBudget(1_200L)
+
+        val result = OriginalClauseSubsumption.simplifyOnMatrix(
+            matrix,
+            matrix.newCursor(),
+            budget.orSpent(ExecutionControl.Never),
+            ClauseSubsumptionState(),
+        )
+
+        assertTrue(result.changed)
+        assertTrue(result.interrupted)
+        assertFalse(matrix.isLive(filler.size))
+        val shortened = assertNotNull(matrix.factorOrNull(filler.size + 1) as? Clause)
+        assertEquals(setOf(2 * (unitVar + 1), 2 * (unitVar + 2)), shortened.literals.toSet())
+    }
 }
