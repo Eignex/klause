@@ -92,10 +92,10 @@ class SharedClausePoolPbRowTest {
             // heaviest prefix 5 + 4 = 9 > 6 implies (x0 ∨ x1).
             assertIs<PropagationResult.Implied>(
                 producer.addLearnedPb(
-                    longArrayOf(5L, 4L, 1L, 1L, 1L, 1L),
+                    longArrayOf(1L, 4L, 1L, 1L, 5L, 1L),
                     intArrayOf(
-                        Lit.make(0, true), Lit.make(1, true), Lit.make(2, true),
-                        Lit.make(3, true), Lit.make(4, true), Lit.make(5, true),
+                        Lit.make(4, true), Lit.make(1, true), Lit.make(2, true),
+                        Lit.make(3, true), Lit.make(0, true), Lit.make(5, true),
                     ),
                     degree = 7L,
                     lbd = 3,

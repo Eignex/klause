@@ -152,90 +152,75 @@ interface ClauseExchange {
     fun publishGlobal(clause: SharedClause) {}
 }
 
-internal fun exportCompactPbRow(
-    literals: IntArray,
-    weights: LongArray,
-    degree: Long,
-    limit: Long,
-    lbd: Int,
-    maxLen: Int,
-    tokens: LongArray,
-    alreadyShared: ((Long) -> Boolean?)?,
-    out: MutableList<SharedClause>,
-): Boolean {
-    val n = literals.size
-    if (n == 0 || maxLen <= 0) return true
-    if (n <= maxLen) {
-        for (k in 0 until n) tokens[k] = SharedClause.pbTermToken(literals[k], weights[k])
-        val key = SharedClause.pbContentKey(tokens, n, degree)
-        return exportUnlessShared(key, alreadyShared, out) {
-            SharedClause.compactPb(literals.copyOf(), weights.copyOf(), degree, lbd, key)
+internal class GlueExport(
+    val maxLbd: Int,
+    val maxLen: Int,
+    val skipPermanent: Boolean,
+    private val alreadyShared: ((Long) -> Boolean?)?,
+) {
+    val out = ArrayList<SharedClause>()
+    private var tokens = emptyLongArray()
+
+    fun tokensFor(length: Int): LongArray {
+        if (tokens.size < length) tokens = LongArray(length)
+        return tokens
+    }
+
+    fun row(literals: IntArray, weights: LongArray, degree: Long, limit: Long, lbd: Int): Boolean {
+        val n = literals.size
+        if (n == 0 || maxLen <= 0) return true
+        val tokens = tokensFor(minOf(n, maxLen))
+        if (n <= maxLen) {
+            for (k in 0 until n) tokens[k] = SharedClause.pbTermToken(literals[k], weights[k])
+            val key = SharedClause.pbContentKey(tokens, n, degree)
+            return publish(key) {
+                SharedClause.compactPb(literals.copyOf(), weights.copyOf(), degree, lbd, key)
+            }
+        }
+        if (limit < 0L) return true
+        var sum = 0L
+        for (k in 0 until maxLen) {
+            val w = weights[k]
+            if (w < 0L) return true
+            if (sum > limit - w) return exportImpliedPrefix(literals, k + 1, lbd)
+            sum += w
+        }
+        return true
+    }
+
+    fun row(literals: IntArray, weights: Array<BigInt>, degree: BigInt, limit: BigInt, lbd: Int): Boolean {
+        val n = literals.size
+        if (n == 0 || maxLen <= 0) return true
+        val tokens = tokensFor(minOf(n, maxLen))
+        if (n <= maxLen) {
+            for (k in 0 until n) tokens[k] = SharedClause.pbTermToken(literals[k], weights[k])
+            val key = SharedClause.pbContentKey(tokens, n, degree)
+            return publish(key) {
+                SharedClause.exactPb(literals.copyOf(), weights.copyOf(), degree, lbd, key)
+            }
+        }
+        if (limit < BIG_ZERO) return true
+        var sum = BIG_ZERO
+        for (k in 0 until maxLen) {
+            sum += weights[k]
+            if (sum > limit) return exportImpliedPrefix(literals, k + 1, lbd)
+        }
+        return true
+    }
+
+    // The shortest descending prefix over the limit implies the disjunction of its literals.
+    private fun exportImpliedPrefix(literals: IntArray, length: Int, lbd: Int): Boolean {
+        for (k in 0 until length) tokens[k] = literals[k].toLong()
+        val key = SharedClause.contentKey(tokens, length)
+        return publish(key) {
+            SharedClause(literals.copyOf(length), emptyLongArray(), minOf(lbd, length), key)
         }
     }
-    if (limit < 0L) return true
-    var sum = 0L
-    for (k in 0 until maxLen) {
-        val w = weights[k]
-        if (w < 0L) return true
-        if (sum > limit - w) return exportImpliedPrefix(literals, k + 1, lbd, tokens, alreadyShared, out)
-        sum += w
-    }
-    return true
-}
 
-internal fun exportExactPbRow(
-    literals: IntArray,
-    weights: Array<BigInt>,
-    degree: BigInt,
-    limit: BigInt,
-    lbd: Int,
-    maxLen: Int,
-    tokens: LongArray,
-    alreadyShared: ((Long) -> Boolean?)?,
-    out: MutableList<SharedClause>,
-): Boolean {
-    val n = literals.size
-    if (n == 0 || maxLen <= 0) return true
-    if (n <= maxLen) {
-        for (k in 0 until n) tokens[k] = SharedClause.pbTermToken(literals[k], weights[k])
-        val key = SharedClause.pbContentKey(tokens, n, degree)
-        return exportUnlessShared(key, alreadyShared, out) {
-            SharedClause.exactPb(literals.copyOf(), weights.copyOf(), degree, lbd, key)
-        }
+    // False when [alreadyShared] asks the export to stop.
+    inline fun publish(key: Long, clause: () -> SharedClause): Boolean {
+        val shared = if (alreadyShared == null) false else alreadyShared(key) ?: return false
+        if (!shared) out.add(clause())
+        return true
     }
-    if (limit < BIG_ZERO) return true
-    var sum = BIG_ZERO
-    for (k in 0 until maxLen) {
-        sum += weights[k]
-        if (sum > limit) return exportImpliedPrefix(literals, k + 1, lbd, tokens, alreadyShared, out)
-    }
-    return true
-}
-
-// Weights are sorted descending; the shortest prefix exceeding the row's limit implies the disjunction of its literals.
-private fun exportImpliedPrefix(
-    literals: IntArray,
-    length: Int,
-    lbd: Int,
-    tokens: LongArray,
-    alreadyShared: ((Long) -> Boolean?)?,
-    out: MutableList<SharedClause>,
-): Boolean {
-    for (k in 0 until length) tokens[k] = literals[k].toLong()
-    val key = SharedClause.contentKey(tokens, length)
-    return exportUnlessShared(key, alreadyShared, out) {
-        SharedClause(literals.copyOf(length), emptyLongArray(), minOf(lbd, length), key)
-    }
-}
-
-// False when [alreadyShared] asks the export to stop.
-internal inline fun exportUnlessShared(
-    key: Long,
-    noinline alreadyShared: ((Long) -> Boolean?)?,
-    out: MutableList<SharedClause>,
-    clause: () -> SharedClause,
-): Boolean {
-    val shared = if (alreadyShared == null) false else alreadyShared(key) ?: return false
-    if (!shared) out.add(clause())
-    return true
 }

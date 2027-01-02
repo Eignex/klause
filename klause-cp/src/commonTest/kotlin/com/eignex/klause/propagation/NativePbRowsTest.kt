@@ -161,6 +161,18 @@ class NativePbRowsTest {
     }
 
     @Test
+    fun `a newly admitted row should report its conflict with an earlier pin immediately`() {
+        for (scale in listOf(BIG_ONE, bigIntOf(Long.MAX_VALUE))) {
+            val session = nativeSession(2)
+            session.pinBool(1, false)
+
+            val result = session.addLearnedPb(arrayOf(scale, scale + scale), positive(0, 1), scale + scale, 2)
+
+            assertIs<PropagationResult.Unsat>(result)
+        }
+    }
+
+    @Test
     fun `wide native PB row should propagate and supply arithmetic premises`() {
         val scale = bigIntOf(Long.MAX_VALUE) + bigIntOf(1)
         val session = nativeSession(

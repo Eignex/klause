@@ -484,40 +484,17 @@ class NativeSatState internal constructor(
         }
     }
 
-    fun addLearnedPb(
-        weights: LongArray,
-        literals: IntArray,
-        degree: Long,
-        lbd: Int,
-        permanent: Boolean,
-        origin: Int = OWN_ORIGIN,
-    ): Int {
+    internal fun ensurePbRows(): NativePbRows {
         check(!sourceOnly)
-        return pbFactorOf(ensurePbRows().addRow(weights, literals, degree, lbd, permanent, origin, bcpHead))
+        return pbRows ?: NativePbRows(state, this).also {
+            state.enableBoolPositionTracking()
+            if (bindingFloor >= 0) it.beginBindingScope()
+            pbRows = it
+        }
     }
 
-    fun addLearnedPb(
-        weights: Array<com.eignex.util.numbers.BigInt>,
-        literals: IntArray,
-        degree: com.eignex.util.numbers.BigInt,
-        lbd: Int,
-        permanent: Boolean,
-        origin: Int = OWN_ORIGIN,
-    ): Int {
-        check(!sourceOnly)
-        return pbFactorOf(ensurePbRows().addRow(weights, literals, degree, lbd, permanent, origin, bcpHead))
-    }
-
-    private fun ensurePbRows(): NativePbRows = pbRows ?: NativePbRows(state).also {
-        state.enableBoolPositionTracking()
-        if (bindingFloor >= 0) it.beginBindingScope()
-        pbRows = it
-    }
-
-    // A row that conflicts on admission comes back as its inverted id.
-    private fun pbFactorOf(admission: Int): Int {
-        if (admission < 0) pendingConflict = true
-        return NativePbRows.NATIVE_PB_FACTOR_BASE - if (admission < 0) admission.inv() else admission
+    internal fun notePbConflict() {
+        pendingConflict = true
     }
 
     private fun appendLearned(
