@@ -7,8 +7,12 @@ import com.eignex.klause.cli.mode.LpMode
 import com.eignex.klause.cli.mode.MpsMode
 import com.eignex.klause.cli.runCliMain
 
+internal val MIP_PROFILE: CliProfile = CliProfile(
+    CliIdentity(BuildInfo.ID, BuildInfo.NAME, BuildInfo.VERSION, BuildInfo.versionLine()),
+    listOf(MpsMode, LpMode, AmplNlMode),
+)
+
 /** Runs the standalone MPS, LP, and AMPL NL CLI. */
 fun main(args: Array<String>) {
-    val identity = CliIdentity(BuildInfo.ID, BuildInfo.NAME, BuildInfo.VERSION, BuildInfo.versionLine())
-    runCliMain(args, CliProfile(identity, listOf(MpsMode, LpMode, AmplNlMode)))
+    runCliMain(args, MIP_PROFILE)
 }

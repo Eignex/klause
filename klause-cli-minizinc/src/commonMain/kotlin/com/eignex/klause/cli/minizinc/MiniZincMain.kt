@@ -5,8 +5,15 @@ import com.eignex.klause.cli.CliProfile
 import com.eignex.klause.cli.mode.MiniZincMode
 import com.eignex.klause.cli.runCliMain
 
+internal val MINIZINC_IDENTITY: CliIdentity =
+    CliIdentity(BuildInfo.ID, BuildInfo.NAME, BuildInfo.VERSION, BuildInfo.versionLine())
+
+internal val MINIZINC_PROFILE: CliProfile = CliProfile(
+    MINIZINC_IDENTITY,
+    listOf(MiniZincMode),
+) { listOf(MinizincCommand(MINIZINC_IDENTITY, it)) }
+
 /** Runs the standalone MiniZinc/FlatZinc CLI. */
 fun main(args: Array<String>) {
-    val identity = CliIdentity(BuildInfo.ID, BuildInfo.NAME, BuildInfo.VERSION, BuildInfo.versionLine())
-    runCliMain(args, CliProfile(identity, listOf(MiniZincMode)) { listOf(MinizincCommand(identity, it)) })
+    runCliMain(args, MINIZINC_PROFILE)
 }

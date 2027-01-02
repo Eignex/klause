@@ -16,5 +16,8 @@ kotlin {
             api(project(":klause-cli-core"))
             implementation(project(":klause-format-math"))
         }
+        jvmTest.dependencies {
+            implementation(project(path = ":klause-cli-core", configuration = "jvmTestSupport"))
+        }
     }
 }
