@@ -33,12 +33,17 @@ internal class SmtSessionArm(
     override val label: String get() = "smt/session"
     override val advance: SearchAdvance? get() = opened?.opening
 
-    // The terms and clauses of a session on the whole script do not divide, so each block starts its own.
+    // The terms and clauses of a session on the whole script do not divide. What it refutes or models it does for every
+    // block, so the largest block goes on with it and each other one starts its own. A block is asked for a plain
+    // solution, so a session that looks for a best one ends here.
     override fun restrictedTo(blocks: List<SourceColumns>, stop: ExecutionControl): List<SourceSolveArm?> {
-        if (opened?.claim() == true) opened.close()
+        val kept = opened?.takeIf { objective == null }
+        if (kept == null && opened?.claim() == true) opened.close()
+        val largest = blocks.indices.maxByOrNull { blocks[it].size }.takeIf { kept != null }
         val restricted = columns.restrictedTo(blocks)
         return script.dividedInto(restricted, stop).mapIndexed { block, commands ->
-            commands?.let { SmtSessionArm({ commands }, restricted[block]) }
+            if (block == largest) SmtSessionArm(script, restricted[block], opened = kept)
+            else commands?.let { SmtSessionArm({ commands }, restricted[block]) }
         }
     }
 

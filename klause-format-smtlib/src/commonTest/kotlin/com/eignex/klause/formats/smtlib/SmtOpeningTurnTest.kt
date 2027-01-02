@@ -247,6 +247,24 @@ class SmtOpeningTurnTest {
     }
 
     @Test
+    fun `the largest block should go on with the session on the whole script`() {
+        val script = "${pigeonScript(pigeons = 4, holes = 3)} (declare-const q Bool) (assert q)"
+        val commands = SExprReader(script).readAll()
+        val live = SmtLiveSession(smtSessionScript(commands)).also { it.takeOpeningTurn(oneDecision) }
+        val problem = SmtLib.parseCommands(commands, SemanticOverrides(), live).admit()
+        val (small, large) = problem.boolVarNames.entries.partition { it.key == "q" }
+            .toList().map { block -> SourceColumns(block.map { it.value }.toIntArray(), IntArray(0), IntArray(0)) }
+
+        val arms = problem.source.solveArms.single().restrictedTo(listOf(small, large), ExecutionControl.Never)
+
+        assertFalse(live.isSettled)
+        assertNotNull(arms[1]).open(TheoryParams(), completing(SourceCompletion.Withheld)).use { worker ->
+            assertIs<SolveResult.Unsat>(worker.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L))
+        }
+        assertTrue(live.isSettled)
+    }
+
+    @Test
     fun `opening turn should count lowering and propagation work against a shared node budget share`() {
         val budget = NodeBudget(100L)
         val live = SmtLiveSession(

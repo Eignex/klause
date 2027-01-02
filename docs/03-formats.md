@@ -323,11 +323,11 @@ directly from the search's assumption refutation. A script that enters unsupport
 such as transcendental functions or variable exponents, falls back to solving an independent
 snapshot of the active assertions, with QuickXplain (Junker, 2004) for unsat cores.
 
-**One question starts in a session.** Many files hold one question over numbers or words. A
-session settles many of them in less time than it takes to lower the file to constraints, so it
-goes first and reads the script as it was written. This opening ends with an answer, or with a
-pause after a small part of the time the solve has. A model found here has been checked against
-the script and needs nothing else.
+**One question starts in a session.** Many files hold one question. A session settles many of
+them in less time than it takes to lower the file to constraints, so it goes first and reads
+the script as it was written. This opening ends with an answer, or with a pause after a small
+part of the time the solve has. A model found here has been checked against the script and
+needs nothing else.
 
 If the question is still open, the script is lowered and the [portfolio](13-portfolio.md) takes
 over. The paused session joins it as one of the workers, next to local search and the engines
@@ -339,19 +339,20 @@ settles the question. The run ends as soon as the session has an answer of its o
 completion that is slow or fails costs no answer. A script that the constraints cannot hold
 leaves the portfolio nothing to solve, and the session then goes on alone.
 
-With an objective the session looks for better models. The cost of a solution is then its cost in
-the constraints, and a cost that the session proves unbeatable is the optimum once a solution of
-that cost is known, whichever worker found it. The best model of the opening is the first thing
-the session offers the others. When the lowered problem falls apart into independent blocks, the
-session on the whole script is given up, since its clauses do not divide, and each block gets a
-new one.
+With an objective the session looks for better models. The cost of a solution is then its cost
+in the constraints, and a cost that the session proves unbeatable is the optimum once a
+solution of that cost is known, whichever worker found it. The best model of the opening is the
+first thing the session offers the others. When the lowered problem falls apart into
+independent blocks, the clauses of the session do not divide. It goes on beside the largest
+block, since what it refutes or solves holds for every block, and each other block gets a
+session of its own. With an objective every block starts a new one.
 
-**Several questions stay in one session.** A script that asks several questions, wants an unsat
-core or uses functions, datatypes or arrays of numbers keeps one session for as long as it runs,
-without a portfolio beside it, and only questions with products of variables are handed over when
-the session gets stuck. Streamed input is treated the same way, since nobody knows what it will
-ask next. An explicit presolve level skips the persistent session as well as the opening, and a
-chosen engine skips the opening.
+**Several questions stay in one session.** A script that asks several questions or wants an
+unsat core keeps one session for as long as it runs, without a portfolio beside it, and only
+questions with products of variables are handed over when the session gets stuck. Streamed
+input is treated the same way, since nobody knows what it will ask next. An explicit presolve
+level skips the persistent session as well as the opening, and a chosen engine skips the
+opening.
 
 **An objective is a series of questions.** The session answers `minimize` and `maximize` by
 asking for a model and then for a better one, with the bound on the objective as a temporary

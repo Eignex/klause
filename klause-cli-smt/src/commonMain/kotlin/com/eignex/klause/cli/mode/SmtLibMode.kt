@@ -389,7 +389,6 @@ private class SmtPrescanState {
     private var produceUnsatCores = false
     private var produceUnsatAssumptions = false
     private var reproducibleResourceLimit = 0L
-    private var declaredLogic: String? = null
 
     fun observe(expr: SExpr): SmtScriptSessionKind? {
         val command = expr as? SExpr.SList ?: return null
@@ -398,51 +397,18 @@ private class SmtPrescanState {
             head in INCREMENTAL_COMMANDS -> SmtScriptSessionKind.INCREMENTAL
             head == "set-option" -> observeSetOption(command)
             head == "exit" && command.items.size == 1 -> SmtScriptSessionKind.SINGLE_QUERY
-            head in START_MODE_ENDING_COMMANDS && requiresSession(head, command) -> SmtScriptSessionKind.INCREMENTAL
+            head in START_MODE_ENDING_COMMANDS && requiresSession(head) -> SmtScriptSessionKind.INCREMENTAL
             else -> null
         }
     }
 
-    private fun requiresSession(head: String, command: SExpr.SList): Boolean {
+    private fun requiresSession(head: String): Boolean {
         started = true
         if (produceUnsatCores || produceUnsatAssumptions) return true
-        return when (head) {
-            "check-sat", "check-sat-assuming" -> {
-                val repeated = checked
-                checked = true
-                repeated || reproducibleResourceLimit > 0L
-            }
-            "set-logic" -> {
-                val raw = (command.items.getOrNull(1) as? SExpr.Atom)?.text ?: return false
-                declaredLogic = raw.removeSurrounding("|")
-                declaredLogic in LAZY_THEORY_LOGICS
-            }
-            else -> (declaredLogic == null || declaredLogic in PRESCAN_LOGICS) && needsLazyTheory(head, command)
-        }
-    }
-
-    private fun needsLazyTheory(head: String, command: SExpr.SList): Boolean = when (head) {
-        "declare-sort", "declare-datatype", "declare-datatypes" -> true
-        "define-sort" -> mentionsArraySort(command.items.getOrNull(3))
-        "declare-fun" -> {
-            val params = (command.items.getOrNull(2) as? SExpr.SList)?.items
-            (params != null && params.isNotEmpty()) || mentionsArraySort(command.items.getOrNull(3))
-        }
-        "declare-const" -> mentionsArraySort(command.items.getOrNull(2))
-        else -> false
-    }
-
-    private fun mentionsArraySort(sort: SExpr?): Boolean {
-        if (sort == null) return false
-        val stack = ArrayDeque<SExpr>()
-        stack.addLast(sort)
-        while (stack.isNotEmpty()) {
-            val cur = stack.removeLast() as? SExpr.SList ?: continue
-            val first = (cur.items.firstOrNull() as? SExpr.Atom)?.text
-            if (first == "Array") return true
-            for (item in cur.items) stack.addLast(item)
-        }
-        return false
+        if (head != "check-sat" && head != "check-sat-assuming") return false
+        val repeated = checked
+        checked = true
+        return repeated || reproducibleResourceLimit > 0L
     }
 
     private fun observeSetOption(command: SExpr.SList): SmtScriptSessionKind? {
@@ -475,16 +441,6 @@ private class SmtPrescanState {
 
     private companion object {
         private val INCREMENTAL_COMMANDS = setOf("push", "pop", "reset", "reset-assertions")
-        private val PURE_LINEAR_LOGICS = setOf(
-            "ALL", "QF_LRA", "QF_LIA", "QF_LIRA", "QF_IDL", "QF_RDL",
-            "QF_NIA", "QF_NRA", "QF_NIRA",
-            "QF_BV", "QF_BVLIA", "QF_BVLRA", "QF_BVLIRA", "QF_BVIDL", "QF_BVRDL",
-            "QF_BVNIA", "QF_BVNIRA",
-        )
-
-        // Arrays of words reduce to circuits, so the portfolio can follow a single query over them.
-        private val PRESCAN_LOGICS = SmtLibSession.incrementalLogics - "QF_ABV"
-        private val LAZY_THEORY_LOGICS = PRESCAN_LOGICS - PURE_LINEAR_LOGICS
         private val START_MODE_ENDING_COMMANDS = setOf(
             "check-sat", "check-sat-assuming", "set-logic", "declare-sort", "declare-sort-parameter", "define-sort",
             "declare-const", "define-const", "declare-fun", "define-fun",

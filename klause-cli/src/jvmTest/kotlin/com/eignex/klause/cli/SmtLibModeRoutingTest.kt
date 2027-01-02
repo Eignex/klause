@@ -67,6 +67,16 @@ class SmtLibModeRoutingTest {
             (check-sat)
             """,
             """
+            (set-logic QF_AUFDTLIA)
+            (declare-sort S 0)
+            (declare-datatype Pair ((pair (first Int))))
+            (declare-fun f (S) Int)
+            (declare-const a (Array Int Int))
+            (declare-const s S)
+            (assert (= (select a 0) (f s) (first (pair 1))))
+            (check-sat)
+            """,
+            """
             (declare-const p Bool)
             (assert p)
             (check-sat)

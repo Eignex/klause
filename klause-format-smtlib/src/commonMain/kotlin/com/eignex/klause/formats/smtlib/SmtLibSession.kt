@@ -786,9 +786,6 @@ class SmtLibSession private constructor(
 
     /** Session entry points for solvers that consume the parsed source directly. */
     companion object {
-        /** Declared logics whose theories [forIncremental] decides without its fallback solver. */
-        val incrementalLogics: Set<String> get() = SmtLibIncrementalBackend.SUPPORTED_LOGICS
-
         /** Pass parsed snapshots to [solve], including the independent checks of recursive definitions. */
         fun forSnapshots(
             solve: (SmtSessionSnapshot) -> SmtSessionResult,

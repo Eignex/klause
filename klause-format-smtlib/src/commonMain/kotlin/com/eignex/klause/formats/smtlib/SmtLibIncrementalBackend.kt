@@ -831,37 +831,5 @@ internal class SmtLibIncrementalBackend(
                 }
             }
         }
-
-        private fun MutableSet<String>.linear(prefix: String, differences: Boolean = false) {
-            add("QF_${prefix}LIA")
-            add("QF_${prefix}LRA")
-            add("QF_${prefix}LIRA")
-            if (differences) {
-                add("QF_${prefix}IDL")
-                add("QF_${prefix}RDL")
-            }
-        }
-
-        // The logics whose theories the session decides. It takes any other name too, and judges the terms alone.
-        val SUPPORTED_LOGICS = buildSet {
-            add("ALL")
-            for (prefix in wordPrefixes) add("QF_$prefix")
-            for (prefix in listOf("", "A", "UF", "AUF")) {
-                add("QF_${prefix}BVDT")
-                add("QF_${prefix}DTBV")
-            }
-            for (prefix in wordPrefixes) linear(prefix, differences = prefix == "BV")
-            for (prefix in wordDatatypePrefixes) {
-                linear("${prefix}BVDT")
-                linear("${prefix}DTBV")
-            }
-            addAll(listOf("QF_UF", "QF_DT", "QF_UFDT", "QF_LRA", "QF_LIA", "QF_LIRA", "QF_IDL", "QF_RDL"))
-            linear("DT", differences = true)
-            linear("UFDT", differences = true)
-            addAll(listOf("QF_AX", "QF_ADT", "QF_AUFDT"))
-            for (prefix in listOf("A", "AUF", "AUFDT")) linear(prefix)
-            linear("UF", differences = true)
-            addAll(NONLINEAR_LOGICS)
-        }
     }
 }

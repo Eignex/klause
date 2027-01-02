@@ -64,7 +64,9 @@ class SourcePool(
 
 // Some columns of a source, by id.
 @InternalKlauseApi
-class SourceColumns(val bools: IntArray, val ints: IntArray, val reals: IntArray)
+class SourceColumns(val bools: IntArray, val ints: IntArray, val reals: IntArray) {
+    val size: Int get() = bools.size + ints.size + reals.size
+}
 
 // The values a search found for some source columns, by column id.
 @InternalKlauseApi
