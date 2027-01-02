@@ -21,6 +21,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.objective.ConcurrentObjective
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
@@ -45,9 +46,9 @@ object PortfolioBuilder {
      *
      * [objective] is what every optimising worker minimises, null for satisfaction. An objective other than a
      * [LinearObjective] is minimised by its score and needs a scenario of [Kind.COP]. Its workers share one guard, so
-     * they call it one at a time unless it is a [com.eignex.klause.solver.objective.ConcurrentObjective]. The curated
-     * pool then leaves out the arms that bound, ratchet or steer by a linear row, and an explicit pool that names one
-     * is rejected with a `PipelineConfigException`.
+     * they call it one at a time unless it is a [ConcurrentObjective]. The curated pool then leaves out the arms that
+     * bound, ratchet or steer by a linear row, and an explicit pool that names one is rejected with a
+     * `PipelineConfigException`.
      *
      * [lsObjective] is an optional per-move gradient view of a linear objective for local-search workers. Workers
      * call [onEvent] concurrently, so it must be thread-safe and cheap.
