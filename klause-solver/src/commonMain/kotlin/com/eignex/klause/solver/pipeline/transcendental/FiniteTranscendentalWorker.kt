@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.transcendental
 
+import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.Session
@@ -212,7 +213,9 @@ internal class FiniteTranscendentalWorker(
         }
     }
 
-    private val search = FiniteCompletionSearch(finite, completion, tuning, { local }) { repair }
+    private val search = FiniteCompletionSearch(
+        finite, completion, tuning, { local }, realArithmetic = ::TranscendentalArithmetic,
+    ) { repair }
 
     fun solve(engine: FiniteEngine): SolveResult = when (engine) {
         FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> solvePasses(backtrack, search.backtrack()::solve)

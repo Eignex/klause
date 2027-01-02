@@ -142,7 +142,7 @@ private fun solveNonlinearIntegerBlock(
     )
     return when (val execution = plan.execution) {
         is PreparedExecution.NonlinearInteger -> OpenTheoryPipeline.execute(
-            NonlinearIntegerTheoryRequest(execution.source, plan),
+            NonlinearIntegerTheoryRequest(execution.sourceOrNull, plan),
             blockNia,
             engine,
             cores,
