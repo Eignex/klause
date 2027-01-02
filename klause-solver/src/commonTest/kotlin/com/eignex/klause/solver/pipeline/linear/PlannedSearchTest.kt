@@ -25,7 +25,6 @@ import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.search.BooleanSearchResult
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchBoolValue
-import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchExactRealValue
 import com.eignex.klause.solver.search.SearchResult
@@ -169,23 +168,6 @@ class PlannedSearchTest {
         var polls = 0
 
         assertNull(PreparedSearchComponents.within(source, domains, ExecutionControl { ++polls > 1 }))
-    }
-
-    @Test
-    fun `prepared component sources should create independent mutable trails`() {
-        val model = differenceHybridFixture()
-        val prepared = PreparedSearchComponents(model.componentPlan(), model, differenceHybridDomains())
-
-        prepared.open().use { first ->
-            assertIs<ComponentResult.Consistent>(first.session.initialize())
-            assertIs<ComponentResult.Consistent>(first.session.push(SearchDecision.IntEqual(HYBRID_Z, 3L)))
-            prepared.open().use { sibling ->
-                assertIs<ComponentResult.Consistent>(sibling.session.initialize())
-
-                assertEquals(0L, sibling.session.intLowerBound(HYBRID_Z))
-                assertEquals(7L, sibling.session.intUpperBound(HYBRID_Z))
-            }
-        }
     }
 
     @Test

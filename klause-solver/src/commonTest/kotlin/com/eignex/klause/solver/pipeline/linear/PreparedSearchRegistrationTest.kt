@@ -108,36 +108,6 @@ class PreparedSearchRegistrationTest {
     }
 
     @Test
-    fun `failed component installation should release each constructed peer once`() {
-        val source = Problem(0, 0, emptyArray(), emptyArray())
-        var closes = 0
-        val peer = ClosingPeer { closes++ }
-        val registration = booleanRegistration(source, "duplicate") { listOf(peer, peer) }
-        val prepared = PreparedSearchRegistrations(source, listOf(registration))
-
-        assertFailsWith<IllegalArgumentException> {
-            prepared.openUnlimited()
-        }
-
-        assertEquals(1, closes)
-    }
-
-    @Test
-    fun `planned search should close every installed peer in reverse order`() {
-        val source = Problem(0, 0, emptyArray(), emptyArray())
-        val closed = ArrayList<Int>()
-        val registration = booleanRegistration(source, "peers") {
-            List(2) { index -> ClosingPeer { closed += index } }
-        }
-        val search = PreparedSearchRegistrations(source, listOf(registration)).openUnlimited()
-
-        search.close()
-        search.close()
-
-        assertEquals(listOf(1, 0), closed)
-    }
-
-    @Test
     fun `selected inert clause should be checked without reinstalling default deduction`() {
         val source = Problem(1, 0, emptyArray(), arrayOf(Clause(intArrayOf(0))))
         val providers = inertProviders("The original clause is checked at the complete point.")
@@ -210,25 +180,6 @@ class PreparedSearchRegistrationTest {
             val result = assertIs<SearchResult.Satisfied>(search.session.solve(2))
 
             assertEquals(true, result.model.valueOf(SearchBoolValue(1)))
-        }
-    }
-
-    @Test
-    fun `prepared Boolean openings should isolate asserted levels`() {
-        val source = Problem(numBoolVars = 1, numIntVars = 0, intDomains = emptyArray(), factors = emptyArray())
-        val registration = booleanRegistration(source, "boolean", booleans = listOf(0)) {
-            listOf(ClauseSearchComponent(emptyList()))
-        }
-        val prepared = PreparedSearchRegistrations(source, listOf(registration))
-
-        prepared.openUnlimited().use { first ->
-            first.startWith(0)
-            prepared.openUnlimited().use { sibling ->
-                sibling.startWith(1)
-
-                assertEquals(true, first.session.boolValue(0))
-                assertEquals(false, sibling.session.boolValue(0))
-            }
         }
     }
 

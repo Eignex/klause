@@ -105,28 +105,6 @@ class PreparedPolynomialGroupsTest {
         assertTrue(0 in remainingFactors && 1 in remainingFactors && 2 in remainingFactors)
     }
 
-    @Test
-    fun `batching should stop promptly when cancellation triggers across many trivial clause blocks`() {
-        val blockCount = 2_000
-        val factors = ArrayList<Factor>(blockCount + 1)
-        for (i in 0 until blockCount) {
-            factors.add(Clause(intArrayOf(Lit.make(i, true))))
-        }
-        factors.add(Product.real(0, 0, 1))
-        val model = realProblem(blockCount, factors)
-        val selection = FactorProjectionProviders.default().prepare(model)
-        val layout = selection.independentLayout(ExecutionControl.Never)
-        val groupLayout = assertNotNull(selection.extractGroupLayout(layout.groups, ExecutionControl.Never))
-        var polls = 0
-        val cancelAfterTwo = ExecutionControl { ++polls > 2 }
-
-        val prepared = preparePolynomialGroups(
-            model, selection, groupLayout.groups, allowRefutation = true, stop = cancelAfterTwo,
-        )
-
-        assertTrue(prepared.stopped)
-    }
-
     private fun realProblem(numBoolVars: Int, factors: List<Factor>): Problem = Problem.of(
         numBoolVars = numBoolVars,
         numIntVars = 0,

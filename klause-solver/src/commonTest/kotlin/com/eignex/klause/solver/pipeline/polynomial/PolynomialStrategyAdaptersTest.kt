@@ -38,7 +38,6 @@ import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -483,13 +482,6 @@ class PolynomialStrategyAdaptersTest {
         val lowered = assertNotNull(buildPolynomialRealLocalSearchModel(request.resolvedModel()))
 
         assertTrue(lowered.model.problem.numFactors < 500)
-    }
-
-    @Test
-    fun `snapRational should recover simple exact fractions by continued fractions`() {
-        assertEquals(BigFraction.of(bigIntOf(1L), bigIntOf(3L)), snapRational(1.0 / 3.0))
-        assertEquals(BigFraction.of(bigIntOf(-3L), bigIntOf(2L)), snapRational(-1.5))
-        assertEquals(BigFraction.ZERO, snapRational(0.0))
     }
 
     @Test

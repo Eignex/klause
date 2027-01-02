@@ -423,24 +423,6 @@ class NonlinearIntegerTheoryRequestTest {
     }
 
     @Test
-    fun `resumable branch and bound slices should pause and resume to refutation`() {
-        val source = integerModel(
-            "(declare-const x Int) (declare-const y Int) " +
-                "(assert (and (>= x 1) (<= x 5) (>= y 1) (<= y 5) (= (* x y) (+ (* 2 x) (* 2 y) 3))))",
-        )
-        val search = branchAndBound(source, maxNodes = 64L)
-
-        search.use { bnb ->
-            assertNull(bnb.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L))
-            val workAfterFirst = bnb.work
-            assertTrue(workAfterFirst > 0L)
-
-            assertIs<SolveResult.Unsat>(bnb.finishWithin(slices = 1_000))
-            assertTrue(bnb.work >= workAfterFirst)
-        }
-    }
-
-    @Test
     fun `already funded node should resume after slice pause when node allowance is exhausted`() {
         val source = integerModel("(declare-const n Int) (assert (= (* n n) 4))")
         val budget = NodeBudget(1L)

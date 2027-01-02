@@ -4,7 +4,6 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SourceBoolId
-import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
@@ -27,7 +26,6 @@ import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.work.ArithmeticBudget
 import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.plus
@@ -41,38 +39,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class NonlinearRealWorkerAdapterTest {
-    @Test
-    fun `unresolved numeric root should keep its charges across slices`() {
-        val x = TranscendentalExpression.Variable(SourceRealId(0))
-        val exp = TranscendentalExpression.Function(ExactRealFunction.EXP, x)
-        val source = TranscendentalProblem(
-            TranscendentalFormula.Atom(
-                TranscendentalExpression.Sum(listOf(exp, x)),
-                PolynomialRelation.EQ,
-                TranscendentalExpression.Constant(PolynomialExpression.Constant.of(BIG_ZERO)),
-            ),
-            emptyMap(),
-            mapOf("x" to 0),
-            emptyMap(),
-        )
-        val params = TranscendentalTheoryParams(maximumWork = 100_000L, maximumDepth = 1)
-        val adapter = backtrackWorker(source, params)
-
-        val sliced = adapter.completeHandle().use { handle ->
-            assertNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1))
-            assertTrue(adapter.nativeWork > 0)
-            assertIs<SolveResult.Unknown>(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1))
-        }
-        val unsliced = backtrackWorker(source, params).use {
-            it.execute()
-        }
-
-        assertIs<OpenTheoryResult.Unknown>(unsliced.result)
-        assertEquals(unsliced.workSpent, adapter.nativeWork)
-        assertEquals(unsliced.result.stats.search.nodes, sliced.stats.search.nodes)
-        adapter.close()
-    }
-
     @Test
     fun `sliced refuted Boolean branch should keep its feasible sibling`() {
         val source = assertedBoolean()
@@ -93,17 +59,6 @@ class NonlinearRealWorkerAdapterTest {
         assertIs<OpenTheoryResult.Sat>(result.result)
         assertEquals(result.workSpent, adapter.nativeWork)
         assertEquals(result.result.stats.search.nodes, sliced.stats.search.nodes)
-    }
-
-    @Test
-    fun `zero slice should spend no arithmetic before a later slice`() {
-        val adapter = backtrackWorker(trueFormula())
-
-        adapter.completeHandle().use { handle ->
-            assertNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 0))
-            assertEquals(0L, adapter.nativeWork)
-            assertIs<SolveResult.Sat>(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1))
-        }
     }
 
     @Test

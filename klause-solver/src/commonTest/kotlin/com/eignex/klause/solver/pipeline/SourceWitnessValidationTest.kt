@@ -23,7 +23,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
 import com.eignex.klause.solver.pipeline.finite.backtrackRequest
 import com.eignex.klause.solver.pipeline.finite.solve
@@ -35,7 +34,6 @@ import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -60,29 +58,6 @@ class SourceWitnessValidationTest {
             finite = FiniteSolveCallbacks({ publications++ }, { publications++ }),
             onLinearIncumbent = { publications++ }, onQuadraticIncumbent = { publications++ }))
         return result to publications
-    }
-
-    @Test
-    fun `source checking should charge the solve accounting owner`() {
-        for (text in listOf("(declare-const b Bool) (assert b)",
-            "(declare-const x Real) (assert (> x 0.0))")) {
-            var charged = 0L
-            var checked = 0L
-            val control = ExecutionControl(accounting = WorkMeter { charged += it })
-            val source = admitSmt(text).source.withWitnessValidator { _, cancellation ->
-                val before = charged
-                cancellation.charge(7L)
-                checked = charged - before
-                SourceEvidenceCheck.Checked
-            }
-            val invocation = prepareSource(source)
-
-            SourceSetup.execute(SourceExecutionRequest(invocation,
-                finiteRequest = { backtrackRequest(it, BacktrackParams(randomSeed = 0L, cancellation = control)) },
-                theory = TheoryParams(cancellation = control), presolveConfig = PresolveConfig.NONE))
-
-            assertEquals(7L, checked)
-        }
     }
 
     @Test

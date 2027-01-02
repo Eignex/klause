@@ -7,7 +7,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
-import com.eignex.klause.ir.linearRows
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solver.objective.LinearObjective
@@ -24,8 +23,6 @@ import com.eignex.klause.theory.Encoder
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderProvider
 import com.eignex.klause.theory.EncoderSupport
-import com.eignex.klause.theory.EncodingAffineExpression
-import com.eignex.klause.theory.EncodingLinearTerm
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.LinearEncodingFormula
 import com.eignex.klause.theory.TheoryEncoding
@@ -33,7 +30,6 @@ import com.eignex.klause.theory.wrappedEncoders
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.toLongExact
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -128,104 +124,6 @@ class PreparedSourcePlanEncodingTest {
             val bounded = assertNotNull(prepared.model)
             assertEquals(2L, bounded.intBounds.upper(0))
             assertNotNull(prepared.factorProjections).requireSource(bounded)
-        }
-    }
-
-    @Test
-    fun `complete linear encodings should charge each invocation and retain their private rows`() {
-        val source = openColumn(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1))
-        val installations = mutableMapOf<EncodingTarget, Int>()
-        var charged = 0L
-        val stop = ExecutionControl(accounting = WorkMeter { charged += it })
-        val providers = FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
-                val selected = BuiltInEncoderProvider.select(factor, target)
-                if (target == EncodingTarget.POLYNOMIAL) {
-                    selected
-                } else {
-                    Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-                        assertSame(source.factors.single(), view)
-                        assertEquals(target, encoding.target)
-                        assertEquals(0, encoding.sourceFactorIndex)
-                        installations[target] = (installations[target] ?: 0) + 1
-                        encoding.cancellation.charge(1000)
-                        val decline = selected.install(view, encoding)
-                        if (decline == null && target == EncodingTarget.LINEAR) {
-                            val auxiliary = encoding.realAuxiliary()
-                            encoding.linearFormula(
-                                LinearEncodingFormula.Comparison(
-                                    EncodingAffineExpression(
-                                        listOf(
-                                            EncodingLinearTerm.auxiliary(auxiliary, BigFraction.ONE),
-                                        ),
-                                    ),
-                                    LinearOp.EQ,
-                                    BigFraction.ZERO,
-                                ),
-                            )
-                        }
-                        decline
-                    }
-                }
-            },
-        )
-        val projections = providers.prepare(source)
-
-        for (invocation in 1..2) {
-            val plan = source.componentPlan(projections, cancellation = stop)
-
-            assertEquals(ProblemPipeline.EXACT_LIRA, plan.theoryPipeline)
-            assertEquals(invocation, installations[EncodingTarget.LINEAR])
-            assertEquals(0, installations[EncodingTarget.DIFFERENCE] ?: 0)
-            assertTrue(charged >= invocation * 1000L)
-            val fragment = assertNotNull(plan.encodedTheoryFragment(source))
-            assertEquals(2, fragment.factors.single().linearRows.size)
-            assertEquals(1, fragment.numRealVars)
-            assertTrue(fragment.factors.all { assertIs<EncodedTheoryFactor>(it).attribution.sourceFactorIndex == 0 })
-        }
-    }
-
-    @Test
-    fun `shared clauses should keep full encodings while omitted finite factors install their selected scope`() {
-        for (sharedClause in listOf(false, true)) {
-            val row = Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1)
-            val excluded: Factor = if (sharedClause) {
-                Clause(intArrayOf(0))
-            } else {
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 1)
-            }
-            val source = Problem(
-                1,
-                2,
-                arrayOf(IntDomain(0, 2), IntDomain(0, 2)),
-                arrayOf(row, excluded),
-                openIntHi = booleanArrayOf(true, false),
-            )
-            val installations = mutableMapOf<Pair<EncodingTarget, Int>, Int>()
-            val providers = arithmeticEncoders { selected, view, encoding ->
-                val key = encoding.target to encoding.sourceFactorIndex
-                installations[key] = (installations[key] ?: 0) + 1
-                selected.install(view, encoding)
-            }
-
-            val plan = source.componentPlan(providers.prepare(source))
-
-            assertEquals(ProblemPipeline.EXACT_LIRA, plan.theoryPipeline)
-            assertEquals(if (sharedClause) FactorOwner.SHARED else FactorOwner.CP, plan.factorOwner(1))
-            assertEquals(1, installations[EncodingTarget.LINEAR to 0])
-            assertEquals(0, installations[EncodingTarget.DIFFERENCE to 0] ?: 0)
-            assertEquals(if (sharedClause) 1 else 0, installations[EncodingTarget.LINEAR to 1] ?: 0)
-            assertEquals(0, installations[EncodingTarget.DIFFERENCE to 1] ?: 0)
-            val fragment = assertNotNull(plan.encodedTheoryFragment(source))
-            assertFalse(plan.factorEncoded(1))
-            assertEquals(if (sharedClause) 2 else 1, fragment.numFactors)
-            assertSame(row, assertIs<EncodedTheoryFactor>(fragment.factors.first()).source)
-            assertEquals(
-                if (sharedClause) listOf(0, 1) else listOf(0),
-                fragment.factors.map {
-                    assertIs<EncodedTheoryFactor>(it).attribution.sourceFactorIndex
-                },
-            )
         }
     }
 

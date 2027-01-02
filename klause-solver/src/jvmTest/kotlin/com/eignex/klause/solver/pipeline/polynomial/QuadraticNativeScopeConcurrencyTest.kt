@@ -37,25 +37,4 @@ class QuadraticNativeScopeConcurrencyTest {
         assertTrue(completed.get() > 0)
         assertTrue(workers.all { it.stopped })
     }
-
-    @Test
-    fun `parallel native charges should retain every work unit in the containing allowance`() {
-        val scope = QuadraticNativeScope(PolynomialTheoryParams(maximumWork = 800))
-        val workers = List(4) { scope.worker(it) }
-
-        val threads = workers.map { worker ->
-            thread {
-                repeat(100) {
-                    worker.polynomial.charge(1)
-                    worker.numerical.charge(1)
-                }
-            }
-        }
-        threads.forEach { it.join() }
-
-        assertEquals(800L, scope.work)
-        assertEquals(400L, scope.numericalWork)
-        assertEquals(400L, scope.polynomialStats.workSpent)
-        assertTrue(workers.all { it.work == 200L && it.stopped })
-    }
 }

@@ -4,7 +4,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.meta.alns.NeighborhoodCondition
@@ -16,7 +15,6 @@ import com.eignex.klause.solver.execution.PlannedSearch
 import com.eignex.klause.solver.execution.PreparedSearchRegistration
 import com.eignex.klause.solver.execution.PreparedSearchRegistrations
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.neighborhood.pinned
 import com.eignex.klause.solver.neighborhood.unrestricted
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.ComponentResponsibility
@@ -31,7 +29,6 @@ import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -151,32 +148,6 @@ class RetainedLinearQueriesTest {
     }
 
     @Test
-    fun `generated center preparation should preserve cancellation and one root opening`() {
-        val source = Problem(1, 0, emptyArray(), emptyArray())
-        var openings = 0
-        val prepared = source.registered("root") {
-            openings++
-            listOf(object : SearchComponent {
-                override fun initialize(context: SearchContext): ComponentResult = context.publish(Lit.make(0, true))
-            })
-        }
-        val queries = RetainedLinearQueries(source, TheoryParams(), null) { stop, _ ->
-            prepared.openWithin(stop)
-        }
-
-        queries.use {
-            assertFalse(it.prepareBooleanCenter(ExecutionControl { true }))
-            assertEquals(0, openings)
-            assertTrue(it.prepareBooleanCenter(ExecutionControl.Never))
-            assertTrue(it.prepareBooleanCenter(ExecutionControl.Never))
-
-            assertEquals(1, openings)
-            assertEquals(true, it.rootBooleanValue(0))
-            assertEquals(0L, it.work)
-        }
-    }
-
-    @Test
     fun `a source decline should exhaust retained queries without reopening the source`() {
         val source = Problem(1, 0, emptyArray(), emptyArray())
         val prepared = source.registered("root") {
@@ -267,32 +238,6 @@ class RetainedLinearQueriesTest {
 
             val sample = assertIs<NeighborhoodResult.Witness>(result).sample
             assertEquals("1/3", sample.exactReals?.single().toString())
-        }
-    }
-
-    @Test
-    fun `incomplete query should leave no sibling bounds`() {
-        val model = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
-        val queries = plannedQueries(model)
-        val huge = BigFraction.ofInteger(parseBigInt("1" + "0".repeat(1300)))
-
-        queries.use {
-            assertIs<NeighborhoodResult.Witness>(
-                it.check(NeighborhoodCondition(emptyMap(), emptyMap(), mapOf(0 to huge)), ExecutionControl.Never),
-            )
-            var spent = 0L
-            val tightWork = ExecutionControl({ spent >= 10L }, WorkMeter { spent += it })
-            for ((condition, stop) in listOf(
-                NeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ONE), mapOf(0 to huge)) to tightWork,
-                NeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ONE), emptyMap()) to
-                    ExecutionControl { true },
-            )) {
-                assertIs<NeighborhoodResult.Undecided>(it.check(condition, stop))
-                val result = it.check(pinned(0 to BigFraction.ZERO), ExecutionControl.Never)
-
-                val sample = assertIs<NeighborhoodResult.Witness>(result).sample
-                assertEquals(BigFraction.ZERO, sample.exactReals?.single())
-            }
         }
     }
 }

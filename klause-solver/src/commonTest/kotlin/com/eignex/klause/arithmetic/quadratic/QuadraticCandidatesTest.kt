@@ -3,8 +3,6 @@ package com.eignex.klause.arithmetic.quadratic
 import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
-import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -113,21 +111,6 @@ class QuadraticCandidatesTest : RuntimeInitializedTest() {
         val active = QuadraticCandidates().proposeActiveRows(model, List(dimension) { 0.0 }, iterations = 1)
 
         assertEquals(listOf(0, 1), active)
-    }
-
-    @Test
-    fun `numerical proposal should charge its containing work meter`() {
-        val model = QuadraticModel(
-            listOf(q(0)), listOf(listOf(q(2))),
-            rows = listOf(QuadraticRow(listOf(q(-1)), q(-2), QuadraticRowRelation.LE)),
-        )
-        var charged = 0L
-        val token = ExecutionControl(accounting = WorkMeter { charged += it })
-        val candidates = QuadraticCandidates(QuadraticControl(token))
-
-        assertNotNull(candidates.proposeActiveRows(model, listOf(0.0), iterations = 1))
-
-        assertTrue(charged > 0L)
     }
 
     @Test

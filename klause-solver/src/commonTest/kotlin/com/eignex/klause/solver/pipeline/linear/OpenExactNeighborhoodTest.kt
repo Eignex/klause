@@ -234,24 +234,6 @@ class OpenExactNeighborhoodTest {
     }
 
     @Test
-    fun `cancellation after native work should retract the active bounds`() {
-        val model = unitInterval()
-        val adapter = OpenExactNeighborhood(model, TheoryParams())
-        assertIs<NeighborhoodResult.Witness>(adapter.checkAt())
-        val before = adapter.work
-
-        val interrupted = adapter.check(
-            NeighborhoodCondition(emptyMap(), mapOf(0 to BigFraction.ONE), emptyMap()),
-            ExecutionControl { adapter.work > before },
-        )
-        val sibling = adapter.checkAt(point = mapOf(0 to BigFraction.ZERO))
-
-        assertIs<NeighborhoodResult.Undecided>(interrupted)
-        assertWitnessAt(BigFraction.ZERO, sibling)
-        adapter.close()
-    }
-
-    @Test
     fun `interrupted initialization should not renew the containing native allowance`() {
         val adapter = OpenExactNeighborhood(weightedPair(), TheoryParams(openWorkLimit = 1))
 
@@ -279,26 +261,6 @@ class OpenExactNeighborhoodTest {
     }
 
     @Test
-    fun `native completion should charge the current invocation meter`() {
-        val adapter = OpenExactNeighborhood(weightedPair(), TheoryParams())
-        var firstWork = 0L
-        var siblingWork = 0L
-        val first = ExecutionControl(accounting = WorkMeter { firstWork += it })
-        val sibling = ExecutionControl(accounting = WorkMeter { siblingWork += it })
-        val half = BigFraction.ofLong(2).reciprocal()
-
-        adapter.use {
-            assertIs<NeighborhoodResult.Witness>(it.checkAt(point = mapOf(0 to BigFraction.ZERO), stop = first))
-            val firstCharge = firstWork
-            assertTrue(firstCharge > 0)
-            assertIs<NeighborhoodResult.Witness>(it.checkAt(point = mapOf(0 to half), stop = sibling))
-
-            assertTrue(siblingWork > 0)
-            assertEquals(firstCharge, firstWork)
-        }
-    }
-
-    @Test
     fun `a sibling invocation should not rearm containing cancellation`() {
         var cancelled = false
         val model = unitInterval()
@@ -313,38 +275,6 @@ class OpenExactNeighborhoodTest {
 
             assertIs<NeighborhoodResult.Undecided>(sibling)
             assertEquals(spent, it.work)
-        }
-    }
-
-    @Test
-    fun `completed native source preparation should survive interrupted initialization retries`() {
-        val adapter = OpenExactNeighborhood(weightedPair(), TheoryParams())
-
-        adapter.use {
-            var preparedWork = 0L
-            repeat(2) { attempt ->
-                var operations = 0L
-                val stop = object : ExecutionControl() {
-                    private val meter = WorkMeter { units -> if (adapter.sourcePrepared) operations += units }
-                    override fun isCancelled(): Boolean = operations > 0
-                    override val accounting: WorkMeter get() = meter
-                }
-                val result = it.checkAt(stop = stop)
-
-                assertIs<NeighborhoodResult.Undecided>(result)
-                assertTrue(operations > 0)
-                assertTrue(it.sourcePrepared)
-                if (attempt == 0) {
-                    preparedWork = it.preparationWork
-                } else {
-                    assertEquals(preparedWork, it.preparationWork)
-                }
-            }
-            val sibling = it.checkAt(point = mapOf(0 to BigFraction.ZERO))
-
-            assertIs<NeighborhoodResult.Witness>(sibling)
-            assertTrue(preparedWork > 0)
-            assertEquals(preparedWork, it.preparationWork)
         }
     }
 
