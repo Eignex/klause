@@ -2094,3 +2094,25 @@ class PropagationSession private constructor(
 }
 
 private val EMPTY_BOOLEAN_ARRAY = BooleanArray(0)
+
+@InternalKlauseApi
+sealed interface RootProbeSession : AutoCloseable {
+    override fun close() {}
+
+    class Ready internal constructor(
+        val session: PropagationSession,
+        val accounting: ExecutionControl,
+        private val state: PropagationState,
+        private val meter: RootWorkAccounting?,
+    ) : RootProbeSession {
+        fun rootDeductions(assumptions: Assumptions): PropagationResult.Implied =
+            state.rootDeductions(assumptions, accounting)
+
+        override fun close() {
+            meter?.flush()
+        }
+    }
+
+    class Refuted(val result: PropagationResult.Unsat) : RootProbeSession
+    data object Cancelled : RootProbeSession
+}
