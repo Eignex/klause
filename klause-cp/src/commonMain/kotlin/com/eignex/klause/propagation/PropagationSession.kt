@@ -2099,6 +2099,7 @@ private val EMPTY_BOOLEAN_ARRAY = BooleanArray(0)
 sealed interface RootProbeSession : AutoCloseable {
     override fun close() {}
 
+    @InternalKlauseApi
     class Ready internal constructor(
         val session: PropagationSession,
         val accounting: ExecutionControl,
@@ -2113,6 +2114,9 @@ sealed interface RootProbeSession : AutoCloseable {
         }
     }
 
+    @InternalKlauseApi
     class Refuted(val result: PropagationResult.Unsat) : RootProbeSession
+
+    @InternalKlauseApi
     data object Cancelled : RootProbeSession
 }
