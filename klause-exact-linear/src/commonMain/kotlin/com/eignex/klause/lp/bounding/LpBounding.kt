@@ -24,7 +24,6 @@ import com.eignex.klause.lp.engine.LpPhaseMetrics
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpSolver
-import com.eignex.klause.lp.engine.MixedCertificateMeter
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.acceptNullable
 import com.eignex.klause.lp.engine.authoritativeModel
@@ -171,7 +170,7 @@ class LpNodeOutcome(
 
 // What refuted a pruned node, for the counters that split pruned nodes by whether they carry a reason.
 @InternalKlauseApi
-enum class LpPruneKind { FARKAS, CUT_FARKAS, BOUND, PROPAGATION, FIXING, ROWS, STRICT }
+enum class LpPruneKind { FARKAS, CUT_FARKAS, BOUND, PROPAGATION, FIXING, STRICT }
 
 // Bounded, restart-spanning dedup of LP clauses. Entries record whether the persistent CP session
 // already holds the clause so restart sharing does not register it twice; retained keys outlive a drain.
@@ -467,18 +466,11 @@ fun LpEngine.sparseSafePrune(
             if (!fixingCutoff.isNaN()) fixingCutoff = minOf(fixingCutoff, obj)
         }
     }
-    // Row projections exist only as exact certificates.
-    val rowMeter = if (!numericalDeductions && problem.numRealVars > 0 &&
-        (problem.numIntVars > 0 || problem.numBoolVars > 0)
-    ) MixedCertificateMeter(cancellation) else null
     val canPrune = bound.isFinite()
     val canPropagate = objectiveVar >= 0 && objectiveAscending
     val objectiveCeiling = if (canPrune) null else singleObjectiveCeiling(relaxation, cancellation)
     val canFix = canPrune || objectiveCeiling != null
     if (!canFix && !canPropagate) {
-        if (rowMeter != null && applyMixedRowBounds(relaxation, session, sink, learn, cancellation, rowMeter)) {
-            return LpNodeOutcome(true, null, kind = LpPruneKind.ROWS)
-        }
         if (cancellation.pollStop()) return LpNodeOutcome(false, optimalBasis)
         val constant = cutPool.constantContradiction()
         if (constant == null) {
@@ -604,7 +596,6 @@ fun LpEngine.sparseSafePrune(
                 onAdditionalCertificate = if (canFix && !(isLpTree && problem.numRealVars == 0)) {
                     { additionalCertificates.add(it) }
                 } else null,
-                sharedMeter = rowMeter,
                 requireIntegerPrimary = isLpTree && problem.numRealVars == 0,
                 tuning = solveContext.tuning,
             ),
@@ -677,12 +668,7 @@ fun LpEngine.sparseSafePrune(
             solveContext.certificationPolicy,
         )
         if (lower == null) {
-            val prune = rowMeter != null &&
-                applyMixedRowBounds(boundRel, session, sink, learn, cancellation, rowMeter, relaxer) {
-                    optimalBasis =
-                        null
-                }
-            return LpNodeOutcome(prune, if (prune) null else optimalBasis)
+            return LpNodeOutcome(false, optimalBasis)
         }
         full = checkNotNull(BigFraction.ofDouble(lower)) + BigFraction.ofLong(boundRel.objectiveConstant)
         sourceRange = sourceObjectiveRange(boundRel)
@@ -760,11 +746,6 @@ fun LpEngine.sparseSafePrune(
             recordPruneBound(fixingBound)
             return LpNodeOutcome(true, null, kind = LpPruneKind.FIXING)
         }
-    }
-    if (rowMeter != null &&
-        applyMixedRowBounds(boundRel, session, sink, learn, cancellation, rowMeter, relaxer) { optimalBasis = null }
-    ) {
-        return LpNodeOutcome(true, null, kind = LpPruneKind.ROWS)
     }
     if (session.decisionLevel == 0 && boundRes.optimal && optimalBasis != null) {
         recordSettledRetainedRoot(session, boundRel.model, bound, objectiveVar, objectiveAscending)

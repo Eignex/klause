@@ -1,7 +1,5 @@
 package com.eignex.klause.lp.bounding
 
-import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.certificationObserver
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.LpCertificationObserver
@@ -9,10 +7,7 @@ import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpDeductionCertificate
 import com.eignex.klause.lp.engine.LpPhaseTimer
-import com.eignex.klause.lp.engine.LpProjectionStop
-import com.eignex.klause.lp.engine.LpRowBound
 import com.eignex.klause.lp.engine.LpSolvePhase
-import com.eignex.klause.lp.engine.MixedCertificateMeter
 import com.eignex.klause.lp.engine.acceptNullable
 import com.eignex.klause.lp.engine.exactBits
 import com.eignex.klause.lp.engine.exactBounds
@@ -20,10 +15,8 @@ import com.eignex.klause.lp.engine.exactConstant
 import com.eignex.klause.lp.engine.exactCost
 import com.eignex.klause.lp.engine.finiteExactInput
 import com.eignex.klause.lp.engine.hasIntegralObjective
-import com.eignex.klause.lp.engine.mixedRowBounds
 import com.eignex.klause.lp.engine.sourceObjective
 import com.eignex.klause.lp.lp
-import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpExplanation
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedConstraint
@@ -48,147 +41,6 @@ import com.eignex.util.numbers.subExact
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.nextUp
-
-@Suppress("LongParameterList")
-internal fun LpEngine.applyMixedRowBounds(
-    relaxation: LpRelaxation,
-    session: PropagationSession,
-    sink: SolveStatsSink,
-    learn: Boolean,
-    cancellation: ExecutionControl,
-    meter: MixedCertificateMeter,
-    relaxer: CpToLpRelaxation? = null,
-    onRefresh: () -> Unit = {},
-): Boolean {
-    var current = relaxation
-    val initialWork = meter.work
-    try {
-        repeat(if (relaxer == null) 1 else 2) { pass ->
-            if (cancellation.pollStop()) return false
-            val affectedColumns = if (session.decisionLevel == 0) null
-            else narrowedRowColumns(current, session, cancellation)
-            val projected = solveContext.certificationPolicy.acceptNullable(
-                LpCertifier.INTEGER,
-                mixedRowBounds(
-                    current.model, cancellation, sink.lp.certificationObserver(LpRoute.NODE), meter, affectedColumns,
-                ),
-            ).orEmpty()
-            var changed = false
-            if (observeNodeFixing(sink, LpSolvePhase.NODE_ROW_FIXING) {
-                    applyRowBounds(current, projected, session, sink, learn, cancellation) { changed = true }
-                }) {
-                recordPruneBound(Double.POSITIVE_INFINITY)
-                return true
-            }
-            if (!changed || relaxer == null || pass == 1 || cancellation.pollStop()) return false
-            meter.reserve(current.model.numVars.toLong() * 16L + 128L)
-            onRefresh()
-            current = nodeRelaxation(relaxer, session) ?: return false
-        }
-        return false
-    } catch (_: LpProjectionStop) {
-        return false
-    } finally {
-        noteNodeOverhead(meter.work - initialWork)
-    }
-}
-
-internal fun LpEngine.narrowedRowColumns(
-    relaxation: LpRelaxation,
-    session: PropagationSession,
-    cancellation: ExecutionControl,
-): IntArray {
-    val columns = IntArrayList()
-    noteNodeOverhead(relaxation.colVarId.size.toLong())
-    for (column in relaxation.colVarId.indices) {
-        if (cancellation.pollStop()) return intArrayOf()
-        val variable = relaxation.colVarId[column]
-        if (variable < 0 || relaxation.model.colContinuous[column]) continue
-        val narrowed = if (relaxation.colIsBool[column]) {
-            session.boolValue(variable) != null
-        } else {
-            val domain = session.intDomain(variable)
-            val declared = problem.intBounds
-            !declared.hasLower(variable) || !declared.hasUpper(variable) ||
-                domain.min != declared.lower(variable) || domain.max != declared.upper(variable)
-        }
-        if (narrowed) columns.add(column)
-    }
-    return columns.toIntArray()
-}
-
-@Suppress("CyclomaticComplexMethod")
-private fun LpEngine.applyRowBounds(
-    relaxation: LpRelaxation,
-    bounds: List<LpRowBound>,
-    session: PropagationSession,
-    sink: SolveStatsSink,
-    learn: Boolean,
-    cancellation: ExecutionControl,
-    onFix: () -> Unit,
-): Boolean {
-    for (certificate in bounds) {
-        if (cancellation.pollStop()) return false
-        if (!certificate.belongsTo(relaxation.model)) continue
-        val column = certificate.column
-        val variable = relaxation.colVarId.getOrNull(column) ?: continue
-        if (variable < 0 || relaxation.model.colContinuous[column]) continue
-        val threshold = certificate.integerBound() ?: continue
-        noteNodeOverhead(48L)
-        val bool = relaxation.colIsBool[column]
-        val pinned = if (bool) session.boolValue(variable) else null
-        val minimum = if (bool) {
-            if (pinned == true) 1L else 0L
-        } else session.intDomain(variable).min
-        val maximum = if (bool) {
-            if (pinned == false) 0L else 1L
-        } else session.intDomain(variable).max
-        if ((certificate.upper && threshold >= maximum) || (!certificate.upper && threshold <= minimum)) continue
-        noteNodeOverhead(certificate.supportCount.toLong() * LpNodeOverhead.FIXING)
-        val support = LpExplanation.rowBoundReason(relaxation, certificate, session) ?: continue
-        val reason = support.takeIf { learn && !bool }
-        val result = when {
-            bool && ((threshold < minimum && certificate.upper) ||
-                (threshold > maximum && !certificate.upper)) -> {
-                sink.observeBoundPrune()
-                return true
-            }
-            bool -> session.implyBool(variable, !certificate.upper)
-            certificate.upper && reason != null -> session.implyIntAtMostWithReason(variable, threshold, reason)
-            certificate.upper -> session.implyIntAtMost(variable, threshold)
-            reason != null -> session.implyIntAtLeastWithReason(variable, threshold, reason)
-            else -> session.implyIntAtLeast(variable, threshold)
-        }
-        if (result is PropagationResult.Unsat) {
-            sink.observeBoundPrune()
-            return true
-        }
-        if (learn) lpNogoods?.let { pool ->
-            val conclusion = when {
-                bool -> Lit.make(variable, !certificate.upper)
-                certificate.upper -> session.boundLeLit(variable, threshold, positive = true)
-                else -> session.boundGeLit(variable, threshold, positive = true)
-            }
-            noteNodeOverhead(support.size.toLong() + 1L)
-            val clause = intArrayOf(conclusion) + support
-            val learned = when {
-                !pool.add(clause, registered = true) -> null
-                // Under a repair binding the fixing is conditioned on it and retires with it.
-                session.bindingInForce -> session.bindingScopedClause(clause)?.takeIf { it.isNotEmpty() }
-                    ?.let { session.addLearnedClause(Clause(it), lbd = it.size) }
-                else -> session.addLearnedClause(Clause(clause), lbd = clause.size, permanent = true)
-            }
-            if (learned is PropagationResult.Unsat
-            ) {
-                sink.observeBoundPrune()
-                return true
-            }
-        }
-        sink.lp.observeFix()
-        onFix()
-    }
-    return false
-}
 
 internal fun SolveStatsSink.observeBoundPrune(
     observer: LpCertificationObserver = lp.certificationObserver(LpRoute.NODE),

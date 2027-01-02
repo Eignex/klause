@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.intPlusRealProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -31,7 +30,6 @@ import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.exactColumn
 import com.eignex.klause.lp.engine.integerCertify
 import com.eignex.klause.lp.engine.integerFarkasRay
-import com.eignex.klause.lp.engine.mixedRowBounds
 import com.eignex.klause.lp.engine.nodeDualCertificate
 import com.eignex.klause.lp.engine.singleRowLp
 import com.eignex.klause.propagation.PropagationSession
@@ -69,32 +67,6 @@ class LpExplanationTest {
         val reason = LpExplanation.objectiveBoundReason(relaxation, certificate, PropagationSession(problem))
 
         assertNull(reason)
-    }
-
-    @Test
-    fun `row projection reasons should withhold a separately scoped continuous endpoint`() {
-        for (endpoint in listOf(0.0, 0.25)) {
-            val problem = intPlusRealProblem(LinearOp.GE, 1.0, IntDomain(0, 1), realUpper = 1.0)
-            val session = PropagationSession(problem)
-            val original = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1L))).build(session)
-            val trail = LpBoundTrail(assertNotNull(original.model.authoritativeModel()))
-            assertTrue(trail.push())
-            val realColumn = original.colRealId.indexOf(0)
-            assertTrue(
-                trail.assertBound(
-                    realColumn,
-                    true,
-                    ExactLpSide(ExactLpNumber.of(assertNotNull(BigFraction.ofDouble(endpoint)))),
-                    7L,
-                ),
-            )
-            val child = original.withModel(assertNotNull(trail.state.toWorkingModel()))
-            val bound = mixedRowBounds(child.model).single()
-
-            val reason = LpExplanation.rowBoundReason(child, bound, session)
-
-            assertNull(reason)
-        }
     }
 
     @Test
