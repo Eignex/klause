@@ -29,6 +29,7 @@ import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -149,19 +150,23 @@ class TranscendentalTheoryRequestTest(private val engine: FiniteEngine) {
     }
 
     @Test
-    fun `mixed execution should keep or explicitly decline backend pins`() {
+    fun `strategy assumptions should apply uniformly and reject engine-specific backend pins`() {
         val source = booleanAndExpOfXIsTwo()
         val pins = Assumptions.None.withBool(0, false)
-        val params = params {
-            copy(backtrack = backtrack.copy(assumptions = pins), localSearch = localSearch.copy(assumptions = pins))
+        assertFailsWith<IllegalArgumentException> {
+            params { copy(backtrack = backtrack.copy(assumptions = pins)) }
+        }
+        assertFailsWith<IllegalArgumentException> {
+            params { copy(localSearch = localSearch.copy(assumptions = pins)) }
         }
 
-        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, engine)
+        val execution = OpenTheoryPipeline.execute(
+            source.pipelineRequest(),
+            params { copy(assumptions = pins) },
+            engine,
+        )
 
         assertTrue(execution.result !is OpenTheoryResult.Sat)
-        if (engine == FiniteEngine.MIXED) {
-            assertEquals(TerminationReason.Unsupported, assertIs<OpenTheoryResult.Unknown>(execution.result).reason)
-        }
     }
 
     private fun alwaysTrue() =

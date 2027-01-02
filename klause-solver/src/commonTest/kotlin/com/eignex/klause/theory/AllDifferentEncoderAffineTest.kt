@@ -1,7 +1,6 @@
 package com.eignex.klause.theory
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
@@ -18,7 +17,7 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.exactRational
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.pipeline.solveSource
 import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.prepareExecutionPlan
@@ -83,7 +82,7 @@ class AllDifferentEncoderAffineTest {
             })
             val installed = assertNotNull(providers.prepare(source).linearTheoryModel(EncodingTarget.LINEAR))
 
-            val result = BacktrackSolver.source(installed).solve(BacktrackParams(randomSeed = 0L))
+            val result = installed.solveSource(BacktrackParams(randomSeed = 0L))
 
             if (expectedSat) assertIs<OpenTheoryResult.Sat>(result) else assertIs<OpenTheoryResult.Unsat>(result)
         }

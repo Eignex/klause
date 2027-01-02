@@ -203,6 +203,11 @@ private fun solveInstance(
             is SolveResult.Unknown -> output.onComplete(Verdict.UNKNOWN)
         }
     } else {
+        fun emit(sample: Sample, verdict: Verdict) {
+            val lifted = reduced.lift(sample)
+            output.onExactSolution(loaded.render(lifted), loaded.score(lifted))
+            output.onComplete(verdict)
+        }
         when (val result = when (engine) {
             "ls" -> LocalSearchSolver(target).minimize(targetObj, lsParams)
             "portfolio" -> buildDiscretePortfolio(target, targetObj, parallelism, seed, budget).use {
@@ -210,18 +215,13 @@ private fun solveInstance(
             }
             else -> BacktrackSolver(target, clauseEliminator = PresolveClauseEliminator).minimize(targetObj, btParams)
         }) {
-            is MinimizeResult.Optimal -> emitOpt(output, loaded, reduced.lift(result.sample), Verdict.OPTIMAL)
-            is MinimizeResult.BestFound -> emitOpt(output, loaded, reduced.lift(result.sample), Verdict.BEST_FOUND)
+            is MinimizeResult.Optimal -> emit(result.sample, Verdict.OPTIMAL)
+            is MinimizeResult.BestFound -> emit(result.sample, Verdict.BEST_FOUND)
             is MinimizeResult.Infeasible -> output.onComplete(Verdict.UNSATISFIABLE)
             is MinimizeResult.Unbounded -> output.onComplete(Verdict.UNBOUNDED)
             is MinimizeResult.Unknown -> output.onComplete(Verdict.UNKNOWN)
         }
     }
-}
-
-private fun emitOpt(output: OutputProtocol, loaded: DiscreteInstance, sample: Sample, verdict: Verdict) {
-    output.onExactSolution(loaded.render(sample), loaded.score(sample))
-    output.onComplete(verdict)
 }
 
 private fun buildDiscretePortfolio(
@@ -230,11 +230,13 @@ private fun buildDiscretePortfolio(
     val profile = problemProfileOf(target, optimizing = objective != null)
     val scenario = PortfolioScenario(
         cores = parallelism, arms = maxOf(PortfolioScenario.DEFAULT_ARMS, parallelism + 2),
-        kind = if (objective !=
-            null) Kind.COP else Kind.CSP, engine = EngineMix.MIXED, seed = seed, nodeBudget = budget,
+        kind = if (objective != null) Kind.COP else Kind.CSP,
+        engine = EngineMix.MIXED, seed = seed, nodeBudget = budget,
     )
-    val workers = PortfolioBuilder.build(target, scenario, objective, profile = profile)
-    return Portfolio.thompson(workers, lanes = parallelism, seed = seed, profile = profile).also {
+    return Portfolio.thompson(
+        PortfolioBuilder.build(target, scenario, objective, profile = profile),
+        lanes = parallelism, seed = seed, profile = profile,
+    ).also {
         it.nodeBudget = budget
         it.exactLinearObjective = objective
     }

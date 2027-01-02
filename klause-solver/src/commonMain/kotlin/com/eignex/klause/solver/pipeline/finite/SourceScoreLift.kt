@@ -26,16 +26,13 @@ import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.toLongExact
 
-// The scorer engines share over a prepared model. A caller's score reads the points of [mapping]'s source, in
-// [frame] when the caller holds a compiled schema.
+// The scorer engines share over a prepared model. A caller's score reads the points of [mapping]'s source.
 internal fun sourceScorer(
     objective: Objective,
     mapping: SourceMapping?,
-    frame: Any?,
     numbering: NumberedBooleanScope? = null,
 ): ObjectiveScorer {
-    val moved = mapping?.takeUnless { it.keepsColumns() }
-    val lift = if (moved == null && frame == null) null else SourceScoreLift(moved, frame)
+    val lift = mapping?.takeUnless { it.keepsColumns() }?.let(::SourceScoreLift)
     return ObjectiveScorer(objective, numbering?.let { NumberedScoreLift(it, lift) } ?: lift)
 }
 
@@ -48,17 +45,17 @@ private fun SourceMapping.sameColumns(): Boolean = source.numBoolVars == target.
 
 // Reads a presolve chain's rebuild steps in place of its opaque sample lift. A chain that is not wholly described by
 // steps, or that writes one column twice, still lifts samples; it only answers less about support and boxes.
-private class SourceScoreLift(private val mapping: SourceMapping?, private val frame: Any?) : ScoreLift {
-    private val source: Problem? = mapping?.source
-    private val steps: List<RebuildStep> = mapping?.rebuild?.steps.orEmpty()
-    private val described = mapping == null || mapping.stages.all { stage ->
+private class SourceScoreLift(private val mapping: SourceMapping) : ScoreLift {
+    private val source: Problem = mapping.source
+    private val steps: List<RebuildStep> = mapping.rebuild.steps
+    private val described = mapping.stages.all { stage ->
         !stage.opaqueReconstruction && stage.target.numBoolVars >= stage.source.numBoolVars &&
             stage.target.numIntVars >= stage.source.numIntVars && stage.target.numRealVars >= stage.source.numRealVars
     }
 
     // Step recovering each column: KEPT for a column search decides, SHARED when several steps write it.
-    private val boolWriter = IntArray(mapping?.target?.numBoolVars ?: 0) { KEPT }
-    private val intWriter = IntArray(mapping?.target?.numIntVars ?: 0) { KEPT }
+    private val boolWriter = IntArray(mapping.target.numBoolVars) { KEPT }
+    private val intWriter = IntArray(mapping.target.numIntVars) { KEPT }
     private val rebuiltInts = IntArrayList()
 
     init {
@@ -67,31 +64,26 @@ private class SourceScoreLift(private val mapping: SourceMapping?, private val f
             if (bool >= 0) boolWriter[bool] = if (boolWriter[bool] == KEPT) index else SHARED
             val int = step.writtenInt
             if (int >= 0) {
-                if (intWriter[int] == KEPT && int < requireNotNull(source).numIntVars) rebuiltInts.add(int)
+                if (intWriter[int] == KEPT && int < source.numIntVars) rebuiltInts.add(int)
                 intWriter[int] = if (intWriter[int] == KEPT) index else SHARED
             }
         }
     }
 
-    override val movesColumns: Boolean get() = mapping != null
+    override val movesColumns: Boolean get() = true
 
     override fun lift(sample: Sample): Sample? {
-        val lifted = if (mapping == null) sample else {
-            val rebuilt = try {
-                mapping.reconstructFrom(mapping.target, sample)
-            } catch (_: NonIntegralReconstruction) {
-                return null
-            }
-            if (!withinDeclaration(rebuilt)) return null
-            rebuilt
+        val rebuilt = try {
+            mapping.reconstructFrom(mapping.target, sample)
+        } catch (_: NonIntegralReconstruction) {
+            return null
         }
-        return if (frame == null) lifted else lifted.withCoordinateFrame(frame)
+        return rebuilt.takeIf(::withinDeclaration)
     }
 
     private fun withinDeclaration(sample: Sample): Boolean {
-        val declared = requireNotNull(source)
-        if (!described) return (0 until declared.numIntVars).all { declares(declared, sample, it) }
-        for (k in 0 until rebuiltInts.size) if (!declares(declared, sample, rebuiltInts[k])) return false
+        if (!described) return (0 until source.numIntVars).all { declares(source, sample, it) }
+        for (k in 0 until rebuiltInts.size) if (!declares(source, sample, rebuiltInts[k])) return false
         return true
     }
 
@@ -107,7 +99,6 @@ private class SourceScoreLift(private val mapping: SourceMapping?, private val f
 
     // Walks the steps from the last recovered column to the first, replacing each needed column by what it reads.
     override fun support(source: ObjectiveSupport): ObjectiveSupport? {
-        if (mapping == null) return source
         val declared = mapping.source
         require(source.boolIds.all { it in 0 until declared.numBoolVars } &&
             source.intIds.all { it in 0 until declared.numIntVars } &&
@@ -130,12 +121,7 @@ private class SourceScoreLift(private val mapping: SourceMapping?, private val f
         return ObjectiveSupport(bools.toIntArray(), ints.toIntArray(), source.realIds)
     }
 
-    override fun box(reduced: ObjectiveBox): LiftedBox =
-        if (source == null) KeptBox(reduced) else SourceBox(source, reduced)
-
-    private class KeptBox(reduced: ObjectiveBox) : LiftedBox, ObjectiveBox by reduced {
-        override val sound: Boolean get() = true
-    }
+    override fun box(reduced: ObjectiveBox): LiftedBox = SourceBox(source, reduced)
 
     // Ranges of the source columns over a box of the reduced model. A rebuilt column is evaluated on its first read,
     // from the steps it depends on, and is never wider than its declaration.

@@ -127,7 +127,9 @@ internal fun prepareLinearSource(
         working, request.source.settings, numerical && !envelope && !consumedSlack, stop,
         allowIntegralRealBounds = !binary64Text || envelope,
     ) ?: return request.declinedInvocation(stop)
-    val view = lowered.retainOriginalSource(source)
+    val baseView = lowered.retainOriginalSource(source)
+    val view = baseView.withLinearAssumptions(request.linearAssumptions)
+        ?: return PreparedSourceInvocation(request, SourceProblemRoute.Refuted, stop)
     val objective = view.objective?.toLinearObjective()
     val supported = view.model.finiteRowsSupported(exactIntegerRows = numerical)
     val finiteHeuristic = request.engine == FiniteEngine.LOCAL_SEARCH || request.engine == FiniteEngine.ALNS

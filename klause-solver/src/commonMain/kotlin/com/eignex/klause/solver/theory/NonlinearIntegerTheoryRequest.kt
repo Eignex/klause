@@ -6,9 +6,12 @@ import com.eignex.klause.solver.resources.NodeBudget
 
 // A source-preserving nonlinear integer satisfaction request, including mixed real constraints.
 internal class NonlinearIntegerTheoryRequest(
-    val problem: NonlinearIntegerProblem,
+    val problemOrNull: NonlinearIntegerProblem?,
     val preparedPlan: PreparedSourcePlan,
-)
+) {
+    val problem: NonlinearIntegerProblem
+        get() = checkNotNull(problemOrNull) { "numerical nonlinear integer request has no exact polynomial problem" }
+}
 
 /** Invocation controls for integer candidate search and exact source neighborhoods. */
 data class NonlinearIntegerTheoryParams(

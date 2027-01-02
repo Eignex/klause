@@ -12,8 +12,8 @@ import com.eignex.klause.cli.output.ParsedWitness
 import com.eignex.klause.source.SourceAttachment
 
 private fun solverDiscreteMode(format: DiscreteFormat): CliMode = object : CliMode {
-    override val names: List<String> get() = format.names
-    override val extensions: List<String> get() = format.extensions
+    override val names get() = format.names
+    override val extensions get() = format.extensions
     override fun newSession(): SolverModeSession = object : SolverModeSession {
         override fun load(path: String, context: RunContext): Solvable {
             val parsed = context.readSource(path, format.declared) { chars, overrides ->
@@ -24,10 +24,8 @@ private fun solverDiscreteMode(format: DiscreteFormat): CliMode = object : CliMo
             }
             return when (parsed) {
                 is ParsedDiscrete.Deferred -> attachedSourceSolvable(
-                    SourceAttachment(parsed.source, context.config.problemSettings()),
-                    context,
-                    { parsed.renderBool(it::boolValue) },
-                    renderFinite = { parsed.renderBool(it::boolValue) },
+                    SourceAttachment(parsed.source, context.config.problemSettings()), context,
+                    { parsed.renderBool(it::boolValue) }, renderFinite = { parsed.renderBool(it::boolValue) },
                 )
                 is ParsedDiscrete.Xcsp -> sourceSolvable(
                     parsed.problem, parsed.minimizedObjective, parsed.maximize, context,
@@ -37,7 +35,6 @@ private fun solverDiscreteMode(format: DiscreteFormat): CliMode = object : CliMo
                 )
             }
         }
-
         override fun output(context: RunContext): OutputProtocol = format.protocol(context.options.enumerate)
         override fun parseWitness(rendered: String): ParsedWitness = format.witness(rendered)
     }

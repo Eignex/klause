@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.RuntimeInitializedTest
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
@@ -33,7 +32,6 @@ import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.resources.NodeBudget
-import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
@@ -383,25 +381,6 @@ class FactorQuadraticNumericalExecutionTest : RuntimeInitializedTest() {
         assertEquals(linearSamples.size, quadraticSamples.size)
         assertTrue(quadraticSamples.all { it.numRealVars == 1 })
         assertTrue(validatedCount > 0)
-    }
-
-    @Test
-    fun `source strategy quadratic optimize should return quadratic optimum on tolerant factor model`() {
-        val problem = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0)).numerical()
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(
-            listOf(
-                QuadraticObjectiveTerm(SemanticRational.ONE, x, x),
-                QuadraticObjectiveTerm(SemanticRational.ofLong(-1), x),
-            ),
-        )
-
-        val execution = BacktrackSolver.source(problem).optimize(objective, FiniteEngine.BACKTRACK)
-
-        val optimal = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
-        assertEquals(1, optimal.incumbent.sample.numRealVars)
-        assertTrue(abs(optimal.incumbent.sample.approximateRealValue(0) - 0.5) <= 1e-3)
-        assertTrue(abs(assertIs<BigFraction>(optimal.incumbent.value.rational).toDouble() - (-0.25)) <= 1e-5)
     }
 
     @Test

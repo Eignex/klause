@@ -65,9 +65,7 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.saturatedAdd
 
 internal val PolynomialStrategyParams.hasNoAssumptions: Boolean
-    get() = assumptions.hasNoPinsOrDeductions() &&
-        backtrack.assumptions.hasNoPinsOrDeductions() &&
-        localSearch.assumptions.hasNoPinsOrDeductions()
+    get() = assumptions.hasNoPinsOrDeductions()
 
 internal val PolynomialStrategyParams.supportsBlockDecomposition: Boolean
     get() = hasNoAssumptions &&

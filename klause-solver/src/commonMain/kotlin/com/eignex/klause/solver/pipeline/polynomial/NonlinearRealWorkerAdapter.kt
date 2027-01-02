@@ -403,7 +403,8 @@ internal object NonlinearRealWorkerAdapter {
         // Searches with the real columns of [fixed] held at their values.
         private fun backtrackParams(
             fixed: Map<Int, BigFraction> = emptyMap(),
-        ): BacktrackParams = params.backtrack.withAssumptions(params.assumptions).copy(
+        ): BacktrackParams = params.backtrack.copy(
+            assumptions = params.assumptions,
             cancellation = params.backtrack.cancellation.withAccounting(cancellation) or cancellation,
             valueSelector = params.backtrack.valueSelector.let { values ->
                 if (values is SolutionGuided) values else PolynomialWitnessValues(
@@ -445,7 +446,8 @@ internal object NonlinearRealWorkerAdapter {
             )
         }
 
-        private fun localParams(): LocalSearchParams = params.localSearch.withAssumptions(params.assumptions).copy(
+        private fun localParams(): LocalSearchParams = params.localSearch.copy(
+            assumptions = params.assumptions,
             cancellation = params.localSearch.cancellation.withAccounting(cancellation) or cancellation,
         )
 
@@ -609,14 +611,3 @@ private fun Problem.admitsReal(id: Int, value: BigFraction): Boolean {
 
 internal fun LocalSearchParams.withinInstructions(instructions: Long?): LocalSearchParams =
     if (instructions == null) this else copy(maxInstructions = minOf(instructions, maxInstructions ?: instructions))
-
-internal fun quadraticAssumptions(params: PolynomialTheoryParams, engine: FiniteEngine): Assumptions {
-    val cp = params.strategy.backtrack.assumptions.mergedWith(params.strategy.assumptions)
-    val ls = params.strategy.localSearch.assumptions.mergedWith(params.strategy.assumptions)
-    if (engine == FiniteEngine.MIXED) {
-        require(cp == ls) {
-            "quadratic mixed workers require the same invocation assumptions"
-        }
-    }
-    return (if (engine.isWitnessOnly) ls else cp).snapshot()
-}

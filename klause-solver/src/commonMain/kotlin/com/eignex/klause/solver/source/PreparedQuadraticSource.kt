@@ -42,7 +42,9 @@ internal fun prepareNumericalQuadraticSource(
         val expected = lowered.columns[function.expected]
         if (Term.isReal(result) && Term.isReal(expected)) Term.realVar(result) to Term.realVar(expected) else null
     }
-    val view = lowered.retainOriginalSource(source, quadratic.originalColumnCount)
+    val baseView = lowered.retainOriginalSource(source, quadratic.originalColumnCount)
+    val view = baseView.withLinearAssumptions(request.linearAssumptions)
+        ?: return PreparedSourceInvocation(request, SourceProblemRoute.Refuted, stop)
     val objective = view.objective?.toLinearObjective()
     val hasConstantExponential = quadratic.functions.any {
         it is SourceExponentialFunction && it.base == BigFraction.ONE

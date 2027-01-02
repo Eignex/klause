@@ -7,6 +7,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.formats.json.JsonSchema
+import com.eignex.klause.formats.smtlib.solveSource
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -37,7 +38,6 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.linear.toSample
-import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.presolve.PresolvePipeline
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
@@ -51,7 +51,7 @@ import com.eignex.klause.factor.global.AllDifferent as AllDifferentFactor
 class CompilerOptLoweringTest {
     private fun firstFeasible(compiled: CompiledSchema): Sample {
         if (compiled.problem.numRealVars > 0) {
-            val result = LocalSearchSolver.source(compiled).solve(LocalSearchParams(maxFlips = 20_000, randomSeed = 7))
+            val result = compiled.problem.solveSource(LocalSearchParams(maxFlips = 20_000, randomSeed = 7))
             return assertIs<OpenTheoryResult.Sat>(result).assignment.toSample(compiled.problem)
         }
         return requireNotNull(

@@ -5882,10 +5882,12 @@ final class com.eignex.klause.solver.open/SourceIncumbentPublication { // com.ei
 }
 
 final class com.eignex.klause.solver.open/TheoryParams { // com.eignex.klause.solver.open/TheoryParams|null[0]
-    constructor <init>(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.solver.resources/NodeBudget? = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long? = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Int = ...) // com.eignex.klause.solver.open/TheoryParams.<init>|<init>(kotlin.Long;kotlin.Long;kotlin.Long;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.solver.resources.NodeBudget?;kotlin.Int;kotlin.Long;kotlin.Long;kotlin.Long?;kotlin.Long;kotlin.Long;kotlin.Int){}[0]
+    constructor <init>(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.solver.resources/NodeBudget? = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long? = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Int = ..., com.eignex.klause.solution/Assumptions = ...) // com.eignex.klause.solver.open/TheoryParams.<init>|<init>(kotlin.Long;kotlin.Long;kotlin.Long;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.solver.resources.NodeBudget?;kotlin.Int;kotlin.Long;kotlin.Long;kotlin.Long?;kotlin.Long;kotlin.Long;kotlin.Int;com.eignex.klause.solution.Assumptions){}[0]
 
     final val alnsIterations // com.eignex.klause.solver.open/TheoryParams.alnsIterations|{}alnsIterations[0]
         final fun <get-alnsIterations>(): kotlin/Int // com.eignex.klause.solver.open/TheoryParams.alnsIterations.<get-alnsIterations>|<get-alnsIterations>(){}[0]
+    final val assumptions // com.eignex.klause.solver.open/TheoryParams.assumptions|{}assumptions[0]
+        final fun <get-assumptions>(): com.eignex.klause.solution/Assumptions // com.eignex.klause.solver.open/TheoryParams.assumptions.<get-assumptions>|<get-assumptions>(){}[0]
     final val cancellation // com.eignex.klause.solver.open/TheoryParams.cancellation|{}cancellation[0]
         final fun <get-cancellation>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.open/TheoryParams.cancellation.<get-cancellation>|<get-cancellation>(){}[0]
     final val maxDecisions // com.eignex.klause.solver.open/TheoryParams.maxDecisions|{}maxDecisions[0]
@@ -5916,6 +5918,7 @@ final class com.eignex.klause.solver.open/TheoryParams { // com.eignex.klause.so
     final fun component11(): kotlin/Long // com.eignex.klause.solver.open/TheoryParams.component11|component11(){}[0]
     final fun component12(): kotlin/Long // com.eignex.klause.solver.open/TheoryParams.component12|component12(){}[0]
     final fun component13(): kotlin/Int // com.eignex.klause.solver.open/TheoryParams.component13|component13(){}[0]
+    final fun component14(): com.eignex.klause.solution/Assumptions // com.eignex.klause.solver.open/TheoryParams.component14|component14(){}[0]
     final fun component2(): kotlin/Long // com.eignex.klause.solver.open/TheoryParams.component2|component2(){}[0]
     final fun component3(): kotlin/Long // com.eignex.klause.solver.open/TheoryParams.component3|component3(){}[0]
     final fun component4(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.open/TheoryParams.component4|component4(){}[0]
@@ -5924,7 +5927,7 @@ final class com.eignex.klause.solver.open/TheoryParams { // com.eignex.klause.so
     final fun component7(): kotlin/Int // com.eignex.klause.solver.open/TheoryParams.component7|component7(){}[0]
     final fun component8(): kotlin/Long // com.eignex.klause.solver.open/TheoryParams.component8|component8(){}[0]
     final fun component9(): kotlin/Long // com.eignex.klause.solver.open/TheoryParams.component9|component9(){}[0]
-    final fun copy(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.solver.resources/NodeBudget? = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long? = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Int = ...): com.eignex.klause.solver.open/TheoryParams // com.eignex.klause.solver.open/TheoryParams.copy|copy(kotlin.Long;kotlin.Long;kotlin.Long;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.solver.resources.NodeBudget?;kotlin.Int;kotlin.Long;kotlin.Long;kotlin.Long?;kotlin.Long;kotlin.Long;kotlin.Int){}[0]
+    final fun copy(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.solver.resources/NodeBudget? = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long? = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Int = ..., com.eignex.klause.solution/Assumptions = ...): com.eignex.klause.solver.open/TheoryParams // com.eignex.klause.solver.open/TheoryParams.copy|copy(kotlin.Long;kotlin.Long;kotlin.Long;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.solver.resources.NodeBudget?;kotlin.Int;kotlin.Long;kotlin.Long;kotlin.Long?;kotlin.Long;kotlin.Long;kotlin.Int;com.eignex.klause.solution.Assumptions){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.open/TheoryParams.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.solver.open/TheoryParams.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.solver.open/TheoryParams.toString|toString(){}[0]

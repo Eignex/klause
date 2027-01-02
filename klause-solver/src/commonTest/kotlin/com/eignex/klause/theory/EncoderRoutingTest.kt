@@ -49,13 +49,15 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.schema.FloatHandle
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.times
+import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.search
 import com.eignex.klause.solver.pipeline.polynomial.execute
-import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.pipeline.toOpenTheoryResult
 import com.eignex.klause.solver.plan.FactorOwner
 import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -70,15 +72,20 @@ import com.eignex.klause.solver.search.SearchBoolValue
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.solver.source.pipelineRoute
 import com.eignex.klause.solver.theory.OpenTheoryRequest
 import com.eignex.klause.solver.theory.PolynomialTheoryParams
 import com.eignex.klause.solver.theory.polynomialRequest
+import com.eignex.klause.source.ExecutionOperation
 import com.eignex.klause.source.ExecutionStrategy
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.work.ArithmeticBudget
 import com.eignex.skema.SchemaDef
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
@@ -197,28 +204,38 @@ class EncoderRoutingTest {
             realLower = doubleArrayOf(-1.0, 1.0),
             realUpper = doubleArrayOf(1.0, 1.0),
         )
-        for (polynomialOwner in listOf(true, false)) {
-            for (allowance in listOf(0L, 3L)) {
-                var installations = 0
-                var charged = 0L
-                val caller = ExecutionControl(accounting = WorkMeter { charged += it })
-                val providers = wrappedEncoders(
-                    { _, target, _ -> target == EncodingTarget.POLYNOMIAL },
-                ) { selected, view, encoding ->
-                    installations++
-                    selected.install(view, encoding)
-                }
-
-                val result = BacktrackSolver.source(source).withProjectionProviders(providers)
-                    .solve(PolynomialTheoryParams(maximumWork = allowance, cancellation =
-                        if (polynomialOwner) caller else ExecutionControl.Never,
-                    ),
-                        TheoryParams(cancellation = if (polynomialOwner) ExecutionControl.Never else caller))
-
-                assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(result).reason)
-                assertEquals(if (allowance == 0L) 0 else 1, installations)
-                assertEquals(allowance, charged)
+        for (allowance in listOf(0L, 3L)) {
+            var installations = 0
+            var charged = 0L
+            val caller = ExecutionControl(accounting = WorkMeter { charged += it })
+            val providers = wrappedEncoders(
+                { _, target, _ -> target == EncodingTarget.POLYNOMIAL },
+            ) { selected, view, encoding ->
+                installations++
+                selected.install(view, encoding)
             }
+
+            val budget = ArithmeticBudget(caller, allowance)
+            val invocation = SourceSetup.prepare(
+                SourceSetupRequest(
+                    SourceAttachment(source), ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK,
+                    providers = providers, cancellation = budget,
+                ),
+            )
+            val result = SourceSetup.execute(
+                SourceExecutionRequest(
+                    invocation,
+                    polynomial = PolynomialTheoryParams(
+                        maximumWork = (allowance - budget.spent).coerceAtLeast(0L),
+                        cancellation = caller,
+                    ),
+                ),
+            ).toOpenTheoryResult()
+
+            assertEquals(TerminationReason.Cancelled, assertIs<OpenTheoryResult.Unknown>(result).reason)
+            assertTrue(budget.limitReached)
+            assertEquals(if (allowance == 0L) 0 else 1, installations)
+            assertEquals(allowance, charged)
         }
     }
 

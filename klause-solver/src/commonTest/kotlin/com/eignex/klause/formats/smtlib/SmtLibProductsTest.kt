@@ -7,7 +7,7 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.pipeline.solveSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -73,7 +73,7 @@ class SmtLibProductsTest {
             "(= x (- 9223372036854775808))", "(<= 1 y 2)", "(= (* (+ (- x) 1) y) 1)", ints = "x y",
         )
 
-        val result = BacktrackSolver.source(source.model).solve(BacktrackParams(randomSeed = 0L))
+        val result = source.model.solveSource(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }

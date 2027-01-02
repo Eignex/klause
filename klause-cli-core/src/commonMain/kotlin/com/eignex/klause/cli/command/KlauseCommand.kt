@@ -31,15 +31,11 @@ import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.versionOption
 import com.github.ajalt.clikt.parameters.types.choice
 
-@InternalKlauseApi
-const val CLI_NAME = "klause"
+@InternalKlauseApi const val CLI_NAME = "klause"
 
 @InternalKlauseApi
 sealed interface CliAction {
-    @InternalKlauseApi
     data class Solve(val options: CliOptions) : CliAction
-
-    @InternalKlauseApi
     data class Output(val text: String) : CliAction
 }
 
@@ -50,12 +46,9 @@ internal class KlauseRootCommand(
     init {
         versionOption(profile.identity.version, names = setOf("--version")) { profile.identity.versionLine }
         subcommands(
-            listOf(
-                SolveCommand(profile.modes, profile.help(), onAction),
-            ) + profile.extraSubcommands(onAction) + listOf(
-                FormatsCommand(profile.modes, onAction),
-                CompletionsCommand(this, onAction),
-            ),
+            listOf(SolveCommand(profile.modes, profile.help(), onAction)) +
+                profile.extraSubcommands(onAction) +
+                listOf(FormatsCommand(profile.modes, onAction), CompletionsCommand(this, onAction)),
         )
     }
 
@@ -64,208 +57,108 @@ internal class KlauseRootCommand(
             "Invoke directly with a model file (`$CLI_NAME [options] <file>`) as shorthand for `$CLI_NAME solve`. " +
             "Run `$CLI_NAME solve --help` to see all solving flags."
 
-    override fun helpEpilog(context: Context): String =
-        listOf(
-            "Examples:",
-            "  $CLI_NAME model.fzn",
-            "  $CLI_NAME -e cp -p 4 -t 30s model.mps",
-            "  $CLI_NAME -o json model.fzn",
-            "  $CLI_NAME solve --format dimacs - < instance.cnf",
-            "  $CLI_NAME minizinc install",
-            "  $CLI_NAME params lp",
-            "  $CLI_NAME formats",
-        ).joinToString("\u0085")
+    override fun helpEpilog(context: Context): String = listOf(
+        "Examples:", "  $CLI_NAME model.fzn", "  $CLI_NAME -e cp -p 4 -t 30s model.mps",
+        "  $CLI_NAME -o json model.fzn", "  $CLI_NAME solve --format dimacs - < instance.cnf",
+        "  $CLI_NAME minizinc install", "  $CLI_NAME params lp", "  $CLI_NAME formats",
+    ).joinToString("\u0085")
 
     override fun run() = Unit
 }
 
 internal class GeneralOptions : OptionGroup(name = "General options") {
     val allSolutions by option(
-        "-a",
-        "--all-solutions",
+        "-a", "--all-solutions",
         help = "Report all solutions (satisfy) or improving incumbents (optimize) (default: off)",
     ).flag(default = false)
-
     val freeSearch by option(
-        "-f",
-        "--free-search",
-        help = "Ignore model search annotations; same as -e cp (default: off)",
+        "-f", "--free-search", help = "Ignore model search annotations; same as -e cp (default: off)",
     ).flag(default = false)
-
     val solutionCap by option(
-        "-n",
-        "--num-solutions",
-        metavar = "COUNT",
+        "-n", "--num-solutions", metavar = "COUNT",
         help = "Stop after reporting COUNT solutions in satisfy mode (default: 1; unlimited with -a)",
-    ).convert("COUNT") { raw -> raw.toLongOrNull() ?: usageError("-n expects an integer, got `$raw`") }
-
+    ).convert("COUNT") { it.toLongOrNull() ?: usageError("-n expects an integer, got `$it`") }
     val timeLimitMs by option(
-        "-t",
-        "--time-limit",
-        metavar = "DURATION",
+        "-t", "--time-limit", metavar = "DURATION",
         help = "Wall-clock time limit in ms or duration, e.g. 5000, 30s, 2m (default: none)",
-    ).convert("DURATION") { raw -> parseDurationMillis(raw, "-t") }
-
+    ).convert("DURATION") { parseDurationMillis(it, "-t") }
     val randomSeed by option("-r", "--random-seed", metavar = "SEED", help = "Random seed (default: 0)")
-        .convert("SEED") { raw -> raw.toLongOrNull() ?: usageError("-r expects an integer, got `$raw`") }
-
+        .convert("SEED") { it.toLongOrNull() ?: usageError("-r expects an integer, got `$it`") }
     val parallel by option(
-        "-p",
-        "--parallel",
-        "--parallelism",
-        metavar = "CORES",
-        help = "Solve with CORES parallel lanes (default: 1)",
-    ).convert("CORES") { raw -> raw.toIntOrNull() ?: usageError("-p expects an integer, got `$raw`") }
-
+        "-p", "--parallel", "--parallelism", metavar = "CORES", help = "Solve with CORES parallel lanes (default: 1)",
+    ).convert("CORES") { it.toIntOrNull() ?: usageError("-p expects an integer, got `$it`") }
     val nodeLimit by option(
-        "--node-limit",
-        metavar = "N",
-        help = "Maximum search nodes (default: unlimited)",
-        hidden = true,
-    ).convert("N") { raw ->
-        raw.toLongOrNull()?.takeIf { it > 0 } ?: usageError("--node-limit expects a positive integer, got `$raw`")
+        "--node-limit", metavar = "N", help = "Maximum search nodes (default: unlimited)", hidden = true,
+    ).convert("N") {
+        it.toLongOrNull()?.takeIf { n -> n > 0 }
+            ?: usageError("--node-limit expects a positive integer, got `$it`")
     }
-
-    val statistics by option("-s", "--statistics", help = "Print solving statistics (default: off)")
-        .flag(default = false)
-
-    val verbose by option("-v", "--verbose", help = "Log progress to stderr (default: off)")
-        .flag(default = false)
-
+    val statistics by option("-s", "--statistics", help = "Print solving statistics (default: off)").flag()
+    val verbose by option("-v", "--verbose", help = "Log progress to stderr (default: off)").flag()
     val debug by option(
-        "--debug",
-        help = "Print statistics with lightweight runtime instrumentation (default: off; env: KLAUSE_DEBUG)",
-    ).flag(default = false)
-
+        "--debug", help = "Print statistics with lightweight runtime instrumentation (default: off; env: KLAUSE_DEBUG)",
+    ).flag()
     val exact by option(
-        "--exact",
-        help = "Certify LP deductions exactly; zero source tolerance where applicable (default: off)",
-    ).flag(default = false)
-
+        "--exact", help = "Certify LP deductions exactly; zero source tolerance where applicable (default: off)",
+    ).flag()
     val numerical by option(
-        "--numerical",
-        help = "Solve a source with real values under the default feasibility tolerance (default: off)",
-    ).flag(default = false)
-
+        "--numerical", help = "Solve a source with real values under the default feasibility tolerance (default: off)",
+    ).flag()
     val reproducible by option(
         "--reproducible",
         help = "Schedule presolve, portfolio slices, coverage and companions from charged work " +
             "(single-core; default: off)",
-    ).flag(default = false)
+    ).flag()
 }
 
 internal class EngineOptions(help: CliHelpSpec) : OptionGroup(name = "Engine and solver options") {
-    val engine by option(
-        "-e",
-        "--engine",
-        metavar = "NAME",
-        help = help.engineHelp,
-    )
-
+    val engine by option("-e", "--engine", metavar = "NAME", help = help.engineHelp)
     val engineParams by option(
-        "--param",
-        metavar = "KEY=VALUE",
+        "--param", metavar = "KEY=VALUE",
         help = "Repeatable solver parameter; run `$CLI_NAME params` to list keys (default: none)",
     ).multiple()
-
-    val tuningOverrides by option(
-        "--tune",
-        metavar = "ENGINE.KEY=VALUE",
-        hidden = true,
-    ).multiple()
-
-    val presolve by option(
-        "--presolve",
-        metavar = "STRENGTH",
-        help = help.presolveHelp,
-    )
-
-    val lp by option(
-        "--lp",
-        metavar = "CEILING",
-        help = help.lpHelp,
-    )
+    val tuningOverrides by option("--tune", metavar = "ENGINE.KEY=VALUE", hidden = true).multiple()
+    val presolve by option("--presolve", metavar = "STRENGTH", help = help.presolveHelp)
+    val lp by option("--lp", metavar = "CEILING", help = help.lpHelp)
 }
 
 internal class SourceSemanticOptions : OptionGroup(name = "Source semantics") {
+    private fun srcOption(flag: String, help: String, metavar: String = "NUM") =
+        option(flag, metavar = metavar, help = "$help (default: format-defined)")
+
     val linearToleranceEnvelope by option(
         "--source-tolerance-envelope",
         help = "Enable exact LP cuts over an absolute MPS tolerance envelope (default: off)",
-    ).flag("--no-source-tolerance-envelope", default = false)
-
-    val unboundedIntLo by option(
-        "--unbounded-int-lo",
-        metavar = "INT|open",
-        help = "Default lower bound for undeclared integers (default: format-defined)",
+    ).flag("--no-source-tolerance-envelope")
+    val unboundedIntLo by srcOption("--unbounded-int-lo", "Default lower bound for undeclared integers", "INT|open")
+    val unboundedIntHi by srcOption("--unbounded-int-hi", "Default upper bound for undeclared integers", "INT|open")
+    val unboundedRealLo by srcOption("--unbounded-real-lo", "Default lower bound for undeclared reals", "NUM|open")
+    val unboundedRealHi by srcOption("--unbounded-real-hi", "Default upper bound for undeclared reals", "NUM|open")
+    val absoluteTolerance by srcOption("--source-absolute-tolerance", "Absolute source feasibility slack")
+    val relativeTolerance by srcOption("--source-relative-tolerance", "Relative source feasibility slack")
+    val absoluteOptimalityTolerance by srcOption(
+        "--source-absolute-optimality-tolerance", "Absolute source optimality gap",
     )
-    val unboundedIntHi by option(
-        "--unbounded-int-hi",
-        metavar = "INT|open",
-        help = "Default upper bound for undeclared integers (default: format-defined)",
+    val relativeOptimalityTolerance by srcOption(
+        "--source-relative-optimality-tolerance", "Relative source optimality gap",
     )
-    val unboundedRealLo by option(
-        "--unbounded-real-lo",
-        metavar = "NUM|open",
-        help = "Default lower bound for undeclared reals (default: format-defined)",
-    )
-    val unboundedRealHi by option(
-        "--unbounded-real-hi",
-        metavar = "NUM|open",
-        help = "Default upper bound for undeclared reals (default: format-defined)",
-    )
-
-    val absoluteTolerance by option(
-        "--source-absolute-tolerance",
-        metavar = "NUM",
-        help = "Absolute source feasibility slack (default: format-defined)",
-    )
-    val relativeTolerance by option(
-        "--source-relative-tolerance",
-        metavar = "NUM",
-        help = "Relative source feasibility slack (default: format-defined)",
-    )
-    val absoluteOptimalityTolerance by option(
-        "--source-absolute-optimality-tolerance",
-        metavar = "NUM",
-        help = "Absolute source optimality gap (default: format-defined)",
-    )
-    val relativeOptimalityTolerance by option(
-        "--source-relative-optimality-tolerance",
-        metavar = "NUM",
-        help = "Relative source optimality gap (default: format-defined)",
-    )
-    val infiniteBound by option(
-        "--source-infinite-bound",
-        metavar = "NUM",
-        help = "Least bound magnitude read as infinite (default: format-defined)",
-    )
-    val smallCoefficient by option(
-        "--source-small-coefficient",
-        metavar = "NUM",
-        help = "Greatest constraint coefficient read as zero (default: format-defined)",
-    )
-    val largeCoefficient by option(
-        "--source-large-coefficient",
-        metavar = "NUM|none",
-        help = "Least constraint coefficient rejected, or none (default: format-defined)",
+    val infiniteBound by srcOption("--source-infinite-bound", "Least bound magnitude read as infinite")
+    val smallCoefficient by srcOption("--source-small-coefficient", "Greatest constraint coefficient read as zero")
+    val largeCoefficient by srcOption(
+        "--source-large-coefficient", "Least constraint coefficient rejected, or none", "NUM|none",
     )
 }
 
 internal class FlatZincOptions : OptionGroup(name = "MiniZinc / FlatZinc options") {
     val oznPath by option(
-        "--ozn",
-        metavar = "FILE",
-        help = "MiniZinc output model (.ozn) for solution reconstruction (default: none)",
+        "--ozn", metavar = "FILE", help = "MiniZinc output model (.ozn) for solution reconstruction (default: none)",
     )
     val outputObjective by option(
-        "--output-objective",
-        help = "Append _objective = <value>; to each FlatZinc solution",
-        hidden = true,
+        "--output-objective", help = "Append _objective = <value>; to each FlatZinc solution", hidden = true,
     ).flag(default = false)
     val completeAssignment by option(
         "--output-complete-assignment",
-        help = "Include bounded original integer and Boolean coordinates as diagnostic comments",
-        hidden = true,
+        help = "Include bounded original integer and Boolean coordinates as diagnostic comments", hidden = true,
     ).flag(default = false)
 }
 
@@ -275,16 +168,13 @@ internal class SolveCommand(
     private val onAction: (CliAction) -> Unit,
 ) : CliktCommand(name = "solve") {
     val format by option(
-        "--format",
-        metavar = "NAME",
+        "--format", metavar = "NAME",
         help = "Input format: ${modes.joinToString(" | ") { it.names.first() }} (default: auto-detect)",
     )
     val output by option(
-        "-o",
-        "--output",
-        metavar = "FORMAT",
+        "-o", "--output", metavar = "FORMAT",
         help = "Output format: ${outputFormatIds()} (aliases: plain, quiet; default: auto)",
-    ).convert("FORMAT") { raw -> parseOutputFormat(raw) }
+    ).convert("FORMAT") { parseOutputFormat(it) }
     val general by GeneralOptions()
     val engine by EngineOptions(helpSpec)
     val source by SourceSemanticOptions()
@@ -297,10 +187,9 @@ internal class SolveCommand(
 
     override fun helpEpilog(context: Context): String = ENVIRONMENT_HELP_EPILOG
 
-    override fun run() {
-        val options = buildCliOptions(file, format, output ?: OutputFormat.AUTO, general, engine, source, flatZinc)
-        onAction(CliAction.Solve(options))
-    }
+    override fun run() = onAction(
+        CliAction.Solve(buildCliOptions(file, format, output ?: OutputFormat.AUTO, general, engine, source, flatZinc)),
+    )
 }
 
 internal class FormatsCommand(
@@ -314,21 +203,20 @@ internal class FormatsCommand(
         val text = buildString {
             appendLine("Supported formats (--format <name>):")
             for (mode in modes) {
-                val name = mode.names.first()
                 val aliases = mode.names.drop(1).takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "-"
                 val exts = mode.extensions.joinToString(", ") { ".$it" }
-                appendLine("  ${name.padEnd(12)} extensions: ${exts.padEnd(22)} aliases: $aliases")
+                appendLine("  ${mode.names.first().padEnd(12)} extensions: ${exts.padEnd(22)} aliases: $aliases")
             }
-            appendLine()
-            appendLine("Compression suffixes stripped before extension detection: .gz, .zst, .xz, .bz2")
-            appendLine("Stdin: pass `-` as FILE together with `--format <name>` (text formats only).")
-            appendLine()
-            appendLine("Output formats (-o / --output <format>):")
-            appendLine("  auto         input format's standard protocol (default)")
-            appendLine("  json         uniform structured JSON object")
-            appendLine("  human        readable terminal output (alias: plain)")
-            appendLine("  status       verdict, objective, and optional stats without assignments (alias: quiet)")
-        }.trimEnd()
+            append(
+                "\nCompression suffixes stripped before extension detection: .gz, .zst, .xz, .bz2\n" +
+                    "Stdin: pass `-` as FILE together with `--format <name>` (text formats only).\n\n" +
+                    "Output formats (-o / --output <format>):\n" +
+                    "  auto         input format's standard protocol (default)\n" +
+                    "  json         uniform structured JSON object\n" +
+                    "  human        readable terminal output (alias: plain)\n" +
+                    "  status       verdict, objective, and optional stats without assignments (alias: quiet)",
+            )
+        }
         onAction(CliAction.Output(text))
     }
 }
@@ -341,82 +229,47 @@ internal class CompletionsCommand(
         .choice("bash", "zsh", "fish", ignoreCase = true)
 
     override fun help(context: Context): String = "Generate a shell completion script."
-
-    override fun run() {
+    override fun run() =
         onAction(CliAction.Output(CompletionGenerator.generateCompletionForCommand(root, shell.lowercase())))
-    }
 }
 
 private fun buildCliOptions(
     file: String,
     format: String?,
     outputFormat: OutputFormat,
-    general: GeneralOptions,
-    engine: EngineOptions,
-    source: SourceSemanticOptions,
-    flatZinc: FlatZincOptions,
-): CliOptions {
-    val undeclaredInts = if (source.unboundedIntLo != null || source.unboundedIntHi != null) {
-        BoundsOverride(
-            lower = source.unboundedIntLo?.let(::integerBound),
-            upper = source.unboundedIntHi?.let(::integerBound),
-        )
-    } else null
-
-    val undeclaredReals = if (source.unboundedRealLo != null || source.unboundedRealHi != null) {
-        BoundsOverride(
-            lower = source.unboundedRealLo?.let(::realBound),
-            upper = source.unboundedRealHi?.let(::realBound),
-        )
-    } else null
-
-    val unlimitedCoefficients = source.largeCoefficient == "none"
-    val largeCoefficient = source.largeCoefficient?.takeUnless { it == "none" }?.let(::semanticNumber)
-
-    return CliOptions(
-        inputPath = file,
-        formatOverride = format,
-        outputFormat = outputFormat,
-        engine = engine.engine,
-        freeSearch = general.freeSearch,
-        timeLimitMs = general.timeLimitMs,
-        randomSeed = general.randomSeed,
-        parallel = general.parallel,
-        allSolutions = general.allSolutions,
-        solutionCap = general.solutionCap,
-        nodeLimit = general.nodeLimit,
-        exact = general.exact,
-        numerical = general.numerical,
-        reproducible = general.reproducible,
-        verbose = general.verbose,
-        statistics = general.statistics,
-        debug = general.debug,
-        presolve = engine.presolve,
-        lp = engine.lp,
-        engineParams = engine.engineParams,
-        tuningOverrides = engine.tuningOverrides,
-        semanticOverrides = SemanticOverrides(
-            undeclaredIntegers = undeclaredInts,
-            undeclaredReals = undeclaredReals,
-        ),
-        sourceOptions = SourceOptions(
-            linearToleranceEnvelope = source.linearToleranceEnvelope,
-            absoluteTolerance = source.absoluteTolerance?.let(::semanticNumber),
-            relativeTolerance = source.relativeTolerance?.let(::semanticNumber),
-            absoluteOptimalityTolerance = source.absoluteOptimalityTolerance?.let(::semanticNumber),
-            relativeOptimalityTolerance = source.relativeOptimalityTolerance?.let(::semanticNumber),
-            infiniteBound = source.infiniteBound?.let(::semanticNumber),
-            smallCoefficient = source.smallCoefficient?.let(::semanticNumber),
-            largeCoefficient = largeCoefficient,
-            unlimitedCoefficients = unlimitedCoefficients,
-        ),
-        miniZinc = MiniZincOptions(
-            oznPath = flatZinc.oznPath,
-            outputObjective = flatZinc.outputObjective,
-            completeAssignment = flatZinc.completeAssignment,
-        ),
-    )
-}
+    g: GeneralOptions,
+    e: EngineOptions,
+    s: SourceSemanticOptions,
+    fz: FlatZincOptions,
+): CliOptions = CliOptions(
+    inputPath = file, formatOverride = format, outputFormat = outputFormat,
+    engine = e.engine, freeSearch = g.freeSearch, timeLimitMs = g.timeLimitMs,
+    randomSeed = g.randomSeed, parallel = g.parallel, allSolutions = g.allSolutions,
+    solutionCap = g.solutionCap, nodeLimit = g.nodeLimit, exact = g.exact,
+    numerical = g.numerical, reproducible = g.reproducible, verbose = g.verbose,
+    statistics = g.statistics, debug = g.debug, presolve = e.presolve, lp = e.lp,
+    engineParams = e.engineParams, tuningOverrides = e.tuningOverrides,
+    semanticOverrides = SemanticOverrides(
+        undeclaredIntegers = if (s.unboundedIntLo != null || s.unboundedIntHi != null) {
+            BoundsOverride(s.unboundedIntLo?.let(::integerBound), s.unboundedIntHi?.let(::integerBound))
+        } else null,
+        undeclaredReals = if (s.unboundedRealLo != null || s.unboundedRealHi != null) {
+            BoundsOverride(s.unboundedRealLo?.let(::realBound), s.unboundedRealHi?.let(::realBound))
+        } else null,
+    ),
+    sourceOptions = SourceOptions(
+        linearToleranceEnvelope = s.linearToleranceEnvelope,
+        absoluteTolerance = s.absoluteTolerance?.let(::semanticNumber),
+        relativeTolerance = s.relativeTolerance?.let(::semanticNumber),
+        absoluteOptimalityTolerance = s.absoluteOptimalityTolerance?.let(::semanticNumber),
+        relativeOptimalityTolerance = s.relativeOptimalityTolerance?.let(::semanticNumber),
+        infiniteBound = s.infiniteBound?.let(::semanticNumber),
+        smallCoefficient = s.smallCoefficient?.let(::semanticNumber),
+        largeCoefficient = s.largeCoefficient?.takeUnless { it == "none" }?.let(::semanticNumber),
+        unlimitedCoefficients = s.largeCoefficient == "none",
+    ),
+    miniZinc = MiniZincOptions(fz.oznPath, fz.outputObjective, fz.completeAssignment),
+)
 
 private const val ENVIRONMENT_HELP_EPILOG =
     "Environment variables (overridden by flags): KLAUSE_ENGINE, KLAUSE_LP, KLAUSE_PORTFOLIO_ARMS, KLAUSE_DEBUG.\n" +

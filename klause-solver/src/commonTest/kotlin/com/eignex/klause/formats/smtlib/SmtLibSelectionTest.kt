@@ -1,10 +1,9 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.pipeline.solveSource
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
 import kotlin.test.Test
@@ -18,7 +17,7 @@ class SmtLibSelectionTest {
         val parsed = admitAssertions("(and (<= 0 x 2) (<= 0 y 2) (> (ite b (+ x 1) y) 1))", bools = "b", ints = "x y")
 
         val sample = assertIs<OpenTheoryResult.Sat>(
-            BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0)),
+            parsed.model.solveSource(BacktrackParams(randomSeed = 0)),
         ).assignment
 
         val selected = if (sample.boolValue(parsed.boolVarNames.getValue("b"))) {
@@ -36,7 +35,7 @@ class SmtLibSelectionTest {
         )
 
         val sample = assertIs<OpenTheoryResult.Sat>(
-            BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0)),
+            parsed.model.solveSource(BacktrackParams(randomSeed = 0)),
         ).assignment
 
         val index = sample.intValue(parsed.intVarNames.getValue("i")).toLong()
@@ -54,7 +53,7 @@ class SmtLibSelectionTest {
     fun `shared conditions should not select inconsistent arithmetic branches`() {
         val parsed = admitAssertions("(= (+ (ite b 0 1) (ite b 1 0)) 0)", bools = "b")
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0))
+        val result = parsed.model.solveSource(BacktrackParams(randomSeed = 0))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -72,7 +71,7 @@ class SmtLibSelectionTest {
                 )
 
                 val sample = assertIs<OpenTheoryResult.Sat>(
-                    BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0)),
+                    parsed.model.solveSource(BacktrackParams(randomSeed = 0)),
                 ).assignment
                 assertEquals(branch, sample.boolValue(parsed.boolVarNames.getValue("b")))
                 assertEquals(
@@ -100,8 +99,7 @@ class SmtLibSelectionTest {
             val live = admitSmt("$source\n)))")
             val parsed = admitSmt("$source\n(= (ite g 7 8) ${if (branch) 7 else 8})\n)))")
 
-            val result = BacktrackSolver.source(parsed.model)
-                .solve(BacktrackParams(randomSeed = 0, maxDecisions = 100))
+            val result = parsed.model.solveSource(BacktrackParams(randomSeed = 0, maxDecisions = 100))
 
             assertEquals(live.boolVarNames.keys, parsed.boolVarNames.keys)
             val sample = assertIs<OpenTheoryResult.Sat>(result).assignment
@@ -121,8 +119,7 @@ class SmtLibSelectionTest {
                     bools = "b", ints = "x y",
                 )
 
-                val result = BacktrackSolver.source(parsed.model)
-                    .solve(BacktrackParams(randomSeed = 0, maxDecisions = 100))
+                val result = parsed.model.solveSource(BacktrackParams(randomSeed = 0, maxDecisions = 100))
 
                 assertTrue(parsed.model.factors.none { it is Element })
                 val sample = assertIs<OpenTheoryResult.Sat>(result, result.toString()).assignment
@@ -149,7 +146,7 @@ class SmtLibSelectionTest {
                 bools = "b", reals = "x y",
             )
 
-            val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100))
+            val result = parsed.model.solveSource(BacktrackParams(randomSeed = 0, maxDecisions = 100))
 
             assertEquals(
                 if (branch) "1/3" else "1",
@@ -175,7 +172,7 @@ class SmtLibSelectionTest {
         val magnitude = "18446744073709551623"
         val parsed = admitAssertions("b", "(= y (ite b $magnitude x))", bools = "b", ints = "x y")
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100))
+        val result = parsed.model.solveSource(BacktrackParams(randomSeed = 0, maxDecisions = 100))
 
         assertEquals(
             magnitude,
@@ -195,7 +192,7 @@ class SmtLibSelectionTest {
                 bools = "b", ints = "y",
             )
 
-            val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100))
+            val result = parsed.model.solveSource(BacktrackParams(randomSeed = 0, maxDecisions = 100))
 
             assertEquals(
                 if (branch) magnitude else "-$magnitude",
@@ -215,7 +212,7 @@ class SmtLibSelectionTest {
                 bools = "b", reals = "x y",
             )
 
-            val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100))
+            val result = parsed.model.solveSource(BacktrackParams(randomSeed = 0, maxDecisions = 100))
 
             assertEquals(
                 if (branch) "1" else "1/3",
@@ -234,7 +231,7 @@ class SmtLibSelectionTest {
             "(= x (ite b 0.0 1.0))", "(= y (ite b 1.0 0.0))", "(= (+ x y) 0.0)", bools = "b", reals = "x y",
         )
 
-        val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100))
+        val result = parsed.model.solveSource(BacktrackParams(randomSeed = 0, maxDecisions = 100))
 
         assertEquals(0, parsed.model.numIntVars)
         assertEquals(ProblemPipeline.EXACT_LRA, parsed.model.componentPlan().theoryPipeline)
@@ -256,7 +253,7 @@ class SmtLibSelectionTest {
         assertEquals(0, parsed.model.numIntVars)
         assertEquals(ProblemPipeline.EXACT_LRA, parsed.model.componentPlan().theoryPipeline)
         assertIs<OpenTheoryResult.Unsat>(
-            BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100)),
+            parsed.model.solveSource(BacktrackParams(randomSeed = 0, maxDecisions = 100)),
         )
     }
 
@@ -274,7 +271,7 @@ class SmtLibSelectionTest {
         assertEquals(0, parsed.model.numIntVars)
         assertEquals(ProblemPipeline.EXACT_LRA, parsed.model.componentPlan().theoryPipeline)
         val result = assertIs<OpenTheoryResult.Sat>(
-            BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100)),
+            parsed.model.solveSource(BacktrackParams(randomSeed = 0, maxDecisions = 100)),
         )
         assertEquals(false, result.assignment.boolValue(parsed.boolVarNames.getValue("c")))
         assertEquals("3", result.assignment.realValue(parsed.realVarNames.getValue("x")))
@@ -293,7 +290,7 @@ class SmtLibSelectionTest {
         assertEquals(0, sat.model.numIntVars)
         assertEquals(ProblemPipeline.EXACT_LRA, sat.model.componentPlan().theoryPipeline)
         val satResult = assertIs<OpenTheoryResult.Sat>(
-            BacktrackSolver.source(sat.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100)),
+            sat.model.solveSource(BacktrackParams(randomSeed = 0, maxDecisions = 100)),
         )
         assertEquals("-5/2", satResult.assignment.realValue(sat.realVarNames.getValue("x")))
 
@@ -306,7 +303,7 @@ class SmtLibSelectionTest {
         )
         assertEquals(0, unsat.model.numIntVars)
         assertIs<OpenTheoryResult.Unsat>(
-            BacktrackSolver.source(unsat.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100)),
+            unsat.model.solveSource(BacktrackParams(randomSeed = 0, maxDecisions = 100)),
         )
     }
 }

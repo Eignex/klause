@@ -211,7 +211,12 @@ internal class SmtDeferredSession(
         val stop = params.cancellation or params.timeout
         val nodeBudget = params.nodeBudget
         val hasWorkLimit = params.openWorkLimit != Long.MAX_VALUE
-        val script = SmtSessionScript { commands }
+        val effectiveCommands = if (params.assumptions.isEmpty && params.assumptions.deductions.isEmpty) {
+            commands
+        } else {
+            withDeclarationBounds(commands, assumptionAssertions(params.assumptions))
+        }
+        val script = SmtSessionScript { effectiveCommands }
         return SmtLiveSession(script, nodeBudget, idle = stop, meterWork = hasWorkLimit).use { live ->
             val cut = if (!hasWorkLimit && nodeBudget == null) {
                 ExecutionControl.Never
@@ -328,6 +333,33 @@ internal class SmtDeferredSession(
             }
         }
         return NativeSessionAssignment(witness, SourceCoordinateWitness(bools, ints, reals))
+    }
+
+    private fun assumptionAssertions(assumptions: com.eignex.klause.solution.Assumptions): List<SExpr> = buildList {
+        val d = assumptions.deductions
+        require(d.intSetKeys.isEmpty()) { "SMT session assumptions do not support integer set deductions" }
+        val boolNames = boolVarNames.entries.associate { (name, id) -> id to name }
+        val intNames = intVarNames.entries.associate { (name, id) -> id to name }
+        assumptions.forEachBool { id, value ->
+            val atom = SExpr.Atom(requireNotNull(boolNames[id]) { "unknown Boolean assumption id $id" })
+            add(smtForm("assert", if (value) atom else smtForm("not", atom)))
+        }
+        assumptions.forEachInt { id, value ->
+            val atom = SExpr.Atom(requireNotNull(intNames[id]) { "unknown integer assumption id $id" })
+            add(smtForm("assert", smtForm("=", atom, smtLongExpr(value))))
+        }
+        for (i in d.intMinKeys.indices) {
+            val atom = SExpr.Atom(requireNotNull(intNames[d.intMinKeys[i]]) { "unknown integer assumption id" })
+            add(smtForm("assert", smtForm(">=", atom, smtLongExpr(d.intMinValues[i]))))
+        }
+        for (i in d.intMaxKeys.indices) {
+            val atom = SExpr.Atom(requireNotNull(intNames[d.intMaxKeys[i]]) { "unknown integer assumption id" })
+            add(smtForm("assert", smtForm("<=", atom, smtLongExpr(d.intMaxValues[i]))))
+        }
+        for (i in d.intHoleVarIds.indices) {
+            val atom = SExpr.Atom(requireNotNull(intNames[d.intHoleVarIds[i]]) { "unknown integer assumption id" })
+            add(smtForm("assert", smtForm("distinct", atom, smtLongExpr(d.intHoleValues[i]))))
+        }
     }
 
     private fun stopReason(

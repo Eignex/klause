@@ -78,14 +78,13 @@ solver.session().use { session ->
 Searches can also be opened as handles that run for a slice of work, pause, and continue
 later, for applications that schedule solving alongside other tasks.
 
-The solver above handles models whose decisions are finite. Models with open integers or
-nonlinear real arithmetic use `BacktrackSolver.source(...)` or
-`LocalSearchSolver.source(...)` instead. These accept any source model, run the full
-routing described in [chapter 4](04-presolve.md#closing-open-bounds-and-choosing-a-route)
-and return exact values, including integers of any size and irrational numbers. They solve
-and optimize, and do not offer sessions or enumeration, which depend on the finite engine.
-They also accept a scoring function as the objective. That search is finite, so a model
-that needs an arithmetic theory is answered "unknown" as unsupported.
+The solver above handles models whose decisions are finite. Models with open integers,
+nonlinear real arithmetic, or any parsed input format use the shared source pipeline instead.
+It accepts any source model, runs the full routing described in
+[chapter 4](04-presolve.md#closing-open-bounds-and-choosing-a-route) and returns exact values,
+including integers of any size and irrational numbers. It solves and optimizes, supports
+incremental assumption sessions across every format, and accepts a scoring function as the
+objective when the route is finite.
 
 Applications that read files use the same setup step as the command line: parse a
 document, prepare it for an operation, and execute it, with a separate budget for each

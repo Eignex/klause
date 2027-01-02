@@ -13,8 +13,6 @@ data class OpenEvidence(
     val componentBound: BigFraction? = null,
     val logisticRay: CheckedLogisticSourceRay? = null,
     val recessionDirection: List<BigFraction>? = null,
-    // The bound that closed the gap of an incumbent whose value has no rational representation.
-    val nonrationalGapBound: BigFraction? = null,
     // The minimized infimum that the run proved unattained.
     val limitBound: BigFraction? = null,
 )

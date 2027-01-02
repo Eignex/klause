@@ -47,7 +47,7 @@ internal class NumericalIntegerLocalSearch(
     private val strategy = params.polynomial.strategy
     private val base = strategy.localSearch
     private val controls = base.copy(
-        assumptions = strategy.assumptions(FiniteEngine.LOCAL_SEARCH),
+        assumptions = strategy.assumptions,
         randomSeed = base.randomSeed ?: 1L,
         maxFlips = minOf(params.maximumMoves, base.maxFlips),
         cancellation = workBudget or base.cancellation,

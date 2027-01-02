@@ -18,7 +18,7 @@ import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.pipeline.solveSource
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceSetup
@@ -138,7 +138,7 @@ class FlatZincGlobalConstraintsTest {
             ),
         )
 
-        val result = BacktrackSolver.source(program.problem).solve(BacktrackParams(randomSeed = 0L))
+        val result = program.problem.solveSource(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }

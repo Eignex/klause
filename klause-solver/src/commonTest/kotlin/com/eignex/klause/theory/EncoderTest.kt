@@ -1,6 +1,5 @@
 package com.eignex.klause.theory
 
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
@@ -22,6 +21,7 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
@@ -30,7 +30,7 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.linear.OpenExactNeighborhood
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.pipeline.optimizeSource
 import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.IntVariableOwner
 import com.eignex.klause.solver.plan.PreparedExecutionKind
@@ -393,12 +393,12 @@ class EncoderTest {
             EncoderDecline.RESOURCE
         }
 
-        val result = BacktrackSolver.source(input.model).withProjectionProviders(providers)
-            .optimizeOpen(assertNotNull(input.objective).toLinearObjective())
+        val result = input.model.optimizeSource(
+            assertNotNull(input.objective).toLinearObjective(), providers = providers,
+        )
 
-        val optimum = assertIs<OpenTheoryOptimum.Bounded>(assertIs<OpenTheoryExecution.Optimize>(result).result)
-        assertEquals(TerminationReason.BudgetExhausted, optimum.reason)
-        assertNull(optimum.incumbent)
+        assertIs<SourceAnswer.Undecided>(result.answer)
+        assertEquals(TerminationReason.BudgetExhausted, result.reason)
     }
 
     @Test

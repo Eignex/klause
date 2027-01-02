@@ -15,7 +15,7 @@ import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.pipeline.solveSource
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceSetup
@@ -59,7 +59,7 @@ class FlatZincFloatSelectionTest {
             Array(source.factors.size) { codecs.decodeFromJsonElement(codecs.encodeToJsonElement(source.factors[it])) },
         )
 
-        val result = BacktrackSolver.source(restored).solve(BacktrackParams(randomSeed = 0L))
+        val result = restored.solveSource(BacktrackParams(randomSeed = 0L))
 
         assertEquals("3/2", assertIs<OpenTheoryResult.Sat>(result).assignment.realValue(1))
     }
@@ -147,7 +147,7 @@ class FlatZincFloatSelectionTest {
                 """.trimIndent(),
             )
 
-            val result = BacktrackSolver.source(program.problem).solve(BacktrackParams(randomSeed = 0L))
+            val result = program.problem.solveSource(BacktrackParams(randomSeed = 0L))
 
             val value = program.floatVarsByName.getValue("r")
             val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
@@ -174,7 +174,7 @@ class FlatZincFloatSelectionTest {
                 )
             val relation = program.problem.factors.filterIsInstance<ArrayMinMax>().single { it.isReal }
 
-            val result = BacktrackSolver.source(program.problem).solve(BacktrackParams(randomSeed = 0L))
+            val result = program.problem.solveSource(BacktrackParams(randomSeed = 0L))
 
             assertEquals(expected, assertIs<OpenTheoryResult.Sat>(result).assignment.realValue(relation.result))
         }
@@ -195,7 +195,7 @@ class FlatZincFloatSelectionTest {
                 exactFloats = true,
             )
 
-        val result = BacktrackSolver.source(program.problem).solve(BacktrackParams(randomSeed = 0L))
+        val result = program.problem.solveSource(BacktrackParams(randomSeed = 0L))
 
         val output = program.floatVarsByName.getValue("r")
         assertEquals("5/4", assertIs<OpenTheoryResult.Sat>(result).assignment.realValue(output.varId))
@@ -205,7 +205,7 @@ class FlatZincFloatSelectionTest {
     fun `an exact float array maximum should take the value of the operand its fixed result selects`() {
         val program = parseFlatZinc(arrayMaximum, exactFloats = true)
 
-        val result = BacktrackSolver.source(program.problem).solve(BacktrackParams(randomSeed = 0L))
+        val result = program.problem.solveSource(BacktrackParams(randomSeed = 0L))
 
         val v = program.floatVarsByName.getValue("v")
         assertEquals("19/2", assertIs<OpenTheoryResult.Sat>(result).assignment.realValue(v.varId))

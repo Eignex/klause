@@ -1,14 +1,13 @@
 package com.eignex.klause.solver.plan
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.codec.factorCodecSamples
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.pipeline.solveSource
 import com.eignex.klause.solver.pipeline.transcendental.FiniteTranscendentalWorkerTest
 import org.junit.BeforeClass
 import org.junit.runner.RunWith
@@ -58,7 +57,7 @@ class PreparedOpenIntegerSupportTest(private val name: String, private val facto
         val source = Problem(0, count, Array(count) { IntDomain(-1, 1) }, arrayOf(factor),
             openIntLo = BooleanArray(count) { true }, openIntHi = BooleanArray(count) { true })
 
-        val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
+        val result = source.solveSource(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Sat>(result, name)
     }

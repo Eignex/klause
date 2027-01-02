@@ -31,7 +31,7 @@ import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.times
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.pipeline.solveSource
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.pipelineRoute
 import com.eignex.skema.SchemaDef
@@ -123,6 +123,6 @@ internal object SolverTestRuntime {
         val wide = admitSmt(
             "(declare-const x Int) (assert (= x 9223372036854775808))",
         ).model
-        check(BacktrackSolver.source(wide).solve(BacktrackParams(randomSeed = 0L)) is OpenTheoryResult.Sat)
+        check(wide.solveSource() is OpenTheoryResult.Sat)
     }
 }

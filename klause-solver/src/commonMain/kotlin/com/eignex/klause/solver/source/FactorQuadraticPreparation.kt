@@ -17,20 +17,13 @@ import com.eignex.klause.util.ExecutionControl
 internal fun prepareFactorQuadratic(
     request: SourceSetupRequest,
     projections: PreparedFactorProjections,
-    polynomialStop: ExecutionControl,
     stop: ExecutionControl,
     onLpStats: ((LpStats) -> Unit)?,
 ): PreparedSourceInvocation {
     val source = request.source.problem
     val boundsStop = request.boundCancellation.withPreparationStop(stop)
     val bounded = when (val result = source.probeSourceBounds(boundsStop, onLpStats)) {
-        // A typed quadratic result requires its producing engine's completion certificate.
-        OpenPresolveResult.Refuted -> if (request.requiresQuadraticCompletion) {
-            source
-        } else {
-            return PreparedSourceInvocation(request, SourceProblemRoute.Refuted, stop)
-        }
-
+        OpenPresolveResult.Refuted -> return PreparedSourceInvocation(request, SourceProblemRoute.Refuted, stop)
         is OpenPresolveResult.Tightened -> result.spec
     }
     if (stop()) return request.declinedInvocation(stop)
@@ -44,7 +37,7 @@ internal fun prepareFactorQuadratic(
     val plan = working.observedPolynomialPlan(
         request.boundCancellation.presolveBudget(),
         if (factor == null) projections.forEngineView(working) else request.providers.prepare(working),
-        polynomialStop, original = source,
+        stop, original = source,
     ).bindObjective(request, factor?.linearObjective)
     if (stop()) return request.declinedInvocation(stop)
     val route = if (factor == null) plan.sourceRoute(request, PolynomialRouteForm.EXACT_OBJECTIVE, request.objective)
@@ -61,7 +54,7 @@ private fun PreparedSourcePlan.sourceRoute(
         SourceProblemRoute.Polynomial(polynomialRequest(), form, objective, request.maximize)
 
     is PreparedExecution.NonlinearInteger -> SourceProblemRoute.IntegerPolynomial(
-        NonlinearIntegerTheoryRequest(execution.source, this),
+        NonlinearIntegerTheoryRequest(execution.sourceOrNull, this),
     )
 
     else -> request.declined(

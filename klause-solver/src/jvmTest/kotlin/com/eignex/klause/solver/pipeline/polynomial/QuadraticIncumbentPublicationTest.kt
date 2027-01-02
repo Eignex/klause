@@ -80,7 +80,7 @@ class QuadraticIncumbentPublicationTest(
         } else {
             request.preparedPlan
         }
-        val assumptions = quadraticAssumptions(params, engine)
+        val assumptions = params.strategy.assumptions.snapshot()
         assertPublicationVerifies(plan, point, publication.invocation.objective, sense, assumptions)
     }
 }

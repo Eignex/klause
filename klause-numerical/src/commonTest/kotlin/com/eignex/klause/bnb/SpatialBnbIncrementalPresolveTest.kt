@@ -1,6 +1,7 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.ir.nonlinear.NonlinearOperator
+import com.eignex.klause.lp.bnb.buildBaseLpModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -241,7 +242,7 @@ class SpatialBnbIncrementalPresolveTest {
         )
         val graph = SpatialExpressionGraph(columns = cols, linearRows = rows, ops = ops, objective = null)
         val reduced = assertIs<SpatialNumericalPresolveResult.Reduced>(SpatialNumericalPresolve.presolve(graph))
-        assertNotNull(reduced.graph.buildBaseLpModelWithRows())
+        assertNotNull(reduced.graph.buildBaseLpModel())
     }
 
     @Test

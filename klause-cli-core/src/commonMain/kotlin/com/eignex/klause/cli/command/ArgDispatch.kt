@@ -9,17 +9,14 @@ import com.github.ajalt.clikt.core.parse
 
 private val CORE_SUBCOMMANDS = setOf("solve", "params", "formats", "completions")
 private val HELP_FLAGS = setOf("-h", "--help")
-private val LEGACY_BOOL_FLAGS = mapOf(
-    "--source-tolerance-envelope" to "--no-source-tolerance-envelope",
-)
+private val LEGACY_BOOL_FLAGS = mapOf("--source-tolerance-envelope" to "--no-source-tolerance-envelope")
 
 // Routes direct shorthand (`klause [options] <file>`) to `solve` and normalizes legacy `flag true|false` pairs.
 @InternalKlauseApi
 fun parseCliCommand(args: Array<String>, profile: CliProfile): CliAction {
     var result: CliAction? = null
     val root = KlauseRootCommand(profile) { result = it }
-    val subcommands = CORE_SUBCOMMANDS + root.registeredSubcommandNames()
-    val rootArgs = prepareRootArgs(args, subcommands)
+    val rootArgs = prepareRootArgs(args, CORE_SUBCOMMANDS + root.registeredSubcommandNames())
     if (rootArgs.size == 2 && rootArgs.first() == "solve") {
         val file = rootArgs.last()
         // A lone path needs only the solve defaults. Leave options and argument files to Clikt.
@@ -35,7 +32,7 @@ fun parseCliCommand(args: Array<String>, profile: CliProfile): CliAction {
 @InternalKlauseApi
 fun parseSolveOptions(args: Array<String>): CliOptions {
     var captured: CliOptions? = null
-    val cmd = SolveCommand(emptyList(), CliHelpSpec()) { action -> captured = (action as CliAction.Solve).options }
+    val cmd = SolveCommand(emptyList(), CliHelpSpec()) { captured = (it as CliAction.Solve).options }
     cmd.parse(normalizeBooleanValueArgs(args) + "placeholder.fzn")
     return checkNotNull(captured).copy(inputPath = null)
 }
@@ -60,44 +57,30 @@ internal fun normalizeBooleanValueArgs(args: Array<String>): List<String> {
     var i = 0
     var ended = false
     while (i < args.size) {
-        val token = args[i]
-        if (ended) {
+        val token = args[i++]
+        if (ended || token == "--") {
+            if (token == "--") ended = true
             out += token
-            i++
-            continue
-        }
-        if (token == "--") {
-            ended = true
-            out += token
-            i++
             continue
         }
         val eq = token.indexOf('=')
-        if (eq > 0) {
-            val name = token.substring(0, eq)
-            val negated = LEGACY_BOOL_FLAGS[name]
-            if (negated != null) {
-                val raw = token.substring(eq + 1)
-                out += when (raw.lowercase()) {
-                    "true" -> name
-                    "false" -> negated
-                    else -> usageError("$name expects true or false")
-                }
-                i++
-                continue
+        val inlineNegated = if (eq > 0) LEGACY_BOOL_FLAGS[token.substring(0, eq)] else null
+        if (inlineNegated != null) {
+            out += when (token.substring(eq + 1).lowercase()) {
+                "true" -> token.substring(0, eq)
+                "false" -> inlineNegated
+                else -> usageError("${token.substring(0, eq)} expects true or false")
             }
+            continue
         }
         val negated = LEGACY_BOOL_FLAGS[token]
-        if (negated != null) {
-            val next = args.getOrNull(i + 1)?.lowercase()
-            if (next == "true" || next == "false") {
-                out += if (next == "true") token else negated
-                i += 2
-                continue
-            }
+        val next = if (negated != null) args.getOrNull(i)?.lowercase() else null
+        if (negated != null && (next == "true" || next == "false")) {
+            out += if (next == "true") token else negated
+            i++
+        } else {
+            out += token
         }
-        out += token
-        i++
     }
     return out
 }

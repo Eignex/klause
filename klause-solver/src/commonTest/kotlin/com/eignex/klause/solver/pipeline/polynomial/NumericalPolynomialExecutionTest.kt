@@ -330,7 +330,7 @@ class NumericalPolynomialExecutionTest {
         val invocation = optimization(mps)
         val params = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(
-                backtrack = BacktrackParams(assumptions = Assumptions(ints = mapOf(0 to 2L))),
+                assumptions = Assumptions(ints = mapOf(0 to 2L)),
             ),
         )
 

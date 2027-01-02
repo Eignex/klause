@@ -67,6 +67,29 @@ class SpatialBnbPrecisionTest {
     )
 
     @Test
+    fun `exact root cuts carry a sum bound through a shared nonnegative factor`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf("x", "y", "z", "xz", "yz").map { real(it, 0.0, 1.0) },
+            linearRows = listOf(SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), upper = 1.0)),
+            ops = listOf(
+                SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(0, 2), 3),
+                SpatialOpNode(1, NonlinearOperator.Product, intArrayOf(1, 2), 4),
+            ),
+            objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 1.0, -1.0, -1.0)),
+        )
+        val root = BnbNode.root()
+        val stop = ExecutionControl.Never
+
+        openExactAdapter(graph, ExactSpatialBnbConfig(), rejecting, TranscendentalArithmetic()).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, stop))
+            val initial = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, stop))
+            val result = assertIs<BnbNodeLpResult.Optimal>(adapter.separateRootCuts(root, initial, stop))
+
+            assertEquals(BigFraction.ZERO, result.exactBound)
+        }
+    }
+
+    @Test
     fun `node relaxation of a wide product chain does not refute a box holding a root`() {
         // (x + 1)(x + 2)...(x + 12) + 2^-23 x^11 is negative at x = -12 and positive at x = -30.
         val columns = ArrayList<SpatialColumnSpec>()

@@ -53,7 +53,7 @@ internal abstract class QuadraticWorker(
     private val engine: FiniteEngine,
 ) : AutoCloseable {
     private val identity = ModelIdentity.of(plan.originalSource, objective)
-    protected val assumptions = quadraticAssumptions(controls, engine)
+    protected val assumptions = controls.strategy.assumptions.snapshot()
     protected val scope = plan.quadraticEngineInvocation(objective, sense, assumptions)
     protected val sink = SolveStatsSink(statsBackend).also { it.start() }
     private var neighborhood: NeighborhoodAlns? = null

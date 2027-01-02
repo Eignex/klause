@@ -448,9 +448,7 @@ internal class DualSimplexPhase(
                 Double.NaN
             }
             val carried = nextDrift.isFinite()
-            status[leaving] = leavingSide
-            basicVar[r] = q
-            status[q] = VarStatus.BASIC
+            kernel.installPivot(r, q, leaving, leavingSide)
             if (colStateReady) {
                 setColumnState(q, COL_BLOCKED)
                 setColumnState(leaving, columnEligibilityState(leaving, leavingSide, model, enforced, fixedColumns))
@@ -463,23 +461,20 @@ internal class DualSimplexPhase(
                 }
                 leavingPricing.update(spike, numerical, beta, enforced, finiteLower, finiteUpper)
             }
-            observations.pivots++
             // Hand the solver back the spike and the pivotal row it just produced, so folding the pivot
             // in costs one FTRAN rather than a recomputation. Basis refactorization leaves B unchanged, so
             // Devex weights stay valid across rebuilds.
-            when (kernel.foldPivot(r, q, leaving, withPivotEta = true)) {
-                PivotFold.UPDATED -> {
-                    if (carried) {
-                        useCached = true
-                        betaCurrent = true
-                        valueUpdates++
-                    }
+            val refactor = kernel.foldPivot(r, q, leaving, withPivotEta = true)
+            if (refactor == null) {
+                if (carried) {
+                    useCached = true
+                    betaCurrent = true
+                    valueUpdates++
                 }
-                PivotFold.REBUILT, PivotFold.RESIDUAL_REBUILT -> {
-                    reducedPricing.clear()
-                }
-                PivotFold.BASIS_CHANGED -> return DualPhaseResult.RESTART
-                PivotFold.FAILED -> return DualPhaseResult.FAILED
+            } else when (refactor) {
+                SimplexBasisRefactor.UNCHANGED -> reducedPricing.clear()
+                SimplexBasisRefactor.BASIS_CHANGED -> return DualPhaseResult.RESTART
+                SimplexBasisRefactor.FAILED -> return DualPhaseResult.FAILED
             }
         }
         // The completed iterate still bounds, so hand it back rather than discarding the work.

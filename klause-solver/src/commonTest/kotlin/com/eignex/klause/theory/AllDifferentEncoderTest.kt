@@ -1,7 +1,6 @@
 package com.eignex.klause.theory
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
@@ -12,7 +11,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.pipeline.solveSource
 import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.theory.qfnra.PolynomialCondition
@@ -53,7 +52,7 @@ class AllDifferentEncoderTest {
             val installed = assertNotNull(FactorProjectionProviders.default().prepare(source)
                 .linearTheoryModel(EncodingTarget.LINEAR))
 
-            val result = BacktrackSolver.source(installed).solve(BacktrackParams(randomSeed = 0L))
+            val result = installed.solveSource(BacktrackParams(randomSeed = 0L))
 
             if (expectedSat) assertIs<OpenTheoryResult.Sat>(result) else assertIs<OpenTheoryResult.Unsat>(result)
         }

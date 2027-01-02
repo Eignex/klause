@@ -20,18 +20,10 @@ kotlin {
     }
 }
 
-val jvmTestCompilation = kotlin.targets.getByName("jvm").compilations.getByName("test")
 val jvmTestSupportJar = tasks.register<Jar>("jvmTestSupportJar") {
     archiveClassifier.set("test-support")
-    from(jvmTestCompilation.output.allOutputs) {
-        exclude(
-            "**/*Test.class",
-            "**/*Test\$*.class",
-            "**/*TestKt.class",
-            "**/*TestKt\$*.class",
-        )
+    from(kotlin.targets.getByName("jvm").compilations.getByName("test").output.allOutputs) {
+        exclude("**/*Test.class", "**/*Test\$*.class", "**/*TestKt.class", "**/*TestKt\$*.class")
     }
 }
-configurations.consumable("jvmTestSupport") {
-    outgoing.artifact(jvmTestSupportJar)
-}
+configurations.consumable("jvmTestSupport") { outgoing.artifact(jvmTestSupportJar) }

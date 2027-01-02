@@ -169,7 +169,8 @@ private fun searchNumericalNonlinearInteger(
     tuning: EngineTuning = EngineTuning.DEFAULT,
 ): NumericalIntegerSearch {
     val polynomial = params.polynomial
-    val backtrack = polynomial.strategy.backtrack.withAssumptions(polynomial.strategy.assumptions)
+    val assumptions = polynomial.strategy.assumptions
+    val backtrack = polynomial.strategy.backtrack
     val budget = params.nodeBudget ?: polynomial.strategy.nodeBudget
     val maxNodes = minOf(params.maximumCandidates, backtrack.decisionLimit)
     val workBudget = polynomial.numericalBudget(concurrent = false)
@@ -194,7 +195,7 @@ private fun searchNumericalNonlinearInteger(
     if (cp == null || stop() || budget?.exhausted() == true) {
         return unsearched(if (stop()) stopReason() else TerminationReason.BudgetExhausted)
     }
-    val hasOpenRestrictions = with(backtrack.assumptions.deductions) {
+    val hasOpenRestrictions = with(assumptions.deductions) {
         intMinKeys.any { cp.cpId(it) < 0 } || intMaxKeys.any { cp.cpId(it) < 0 } ||
             intHoleVarIds.any { cp.cpId(it) < 0 } || intSetKeys.any { cp.cpId(it) < 0 }
     }
@@ -205,7 +206,7 @@ private fun searchNumericalNonlinearInteger(
         problem = working,
         objective = goal?.objective,
         maximize = goal?.maximize == true,
-        assumptions = backtrack.assumptions,
+        assumptions = assumptions,
         view = null,
         quadratic = null,
         functionReals = null,
@@ -222,7 +223,7 @@ private fun searchNumericalNonlinearInteger(
             val absTol = tol.absolute.toDouble()
             val relTol = tol.relative.toDouble()
             val realScope = RealToleranceScope.of(source)
-            val cpAssumptions = backtrack.assumptions.forFiniteNonlinearPeer(cp)
+            val cpAssumptions = assumptions.forFiniteNonlinearPeer(cp)
             val cpCheck = if (cp.problem.numFactors > 0) FinitePointCheck(cp.problem) else null
             val identityCp = projection.finiteOwnership != null && cp.problem.numIntVars == source.numIntVars &&
                 (0 until source.numIntVars).all { cp.sourceId(it) == it }
@@ -248,7 +249,7 @@ private fun searchNumericalNonlinearInteger(
                     )
                     cpCheck.check(Candidate(cpSample, Unit), checkStop, cpAssumptions).failure()?.let { return it }
                 }
-                checkPointRestrictions(sample, backtrack.assumptions, checkStop)?.failure()?.let { return it }
+                checkPointRestrictions(sample, assumptions, checkStop)?.failure()?.let { return it }
                 checkOpenIntegerBounds(source, sample, checkStop)?.failure()?.let { return it }
                 if (discreteProjection != null) {
                     verifyOpenDiscreteFactors(source, sample, checkStop, discreteProjection, discreteIndices)
@@ -286,7 +287,7 @@ private fun searchNumericalNonlinearInteger(
             }
             val rays = goal?.let {
                 NumericalSourceRays.forObjective(working, it.objective, it.maximize, tol, tuning.lp) { id ->
-                    backtrack.assumptions.intValueOrNull(id) != null
+                    assumptions.intValueOrNull(id) != null
                 }
             }
             // The relaxation's own ray need not follow a product, so one is sought from the node's rounded point.
@@ -309,7 +310,7 @@ private fun searchNumericalNonlinearInteger(
             }
             NumericalSpatialBnbSearch(
                 build = build,
-                openDiscreteTrail = spatialCpTrailOpener(bakedFinite, backtrack.assumptions, build.graph),
+                openDiscreteTrail = spatialCpTrailOpener(bakedFinite, assumptions, build.graph),
                 nodeBudget = budget,
                 sink = sink,
                 config = config,

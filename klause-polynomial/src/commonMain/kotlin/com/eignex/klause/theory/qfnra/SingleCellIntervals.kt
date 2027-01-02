@@ -18,6 +18,12 @@ import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 
+internal sealed interface RootRejector {
+    data class IntegerGap(val floor: BigInt) : RootRejector
+}
+
+internal sealed interface IntervalSource : RootRejector
+
 internal class ActiveAtom(
     val atomId: Int,
     val polynomial: Polynomial,
@@ -25,7 +31,7 @@ internal class ActiveAtom(
     val level: Int,
     val secondLevel: Int,
     val isEquation: Boolean,
-) {
+) : IntervalSource {
     fun holds(sign: Int): Boolean = PolynomialAtom(polynomial, relation).holds(sign)
 }
 
@@ -41,15 +47,14 @@ internal class LearnedCell(
     val guardLevels: IntArray,
     val guardCells: Array<LevelCell>,
     val coreAtoms: IntArray,
-)
+) : IntervalSource
 
 internal class Endpoint(val value: AlgebraicReal, val closed: Boolean, val polynomial: Polynomial)
 
 internal class InfeasibleInterval(
     from: Endpoint?,
     to: Endpoint?,
-    val sourceAtom: ActiveAtom?,
-    val sourceCell: LearnedCell?,
+    val source: IntervalSource?,
 ) {
     val lower: AlgebraicReal? = from?.value
     val lowerClosed: Boolean = from != null && from.closed
@@ -105,7 +110,7 @@ internal class SingleCellIntervals(
                 Endpoint(roots[(startSlot - 1) / 2], startSlot and 1 == 1, reductum)
             }
             val upper = if (slot == totalSlots - 1) null else Endpoint(roots[slot / 2], slot and 1 == 1, reductum)
-            out.add(InfeasibleInterval(lower, upper, atom, null))
+            out.add(InfeasibleInterval(lower, upper, atom))
             slot++
         }
     }
@@ -122,24 +127,12 @@ internal class SingleCellIntervals(
     }
 
     private fun isSimplerInterval(candidate: InfeasibleInterval, current: InfeasibleInterval): Boolean {
-        val cRank = when {
-            candidate.sourceAtom != null -> 0
-            candidate.sourceCell != null -> 1
-            else -> 2
+        val other = current.source
+        return when (val source = candidate.source) {
+            is ActiveAtom -> other !is ActiveAtom || isSimplerAtom(source, other)
+            is LearnedCell -> other == null || (other is LearnedCell && source.coreAtoms.size < other.coreAtoms.size)
+            null -> false
         }
-        val curRank = when {
-            current.sourceAtom != null -> 0
-            current.sourceCell != null -> 1
-            else -> 2
-        }
-        if (cRank != curRank) return cRank < curRank
-        if (candidate.sourceAtom != null && current.sourceAtom != null) {
-            return isSimplerAtom(candidate.sourceAtom, current.sourceAtom)
-        }
-        if (candidate.sourceCell != null && current.sourceCell != null) {
-            return candidate.sourceCell.coreAtoms.size < current.sourceCell.coreAtoms.size
-        }
-        return false
     }
 
     private fun compareLowerEndpoints(a: InfeasibleInterval, b: InfeasibleInterval): Int {
@@ -269,7 +262,7 @@ internal class SingleCellIntervals(
                     val exactFrontier = algebraic.exactInteger(frontierVal)
                     val floorInt = exactFrontier ?: (algebraic.ceilInteger(frontierVal) - BIG_ONE)
                     val gap = InfeasibleInterval(
-                        integerEndpoint(xPoly, floorInt), integerEndpoint(xPoly, floorInt + BIG_ONE), null, null,
+                        integerEndpoint(xPoly, floorInt), integerEndpoint(xPoly, floorInt + BIG_ONE), null,
                     )
                     (augmented ?: ArrayList<InfeasibleInterval>(intervals.size + 4).also {
                         it.addAll(intervals)

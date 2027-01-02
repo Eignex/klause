@@ -1,8 +1,8 @@
 package com.eignex.klause
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.compile.compile
+import com.eignex.klause.formats.smtlib.solveSourceSample
 import com.eignex.klause.model.FloatSpec
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.SchemaEntry
@@ -10,8 +10,6 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.schema.FloatHandle
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.times
-import com.eignex.klause.solver.pipeline.solveSample
-import com.eignex.klause.solver.pipeline.source
 import com.eignex.skema.SchemaDef
 import org.junit.BeforeClass
 
@@ -29,7 +27,7 @@ actual abstract class RuntimeInitializedTest protected actual constructor() {
                     "square" to NamedConstraint((x * x) eq y),
                 ),
             ).compile()
-            check(BacktrackSolver.source(compiled).solveSample(BacktrackParams(randomSeed = 0L)) is SolveResult.Sat)
+            check(compiled.problem.solveSourceSample(BacktrackParams(randomSeed = 0L)) is SolveResult.Sat)
         }
 
         @BeforeClass

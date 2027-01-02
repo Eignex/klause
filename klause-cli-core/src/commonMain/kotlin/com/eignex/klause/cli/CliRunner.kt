@@ -24,12 +24,7 @@ import com.github.ajalt.clikt.core.PrintMessage
 import com.github.ajalt.clikt.core.UsageError
 
 @InternalKlauseApi
-data class CliIdentity(
-    val id: String,
-    val name: String,
-    val version: String,
-    val versionLine: String,
-) {
+data class CliIdentity(val id: String, val name: String, val version: String, val versionLine: String) {
     @InternalKlauseApi
     companion object {
         val DEFAULT: CliIdentity = CliIdentity("com.eignex.klause", "Klause", "0.0.1", "Klause 0.0.1")
@@ -77,12 +72,6 @@ fun runCli(args: Array<String>, profile: CliProfile): Int = try {
     finish(e.context?.command?.getFormattedHelp(e) ?: "$CLI_NAME: ${e.message.orEmpty()}")
 } catch (e: CliktError) {
     finish("$CLI_NAME: ${e.message.orEmpty()}")
-} catch (e: CliUsageException) {
-    finish("$CLI_NAME: ${e.message}")
-} catch (e: CliIoException) {
-    finish("$CLI_NAME: ${e.message}")
-} catch (e: PipelineConfigException) {
-    finish("$CLI_NAME: ${e.message}")
 } catch (e: FormatException) {
     // A user error, not a crash; the message already carries its `klause <format>:` prefix.
     finish(e.message.orEmpty())
@@ -90,8 +79,12 @@ fun runCli(args: Array<String>, profile: CliProfile): Int = try {
     printErrorLine("$CLI_NAME: UNSOUND: ${e.message}")
     printErrorLine(e.stackTraceToString())
     EXIT_UNSOUND
-} catch (e: IllegalArgumentException) {
-    finish("$CLI_NAME: ${e.message}")
+} catch (e: RuntimeException) {
+    when (e) {
+        is CliUsageException, is CliIoException, is PipelineConfigException, is IllegalArgumentException ->
+            finish("$CLI_NAME: ${e.message}")
+        else -> throw e
+    }
 }
 
 private fun finish(text: String, succeeded: Boolean = false): Int {
@@ -121,11 +114,8 @@ private fun executeSolve(options: CliOptions, profile: CliProfile) {
         usageError(error.message.orEmpty())
     }
     val context = RunContext(
-        options = options,
-        config = config,
-        commentPrefix = mode.commentPrefix,
-        debugEnabledByEnv = processProperty(CliKnobs.debug) == "true",
-        identity = profile.identity,
+        options = options, config = config, commentPrefix = mode.commentPrefix,
+        debugEnabledByEnv = processProperty(CliKnobs.debug) == "true", identity = profile.identity,
     )
     val session = mode.newSession()
     profile.beforeSolve(context)
@@ -137,12 +127,8 @@ private fun executeSolve(options: CliOptions, profile: CliProfile) {
             session.output(context).sourceQualified(context.sourceSemantics, mode.commentPrefix)
         } else {
             StructuredOutput(
-                formatName = mode.names.first(),
-                outputFormat = options.outputFormat,
-                parseWitness = session::parseWitness,
-                enumerate = options.enumerate,
-                expectStatistics = context.statistics,
-                numerical = context.numerical,
+                mode.names.first(), options.outputFormat, session::parseWitness, enumerate = options.enumerate,
+                expectStatistics = context.statistics, numerical = context.numerical,
                 sourceSemantics = context.sourceSemantics,
             ).also { structured = it }
         }
@@ -153,16 +139,12 @@ private fun executeSolve(options: CliOptions, profile: CliProfile) {
 @InternalKlauseApi
 fun pickMode(options: CliOptions, path: String, modes: List<CliMode>): CliMode {
     options.formatOverride?.let { fmt ->
-        val f = fmt.lowercase()
-        return modes.firstOrNull { f in it.names } ?: usageError("unknown format `$fmt`")
+        return modes.firstOrNull { fmt.lowercase() in it.names } ?: usageError("unknown format `$fmt`")
     }
     if (path == "-") usageError("reading from stdin (`-`) requires --format <name> (see `$CLI_NAME formats`)")
     val ext = fileExtension(path).lowercase()
     return modes.firstOrNull { ext in it.extensions } ?: usageError(
-        if (ext.isEmpty()) {
-            "cannot detect format for `$path`; specify --format <name> (see `$CLI_NAME formats`)"
-        } else {
-            "unrecognized file extension `.$ext`; specify --format <name> (see `$CLI_NAME formats`)"
-        },
+        if (ext.isEmpty()) "cannot detect format for `$path`; specify --format <name> (see `$CLI_NAME formats`)"
+        else "unrecognized file extension `.$ext`; specify --format <name> (see `$CLI_NAME formats`)",
     )
 }

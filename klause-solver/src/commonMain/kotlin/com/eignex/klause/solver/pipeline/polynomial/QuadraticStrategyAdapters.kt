@@ -35,7 +35,7 @@ internal class QuadraticStrategyAdapters(
     private val sourceArms: List<SourceSolveArm> = emptyList(),
 ) {
     fun execute(): QuadraticOptimizationResult {
-        val assumptions = quadraticAssumptions(params, engine)
+        val assumptions = params.strategy.assumptions.snapshot()
         if (engine == FiniteEngine.FIXED || (engine != FiniteEngine.MIXED && cores == 1)) {
             return NonlinearRealWorkerAdapter.Quadratic(
                 request, model, objective, sense, params, native, engine, tuning,

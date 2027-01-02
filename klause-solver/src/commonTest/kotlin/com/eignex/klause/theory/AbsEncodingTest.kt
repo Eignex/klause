@@ -1,7 +1,6 @@
 package com.eignex.klause.theory
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
@@ -33,7 +32,7 @@ import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.pipeline.linear.OpenExactNeighborhood
 import com.eignex.klause.solver.pipeline.linear.openWitnessVerifier
 import com.eignex.klause.solver.pipeline.linear.toSample
-import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.pipeline.solveSource
 import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.theory.qfnra.PolynomialFormula
@@ -65,8 +64,7 @@ class AbsEncodingTest {
         val relation = source.factors.filterIsInstance<Abs>().single()
         val invocation = EngineInvocation(source.prepareExecutionPlan(), ModelIdentity.of(source))
 
-        val result = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source)
-            .solve(BacktrackParams(randomSeed = 0L)))
+        val result = assertIs<OpenTheoryResult.Sat>(source.solveSource(BacktrackParams(randomSeed = 0L)))
         val sample = result.assignment.toSample(source)
 
         assertEquals("-9223372036854775808", result.assignment.intValue(relation.operand))
@@ -104,7 +102,7 @@ class AbsEncodingTest {
         )
         val relation = source.factors.filterIsInstance<Abs>().single()
 
-        val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
+        val result = source.solveSource(BacktrackParams(randomSeed = 0L))
 
         assertIs<LinearForm.Relaxation>(relation.linearForm)
         assertEquals(EncoderSupport.EQUIVALENT, BuiltInEncoderProvider.select(relation, EncodingTarget.LINEAR).support)
@@ -159,8 +157,7 @@ class AbsEncodingTest {
             realUpper = doubleArrayOf(0.0, 2.0, 2.0),
         )
 
-        val result = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(source)
-            .solve(BacktrackParams(randomSeed = 0L)))
+        val result = assertIs<OpenTheoryResult.Sat>(source.solveSource(BacktrackParams(randomSeed = 0L)))
 
         val arithmetic = AlgebraicArithmetic()
         val operand = assertNotNull(result.assignment.algebraicRealValue(0))
@@ -178,8 +175,7 @@ class AbsEncodingTest {
         )
         val relation = parsed.problem.factors.filterIsInstance<Abs>().single { it.isReal }
 
-        val result = assertIs<OpenTheoryResult.Sat>(BacktrackSolver.source(parsed.problem)
-            .solve(BacktrackParams(randomSeed = 0L)))
+        val result = assertIs<OpenTheoryResult.Sat>(parsed.problem.solveSource(BacktrackParams(randomSeed = 0L)))
 
         assertEquals("-1/3", result.assignment.realValue(relation.operand))
         assertEquals("1/3", result.assignment.realValue(relation.result))
@@ -194,7 +190,7 @@ class AbsEncodingTest {
         )
         assertIs<LinearForm.Relaxation>(parsed.problem.factors.filterIsInstance<Abs>().single { it.isReal }.linearForm)
 
-        val result = BacktrackSolver.source(parsed.problem).solve(BacktrackParams(randomSeed = 0L))
+        val result = parsed.problem.solveSource(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -207,7 +203,7 @@ class AbsEncodingTest {
             exactFloats = true,
         )
 
-        val result = BacktrackSolver.source(parsed.problem).solve(BacktrackParams(randomSeed = 0L))
+        val result = parsed.problem.solveSource(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -253,7 +249,7 @@ class AbsEncodingTest {
         )
         val relation = source.factors.filterIsInstance<Abs>().single { it.isAffine }
 
-        val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
+        val result = source.solveSource(BacktrackParams(randomSeed = 0L))
 
         assertIs<LinearForm.Relaxation>(relation.linearForm)
         assertIs<OpenTheoryResult.Unsat>(result)

@@ -27,8 +27,15 @@ internal sealed interface PreparedExecution {
     class Polynomial(val completion: SharedPolynomialModel) : Factor {
         override val model: Problem get() = completion.source
     }
-    class NonlinearInteger(val source: NonlinearIntegerProblem, val projection: FactorPolynomialProjection? = null) :
-        PreparedExecution
+    class NonlinearInteger(
+        val sourceOrNull: NonlinearIntegerProblem?,
+        val projection: FactorPolynomialProjection? = null,
+    ) : PreparedExecution {
+        val source: NonlinearIntegerProblem
+            get() = checkNotNull(sourceOrNull) {
+                "numerical nonlinear integer execution has no exact polynomial source"
+            }
+    }
     class Transcendental(val source: TranscendentalProblem, val completion: SharedTranscendentalModel? = null) :
         PreparedExecution
     class Declined(val model: Problem, val reason: PreparedPlanDecline, val retained: Factor? = null) :
@@ -117,17 +124,19 @@ internal class PreparedSourceStructure(
                 if (projection == null) {
                     require(originalSource === execution.source)
                 } else {
-                    require(originalSource === projection.original && execution.source === projection.formula)
+                    require(originalSource === projection.original &&
+                        execution.sourceOrNull === projection.formulaOrNull)
                     require(factorProjections === projection.projections)
                     require(
                         sourceBoolCount == projection.original.numBoolVars &&
                             sourceIntCount == projection.original.numIntVars &&
                             sourceRealCount == projection.original.numRealVars,
                     )
-                    require(
-                        this.integerCoordinates == execution.source.integerCoordinates &&
-                            this.realCoordinates == execution.source.realCoordinates.take(sourceRealCount),
-                    )
+                    val expectedInts = execution.sourceOrNull?.integerCoordinates
+                        ?: (0 until projection.model.numIntVars).toList()
+                    val expectedReals = execution.sourceOrNull?.realCoordinates?.take(sourceRealCount)
+                        ?: (projection.model.numIntVars until projection.model.numIntVars + sourceRealCount).toList()
+                    require(this.integerCoordinates == expectedInts && this.realCoordinates == expectedReals)
                 }
             }
 

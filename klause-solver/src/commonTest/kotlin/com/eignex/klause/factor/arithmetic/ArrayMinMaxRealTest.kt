@@ -1,11 +1,10 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.realProblem
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.pipeline.solveSource
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -23,7 +22,7 @@ class ArrayMinMaxRealTest {
                 realUpper = doubleArrayOf(1.0, 2.0, result),
             )
 
-            val verdict = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
+            val verdict = source.solveSource(BacktrackParams(randomSeed = 0L))
 
             assertIs<OpenTheoryResult.Unsat>(verdict)
         }
@@ -39,7 +38,7 @@ class ArrayMinMaxRealTest {
                 realUpper = doubleArrayOf(selected, 1.5),
             )
 
-            val verdict = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
+            val verdict = source.solveSource(BacktrackParams(randomSeed = 0L))
 
             assertEquals(selected.toInt().toString(), assertIs<OpenTheoryResult.Sat>(verdict).assignment.realValue(0))
         }

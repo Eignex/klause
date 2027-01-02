@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_HI
 import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_LO
 import com.eignex.klause.config.KlauseConfig
@@ -23,7 +22,6 @@ import com.eignex.klause.solver.execution.assertSatisfaction
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.source.DeferredSourceOutcome
@@ -75,9 +73,7 @@ internal fun admitAssertions(
     return admitSmt((declarations + assertions.map { "(assert $it)" }).joinToString("\n"))
 }
 
-internal fun SmtLibProblem.solveSource(): OpenTheoryResult =
-    if (source.factorProblem != null) BacktrackSolver.source(model).solve(BacktrackParams(randomSeed = 0L))
-    else solveThroughSetup()
+internal fun SmtLibProblem.solveSource(): OpenTheoryResult = solveThroughSetup()
 
 internal fun SmtLibProblem.satisfyingAssignment(message: String? = null): OpenTheoryAssignment =
     assertIs<OpenTheoryResult.Sat>(solveSource(), message).assignment

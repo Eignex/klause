@@ -19,6 +19,12 @@ data class PolynomialStrategyParams(
 ) {
     init {
         require(alnsIterations >= 0)
+        require(backtrack.assumptions.isEmpty && backtrack.assumptions.deductions.isEmpty) {
+            "pass assumptions through PolynomialStrategyParams.assumptions instead of backtrack.assumptions"
+        }
+        require(localSearch.assumptions.isEmpty && localSearch.assumptions.deductions.isEmpty) {
+            "pass assumptions through PolynomialStrategyParams.assumptions instead of localSearch.assumptions"
+        }
     }
 
     // The allowance shared by every arm when the invocation sets none of its own.
@@ -29,11 +35,4 @@ data class PolynomialStrategyParams(
 
     internal fun portfolioSeed(engine: FiniteEngine): Long? =
         if (engine == FiniteEngine.BACKTRACK) backtrack.randomSeed else localSearch.randomSeed
-
-    // The pins every arm of engine shares. A mixed run pins only what the invocation does.
-    internal fun assumptions(engine: FiniteEngine): Assumptions = when (engine) {
-        FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> backtrack.assumptions
-        FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS -> localSearch.assumptions
-        FiniteEngine.MIXED -> Assumptions.None
-    }.mergedWith(assumptions)
 }

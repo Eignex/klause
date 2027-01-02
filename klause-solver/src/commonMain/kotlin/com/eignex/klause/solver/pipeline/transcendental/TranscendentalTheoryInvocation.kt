@@ -1,13 +1,12 @@
 package com.eignex.klause.solver.pipeline.transcendental
+
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.strategyRoutePortfolio
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.execution.EngineInvocation
 import com.eignex.klause.solver.execution.openResult
-import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TranscendentalAssignment
@@ -70,7 +69,7 @@ private fun executeTranscendentalPortfolio(
     val plan = request.preparedPlan
     val completion = (plan.execution as? PreparedExecution.Transcendental)?.completion
     val binding = EngineInvocation(
-        plan, ModelIdentity.of(request.problem), sourceAssumptions = params.strategy.assumptions(engine),
+        plan, ModelIdentity.of(request.problem), sourceAssumptions = params.strategy.assumptions,
     )
     val scope = ArithmeticBudget(
         params.timeout.withAccounting(params.cancellation) or params.cancellation,
@@ -96,10 +95,9 @@ private fun executeTranscendentalPortfolio(
                 strategy = sp.copy(
                     assumptions = binding.assumptions,
                     backtrack = slot.backtrack(sp.backtrack).copy(
-                        assumptions = Assumptions.None,
                         maxInstructions = sp.backtrack.maxInstructions?.let(slot::nativeAllowance),
                     ),
-                    localSearch = slot.localSearch(sp.localSearch).copy(assumptions = Assumptions.None),
+                    localSearch = slot.localSearch(sp.localSearch),
                     alnsIterations = slot.heuristicAllowance(sp.alnsIterations.toLong()).toInt(),
                 ),
             )
@@ -136,9 +134,7 @@ internal fun TranscendentalTheoryParams.supportsInvocation(engine: FiniteEngine,
     ) return false
     if (heuristic && (local.onEvent != null || local.initialAssignment != null ||
             local.pooledIncumbents != null || local.lsObjective != null)) return false
-    val scopes = listOf(strategy.assumptions, complete.assumptions, local.assumptions)
-    if (scopes.any { !it.deductions.isEmpty }) return false
-    if (engine == FiniteEngine.MIXED && (!complete.assumptions.isEmpty || !local.assumptions.isEmpty)) return false
+    if (!strategy.assumptions.deductions.isEmpty) return false
     val budgets = listOfNotNull(nodeBudget, complete.nodeBudget, local.nodeBudget)
     return budgets.all { it === budgets.first() }
 }

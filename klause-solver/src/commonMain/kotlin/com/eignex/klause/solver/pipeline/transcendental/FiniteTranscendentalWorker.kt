@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.transcendental
 
+import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.Session
@@ -58,11 +59,9 @@ internal class FiniteTranscendentalWorker(
     }
     private val backtrack by lazy { backtrackParams(root, strategy.backtrack, capture) }
     private val repair by lazy {
-        val controls = strategy.backtrack.withAssumptions(strategy.localSearch.assumptions)
-            .withAssumptions(strategy.assumptions)
         val openPins = buildMap {
             if (model.finiteMapping != null) {
-                controls.assumptions.forEachInt { id, value ->
+                strategy.assumptions.forEachInt { id, value ->
                     if (model.finiteIntegerId(id) == null) {
                         put(model.problem.integerCoordinates[id], BigFraction.ofLong(value))
                     }
@@ -73,24 +72,21 @@ internal class FiniteTranscendentalWorker(
             PolynomialCondition(root.rational.bools, root.rational.lower + openPins, root.rational.upper + openPins),
             root.lowerStrict, root.upperStrict,
         )
-        backtrackParams(condition, controls, capture)
+        backtrackParams(condition, strategy.backtrack, capture)
     }
 
     private fun backtrackParams(
         condition: TranscendentalCondition,
         controls: BacktrackParams,
         capture: (TranscendentalWitness) -> Sample,
-    ): BacktrackParams {
-        val scoped = controls.withAssumptions(strategy.assumptions)
-        return scoped.copy(
-            assumptions = scoped.assumptions.finiteProjection(),
-            nodeBudget = params.nodeBudget ?: strategy.backtrack.nodeBudget,
-            cancellation = controls.cancellation.withAccounting(cancellation) or cancellation,
-            componentFactory = {
-                listOf(component(condition, capture, TranscendentalSplitDepth(params.maximumDepth)))
-            },
-        )
-    }
+    ): BacktrackParams = controls.copy(
+        assumptions = strategy.assumptions.finiteProjection(),
+        nodeBudget = params.nodeBudget ?: strategy.backtrack.nodeBudget,
+        cancellation = controls.cancellation.withAccounting(cancellation) or cancellation,
+        componentFactory = {
+            listOf(component(condition, capture, TranscendentalSplitDepth(params.maximumDepth)))
+        },
+    )
 
     private fun component(
         condition: TranscendentalCondition,
@@ -143,9 +139,8 @@ internal class FiniteTranscendentalWorker(
     }.publishSource()
 
     private val local by lazy {
-        val scoped = strategy.localSearch.withAssumptions(strategy.assumptions)
-        scoped.copy(
-            assumptions = scoped.assumptions.finiteProjection(),
+        strategy.localSearch.copy(
+            assumptions = strategy.assumptions.finiteProjection(),
             nodeBudget = params.nodeBudget ?: strategy.localSearch.nodeBudget,
             cancellation = strategy.localSearch.cancellation.withAccounting(cancellation) or cancellation,
         )
@@ -212,7 +207,9 @@ internal class FiniteTranscendentalWorker(
         }
     }
 
-    private val search = FiniteCompletionSearch(finite, completion, tuning, { local }) { repair }
+    private val search = FiniteCompletionSearch(
+        finite, completion, tuning, { local }, realArithmetic = ::TranscendentalArithmetic,
+    ) { repair }
 
     fun solve(engine: FiniteEngine): SolveResult = when (engine) {
         FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> solvePasses(backtrack, search.backtrack()::solve)
