@@ -274,7 +274,41 @@ class LpRootStepTest {
     }
 
     @Test
-    fun `the feasibility pump should stop after consecutive infeasible completions and keep live factors`() {
+    fun `the feasibility pump should stop after consecutive infeasible completions`() =
+        withInfeasiblePump { engine, obj, _, step ->
+            var proposals = 0
+            val tuning = BacktrackTuning(pumpRounds = 10, pumpMaxConsecutiveInfeasible = 2)
+            RootFeasibilityPump(engine, obj, tuning = tuning, rootStep = step).use { pump ->
+                assertNull(pump.advance(ExecutionControl.Never) {
+                    proposals++
+                    step.completeReals(it, ExecutionControl.Never)
+                })
+                assertFalse(pump.pending)
+            }
+            assertEquals(2, proposals)
+        }
+
+    @Test
+    fun `real completion should reuse live pump factors without warm start refactorization`() =
+        withInfeasiblePump { engine, obj, sink, step ->
+            var proposals = 0
+            var completionRefactors = 0.0
+            val tuning = BacktrackTuning(pumpRounds = 10, pumpMaxConsecutiveInfeasible = 3)
+            RootFeasibilityPump(engine, obj, tuning = tuning, rootStep = step).use { pump ->
+                pump.advance(ExecutionControl.Never) { proposal ->
+                    proposals++
+                    val before = sink.snapshot().lp.rootRoute.warmStartRefactorizations.sum
+                    step.completeReals(proposal, ExecutionControl.Never).also {
+                        if (proposals >= 2) {
+                            completionRefactors += sink.snapshot().lp.rootRoute.warmStartRefactorizations.sum - before
+                        }
+                    }
+                }
+            }
+            assertEquals(0.0, completionRefactors)
+        }
+
+    private fun withInfeasiblePump(block: (LpEngine, LinearObjective, SolveStatsSink, LpRootStep) -> Unit) {
         val problem = realProblem(
             Linear(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.5),
             Linear(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), intArrayOf(1), doubleArrayOf(-1.0), LinearOp.LE, 0.5),
@@ -284,29 +318,14 @@ class LpRootStepTest {
             realUpper = doubleArrayOf(0.2, 0.2),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2), realCoefficients = doubleArrayOf(1.0, 1.0))
-        val sink = SolveStatsSink(backend = "pump-infeasible-cap")
+        val sink = SolveStatsSink(backend = "pump-infeasible")
         LpEngine(
             problem, objective, LpParams(lpPlan = LpPlan(bounding = true, cuts = false, probe = true)), sink,
             LpSolveContext(numericalDeductions = true),
         ).use { engine ->
             assertNotNull(LpRootStep.open(engine, ExecutionControl.Never)).use { step ->
                 step.advance(ExecutionControl.Never, null) { null }
-                var proposals = 0
-                var refactorsAfterFirst = 0.0
-                val tuning = BacktrackTuning(pumpRounds = 10, pumpMaxConsecutiveInfeasible = 3)
-                RootFeasibilityPump(engine, objective, tuning = tuning, rootStep = step).use { pump ->
-                    assertNull(pump.advance(ExecutionControl.Never) { proposal ->
-                        proposals++
-                        step.completeReals(proposal, ExecutionControl.Never).also {
-                            if (proposals == 1) {
-                                refactorsAfterFirst = sink.snapshot().lp.rootRoute.warmStartRefactorizations.sum
-                            }
-                        }
-                    })
-                    assertFalse(pump.pending)
-                }
-                assertEquals(3, proposals)
-                assertEquals(refactorsAfterFirst, sink.snapshot().lp.rootRoute.warmStartRefactorizations.sum)
+                block(engine, objective, sink, step)
             }
         }
     }

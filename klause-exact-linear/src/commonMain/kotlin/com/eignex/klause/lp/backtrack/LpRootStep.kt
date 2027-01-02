@@ -313,20 +313,25 @@ internal class LpRootStep private constructor(
 
     // A proposal that fixes every discrete column, with the continuous values the root LP gives it. The point as it
     // came when it has them already or the LP does not decide; null when the LP admits no values. Keeps any active pump
-    // objective and live LU factors intact on infeasible completions, restoring the original objective only when a
-    // feasible point needs continuous re-optimization.
+    // objective and live LU factors intact for completion, restoring the original objective only when a feasible point
+    // needs continuous re-optimization. Drops livePumpBasis after a pivoted infeasible completion so the next pump
+    // solve warm-starts from the primal-feasible pump basis rather than a fixed-bound infeasible basis.
     fun completeReals(proposal: Sample, stop: ExecutionControl): Sample? {
         val problem = engine.problem
         val basis = point?.basis
         if (proposal.numRealVars == problem.numRealVars || basis == null || stop()) return proposal
         val bounds = tightenedBounds(proposal::boolValue) { proposal.intValue(it).let { v -> v..v } }
         val warm = if (livePumpBasis && solver.hasRetainedFactors) null else (pumpBasis ?: basis)
+        var completionPivots = 0
         val solved = driver.withPrimalScope(warm, stop) { scope ->
             val first = scope.assertBoundsAndSolve(bounds, engine.effectiveRootWorkLimit(), Int.MAX_VALUE, stop)
+            completionPivots = solver.lastMetrics.pivots
             engine.observeRootWork(solver.lastMetrics)
             reoptimizeCompletion(scope, first, stop)
         }
-        livePumpBasis = (solved is LpDiveStep.Optimal || solved == LpDiveStep.Infeasible) && solver.hasRetainedFactors
+        val keptUnfixedBasis = solved is LpDiveStep.Optimal ||
+            (solved == LpDiveStep.Infeasible && completionPivots == 0)
+        livePumpBasis = keptUnfixedBasis && solver.hasRetainedFactors
         return when (solved) {
             is LpDiveStep.Optimal -> proposal.copy(reals = relaxation.floatReals(solved.result.primal, problem))
             LpDiveStep.Infeasible -> proposal.takeIf { open } ?: null.also { infeasibleCompletions++ }
