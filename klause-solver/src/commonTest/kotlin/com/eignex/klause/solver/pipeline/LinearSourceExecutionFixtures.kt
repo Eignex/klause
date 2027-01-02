@@ -67,7 +67,7 @@ internal fun PreparedSourceInvocation.solveFinite(
 internal fun PreparedSourceInvocation.solveUnpresolved(
     options: ExecutionOptions = ExecutionOptions(),
 ): SourceExecutionResult =
-    SourceSetup.execute(SourceExecutionRequest(this, options, presolveConfig = PresolveConfig.NONE))
+    SourceSetup.execute(SourceExecutionRequest(this, options, presolveConfig = PresolveConfig.OFF))
 
 internal fun nativeOptimum(point: Sample, value: BigFraction): OpenTheoryExecution.Optimize =
     OpenTheoryExecution.Optimize(

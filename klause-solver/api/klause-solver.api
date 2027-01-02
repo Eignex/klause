@@ -1030,6 +1030,7 @@ public final class com/eignex/klause/solver/source/ExecutionOption {
 	public final fun getCategory ()Lcom/eignex/klause/solver/source/ExecutionOptionCategory;
 	public final fun getDefaultValue ()Ljava/lang/String;
 	public final fun getDescription ()Ljava/lang/String;
+	public final fun getHidden ()Z
 	public final fun getId ()Ljava/lang/String;
 	public final fun getValueType ()Ljava/lang/String;
 	public final fun invoke (Ljava/lang/Object;)Lcom/eignex/klause/solver/source/ExecutionSetting;
@@ -1078,7 +1079,6 @@ public final class com/eignex/klause/solver/source/ExecutionOptionCategory : jav
 	public static final field LOCAL_SEARCH Lcom/eignex/klause/solver/source/ExecutionOptionCategory;
 	public static final field LP Lcom/eignex/klause/solver/source/ExecutionOptionCategory;
 	public static final field PORTFOLIO Lcom/eignex/klause/solver/source/ExecutionOptionCategory;
-	public static final field PRESOLVE Lcom/eignex/klause/solver/source/ExecutionOptionCategory;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public final fun getHeading ()Ljava/lang/String;
 	public final fun getId ()Ljava/lang/String;

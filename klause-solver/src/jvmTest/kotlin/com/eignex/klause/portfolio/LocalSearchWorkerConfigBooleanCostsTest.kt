@@ -63,7 +63,7 @@ class LocalSearchWorkerConfigBooleanCostsTest(
         )
         val shape = invocation.finiteShape()
         val preparation = FinitePipeline.prepare(shape.problem, FiniteEngine.LOCAL_SEARCH,
-            shape.linearObjective, PresolveConfig.NONE, preparedPlan = shape.preparedPlan)
+            shape.linearObjective, PresolveConfig.OFF, preparedPlan = shape.preparedPlan)
         val problem = assertIs<BakedProblem>(preparation.problem)
         val hints = assertNotNull(invocation.heuristicHints(problem, preparation.objective, preparation.sourceMapping,
             ExecutionControl.Never, setOf(ExecutionStrategy.LOCAL_SEARCH),

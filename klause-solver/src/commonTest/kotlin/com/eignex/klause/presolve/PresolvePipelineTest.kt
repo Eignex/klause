@@ -40,35 +40,34 @@ class PresolvePipelineTest {
         )
         val budget = PresolveBudget(2_000L)
 
-        val outcome = PresolvePipeline.run(problem, null, PresolveConfig.NONE, false, presolveBudget = budget)
+        val outcome = PresolvePipeline.run(problem, null, PresolveConfig.OFF, false, presolveBudget = budget)
 
         assertTrue(outcome.stats.infeasible)
     }
 
     @Test
-    fun `clause conversion should retain an opportunity for LP refutation`() {
-        val problem = boolProblem(
-            3,
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
-            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
+    fun `aggressive presolve should run LP harvest on nonclausal models while default keeps it off`() {
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 1) },
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.LE, 1),
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 2),
         )
-        val config = PresolveConfig(
-            PresolveEmphasis.AGGRESSIVE,
-            overrides = PresolvePass.entries
-                .filter { it != PresolvePass.LP_HARVEST && it != PresolvePass.MERGE_AMO_CLIQUES }
-                .associateWith { false },
+        val noMatrix = PresolvePass.entries.filter { it != PresolvePass.LP_HARVEST }.associateWith { false }
+        val defaultOnly = PresolveConfig(PresolveEmphasis.DEFAULT, overrides = noMatrix)
+        val aggressiveOnly = PresolveConfig(PresolveEmphasis.AGGRESSIVE, overrides = noMatrix)
+
+        val defaultOutcome = PresolvePipeline.run(
+            problem, null, defaultOnly, false, presolveBudget = PresolveBudget(Long.MAX_VALUE),
+        )
+        val aggressiveOutcome = PresolvePipeline.run(
+            problem, null, aggressiveOnly, false, presolveBudget = PresolveBudget(Long.MAX_VALUE),
         )
 
-        val outcome = PresolvePipeline.run(
-            problem, null, config, false, presolveBudget = PresolveBudget(Long.MAX_VALUE),
-        )
-
-        assertTrue(outcome.stats.infeasible)
-        assertTrue(requireNotNull(outcome.stats.lpHarvest).rootInfeasible)
+        assertFalse(defaultOutcome.stats.infeasible)
+        assertTrue(aggressiveOutcome.stats.infeasible)
+        assertTrue(requireNotNull(aggressiveOutcome.stats.lpHarvest).rootInfeasible)
     }
 
     @Test
@@ -121,7 +120,7 @@ class PresolvePipelineTest {
             Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
         )
 
-        val outcome = PresolvePipeline.run(problem, null, PresolveConfig.NONE, solutionSetSensitive = false)
+        val outcome = PresolvePipeline.run(problem, null, PresolveConfig.OFF, solutionSetSensitive = false)
 
         assertEquals(5L, outcome.problem.finiteIntDomain(0).max)
     }
@@ -162,7 +161,7 @@ class PresolvePipelineTest {
 
     @Test
     fun `reconstruct should lift every solution of the transformed problem back to the original`() {
-        val outcome = PresolvePipeline.run(model, null, PresolveConfig.AUTO, solutionSetSensitive = false)
+        val outcome = PresolvePipeline.run(model, null, PresolveConfig.DEFAULT, solutionSetSensitive = false)
         assertTrue(outcome.changed)
 
         var lifted = 0

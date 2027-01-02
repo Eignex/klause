@@ -119,7 +119,7 @@ class FiniteSourceArmsTest {
             val request = SourceExecutionRequest(
                 invocation,
                 executionOptions = ExecutionOptions(ExecutionOption.sourceArm(sourceArm)),
-                presolveConfig = PresolveConfig.NONE,
+                presolveConfig = PresolveConfig.OFF,
             )
             assertIs<FiniteSolveOutcome.Completed>(assertFinite(SourceSetup.execute(request)).outcome)
         }
@@ -220,7 +220,7 @@ class FiniteSourceArmsTest {
         val request = SourceExecutionRequest(
             prepareSource(source, engine = FiniteEngine.MIXED),
             executionOptions = ExecutionOptions(*settings),
-            presolveConfig = PresolveConfig.NONE,
+            presolveConfig = PresolveConfig.OFF,
         )
         val outcome = assertIs<FiniteSolveOutcome.Completed>(assertFinite(SourceSetup.execute(request)).outcome)
         assertEquals(FiniteSolveVerdict.SAT, outcome.verdict)

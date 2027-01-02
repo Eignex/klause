@@ -60,34 +60,24 @@ class PresolverMatrixTest {
     }
 
     @Test
-    fun `xor units non pivot columns charge scan work without allowance overspend`() {
-        val cols = 64
-        val factors = buildList {
-            for (r in 0 until 8) {
-                val lits = IntArray(4) { k -> Lit.make((r * 7 + k) % cols, true) }
-                add(Xor(lits, r and 1))
-            }
-            add(Clause(intArrayOf(Lit.make(0, true))))
-            add(Clause(intArrayOf(Lit.make(1, false))))
+    fun `buildLocalProbeProblem skips unbudgeted rebuild when estimated construction exceeds half the pass slice`() {
+        val clauses = List(60) { i ->
+            Clause(intArrayOf(Lit.make(i, true), Lit.make((i + 1) % 60, false), Lit.make((i + 2) % 60, true)))
         }
-        val problem = Problem(cols, 0, emptyArray(), factors)
-        val fullBudget = PresolveBudget(Long.MAX_VALUE)
-        val fullMatrix = PresolveMatrixCodec.load(problem, control = fullBudget.orSpent(ExecutionControl.Never))!!
-        XorUnits.deriveOnMatrix(fullMatrix, fullMatrix.newCursor(), fullBudget.orSpent(ExecutionControl.Never))
+        val problem = Problem(60, 0, emptyArray(), clauses)
+        val baked = problem.bake()
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked))
+        matrix.pinBool(0, true)
+        val tightBudget = PresolveBudget(Long.MAX_VALUE)
+        val tightSlice = tightBudget.passSlice(1_000L, ExecutionControl.Never)
 
-        for (fraction in listOf(1L, 4L, 16L, 64L)) {
-            val allowance = (fullBudget.spent() / fraction).coerceAtLeast(1L)
-            val budget = PresolveBudget(allowance)
-            val token = budget.orSpent(ExecutionControl.Never)
-            val matrix = PresolveMatrixCodec.load(problem, control = token)
-            if (matrix != null) {
-                XorUnits.deriveOnMatrix(matrix, matrix.newCursor(), token)
-            }
-            assertTrue(
-                budget.spent() <= allowance + (allowance / 100L) + 64L,
-                "spent=${budget.spent()} exceeded allowance=$allowance",
-            )
-        }
+        val res = ImplicationGraph.reduceOnMatrix(
+            matrix, matrix.newCursor(), isFinite = true, finiteProblem = baked, control = tightSlice,
+        )
+
+        assertTrue(res.interrupted)
+        // Fallback binary scan stops within one poll stride rather than paying the ~16k unbudgeted RootBaker.rebuild.
+        assertTrue(tightBudget.spent() < 3_000L, "spent=${tightBudget.spent()} should skip unbudgeted rebuild")
     }
 
     @Test

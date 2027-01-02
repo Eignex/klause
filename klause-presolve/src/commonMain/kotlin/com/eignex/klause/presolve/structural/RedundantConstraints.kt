@@ -31,23 +31,17 @@ import com.eignex.util.numbers.addExact
 
 internal object RedundantConstraints {
 
-    // Phases 3-5 directly on PresolveMatrix: variable-subset domination, clique-implied knapsacks, and
-    // vacuous globals, tombstoning redundant slots in place without materializing intermediate factor lists.
-    internal fun applyPhases3To5OnMatrix(
+    // Phases 3-4 directly on PresolveMatrix: clique-implied knapsacks and vacuous globals,
+    // tombstoning redundant slots in place without materializing intermediate factor lists.
+    internal fun applyPhases3To4OnMatrix(
         matrix: PresolveMatrix,
-        subsets: SubsetDomination,
-        subsetCursor: MatrixChangeCursor,
         cliqueCursor: MatrixChangeCursor,
         globalCursor: MatrixChangeCursor,
         cancellation: ExecutionControl = ExecutionControl.Never,
     ): MatrixPassResult {
-        var changed = subsets.removeDominatedOnMatrix(matrix, subsetCursor, cancellation)
-        var interrupted = cancellation.presolveStopped()
-        if (!interrupted) {
-            val clique = dropCliqueImpliedKnapsacksOnMatrix(matrix, cliqueCursor, cancellation)
-            if (clique.changed) changed = true
-            if (clique.interrupted) interrupted = true
-        }
+        val clique = dropCliqueImpliedKnapsacksOnMatrix(matrix, cliqueCursor, cancellation)
+        var changed = clique.changed
+        var interrupted = clique.interrupted || cancellation.presolveStopped()
         if (!interrupted && dropVacuousGlobalsOnMatrix(matrix, globalCursor, cancellation)) {
             changed = true
         }
@@ -55,14 +49,12 @@ internal object RedundantConstraints {
         return MatrixPassResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
     }
 
-    internal fun applyPhases3To5OnMatrix(
+    internal fun applyPhases3To4OnMatrix(
         matrix: PresolveMatrix,
-        subsets: SubsetDomination,
-        subsetCursor: MatrixChangeCursor,
         globalCursor: MatrixChangeCursor,
         cancellation: ExecutionControl = ExecutionControl.Never,
-    ): MatrixPassResult = applyPhases3To5OnMatrix(
-        matrix, subsets, subsetCursor, matrix.newCursor(), globalCursor, cancellation,
+    ): MatrixPassResult = applyPhases3To4OnMatrix(
+        matrix, matrix.newCursor(), globalCursor, cancellation,
     )
 
     // An AllDifferent over pairwise-disjoint [min, max] intervals can never prune, for every variant:

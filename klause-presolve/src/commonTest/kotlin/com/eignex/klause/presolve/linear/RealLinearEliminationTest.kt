@@ -218,12 +218,10 @@ class RealLinearEliminationTest {
             realUpper = doubleArrayOf(10.0, 10.0),
         ).withSourceSemantics(mpsSemantics.resolve())
 
-        assertFalse(PresolvePass.PROBE_OPEN_RANGES.namespaceEligible(problem))
         assertFalse(PresolvePass.PROBE.namespaceEligible(problem))
         assertFalse(PresolvePass.BREAK_SYMMETRIES.namespaceEligible(problem))
-        assertFalse(PresolvePass.BREAK_OBJECTIVE_SYMMETRIES.namespaceEligible(problem))
-        assertFalse(PresolvePass.DERIVE_XOR_UNITS.namespaceEligible(problem))
-        assertFalse(PresolvePass.MERGE_AMO_CLIQUES.namespaceEligible(problem))
+        assertFalse(PresolvePass.ELIMINATE_BOOL_VARS.namespaceEligible(problem))
+        assertFalse(PresolvePass.IMPLICATION_GRAPH.namespaceEligible(problem))
         assertTrue(PresolvePass.ELIMINATE_AFFINE_SINGLETONS.namespaceEligible(problem))
         assertTrue(PresolvePass.PROJECT_SINGLETON_INEQUALITIES.namespaceEligible(problem))
     }

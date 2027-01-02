@@ -165,7 +165,7 @@ class EncoderTest {
         val providers = privateRealCopyProviders(LinearOp.NE, BigFraction.ZERO)
         val plan = source.prepareExecutionPlan(providers)
         val request = OpenTheoryRequest(source, componentPlan = assertNotNull(plan.componentPlan), preparedPlan = plan)
-            .withPresolve(PresolveConfig.NONE)
+            .withPresolve(PresolveConfig.OFF)
 
         val result = assertIs<OpenTheoryExecution.Satisfy>(OpenTheoryPipeline.execute(request)).result
 
@@ -211,7 +211,7 @@ class EncoderTest {
         }
         val plan = source.prepareExecutionPlan(providers)
         val request = OpenTheoryRequest(source, componentPlan = assertNotNull(plan.componentPlan), preparedPlan = plan)
-            .withPresolve(PresolveConfig.NONE)
+            .withPresolve(PresolveConfig.OFF)
 
         val result = assertIs<OpenTheoryExecution.Satisfy>(OpenTheoryPipeline.execute(request)).result
 
@@ -295,7 +295,7 @@ class EncoderTest {
         val model = input
         val plan = model.prepareExecutionPlan(providers)
         val request = OpenTheoryRequest(model, componentPlan = assertNotNull(plan.componentPlan), preparedPlan = plan)
-            .withPresolve(PresolveConfig.NONE)
+            .withPresolve(PresolveConfig.OFF)
 
         val result = assertIs<OpenTheoryExecution.Satisfy>(OpenTheoryPipeline.execute(request)).result
 

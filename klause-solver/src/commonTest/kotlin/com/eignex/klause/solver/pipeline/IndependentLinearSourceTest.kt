@@ -54,7 +54,7 @@ class IndependentLinearSourceTest {
             val published = ArrayList<BigFraction?>()
 
             val result = SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(),
-                presolveConfig = PresolveConfig.NONE), SourceExecutionCallbacks(onLinearSourceIncumbent = {
+                presolveConfig = PresolveConfig.OFF), SourceExecutionCallbacks(onLinearSourceIncumbent = {
                 published.add(it.objective)
             }))
 

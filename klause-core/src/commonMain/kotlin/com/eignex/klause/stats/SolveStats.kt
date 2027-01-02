@@ -251,7 +251,7 @@ data class IndependentComponentStats(
     val outcomes: List<String> = emptyList(),
 )
 
-/** Request-local preparation observation; probe caps apply per bake tier, not to this aggregate. */
+/** Request-local preparation observation; pass caps apply per invocation, not to this aggregate. */
 data class PresolveEffortStats(
     /** Effective effort preset. */
     val emphasis: String,
@@ -259,10 +259,6 @@ data class PresolveEffortStats(
     val abortFraction: Double,
     /** Maximum rounds per pass schedule. */
     val maxRounds: Int,
-    /** Integer probe cap per variable and tier on each bake. */
-    val probeBudgetPerVar: Int,
-    /** Integer probe cap per tier on each bake. */
-    val probeTotalBudget: Int,
     /** Preparation time, excluding frontend routing and theory search. */
     val elapsed: Duration,
     /** Metered work across source and finite preparation; null without a meter. */

@@ -4,68 +4,56 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.config.emphasisOf
 import com.eignex.klause.config.parseEmphasisSpec
 
-// Public preset defaults for bake-time SAC `propagate` call caps on PresolveEmphasis; pipeline execution
-// additionally bounds integer SAC work through a PresolveBudget slice.
-private const val STANDARD_PROBE_BUDGET_PER_VAR = 256
-private const val STANDARD_PROBE_TOTAL_BUDGET = 20_000
-private const val AGGRESSIVE_PROBE_BUDGET_PER_VAR = 4_096
-private const val AGGRESSIVE_PROBE_TOTAL_BUDGET = 250_000
-
 /**
- * Preset effort levels. Each level is a bundle of enabled [PresolveTiming] tiers and a
- * round-to-fixpoint cap. Per-pass overrides on [PresolveConfig] sit on top of the level.
+ * Preset effort levels. Each level selects [PresolveTiming] tiers, round count, and [effortScale]
+ * multiplier applied to per-pass work limits and the automatic outer safety ceiling.
  */
 enum class PresolveEmphasis(
-    /** Canonical token shown in `--presolve` / `--help` and error messages. */
+    /** Canonical token shown in `--presolve` / `--help` and error messages (1:1 with the enum name). */
     val id: String,
     /** Cost tiers this level lets run. */
     val timings: Set<PresolveTiming>,
     /** Round-to-fixpoint cap (`0` = no presolve, `1` = a single non-iterating pass). */
     val maxRounds: Int,
-    /** Per-var cap on bake-time SAC `propagate` calls. */
-    val probeBudgetPerVar: Int,
-    /** Total cap on bake-time SAC `propagate` calls across all variables. */
-    val probeTotalBudget: Int,
-    // Accepted spellings besides `id`.
-    private val aliases: List<String> = emptyList(),
+    /** Multiplier on per-pass work caps, probe credits, and automatic outer safety ceiling. */
+    val effortScale: Double,
+    /** Fractional complexity reduction below which a round ends iteration. */
+    val abortFraction: Double,
 ) {
     /** No presolve. */
     OFF(
         "off",
         emptySet(),
-        0,
-        STANDARD_PROBE_BUDGET_PER_VAR,
-        STANDARD_PROBE_TOTAL_BUDGET,
-        aliases = listOf("none"),
+        maxRounds = 0,
+        effortScale = 0.0,
+        abortFraction = 0.001,
     ),
 
-    /** Cheap FAST reductions only, applied once. */
-    CONSERVATIVE(
-        "conservative",
+    /** Cheap FAST reductions only, applied once at 0.5x effort. */
+    FAST(
+        "fast",
         setOf(PresolveTiming.FAST),
-        1,
-        STANDARD_PROBE_BUDGET_PER_VAR,
-        STANDARD_PROBE_TOTAL_BUDGET,
-        aliases = listOf("fast"),
+        maxRounds = 1,
+        effortScale = 0.5,
+        abortFraction = 0.01,
     ),
 
-    /** FAST + MEDIUM reductions, iterated to a fixpoint. */
+    /** Full active pass suite (FAST + MEDIUM), iterated to a fixpoint at 1.0x effort. */
     DEFAULT(
         "default",
         setOf(PresolveTiming.FAST, PresolveTiming.MEDIUM),
-        PresolveTuning.DEFAULT.maxPresolveRounds,
-        STANDARD_PROBE_BUDGET_PER_VAR,
-        STANDARD_PROBE_TOTAL_BUDGET,
-        aliases = listOf("auto"),
+        maxRounds = PresolveTuning.DEFAULT.maxPresolveRounds,
+        effortScale = 1.0,
+        abortFraction = PresolveTuning.DEFAULT.abortFraction,
     ),
 
-    /** FAST + MEDIUM + EXHAUSTIVE reductions, iterated to a fixpoint. */
+    /** Full active pass suite plus root LP harvest, iterated deeper at 4.0x effort. */
     AGGRESSIVE(
         "aggressive",
-        setOf(PresolveTiming.FAST, PresolveTiming.MEDIUM, PresolveTiming.EXHAUSTIVE),
-        PresolveTuning.DEFAULT.maxPresolveRounds,
-        AGGRESSIVE_PROBE_BUDGET_PER_VAR,
-        AGGRESSIVE_PROBE_TOTAL_BUDGET,
+        setOf(PresolveTiming.FAST, PresolveTiming.MEDIUM),
+        maxRounds = PresolveTuning.DEFAULT.maxPresolveRounds * 2,
+        effortScale = 4.0,
+        abortFraction = 0.0002,
     ),
     ;
 
@@ -73,7 +61,7 @@ enum class PresolveEmphasis(
     companion object {
         /** Parse a preset token, returning [DEFAULT] for no token. */
         fun fromId(id: String?): PresolveEmphasis? =
-            emphasisOf(id, entries, DEFAULT) { level, token -> token == level.id || token in level.aliases }
+            emphasisOf(id, entries, DEFAULT) { level, token -> token == level.id }
 
         /** Canonical preset ids, joined for command-line help and errors. */
         fun ids(): String = entries.joinToString(" | ") { it.id }
@@ -87,16 +75,18 @@ enum class PresolveEmphasis(
 class PresolveConfig(
     val emphasis: PresolveEmphasis = PresolveEmphasis.DEFAULT,
     val overrides: Map<PresolvePass, Boolean> = emptyMap(),
-    private val probeBudgetPerVarOverride: Int? = null,
-    private val probeTotalBudgetOverride: Int? = null,
-    /** Fractional complexity reduction below which a round ends iteration. */
-    val abortFraction: Double = 0.001,
-    // Int.MIN_VALUE is an internal sentinel for an omitted round limit so explicit defaults stay distinct from tuning.
+    // NaN / Int.MIN_VALUE are sentinels for omitted effort limits so explicit values stay distinct from preset/tuning.
+    abortFraction: Double = Double.NaN,
     maxRounds: Int = Int.MIN_VALUE,
 ) {
     private var tuningValue: PresolveTuning = PresolveTuning.DEFAULT
     private var maxRoundsExplicit: Boolean = maxRounds != Int.MIN_VALUE
-    private var abortFractionExplicit: Boolean = abortFraction != PresolveTuning.DEFAULT.abortFraction
+    private var abortFractionExplicit: Boolean = !abortFraction.isNaN()
+    internal var allowAutomaticObjectiveSymmetry: Boolean = true
+        private set
+
+    /** Fractional complexity reduction below which a round ends iteration. */
+    val abortFraction: Double = if (abortFraction.isNaN()) emphasis.abortFraction else abortFraction
 
     /** Maximum rounds per source or finite pass schedule. */
     val maxRounds: Int = if (maxRounds == Int.MIN_VALUE) {
@@ -105,29 +95,27 @@ class PresolveConfig(
         maxRounds
     }
 
+    /** Effective effort multiplier; explicit pass overrides on [PresolveEmphasis.OFF] run at 1.0x. */
+    val effortScale: Double
+        get() = if (emphasis == PresolveEmphasis.OFF && overrides.any { it.value }) 1.0 else emphasis.effortScale
+
     @InternalKlauseApi
     val tuning: PresolveTuning get() = tuningValue
 
     init {
-        require(abortFraction.isFinite() && abortFraction in 0.0..1.0)
+        require(this.abortFraction.isFinite() && this.abortFraction in 0.0..1.0)
         require(this.maxRounds >= 0)
-        require(probeBudgetPerVarOverride == null || probeBudgetPerVarOverride >= 0)
-        require(probeTotalBudgetOverride == null || probeTotalBudgetOverride >= 0)
     }
-
-    /** Per-variable cap on bake-time SAC `propagate` calls. */
-    fun probeBudgetPerVar(): Int =
-        probeBudgetPerVarOverride ?: tuningValue.probeBudgetPerVar ?: emphasis.probeBudgetPerVar
-
-    /** Total cap on bake-time SAC `propagate` calls. */
-    fun probeTotalBudget(): Int =
-        probeTotalBudgetOverride ?: tuningValue.probeTotalBudget ?: emphasis.probeTotalBudget
 
     @InternalKlauseApi
     fun withTuning(tuning: PresolveTuning): PresolveConfig {
         if (tuning == tuningValue) return this
         val resolvedMaxRounds = if (maxRoundsExplicit) maxRounds else defaultMaxRounds(emphasis, overrides, tuning)
-        val resolvedAbort = if (abortFractionExplicit) abortFraction else tuning.abortFraction
+        val resolvedAbort = when {
+            abortFractionExplicit -> abortFraction
+            emphasis == PresolveEmphasis.DEFAULT -> tuning.abortFraction
+            else -> emphasis.abortFraction
+        }
         return copyWith(
             abortFraction = resolvedAbort,
             abortFractionExplicit = abortFractionExplicit,
@@ -141,11 +129,7 @@ class PresolveConfig(
     fun withEffort(
         abortFraction: Double = this.abortFraction,
         maxRounds: Int = Int.MIN_VALUE,
-        probeBudgetPerVar: Int? = probeBudgetPerVarOverride,
-        probeTotalBudget: Int? = probeTotalBudgetOverride,
     ): PresolveConfig = copyWith(
-        probeBudgetPerVarOverride = probeBudgetPerVar,
-        probeTotalBudgetOverride = probeTotalBudget,
         abortFraction = abortFraction,
         abortFractionExplicit = abortFractionExplicit || abortFraction != this.abortFraction,
         maxRounds = if (maxRounds == Int.MIN_VALUE) this.maxRounds else maxRounds,
@@ -154,24 +138,22 @@ class PresolveConfig(
 
     private fun copyWith(
         overrides: Map<PresolvePass, Boolean> = this.overrides,
-        probeBudgetPerVarOverride: Int? = this.probeBudgetPerVarOverride,
-        probeTotalBudgetOverride: Int? = this.probeTotalBudgetOverride,
         abortFraction: Double = this.abortFraction,
         abortFractionExplicit: Boolean = this.abortFractionExplicit,
         maxRounds: Int = this.maxRounds,
         maxRoundsExplicit: Boolean = this.maxRoundsExplicit,
         tuning: PresolveTuning = this.tuningValue,
+        allowAutomaticObjectiveSymmetry: Boolean = this.allowAutomaticObjectiveSymmetry,
     ): PresolveConfig = PresolveConfig(
         emphasis,
         overrides,
-        probeBudgetPerVarOverride,
-        probeTotalBudgetOverride,
         abortFraction,
         maxRounds,
     ).also {
         it.tuningValue = tuning
         it.maxRoundsExplicit = maxRoundsExplicit
         it.abortFractionExplicit = abortFractionExplicit
+        it.allowAutomaticObjectiveSymmetry = allowAutomaticObjectiveSymmetry
     }
 
     /** Whether [pass] runs under [context]. */
@@ -187,44 +169,47 @@ class PresolveConfig(
     fun keepsBinaryComparisons(finiteLane: Boolean): Boolean =
         finiteLane && overrides[PresolvePass.FOLD_COMPARISON_CLAUSES] != true
 
-    private fun auto(pass: PresolvePass, context: PresolveContext): Boolean = pass.timing in emphasis.timings &&
-        (pass.guarantees.bijection || !context.solutionSetSensitive) &&
-        !((pass == PresolvePass.BREAK_SYMMETRIES || pass == PresolvePass.BREAK_OBJECTIVE_SYMMETRIES) &&
-            context.modelBreaksSymmetry) &&
-        (pass != PresolvePass.BREAK_OBJECTIVE_SYMMETRIES || context.linearObjective != null)
+    // Objective symmetry permutes objective-bearing columns with matching weights; incomplete heuristic routes
+    // suppress it unless the user explicitly requested `+symmetry`.
+    @InternalKlauseApi
+    fun usesObjectiveSymmetry(context: PresolveContext): Boolean =
+        context.linearObjective != null &&
+            (overrides[PresolvePass.BREAK_SYMMETRIES] == true || allowAutomaticObjectiveSymmetry)
+
+    private fun auto(pass: PresolvePass, context: PresolveContext): Boolean {
+        if (pass == PresolvePass.LP_HARVEST) return emphasis == PresolveEmphasis.AGGRESSIVE
+        if (pass.timing !in emphasis.timings) return false
+        if (!pass.guarantees.bijection && context.solutionSetSensitive) return false
+        if (pass == PresolvePass.BREAK_SYMMETRIES && context.modelBreaksSymmetry) return false
+        if (pass == PresolvePass.PROBE_INT &&
+            emphasis != PresolveEmphasis.AGGRESSIVE &&
+            context.linearObjective != null
+        ) {
+            return false
+        }
+        return true
+    }
 
     /** Problem-transform passes enabled for [context], in priority order. */
     fun problemPasses(context: PresolveContext): List<PresolvePass> =
         problemPasses(context, PresolvePass.Capability.FINITE)
 
     @InternalKlauseApi
-    fun problemPasses(context: PresolveContext, capability: PresolvePass.Capability): List<PresolvePass> {
-        val passes = PresolvePass.entries.filter {
+    fun problemPasses(context: PresolveContext, capability: PresolvePass.Capability): List<PresolvePass> =
+        PresolvePass.entries.filter {
             it.stage == PresolvePass.Stage.PROBLEM &&
                 capability.supports(it.capability) &&
                 resolved(it, context)
         }
-        // The finite lane probes with `PresolvePass.PROBE` over root domains, and where that pass runs the
-        // open-range form would repeat its source half.
-        val probesElsewhere = capability == PresolvePass.Capability.FINITE || PresolvePass.PROBE in passes
-        val scheduled = if (probesElsewhere) passes - PresolvePass.PROBE_OPEN_RANGES else passes
-        // The objective pass includes protection-only fallback and value symmetry; a second scan would
-        // repeat the same preparation when the first found no generator.
-        return if (PresolvePass.BREAK_OBJECTIVE_SYMMETRIES in scheduled) {
-            scheduled - PresolvePass.BREAK_SYMMETRIES
-        } else {
-            scheduled
-        }
-    }
 
-    // Ordering interchangeable columns leaves a heuristic walk fewer feasible points, so incomplete routes run
-    // the pass only on an explicit request.
+    // Ordering interchangeable objective columns leaves a heuristic walk fewer feasible points, so incomplete
+    // routes protect objective columns unless `+symmetry` was requested explicitly.
     @InternalKlauseApi
     fun withoutAutomaticObjectiveSymmetry(): PresolveConfig =
-        if (overrides[PresolvePass.BREAK_OBJECTIVE_SYMMETRIES] == true) {
+        if (overrides[PresolvePass.BREAK_SYMMETRIES] == true || !allowAutomaticObjectiveSymmetry) {
             this
         } else {
-            copyWith(overrides = overrides + (PresolvePass.BREAK_OBJECTIVE_SYMMETRIES to false))
+            copyWith(allowAutomaticObjectiveSymmetry = false)
         }
 
     /** Disable solution-set-collapsing passes for a pure local-search route. */
@@ -250,20 +235,17 @@ class PresolveConfig(
     /** Predefined plans and parser. */
     companion object {
         /** The shipped default plan. */
-        val AUTO = PresolveConfig(PresolveEmphasis.DEFAULT)
-
-        /** Alias for [AUTO]. */
-        val DEFAULT = AUTO
+        val DEFAULT = PresolveConfig(PresolveEmphasis.DEFAULT)
 
         /** A plan with all presolve disabled. */
-        val NONE = PresolveConfig(PresolveEmphasis.OFF)
+        val OFF = PresolveConfig(PresolveEmphasis.OFF)
 
         /** Parse an effort level plus optional `+pass` / `-pass` overrides. */
         fun parse(spec: String?): PresolveConfig = parseEmphasisSpec(
             spec, { PresolveEmphasis.fromId(it) }, PresolveEmphasis.DEFAULT, PresolvePass.entries, "pass",
         ) { id ->
             PresolvePass.fromId(id) ?: error("unknown presolve pass `$id`; expected ${PresolvePass.ids()}")
-        }?.let { (emphasis, overrides) -> PresolveConfig(emphasis, overrides) } ?: AUTO
+        }?.let { (emphasis, overrides) -> PresolveConfig(emphasis, overrides) } ?: DEFAULT
 
         private fun defaultMaxRounds(
             emphasis: PresolveEmphasis,
@@ -273,8 +255,9 @@ class PresolveConfig(
             PresolveEmphasis.OFF -> if (
                 overrides.any { (pass, enabled) -> enabled && pass.stage == PresolvePass.Stage.PROBLEM }
             ) tuning.maxPresolveRounds else 0
-            PresolveEmphasis.CONSERVATIVE -> 1
-            PresolveEmphasis.DEFAULT, PresolveEmphasis.AGGRESSIVE -> tuning.maxPresolveRounds
+            PresolveEmphasis.FAST -> 1
+            PresolveEmphasis.DEFAULT -> tuning.maxPresolveRounds
+            PresolveEmphasis.AGGRESSIVE -> tuning.maxPresolveRounds * 2
         }
     }
 }

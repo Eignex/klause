@@ -60,7 +60,7 @@ class IndependentFiniteComponentsTest {
         val cost = LinearObjective(intCoefficients = longArrayOf(1, 3, 4, 2, -1), constant = 7)
         val shape = FiniteSolveShape(problem, true, false, cost)
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
-            shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE, randomSeed = 17L, allSolutions = true)
+            shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.OFF, randomSeed = 17L, allSolutions = true)
         val points = ArrayList<Sample>()
 
         val outcome = request.complete { points.add(it) }
@@ -81,7 +81,7 @@ class IndependentFiniteComponentsTest {
         ))
         val shape = FiniteSolveShape(problem, false, false, null)
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
-            shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE, randomSeed = 17L)
+            shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.OFF, randomSeed = 17L)
 
         val outcome = request.complete { error("partial result") }
 
@@ -112,7 +112,7 @@ class IndependentFiniteComponentsTest {
         var stopped = false
         val points = ArrayList<Sample>()
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
-            shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE,
+            shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.OFF,
             cancellation = ExecutionControl { stopped },
         )
 
@@ -229,7 +229,7 @@ class IndependentFiniteComponentsTest {
             }
         }
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 2).finiteRequest(
-            shape, FiniteEngine.MIXED, presolveConfig = PresolveConfig.NONE,
+            shape, FiniteEngine.MIXED, presolveConfig = PresolveConfig.OFF,
             executionOptions = ExecutionOptions(ExecutionOption.reproducible(true)),
             cancellation = deadline, randomSeed = 17L,
         )
@@ -263,7 +263,7 @@ class IndependentFiniteComponentsTest {
         val shape = FiniteSolveShape(problem, true, false, cost)
         val budget = NodeBudget(30L)
         val request = SourceExecutionPolicy().finiteRequest(
-            shape, FiniteEngine.MIXED, presolveConfig = PresolveConfig.NONE, nodeBudget = budget, randomSeed = 17L,
+            shape, FiniteEngine.MIXED, presolveConfig = PresolveConfig.OFF, nodeBudget = budget, randomSeed = 17L,
         )
         val improvements = ArrayList<Sample>()
 
@@ -356,7 +356,7 @@ class IndependentFiniteComponentsTest {
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
             shape,
             FiniteEngine.LOCAL_SEARCH,
-            presolveConfig = PresolveConfig.NONE,
+            presolveConfig = PresolveConfig.OFF,
             nodeBudget = NodeBudget(500L),
             randomSeed = 17L,
         )
@@ -449,7 +449,7 @@ class IndependentFiniteComponentsTest {
         val problem = Problem.of(blockCount * varsPerBlock, 0, emptyArray(), factors.toTypedArray())
         val shape = FiniteSolveShape(problem, false, false, null)
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
-            shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE, randomSeed = 17L,
+            shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.OFF, randomSeed = 17L,
         )
 
         val outcome = request.complete()
@@ -526,7 +526,7 @@ class IndependentFiniteComponentsTest {
 
     private fun coreGuidedRequest(problem: Problem, cost: LinearObjective) =
         SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
-            FiniteSolveShape(problem, true, false, cost), FiniteEngine.BACKTRACK, PresolveConfig.NONE,
+            FiniteSolveShape(problem, true, false, cost), FiniteEngine.BACKTRACK, PresolveConfig.OFF,
             executionOptions = ExecutionOptions.parse(listOf("bt-arm=core-guided")),
             randomSeed = 17L,
         )
@@ -534,7 +534,7 @@ class IndependentFiniteComponentsTest {
     // One LP-guided backtrack arm that shares `budget` between the blocks.
     private fun lpDefaultRequest(problem: Problem, cost: LinearObjective, budget: NodeBudget) =
         SourceExecutionPolicy(portfolioArms = 1).finiteRequest(
-            FiniteSolveShape(problem, true, false, cost), FiniteEngine.BACKTRACK, PresolveConfig.NONE,
+            FiniteSolveShape(problem, true, false, cost), FiniteEngine.BACKTRACK, PresolveConfig.OFF,
             nodeBudget = budget, executionOptions = ExecutionOptions.parse(listOf("bt-arm=lp-default")),
             randomSeed = 17L,
         )

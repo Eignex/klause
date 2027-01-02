@@ -510,7 +510,7 @@ class EncoderRoutingTest {
         val plan = source.prepareExecutionPlan()
         val ownership = assertNotNull(plan.componentPlan)
         val request = OpenTheoryRequest(source, componentPlan = ownership, preparedPlan = plan)
-            .withPresolve(PresolveConfig.NONE)
+            .withPresolve(PresolveConfig.OFF)
 
         val result = assertIs<OpenTheoryExecution.Satisfy>(OpenTheoryPipeline.execute(request)).result
 

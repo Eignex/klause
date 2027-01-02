@@ -217,7 +217,7 @@ class WeightedClauseRemapTest {
             1 -3 0
             """.trimIndent() + "\n",
         )
-        val aggressive = PresolveConfig.parse("aggressive,+bve,+bce,+symmetry,+dual-fix")
+        val aggressive = PresolveConfig.parse("aggressive,+bve,+symmetry,+dual-fix")
         val invocation = prepareSource(SourceAttachment(doc), ExecutionOperation.OPTIMIZE)
         val solved = assertFinite(
             SourceSetup.execute(

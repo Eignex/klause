@@ -54,10 +54,11 @@ as a debt that later turns pay off. With several cores, all workers draw from th
 work limit. What one worker does not use is left for the others, and a limit means the same
 amount of work on any number of cores.
 
-Each presolve technique carries its own deterministic work cap, and callers can also place
-an overall work limit on presolve so preparation cannot starve search. Work that is
+Each presolve technique carries its own deterministic work cap, and an automatic outer safety
+ceiling — scaled by model size and presolve effort level, or overridden for experiments —
+bounds total optional presolve work so preparation cannot starve search. Work that is
 *required*, such as building the constraints that enforce the model, is not optional even if
-an explicit presolve limit runs out: it continues under the overall solve deadline.
+the outer presolve ceiling runs out: it continues under the overall solve deadline.
 
 ## Stopping is not concluding
 

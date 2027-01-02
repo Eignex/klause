@@ -14,7 +14,7 @@ import kotlin.test.assertNotNull
 internal fun PreparedSourceInvocation.prepareFinite(presolveConfig: PresolveConfig? = null): FinitePipelinePreparation {
     val shape = finiteShape()
     return FinitePipeline.prepare(
-        shape.problem, request.engine, shape.linearObjective, presolveConfig ?: PresolveConfig.NONE,
+        shape.problem, request.engine, shape.linearObjective, presolveConfig ?: PresolveConfig.OFF,
         explicitPresolveConfig = presolveConfig != null, preparedPlan = shape.preparedPlan,
     )
 }

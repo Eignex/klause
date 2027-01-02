@@ -21,8 +21,6 @@ internal fun StatPairs.addPresolveStats(p: PresolveStats?) {
         this += "presolveEmphasis" to e.emphasis
         this += "presolveAbortFraction" to "${e.abortFraction}"
         this += "presolveMaxRounds" to "${e.maxRounds}"
-        this += "presolveProbeBudgetPerVar" to "${e.probeBudgetPerVar}"
-        this += "presolveProbeTotalBudget" to "${e.probeTotalBudget}"
         this += "presolvePreparationMs" to "${e.elapsed.inWholeMilliseconds}"
         e.work?.let { this += "presolveWork" to "$it" }
         e.allowance?.let { this += "presolveWorkAllowance" to "$it" }

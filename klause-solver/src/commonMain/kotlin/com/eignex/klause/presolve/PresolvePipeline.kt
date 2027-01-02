@@ -1,6 +1,5 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.isClausal
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpTuning
@@ -128,17 +127,24 @@ object PresolvePipeline {
         val presolveBudget = prepared.budget
         val tuning = config.tuning
         presolveBudget?.tuning = tuning
+        presolveBudget?.armOuterSafetyLimit(
+            sourceProblem.factors.size.toLong() + sourceProblem.numBoolVars + sourceProblem.numIntVars +
+                sourceProblem.numRealVars,
+            config.effortScale,
+            tuning,
+        )
         val cancellation = phaseCancellation(callerCancellation, presolveBudget)
-        // Resolved once and threaded through the context so every rebuild re-derives the probing.
-        val bakeConfig = BakeConfig.from(config)
         var currentObjective = prepared.objective ?: linearObjective
-        var context = PresolveContext.of(
+        val baseContext = PresolveContext.of(
             currentObjective,
             solutionSetSensitive,
             sourceProblem.hasSymmetryBreaking,
             transformObjective = prepared.transformObjective,
             solutionCoverage = prepared.solutionCoverage,
         )
+        // Resolved once and threaded through the context so every rebuild re-derives the probing.
+        val bakeConfig = BakeConfig.from(config, baseContext)
+        var context = baseContext
             .withBakeConfig(bakeConfig)
             .withPresolveBudget(presolveBudget)
             .withKeepBinaryComparisons(config.keepsBinaryComparisons(finiteLane = true))
@@ -158,7 +164,7 @@ object PresolvePipeline {
         val sourceProjections = projections?.forEngineView(sourceProblem)
         val (wideCoupling, rootInfeasible) = presolveBudget.observePreparation(
             PresolvePreparationStage.PRE_BAKE_LP_FEASIBILITY, PresolveLane.SOURCE, sourceProblem,
-            preBakeSlice(cancellation, presolveBudget, tuning),
+            preBakeSlice(cancellation, presolveBudget, tuning, config.effortScale),
         ) { token, observation ->
             val wide = needsWideDomainLp(sourceProblem)
             val result = if (!prepared.infeasible && wide) {
@@ -191,7 +197,7 @@ object PresolvePipeline {
         val rootBounds = if (wideCoupling) {
             presolveBudget.observePreparation(
                 PresolvePreparationStage.PRE_BAKE_LP_BOUNDS, PresolveLane.SOURCE, sourceProblem,
-                preBakeSlice(cancellation, presolveBudget, tuning), output = { it.problem },
+                preBakeSlice(cancellation, presolveBudget, tuning, config.effortScale), output = { it.problem },
             ) { token, observation ->
                 lpRootBoundsReporting(
                     sourceProblem, objective, LpPlan(bounding = true, sourcePreparation = sourcePreparation), token,
@@ -257,15 +263,7 @@ object PresolvePipeline {
                 }
             }
             baseBakeComplete = reuse || (observation?.interrupted != true && (presolveBudget != null || !token()))
-            val explicit = RootBaker.reseed(root, bakeConfig, token, tuning)
-            val boundedProbing = config.emphasis == PresolveEmphasis.DEFAULT && currentObjective == null &&
-                config.overrides[PresolvePass.PROBE_INT_HOLES] == null &&
-                config.overrides[PresolvePass.PROBE_INT_BOUNDS] == null
-            val probed = if (boundedProbing) {
-                RootBaker.reseedBounded(explicit, bakeConfig, token, tuning)
-            } else {
-                explicit
-            }
+            val probed = RootBaker.reseed(root, bakeConfig, token, tuning)
             if (probed.baked is PropagationResult.Unsat) observation.preparationRefuted()
             root to probed
         }
@@ -326,13 +324,11 @@ object PresolvePipeline {
             val harvestResult = if (infeasible) null else harvestPlan?.let {
                 presolveBudget.observeTransform(
                     PresolvePass.LP_HARVEST, pre.problem, cancellation,
-                    // Cardinality rewrites strengthen clause relaxations; propagator-only symmetry adds no LP rows.
+                    // Propagator-only symmetry adds no LP rows; pure clausal satisfaction skips automatic LP harvest.
                     eligible = {
                         val skipContinuous = config.overrides[PresolvePass.LP_HARVEST] != true &&
                             pre.problem.numBoolVars == 0 && pre.problem.numIntVars == 0 && pre.problem.numRealVars > 0
-                        val allowClausal = !automaticClausalSatisfaction ||
-                            pre.problem.factors.any { factor -> factor is Cardinality }
-                        !skipContinuous && allowClausal
+                        !skipContinuous && !automaticClausalSatisfaction
                     },
                     unchanged = { LpHarvestResult(pre.problem, LpHarvestReport(), LpStats()) },
                     output = { result -> result.problem },
@@ -445,13 +441,13 @@ private fun needsWideDomainLp(problem: Problem): Boolean {
 }
 
 // Deterministic per-stage work cap so a pre-bake LP the solver cannot close stops cleanly and falls
-// through to root baking; explicit large or unlimited presolve-work-limit lifts this default.
+// through to root baking; scaled by emphasis effortScale and bounded by the outer safety ceiling.
 private fun preBakeSlice(
     cancellation: ExecutionControl,
     budget: PresolveBudget?,
     tuning: PresolveTuning,
+    effortScale: Double,
 ): ExecutionControl = budget?.passSlice(
-    tuning.preBakeLpWorkLimit,
-    PresolveTuning.DEFAULT.preBakeLpWorkLimit,
+    tuning.scaledWork(tuning.preBakeLpWorkLimit, effortScale),
     cancellation,
 ) ?: cancellation

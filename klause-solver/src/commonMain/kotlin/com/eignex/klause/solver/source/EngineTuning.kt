@@ -143,15 +143,17 @@ internal val PRESOLVE_TUNING_SCHEMA: TuningSchema<PresolveTuning> = TuningSchema
         field("max-non-shrinking-rounds", positiveInt) { copy(maxNonShrinkingRounds = it) },
         field("fast-pass-work-limit", positiveLong) { copy(fastPassWorkLimit = it) },
         field("medium-pass-work-limit", positiveLong) { copy(mediumPassWorkLimit = it) },
-        field("exhaustive-pass-work-limit", positiveLong) { copy(exhaustivePassWorkLimit = it) },
+        field("probe-pass-work-limit", positiveLong) { copy(probePassWorkLimit = it) },
+        field("outer-safety-min-work", positiveLong) { copy(outerSafetyMinWork = it) },
+        field("outer-safety-max-work", positiveLong) { copy(outerSafetyMaxWork = it) },
+        field("outer-safety-entries-multiplier", nonNegativeLong) { copy(outerSafetyEntriesMultiplier = it) },
         field("pre-bake-lp-work-limit", positiveLong) { copy(preBakeLpWorkLimit = it) },
         field("max-presolve-harvest-rounds", nonNegativeInt) { copy(maxPresolveHarvestRounds = it) },
         field("max-fruitless-pre-bake-columns", positiveInt) { copy(maxFruitlessPreBakeColumns = it) },
         field("underdetermined-ratio", positiveInt) { copy(underdeterminedRatio = it) },
         field("occurrence-eager-remove-limit", nonNegativeInt) { copy(occurrenceEagerRemoveLimit = it) },
         field("domain-carve-span-cap", nonNegativeLong) { copy(domainCarveSpanCap = it) },
-        field("probe-per-var", nonNegativeInt) { copy(probeBudgetPerVar = it) },
-        field("probe-total", nonNegativeInt) { copy(probeTotalBudget = it) },
+        field("integer-probe-work-limit", positiveLong) { copy(integerProbeWorkLimit = it) },
         field("integer-probe-initial-credit", nonNegativeInt) { copy(integerProbeInitialCredit = it) },
         field("integer-probe-credit-per-refutation", nonNegativeInt) { copy(integerProbeCreditPerRefutation = it) },
         field("probe-source-visits-per-row", positiveLong) { copy(probeSourceVisitsPerRow = it) },
@@ -483,6 +485,10 @@ internal data class EngineTuning(
                 )
             }
             atLeast("portfolio.slice-max-work", portfolio.maxSliceWork, "portfolio.slice-work", portfolio.sliceWork)
+            atLeast(
+                "presolve.outer-safety-max-work", presolve.outerSafetyMaxWork,
+                "presolve.outer-safety-min-work", presolve.outerSafetyMinWork,
+            )
         }
     }
 }

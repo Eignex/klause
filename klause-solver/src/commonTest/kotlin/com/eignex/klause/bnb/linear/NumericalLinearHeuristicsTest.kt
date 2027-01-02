@@ -99,7 +99,7 @@ class NumericalLinearHeuristicsTest {
                 SourceExecutionRequest(
                     invocation,
                     theory = TheoryParams(maxLeaves = 1L),
-                    presolveConfig = PresolveConfig.NONE,
+                    presolveConfig = PresolveConfig.OFF,
                 ),
             ),
         )
@@ -177,7 +177,7 @@ class NumericalLinearHeuristicsTest {
             SourceSetup.execute(
                 SourceExecutionRequest(
                     invocation,
-                    presolveConfig = PresolveConfig.NONE,
+                    presolveConfig = PresolveConfig.OFF,
                 ),
             ),
         )
@@ -239,7 +239,7 @@ class NumericalLinearHeuristicsTest {
 
         val execution = assertLinear(
             SourceSetup.execute(
-                SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.NONE),
+                SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.OFF),
             ),
         )
 

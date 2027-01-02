@@ -38,7 +38,7 @@ class ResumableOpenTheoryTest {
 
     private fun resumable(problem: Problem): ResumableOpenTheory {
         val request = OpenTheoryRequest(problem, componentPlan = problem.componentPlan())
-            .withPresolve(PresolveConfig.NONE)
+            .withPresolve(PresolveConfig.OFF)
         return ResumableOpenTheory(OpenTheoryEngine(request), TheoryParams())
     }
 
@@ -92,14 +92,14 @@ class ResumableOpenTheoryTest {
         val problem = chain(8, total = 20)
         val prepared = PreparedSource(
             problem, problem, infeasible = false, objective = null,
-            passesFired = listOf(PresolvePass.PROBE_OPEN_RANGES), rebuild = SourceRebuilds.NONE,
+            passesFired = listOf(PresolvePass.PROBE), rebuild = SourceRebuilds.NONE,
             budget = PresolveBudget(1_000).apply { charge(31) }, elapsed = 17.milliseconds,
         )
         return OpenSourcePreparation.Planned(prepared, problem, problem.componentPlan())
     }
 
     private fun solveWithoutPresolve(source: Problem): OpenTheoryResult {
-        val request = OpenTheoryRequest(source).withPresolve(PresolveConfig.NONE)
+        val request = OpenTheoryRequest(source).withPresolve(PresolveConfig.OFF)
         return assertIs<OpenTheoryExecution.Satisfy>(OpenTheoryPipeline.execute(request)).result
     }
 

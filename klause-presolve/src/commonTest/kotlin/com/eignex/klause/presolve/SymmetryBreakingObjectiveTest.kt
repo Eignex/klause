@@ -140,7 +140,7 @@ class SymmetryBreakingObjectiveTest {
         val problem = Problem(0, 3, Array(3) { IntDomain(0, 3) }, listOf(AllDifferent(intArrayOf(0, 1, 2)))).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
         val exact = PresolveContext.of(objective, transformObjective = true)
-        val pass = PresolvePass.BREAK_OBJECTIVE_SYMMETRIES
+        val pass = PresolvePass.BREAK_SYMMETRIES
 
         for (context in listOf(
             PresolveContext.of(objective),
@@ -150,27 +150,29 @@ class SymmetryBreakingObjectiveTest {
             assertTrue(Presolver.run(problem, objSymConfig, context).passesFired.isEmpty())
         }
         assertTrue(PresolveConfig.DEFAULT.resolved(pass, exact))
-        assertFalse(PresolveConfig.parse("default,+objective-symmetry").forLocalSearch().resolved(pass, exact))
-        assertFalse(PresolveConfig.parse("off,+objective-symmetry").resolved(
+        assertFalse(PresolveConfig.parse("default,+symmetry").forLocalSearch().resolved(pass, exact))
+        assertFalse(PresolveConfig.parse("off,+symmetry").resolved(
             pass, exact.copy(solutionSetSensitive = true),
         ))
     }
 
     @Test
-    fun `automatic optimization should schedule only one symmetry scan`() {
+    fun `automatic optimization should enable objective symmetry unless protected for incomplete routes`() {
         val context = PresolveContext.of(
             LinearObjective(intCoefficients = longArrayOf(1, 1)), transformObjective = true,
         )
 
-        val automatic = PresolveConfig.DEFAULT.problemPasses(context)
-        val protected = PresolveConfig.parse("default,-objective-symmetry").problemPasses(context)
+        val automatic = PresolveConfig.DEFAULT
+        val protected = automatic.withoutAutomaticObjectiveSymmetry()
+        val explicit = PresolveConfig.parse("default,+symmetry").withoutAutomaticObjectiveSymmetry()
+        val disabled = PresolveConfig.parse("default,-symmetry")
 
-        assertTrue(PresolvePass.BREAK_OBJECTIVE_SYMMETRIES in automatic)
-        assertFalse(PresolvePass.BREAK_SYMMETRIES in automatic)
-        assertFalse(PresolvePass.BREAK_OBJECTIVE_SYMMETRIES in protected)
-        assertTrue(PresolvePass.BREAK_SYMMETRIES in protected)
-        assertFalse(PresolvePass.BREAK_OBJECTIVE_SYMMETRIES in PresolveConfig.DEFAULT.problemPasses(context,
-            PresolvePass.Capability.SOURCE))
+        assertTrue(PresolvePass.BREAK_SYMMETRIES in automatic.problemPasses(context))
+        assertTrue(automatic.usesObjectiveSymmetry(context))
+        assertTrue(PresolvePass.BREAK_SYMMETRIES in protected.problemPasses(context))
+        assertFalse(protected.usesObjectiveSymmetry(context))
+        assertTrue(explicit.usesObjectiveSymmetry(context))
+        assertFalse(PresolvePass.BREAK_SYMMETRIES in disabled.problemPasses(context))
     }
 
     @Test

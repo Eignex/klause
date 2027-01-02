@@ -25,7 +25,7 @@ internal fun plainRequest(
     nodeBudget: NodeBudget? = null,
     arms: Int? = null,
 ): FiniteSolveRequest = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = arms).finiteRequest(
-    FiniteSolveShape(problem, objective != null, false, objective), engine, PresolveConfig.NONE,
+    FiniteSolveShape(problem, objective != null, false, objective), engine, PresolveConfig.OFF,
     executionOptions = options, nodeBudget = nodeBudget,
 )
 

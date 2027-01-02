@@ -30,7 +30,10 @@ class BoundedIntegerProbingTest {
                 Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 2),
             ).bake(budget.orSpent(ExecutionControl.Never))
 
-            val result = RootBaker.reseedBounded(source, BakeConfig(probeTotalBudget = 1))
+            val result = RootBaker.reseed(
+                source, BakeConfig(probeInt = true), source.cancellation,
+                PresolveTuning.DEFAULT.copy(integerProbeInitialCredit = 1),
+            )
 
             assertEquals(listOf(1L, 1L), (2..3).map { result.rootIntDomain(it).min }, "lower=$lower")
         }
@@ -48,27 +51,29 @@ class BoundedIntegerProbingTest {
         val budget = PresolveBudget(Long.MAX_VALUE)
         val source = oddCycle.bake(budget.orSpent(ExecutionControl.Never))
 
-        val result = RootBaker.reseedBounded(source, BakeConfig())
+        val result = RootBaker.reseed(source, BakeConfig(probeInt = true))
 
         assertIs<PropagationResult.Unsat>(result.baked)
         assertEquals(PresolveInvocationOutcome.REFUTED, budget.invocations.single().outcome)
     }
 
     @Test
-    fun `integer probe work slice should use integerProbeWorkLimit rather than exhaustivePassWorkLimit`() {
+    fun `integer probe work slice should scale with effortScale and respect integerProbeWorkLimit`() {
         val model = intProblem(
             Array(2) { IntDomain(0, 2) },
             Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
             Table(intArrayOf(0, 1), longArrayOf(0, 0, 0, 1, 0, 2, 1, 0, 1, 2, 2, 0, 2, 1, 2, 2)),
         )
-        fun runWith(tuning: PresolveTuning): List<List<Long>> {
+        fun runWith(tuning: PresolveTuning, effortScale: Double = 1.0): List<List<Long>> {
             val budget = PresolveBudget(Long.MAX_VALUE)
             val token = budget.orSpent(ExecutionControl.Never)
-            val result = RootBaker.reseedBounded(model.bake(token), BakeConfig(), token, tuning)
+            val result = RootBaker.reseed(
+                model.bake(token), BakeConfig(probeInt = true, effortScale = effortScale), token, tuning,
+            )
             return (0..1).map { v -> (0L..2L).filter { it in result.rootIntDomain(v) } }
         }
 
-        assertEquals(List(2) { listOf(0L, 2L) }, runWith(PresolveTuning.DEFAULT.copy(exhaustivePassWorkLimit = 1L)))
+        assertEquals(List(2) { listOf(0L, 2L) }, runWith(PresolveTuning.DEFAULT))
         assertEquals(List(2) { listOf(0L, 1L, 2L) }, runWith(PresolveTuning.DEFAULT.copy(integerProbeWorkLimit = 1L)))
     }
 
@@ -84,7 +89,7 @@ class BoundedIntegerProbingTest {
             ComparisonClause(intArrayOf(0, 2), arrayOf(LinearOp.NE, LinearOp.NE), longArrayOf(5, 1)),
         ).bake(budget.orSpent(ExecutionControl.Never))
 
-        val result = RootBaker.reseedBounded(source, BakeConfig())
+        val result = RootBaker.reseed(source, BakeConfig(probeInt = true))
 
         assertIs<PropagationResult.Unsat>(result.baked)
         assertEquals(PresolveInvocationOutcome.REFUTED, budget.invocations.single().outcome)

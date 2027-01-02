@@ -186,7 +186,7 @@ class OpenTheoryMinimizeTest {
             val objective = parsed.weighting("x", -1L)
 
             val minimizer = OpenTheoryMinimizer(
-                OpenTheoryRequest(parsed.model, objective, presolveConfig = PresolveConfig.NONE),
+                OpenTheoryRequest(parsed.model, objective, presolveConfig = PresolveConfig.OFF),
             )
             val result = assertIs<OpenTheoryOptimum.Bounded>(
                 minimizer.minimize(TheoryParams(maxDecisions = decisions)),
@@ -209,7 +209,7 @@ class OpenTheoryMinimizeTest {
         val parsed = stepped()
         val objective = parsed.weighting("x", 1L)
         val minimizer = OpenTheoryMinimizer(
-            OpenTheoryRequest(parsed.model, objective, presolveConfig = PresolveConfig.NONE),
+            OpenTheoryRequest(parsed.model, objective, presolveConfig = PresolveConfig.OFF),
         )
 
         val result = assertIs<OpenTheoryOptimum.Optimal>(minimizer.minimize(TheoryParams(maxDecisions = 2)))
@@ -277,7 +277,7 @@ class OpenTheoryMinimizeTest {
 
         val result = assertIs<OpenTheoryOptimum.Optimal>(
             OpenTheoryMinimizer(
-                OpenTheoryRequest(parsed.model, objective, presolveConfig = PresolveConfig.NONE),
+                OpenTheoryRequest(parsed.model, objective, presolveConfig = PresolveConfig.OFF),
             ).minimize(),
         )
 

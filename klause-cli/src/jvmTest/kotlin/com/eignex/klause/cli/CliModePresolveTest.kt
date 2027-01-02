@@ -28,7 +28,7 @@ class CliModePresolveTest {
             constraint bool_clause([b, c], []);
             solve satisfy;
             """.trimIndent(),
-            "--presolve", "conservative", "-r", "3", "-p", "1",
+            "--presolve", "fast", "-r", "3", "-p", "1",
         )
 
         val values = Regex("(?m)^(x|y|b|c) = (0|1|false|true);$").findAll(output)

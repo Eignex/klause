@@ -53,7 +53,7 @@ class ComponentRootBakeTest {
         val outcome = PresolvePipeline.run(
             problem,
             linearObjective = null,
-            config = PresolveConfig.NONE,
+            config = PresolveConfig.OFF,
             solutionSetSensitive = false,
             presolveBudget = budget,
         )
@@ -88,7 +88,7 @@ class ComponentRootBakeTest {
         val outcome = PresolvePipeline.run(
             problem,
             linearObjective = null,
-            config = PresolveConfig.NONE,
+            config = PresolveConfig.OFF,
             solutionSetSensitive = false,
             presolveBudget = budget,
         )
@@ -138,27 +138,6 @@ class ComponentRootBakeTest {
         val lifted = presolved.reconstruct(solved.assignment)
         assertEquals(lifted.ints[cleanVars] - lifted.ints[cleanVars + 1], 1L)
         assertTrue(lifted.ints[cleanVars] + lifted.ints[cleanVars + 2] <= 4L)
-    }
-
-    @Test
-    fun `multi component clausal root bake should remain eligible for explicit failed literal probing`() {
-        val problem = boolProblem(
-            4,
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
-        )
-
-        val outcome = PresolvePipeline.run(
-            problem,
-            linearObjective = null,
-            config = PresolveConfig.parse("off,+probe-failed-literals"),
-            solutionSetSensitive = false,
-        )
-
-        assertTrue(outcome.stats.infeasible)
     }
 
     @Test

@@ -61,9 +61,14 @@ class AllowanceSettingTest {
         val context = RunContext(CliOptions(engineParams = listOf("presolve-work-limit=unlimited")))
 
         val (stop, budget) = SolveCore.presolveAllowance(context, ExecutionControl.Never)
+        budget.armOuterSafetyLimit(
+            entries = 100L,
+            effortScale = 1.0,
+            tuning = com.eignex.klause.presolve.PresolveTuning.DEFAULT,
+        )
 
         assertFalse(budget.isBounded)
-        assertFalse(budget.enforceTierWorkLimits)
+        assertFalse(budget.outerSafetyExhausted())
         assertFalse(stop())
         assertNull(stop.deadline())
     }

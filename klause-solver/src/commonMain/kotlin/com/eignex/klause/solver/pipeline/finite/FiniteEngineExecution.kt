@@ -476,7 +476,7 @@ private fun executeFixedOptimize(
     var last: MinimizeResult? = null
     for (step in solver.improvements(objective, params)) {
         last = step
-        if (step is MinimizeResult.WithSample) {
+        if (step is MinimizeResult.WithSample && step.sample !== bestSample) {
             callbacks.onSample(step.sample)
             bestSample = step.sample
             solutions++

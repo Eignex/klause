@@ -7,7 +7,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 
 internal val symConfig = PresolveConfig.parse("off,+symmetry").withEffort(maxRounds = 1)
-internal val objSymConfig = PresolveConfig.parse("off,+objective-symmetry").withEffort(maxRounds = 1)
+internal val objSymConfig = symConfig
 
 internal fun isFeasible(problem: Problem, ints: LongArray, bools: BooleanArray? = null): Boolean {
     var pins = Assumptions.None

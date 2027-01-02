@@ -60,7 +60,7 @@ class AffineObjectiveTest {
         )
         val cost = LinearObjective(intCoefficients = longArrayOf(1, 0, 1, 1), constant = -1)
 
-        val outcome = PresolvePipeline.run(model, cost, PresolveConfig.parse("off,+affine,+objective-symmetry"), false)
+        val outcome = PresolvePipeline.run(model, cost, PresolveConfig.parse("off,+affine,+symmetry"), false)
         val transformed = assertNotNull(outcome.objective)
         val assignments = BacktrackSolver(outcome.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).toList()
 

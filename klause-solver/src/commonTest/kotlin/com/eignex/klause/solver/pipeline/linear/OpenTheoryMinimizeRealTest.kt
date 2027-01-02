@@ -41,7 +41,7 @@ class OpenTheoryMinimizeRealTest {
         objective: LinearObjective,
         params: TheoryParams = TheoryParams(),
         externalBound: () -> BigFraction? = { null },
-    ) = OpenTheoryMinimizer(OpenTheoryRequest(source, objective, presolveConfig = PresolveConfig.NONE))
+    ) = OpenTheoryMinimizer(OpenTheoryRequest(source, objective, presolveConfig = PresolveConfig.OFF))
         .descent(params, externalBound)
 
     private fun OpenTheoryMinimizer.Descent.descend(

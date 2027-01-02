@@ -96,12 +96,12 @@ class RunContext(
         if (params.reproducible) ExecutionControl.workScheduled(raw) else raw
     }
 
-    // Tracks presolve and routing work; automatic uses per-tier defaults, unlimited removes tier caps,
-    // and an explicit limit bounds both phases while funding passes up to that limit.
+    // Tracks presolve and routing work; automatic uses the emphasis-scaled outer safety limit,
+    // unlimited removes the outer safety limit, and an explicit value overrides only the outer limit.
     private val presolveAllowanceLazy = lazy {
         when (val setting = params.presolveWorkLimit) {
             AllowanceSetting.Automatic -> PresolveBudget()
-            AllowanceSetting.Unlimited -> PresolveBudget().apply { enforceTierWorkLimits = false }
+            AllowanceSetting.Unlimited -> PresolveBudget.unlimited()
             is AllowanceSetting.Remaining -> PresolveBudget(setting.units)
         }
     }
@@ -115,7 +115,7 @@ class RunContext(
         if (!params.openBoundProof) {
             ExecutionControl { true }
         } else {
-            presolveBudget.passSlice(ROUTING_WORK_LIMIT, ROUTING_WORK_LIMIT, invocationStop)
+            presolveBudget.passSlice(ROUTING_WORK_LIMIT, invocationStop)
         }
     }
 

@@ -79,13 +79,13 @@ internal const val CLAUSE_SUBSUMPTION_WIDTH_BUCKETS: Int = 4
 @Suppress("LongParameterList")
 @InternalKlauseApi
 data class PresolveTuning(
-    // Round schedule: major tier cycles (FAST fixpoint -> MEDIUM -> EXHAUSTIVE). Reaching this cap exits
+    // Round schedule: major tier cycles (FAST fixpoint -> MEDIUM -> FAST). Reaching this cap exits
     // the round loop and hands the partially reduced model to search. abortFraction stops rounds once
     // relative complexity reduction drops below it.
     val maxPresolveRounds: Int = 4,
     val abortFraction: Double = 0.001,
-    // Maximum consecutive FAST-tier sweeps inside one major cycle before escalating to MEDIUM/EXHAUSTIVE
-    // or exiting; prevents long chains of tiny FAST edits from spinning before higher tiers run.
+    // Maximum consecutive FAST-tier sweeps inside one major cycle before escalating to MEDIUM
+    // or exiting; prevents long chains of tiny FAST edits from spinning before MEDIUM passes run.
     val maxFastRoundsPerCycle: Int = 4,
     // Share of the model that other passes must change before a pass above `PresolveTiming.FAST` runs again.
     val rerunChangeFraction: Double = 0.01,
@@ -96,13 +96,19 @@ data class PresolveTuning(
     // Consecutive rounds without complexity reduction before exiting the round loop under a positive
     // abortFraction; allows one follow-up round after a rewrite before handing the reduced model to search.
     val maxNonShrinkingRounds: Int = 2,
-    // Deterministic per-invocation work limits by timing tier, calibrated from sweep-v9 (where p90 is
-    // <= 0.8M for FAST and <= 5.6M for MEDIUM) so productive invocations finish while dense outliers
-    // interrupt cleanly and keep completed edits; explicit large or unlimited presolve-work-limit lifts
-    // these defaults via PresolveBudget.passSlice.
+    // Deterministic base per-invocation work limits at 1.0x effortScale, calibrated from sweep-v9 so
+    // productive invocations finish while dense outliers interrupt cleanly and keep completed edits.
+    // Scaled linearly by PresolveEmphasis.effortScale (fast=0.5x, default=1.0x, aggressive=4.0x).
     val fastPassWorkLimit: Long = 5_000_000L,
     val mediumPassWorkLimit: Long = 5_000_000L,
-    val exhaustivePassWorkLimit: Long = 6_000_000L,
+    // Base per-invocation work limit for matrix probing at 1.0x effortScale (~10-15ms ceiling per pass).
+    val probePassWorkLimit: Long = 2_000_000L,
+    // O(1) outer safety net for optional presolve passes at 1.0x effortScale: clamped between
+    // outerSafetyMinWork and outerSafetyMaxWork based on model entries, preventing runaway work across
+    // many passes on large models while never touching normal models (<80M work).
+    val outerSafetyMinWork: Long = 80_000_000L,
+    val outerSafetyMaxWork: Long = 200_000_000L,
+    val outerSafetyEntriesMultiplier: Long = 50L,
     // Deterministic work cap for pre-bake wide-domain LP feasibility and OBBT in PresolvePipeline;
     // exceeding stops pre-bake LP and falls through to root baking.
     val preBakeLpWorkLimit: Long = 50_000_000L,
@@ -120,13 +126,10 @@ data class PresolveTuning(
     // Maximum integer domain span over which Diophantine reduction carves interior holes (wider domains still
     // tighten endpoints); affine residue carving derives a 1/4 share ([residueDomainSpanCap]).
     val domainCarveSpanCap: Long = 4096L,
-    // Optional overrides on bake-time SAC `propagate` call caps; null follows the selected `PresolveEmphasis`.
-    val probeBudgetPerVar: Int? = null,
-    val probeTotalBudget: Int? = null,
     // Bounded integer probing: depleting credit without refutations or hitting integerProbeWorkLimit stops
     // probing and keeps partial deductions; each refuted value restores integerProbeCreditPerRefutation credits.
     // Root construction and propagation carry weight 53, so 100M covers ~1.9M raw units (~350ms ceiling) and
-    // keeps productive refutations (up to ~60M in sweep-v9) funded beyond exhaustivePassWorkLimit.
+    // keeps productive refutations (up to ~60M in sweep-v9) funded; scaled by PresolveEmphasis.effortScale.
     val integerProbeWorkLimit: Long = 100_000_000L,
     val integerProbeInitialCredit: Int = 128,
     val integerProbeCreditPerRefutation: Int = 32,
@@ -166,7 +169,10 @@ data class PresolveTuning(
         TuningBounds.positive(maxNonShrinkingRounds, "maxNonShrinkingRounds")
         TuningBounds.positive(fastPassWorkLimit, "fastPassWorkLimit")
         TuningBounds.positive(mediumPassWorkLimit, "mediumPassWorkLimit")
-        TuningBounds.positive(exhaustivePassWorkLimit, "exhaustivePassWorkLimit")
+        TuningBounds.positive(probePassWorkLimit, "probePassWorkLimit")
+        TuningBounds.positive(outerSafetyMinWork, "outerSafetyMinWork")
+        TuningBounds.positive(outerSafetyMaxWork, "outerSafetyMaxWork")
+        TuningBounds.nonNegative(outerSafetyEntriesMultiplier, "outerSafetyEntriesMultiplier")
         TuningBounds.positive(preBakeLpWorkLimit, "preBakeLpWorkLimit")
         TuningBounds.nonNegative(maxPresolveHarvestRounds, "maxPresolveHarvestRounds")
         TuningBounds.positive(maxFruitlessPreBakeColumns, "maxFruitlessPreBakeColumns")
@@ -174,8 +180,6 @@ data class PresolveTuning(
         TuningBounds.nonNegative(occurrenceEagerRemoveLimit, "occurrenceEagerRemoveLimit")
         TuningBounds.positive(occurrenceCompactRatio, "occurrenceCompactRatio")
         TuningBounds.nonNegative(domainCarveSpanCap, "domainCarveSpanCap")
-        require(probeBudgetPerVar == null || probeBudgetPerVar >= 0) { "probeBudgetPerVar must be non-negative" }
-        require(probeTotalBudget == null || probeTotalBudget >= 0) { "probeTotalBudget must be non-negative" }
         TuningBounds.positive(integerProbeWorkLimit, "integerProbeWorkLimit")
         TuningBounds.nonNegative(integerProbeInitialCredit, "integerProbeInitialCredit")
         TuningBounds.nonNegative(integerProbeCreditPerRefutation, "integerProbeCreditPerRefutation")
@@ -195,17 +199,50 @@ data class PresolveTuning(
     // the tighter bound because partner restriction enumerates values against the pivot domain.
     val residueDomainSpanCap: Long get() = domainCarveSpanCap / 4L
 
-    fun passWorkLimit(timing: PresolveTiming): Long = when (timing) {
-        PresolveTiming.FAST -> fastPassWorkLimit
-        PresolveTiming.MEDIUM -> mediumPassWorkLimit
-        PresolveTiming.EXHAUSTIVE -> exhaustivePassWorkLimit
+    fun passWorkLimit(pass: PresolvePass, effortScale: Double = 1.0): Long {
+        val base = when {
+            pass == PresolvePass.PROBE -> probePassWorkLimit
+            pass.timing == PresolveTiming.FAST -> fastPassWorkLimit
+            else -> mediumPassWorkLimit
+        }
+        return scaledWork(base, effortScale)
     }
 
-    fun probeLiftSlice(liveSlotCount: Int): Int {
-        val scaled = (liveSlotCount.toDouble() * probeLiftSliceRatio)
+    fun outerSafetyLimit(entries: Long, effortScale: Double): Long {
+        val scaledEntries = com.eignex.util.numbers.saturatedMul(
+            entries.coerceAtLeast(0L),
+            outerSafetyEntriesMultiplier,
+        )
+        val base = scaledEntries.coerceIn(outerSafetyMinWork, maxOf(outerSafetyMinWork, outerSafetyMaxWork))
+        return scaledWork(base, effortScale)
+    }
+
+    fun scaledWork(base: Long, effortScale: Double): Long {
+        if (effortScale <= 0.0 || base <= 0L) return 0L
+        val scaled = base.toDouble() * effortScale
+        return if (!scaled.isFinite() || scaled >= Long.MAX_VALUE.toDouble()) {
+            Long.MAX_VALUE
+        } else {
+            scaled.toLong().coerceAtLeast(1L)
+        }
+    }
+
+    fun scaledCount(base: Int, effortScale: Double): Int {
+        if (effortScale <= 0.0 || base <= 0) return 0
+        val scaled = base.toDouble() * effortScale
+        return if (!scaled.isFinite() || scaled >= Int.MAX_VALUE.toDouble()) {
+            Int.MAX_VALUE
+        } else {
+            scaled.toInt().coerceAtLeast(1)
+        }
+    }
+
+    fun probeLiftSlice(liveSlotCount: Int, effortScale: Double = 1.0): Int {
+        val floor = scaledCount(probeLiftSliceFloor, effortScale)
+        val scaled = (liveSlotCount.toDouble() * probeLiftSliceRatio * effortScale)
             .coerceAtMost(Int.MAX_VALUE.toDouble())
             .toInt()
-        return maxOf(probeLiftSliceFloor, scaled)
+        return maxOf(floor, scaled)
     }
 
     @InternalKlauseApi

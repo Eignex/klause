@@ -57,9 +57,10 @@ internal object Probing {
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         control: ExecutionControl = ExecutionControl.Never,
+        effortScale: Double = 1.0,
     ): MatrixPassResult {
         matrix.resultWithoutPass(cursor, control, bools = true, ints = true, reals = true)?.let { return it }
-        val probe = MatrixIntervalProbe(matrix, control)
+        val probe = MatrixIntervalProbe(matrix, control, effortScale)
         if (!probe.hasRows) {
             if (!probe.stopped) matrix.syncCursor(cursor)
             return MatrixPassResult(changed = false, interrupted = probe.stopped)
@@ -91,11 +92,12 @@ internal object Probing {
         cursor: MatrixChangeCursor,
         problem: BakedProblem,
         control: ExecutionControl = ExecutionControl.Never,
+        effortScale: Double = 1.0,
     ): MatrixPassResult {
         matrix.resultWithoutPass(cursor, control, bools = true, ints = true, reals = true)?.let { return it }
 
         if (matrix.modified && !hasNonLinearCpFactor(matrix) && !hasIntDomainHoles(matrix)) {
-            return probeIntervalOnMatrix(matrix, cursor, control)
+            return probeIntervalOnMatrix(matrix, cursor, control, effortScale)
         }
 
         var changed = false
@@ -104,7 +106,11 @@ internal object Probing {
             val probeProblem = when (val view = buildLocalProbeProblem(problem, matrix, control)) {
                 is LocalProbeView.Ready -> view.problem
                 LocalProbeView.Refuted -> return refuted(matrix, cursor)
-                LocalProbeView.Interrupted -> return MatrixPassResult.INTERRUPTED
+                LocalProbeView.Interrupted -> return if (!control()) {
+                    probeIntervalOnMatrix(matrix, cursor, control, effortScale)
+                } else {
+                    MatrixPassResult.INTERRUPTED
+                }
             }
             val candidates = probeProblem.freeBooleanProbeCandidates(
                 cancellation = control, startVar = 0, wrap = false,
@@ -112,7 +118,8 @@ internal object Probing {
             if (control()) return MatrixPassResult.INTERRUPTED
             if (candidates.isNotEmpty()) {
                 val domains = probeProblem.rootIntDomains()
-                val lifter = FiniteProbeLifter.build(matrix, control) ?: return MatrixPassResult.INTERRUPTED
+                val lifter = FiniteProbeLifter.build(matrix, control, effortScale)
+                    ?: return MatrixPassResult.INTERRUPTED
                 if (control()) return MatrixPassResult.INTERRUPTED
                 var domainsChanged = false
                 val completed = probeProblem.sweepBooleanProbes(candidates, control, { v, tryTrue ->
@@ -279,6 +286,14 @@ internal fun buildLocalProbeProblem(
     control: ExecutionControl,
 ): LocalProbeView {
     if (!matrix.modified) return LocalProbeView.Ready(base)
+    val remaining = control.admission?.quotaRemaining ?: Long.MAX_VALUE
+    if (remaining < Long.MAX_VALUE) {
+        val estimatedRebuildWork = com.eignex.util.numbers.saturatedMul(
+            matrix.liveSlotCount.toLong() + matrix.liveTermCount,
+            ROOT_CONSTRUCTION_WEIGHT,
+        )
+        if (estimatedRebuildWork > remaining / 2L) return LocalProbeView.Interrupted
+    }
     val snapshot = PresolveMatrixCodec.materialize(matrix, control) ?: return LocalProbeView.Interrupted
     if (control()) return LocalProbeView.Interrupted
     val domains = Array(matrix.numIntVars) { v ->
@@ -308,6 +323,7 @@ internal fun buildLocalProbeProblem(
 private class MatrixIntervalProbe(
     private val matrix: PresolveMatrix,
     private val cancellation: ExecutionControl,
+    effortScale: Double = 1.0,
 ) : IntervalBounds {
     private val cols = matrix.columns
     private val probeSourceVisitsPerRow = matrix.tuning.probeSourceVisitsPerRow
@@ -339,7 +355,7 @@ private class MatrixIntervalProbe(
 
     // Funded by the pass work budget and bounded per invocation by a lift slice.
     private val implications = ProbeImplications(
-        numInts, numBools, matrix.tuning.probeLiftSlice(matrix.liveSlotCount), ::chargeLift,
+        numInts, numBools, matrix.tuning.probeLiftSlice(matrix.liveSlotCount, effortScale), ::chargeLift,
     )
     val liftSliceReached: Boolean get() = implications.sliceReached
 
@@ -1641,11 +1657,15 @@ private class FiniteProbeLifter private constructor(
 
     companion object {
         @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
-        fun build(matrix: PresolveMatrix, control: ExecutionControl): FiniteProbeLifter? {
+        fun build(
+            matrix: PresolveMatrix,
+            control: ExecutionControl,
+            effortScale: Double = 1.0,
+        ): FiniteProbeLifter? {
             val numInts = matrix.numIntVars
             val maxAmoPairSize = matrix.tuning.probeMaxAmoPairSize
             val implications = ProbeImplications(
-                numInts, matrix.numBoolVars, matrix.tuning.probeLiftSlice(matrix.liveSlotCount),
+                numInts, matrix.numBoolVars, matrix.tuning.probeLiftSlice(matrix.liveSlotCount, effortScale),
             ) {
                 control.charge(PROBE_LIFT_WORK_WEIGHT)
                 !control()

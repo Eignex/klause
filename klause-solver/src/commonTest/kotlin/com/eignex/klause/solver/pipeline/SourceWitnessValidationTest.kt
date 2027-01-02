@@ -46,7 +46,7 @@ class SourceWitnessValidationTest {
     private fun execute(invocation: PreparedSourceInvocation, callbacks: SourceExecutionCallbacks) =
         SourceSetup.execute(
             SourceExecutionRequest(
-                invocation, finiteRequest = { backtrackRequest(it) }, presolveConfig = PresolveConfig.NONE,
+                invocation, finiteRequest = { backtrackRequest(it) }, presolveConfig = PresolveConfig.OFF,
             ),
             callbacks,
         )
@@ -230,7 +230,7 @@ class SourceWitnessValidationTest {
                 })).withSourceWitnessValidation()
             val invocation = prepareSource(parsed.source)
 
-            val result = SourceSetup.execute(SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.NONE))
+            val result = SourceSetup.execute(SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.OFF))
 
             val verdict = assertSatisfaction(result)
             val witness = assertIs<OpenTheoryResult.Sat>(verdict).assignment
@@ -255,7 +255,7 @@ class SourceWitnessValidationTest {
         var publications = 0
 
         val result = assertQuadratic(SourceSetup.execute(SourceExecutionRequest(invocation,
-            presolveConfig = PresolveConfig.NONE), SourceExecutionCallbacks(onQuadraticIncumbent = { publications++ })))
+            presolveConfig = PresolveConfig.OFF), SourceExecutionCallbacks(onQuadraticIncumbent = { publications++ })))
 
         val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result.result)
         assertTrue(publications > 0)

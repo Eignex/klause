@@ -156,7 +156,7 @@ internal fun lpHarvestReporting(
     problem: BakedProblem,
     objective: LinearObjective,
     plan: LpPlan,
-    bakeConfig: BakeConfig = BakeConfig.NONE,
+    bakeConfig: BakeConfig = BakeConfig.OFF,
     cancellation: ExecutionControl = ExecutionControl.Never,
     randomSeed: Long? = null,
     numericalLp: Boolean = false,

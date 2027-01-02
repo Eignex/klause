@@ -63,7 +63,7 @@ class FiniteExecutionRealTest {
         constraints: String = "",
         source: String = roundedBound(declarations, constraints),
         floatPoints: Boolean = true,
-        presolve: PresolveConfig = PresolveConfig.NONE,
+        presolve: PresolveConfig = PresolveConfig.OFF,
         nodeBudget: NodeBudget? = null,
         onImprovement: (Sample) -> Unit = {},
         seed: Long? = null,
@@ -302,7 +302,7 @@ class FiniteExecutionRealTest {
     private fun outcome(
         overrides: SemanticOverrides,
         source: String,
-        presolve: PresolveConfig = PresolveConfig.NONE,
+        presolve: PresolveConfig = PresolveConfig.OFF,
         floatPoints: Boolean = true,
         engine: FiniteEngine = FiniteEngine.FIXED,
     ): Pair<FiniteSolveVerdict, Double?> {
@@ -675,7 +675,7 @@ class FiniteExecutionRealTest {
             var witness: Sample? = null
             val verdict = solveFlatZinc(
                 SemanticOverrides(), engine = engine, onSample = { witness = it }, source = source,
-                presolve = PresolveConfig.NONE, seed = 0L,
+                presolve = PresolveConfig.OFF, seed = 0L,
             )
 
             assertEquals(FiniteSolveVerdict.SAT, verdict, "$engine")

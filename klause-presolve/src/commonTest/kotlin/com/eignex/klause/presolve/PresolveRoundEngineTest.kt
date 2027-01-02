@@ -122,24 +122,22 @@ class PresolveRoundEngineTest {
     }
 
     @Test
-    fun `fast passes should loop to fixpoint before escalating to medium and exhaustive tiers`() {
+    fun `fast passes should loop to fixpoint before escalating to medium tier`() {
         val fast = PresolvePass.REMOVE_REDUNDANT
         val medium = PresolvePass.SUBSUME_CLAUSES
-        val exhaustive = PresolvePass.PROBE
         val host = ScriptedHost(
             1_000,
             mapOf(
                 fast to listOf(50L, 50L, 0L, 20L, 0L),
                 medium to listOf(50L, 0L, 0L),
-                exhaustive to listOf(30L, 0L),
             ),
             decreasingComplexity = true,
         )
 
-        val ran = runs(listOf(exhaustive, medium, fast), host)
+        val ran = runs(listOf(medium, fast), host)
 
         assertEquals(
-            listOf(fast, fast, fast, medium, fast, fast, medium, exhaustive, fast, medium),
+            listOf(fast, fast, fast, medium, fast, fast, medium),
             ran,
         )
     }
@@ -156,17 +154,17 @@ class PresolveRoundEngineTest {
     }
 
     @Test
-    fun `an interrupted parity analysis should retry rather than park after another pass changes the model`() {
-        val parity = PresolvePass.DERIVE_XOR_UNITS
-        val cheap = PresolvePass.STRENGTHEN_COEFFICIENTS
+    fun `an interrupted fast skipAfterEmpty pass should retry rather than park after enough change`() {
+        val strengthen = PresolvePass.STRENGTHEN_COEFFICIENTS
+        val cheap = PresolvePass.REMOVE_REDUNDANT
         val host = ScriptedHost(
             1_000, mapOf(cheap to listOf(250L)), budget = PresolveBudget(Long.MAX_VALUE),
-            interrupted = setOf(parity),
+            interrupted = setOf(strengthen),
         )
 
-        val runs = runs(listOf(parity, cheap), host)
+        val runs = runs(listOf(strengthen, cheap), host)
 
-        assertEquals(2, runs.count { it == parity })
+        assertEquals(2, runs.count { it == strengthen })
     }
 
     @Test

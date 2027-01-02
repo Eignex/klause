@@ -141,7 +141,7 @@ private fun execute(args: Array<String>) {
 }
 
 private fun parsePresolveConfig(spec: String?, localSearch: Boolean): PresolveConfig = when {
-    spec == null -> if (localSearch) PresolveConfig.AUTO.forLocalSearch() else PresolveConfig.AUTO
+    spec == null -> if (localSearch) PresolveConfig.DEFAULT.forLocalSearch() else PresolveConfig.DEFAULT
     else -> try {
         PresolveConfig.parse(spec)
     } catch (e: IllegalStateException) {
@@ -179,18 +179,18 @@ private fun presolveDiscrete(problem: Problem, minObj: LinearObjective?, config:
     if (prepared.infeasible) return null
     val baked = prepared.problem.bake()
     if (baked.baked is PropagationResult.Unsat) return null
-    val bakeConfig = BakeConfig.from(config)
     val currentObjective = prepared.objective ?: boundObj
-    val explicit = RootBaker.reseed(baked, bakeConfig)
-    val boundedProbing = config.emphasis == PresolveEmphasis.DEFAULT && currentObjective == null &&
-        PresolvePass.PROBE_INT_HOLES !in config.overrides && PresolvePass.PROBE_INT_BOUNDS !in config.overrides
-    val seeded = if (boundedProbing) RootBaker.reseedBounded(explicit, bakeConfig) else explicit
-    if (seeded.baked is PropagationResult.Unsat) return null
-    val context = PresolveContext.of(
+    val baseContext = PresolveContext.of(
         currentObjective,
         modelBreaksSymmetry = prepared.problem.hasSymmetryBreaking,
         transformObjective = prepared.transformObjective,
-    ).withBakeConfig(bakeConfig).withKeepBinaryComparisons(config.keepsBinaryComparisons(finiteLane = true))
+    )
+    val bakeConfig = BakeConfig.from(config, baseContext)
+    val seeded = RootBaker.reseed(baked, bakeConfig)
+    if (seeded.baked is PropagationResult.Unsat) return null
+    val context = baseContext
+        .withBakeConfig(bakeConfig)
+        .withKeepBinaryComparisons(config.keepsBinaryComparisons(finiteLane = true))
     val runBinarySub = config.resolved(PresolvePass.SUBSTITUTE_BINARY_COLUMNS, context)
     val presolved = Presolver.runInternal(seeded, config, context, runBinarySubstitution = runBinarySub)
     if (presolved.infeasible || presolved.problem.baked is PropagationResult.Unsat) return null

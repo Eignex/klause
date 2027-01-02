@@ -110,7 +110,7 @@ class PreparedSourceHintsTest {
                 DivMod(3, bigIntOf(3), 4, 5)))
             val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1), constant = 7)
             val invocation = localSearchInvocation(SourceAttachment(source), objective, maximize)
-            val preparation = invocation.prepareFinite(PresolveConfig.NONE)
+            val preparation = invocation.prepareFinite(PresolveConfig.OFF)
             assertTrue(invocation.source.definitionHints.isEmpty())
 
             val view = invocation.localSearchHints(preparation)
@@ -136,7 +136,7 @@ class PreparedSourceHintsTest {
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))
         val invocation = localSearchInvocation(SourceAttachment(source, hints), objective)
-        val preparation = invocation.prepareFinite(PresolveConfig.NONE)
+        val preparation = invocation.prepareFinite(PresolveConfig.OFF)
         val layout = assertNotNull(preparation.executionPlan?.factorProjections)
             .independentLayout(ExecutionControl.Never)
         val blocks = assertNotNull(layout.selection.projectBlocks(layout.groups, ExecutionControl.Never))

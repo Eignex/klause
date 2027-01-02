@@ -12,10 +12,8 @@ import com.eignex.klause.presolve.linear.SingletonInequalityProjection
 import com.eignex.klause.presolve.linear.isAffineDefinition
 import com.eignex.klause.presolve.structural.ComparisonClauseFold
 import com.eignex.klause.presolve.structural.DuplicateColumns
-import com.eignex.klause.presolve.structural.IntegerStructure
 import com.eignex.klause.presolve.structural.RedundantConstraints
 import com.eignex.klause.presolve.structural.StructuralReduction
-import com.eignex.klause.presolve.structural.SubsetDomination
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
@@ -45,11 +43,8 @@ internal class MatrixPassState(
     val hasDiophantine = PresolvePass.REDUCE_DIOPHANTINE in passes
     val hasClauseSubsumption = PresolvePass.SUBSUME_CLAUSES in passes
 
-    var recoveredIntegerStructure = false
     val sweepCursor = MatrixChangeCursor()
     val parallelRows = MatrixParallelRows()
-    val subsets = SubsetDomination()
-    val subsetCursor = MatrixChangeCursor()
     val cliqueCursor = MatrixChangeCursor()
     val globalCursor = MatrixChangeCursor()
     val affineCursor = MatrixChangeCursor()
@@ -63,17 +58,12 @@ internal class MatrixPassState(
     val dualFixCursor = MatrixChangeCursor()
     val structuralCursor = MatrixChangeCursor()
     val comparisonCursor = MatrixChangeCursor()
-    val xorCursor = MatrixChangeCursor()
     val clauseSubsumeCursor = MatrixChangeCursor()
     var clauseSubsumeInterrupted = false
-    val amoCursor = MatrixChangeCursor()
     val implicationCursor = MatrixChangeCursor()
     val bveCursor = MatrixChangeCursor()
-    val bceCursor = MatrixChangeCursor()
-    val probeOpenCursor = MatrixChangeCursor()
     val probeCursor = MatrixChangeCursor()
     val symmetryCursor = MatrixChangeCursor()
-    val objSymmetryCursor = MatrixChangeCursor()
     var clausalSymmetryPosted = false
 
     fun hasAffineWork(matrix: PresolveMatrix?, control: ExecutionControl): Boolean {
@@ -130,9 +120,6 @@ enum class PresolvePass(
     internal val capability: Capability = Capability.SOURCE,
     val skipAfterEmpty: Boolean = false,
 ) {
-    /** Recover affine distinctness groups and Boolean channel sums from exact integer rows. */
-    RECOVER_INTEGER_STRUCTURE("integer-structure", PresolveTiming.MEDIUM, preservesSolutionSet = true),
-
     /** GCD + bounded-integer coefficient strengthening. */
     STRENGTHEN_COEFFICIENTS("strengthen", PresolveTiming.FAST, preservesSolutionSet = true, skipAfterEmpty = true),
 
@@ -142,12 +129,9 @@ enum class PresolvePass(
      */
     REDUCE_DIOPHANTINE("diophantine", PresolveTiming.FAST, preservesSolutionSet = true),
 
-    /** One-shot GF(2) elimination over xor factors and integer-equality parities, emitting forced units. */
-    DERIVE_XOR_UNITS("xor-units", PresolveTiming.FAST, preservesSolutionSet = true, skipAfterEmpty = true),
-
     /**
      * Drops duplicate factors, fuses and tightens canonical parallel linear rows in place, and removes
-     * dominated inequalities and vacuous globals. Runs before [ELIMINATE_AFFINE_SINGLETONS] so fused
+     * clique-implied knapsacks and vacuous globals. Runs before [ELIMINATE_AFFINE_SINGLETONS] so fused
      * equalities become affine pivots in the same round.
      */
     REMOVE_REDUNDANT("subsume", PresolveTiming.FAST, preservesSolutionSet = true),
@@ -200,15 +184,9 @@ enum class PresolvePass(
      */
     PROJECT_SINGLETON_INEQUALITIES("singleton-column", PresolveTiming.FAST, preservesSolutionSet = false),
 
-    /** Verified finite variable symmetry preserving the exact current objective. */
-    BREAK_OBJECTIVE_SYMMETRIES(
-        "objective-symmetry", PresolveTiming.MEDIUM, preservesSolutionSet = false,
-        capability = Capability.FINITE, skipAfterEmpty = true,
-    ),
-
     /**
-     * Interchangeable-variable, block and value symmetry breaking. On a source model only the breaks a
-     * theory can own are posted; see `SymmetryBreaking`.
+     * Interchangeable-variable, block, objective, and value symmetry breaking. On a source model only the
+     * breaks a theory can own are posted; in the finite lane preserves any linear objective.
      */
     BREAK_SYMMETRIES("symmetry", PresolveTiming.MEDIUM, preservesSolutionSet = false, skipAfterEmpty = true),
 
@@ -218,53 +196,29 @@ enum class PresolvePass(
      */
     DUAL_FIX("dual-fix", PresolveTiming.MEDIUM, preservesSolutionSet = false),
 
-    /** Construction-time failed-literal probing, run by [RootBaker]. */
-    PROBE_FAILED_LITERALS(
-        "probe-failed-literals", PresolveTiming.EXHAUSTIVE, preservesSolutionSet = true,
+    /** Construction-time bounded integer probing (bounds and interior holes), run by [RootBaker]. */
+    PROBE_INT(
+        "probe-int", PresolveTiming.MEDIUM, preservesSolutionSet = true,
         stage = Stage.CONSTRUCTION, capability = Capability.FINITE,
     ),
 
-    /** Construction-time bound SAC. */
-    PROBE_INT_BOUNDS(
-        "probe-int-bounds", PresolveTiming.EXHAUSTIVE, preservesSolutionSet = true,
-        stage = Stage.CONSTRUCTION, capability = Capability.FINITE,
-    ),
-
-    /** Construction-time interior-hole SAC; implies [PROBE_INT_BOUNDS]. */
-    PROBE_INT_HOLES(
-        "probe-int-holes", PresolveTiming.EXHAUSTIVE, preservesSolutionSet = true,
-        stage = Stage.CONSTRUCTION, capability = Capability.FINITE,
-    ),
-
-    /**
-     * [PROBE]'s source form alone, run while some column is still open; the plan drops it wherever [PROBE]
-     * runs.
-     */
-    PROBE_OPEN_RANGES("probe-open", PresolveTiming.MEDIUM, preservesSolutionSet = true),
-
-    /** Failed-literal and common-bound probing to fixpoint. Solution-preserving. */
-    PROBE("probe", PresolveTiming.EXHAUSTIVE, preservesSolutionSet = true),
+    /** Matrix interval and root probing (failed literals, common bounds, implied conflicts/variable bounds). */
+    PROBE("probe", PresolveTiming.MEDIUM, preservesSolutionSet = true),
 
     /**
      * Collapses mutual-implication cycles to one representative and drops transitively redundant binary
      * clauses. A merged variable is left unconstrained, so not solution-set preserving.
      */
-    IMPLICATION_GRAPH("impl-graph", PresolveTiming.EXHAUSTIVE, preservesSolutionSet = false),
+    IMPLICATION_GRAPH("impl-graph", PresolveTiming.MEDIUM, preservesSolutionSet = false),
 
     /**
      * Bounded variable elimination over the pure-SAT part. The eliminated variable is left unconstrained,
      * so not solution-set preserving.
      */
-    ELIMINATE_BOOL_VARS("bve", PresolveTiming.EXHAUSTIVE, preservesSolutionSet = false),
+    ELIMINATE_BOOL_VARS("bve", PresolveTiming.MEDIUM, preservesSolutionSet = false),
 
     /** Subsumption and self-subsuming resolution of original short clauses, preserving every assignment. */
     SUBSUME_CLAUSES("clause-subsume", PresolveTiming.MEDIUM, preservesSolutionSet = true),
-
-    /** Blocked-clause elimination over the pure-SAT part. Satisfiability-preserving only. */
-    ELIMINATE_BLOCKED_CLAUSES("bce", PresolveTiming.EXHAUSTIVE, preservesSolutionSet = false),
-
-    /** Merges pairwise exclusions into maximal at-most-one cliques. Solution-set exact. */
-    MERGE_AMO_CLIQUES("amo-clique", PresolveTiming.MEDIUM, preservesSolutionSet = true),
 
     /**
      * Substitutes each `{0, 1}` integer column with a Boolean literal; see `BinaryColumnSubstitution`.
@@ -276,11 +230,11 @@ enum class PresolvePass(
     ),
 
     /**
-     * LP-relaxation harvest, run by `PresolvePipeline` between round-engine fixpoints. Exhaustive tier since
-     * it solves an LP per probe; it skips a relaxation too large to probe within the search's budget.
+     * LP-relaxation harvest, run by `PresolvePipeline` between round-engine fixpoints at
+     * [PresolveEmphasis.AGGRESSIVE] or when explicitly enabled.
      */
     LP_HARVEST(
-        "lp-harvest", PresolveTiming.EXHAUSTIVE, preservesSolutionSet = true,
+        "lp-harvest", PresolveTiming.MEDIUM, preservesSolutionSet = true,
         stage = Stage.EXTERNAL, capability = Capability.FINITE,
     ),
     ;
@@ -290,9 +244,9 @@ enum class PresolvePass(
     // A spending heuristic, not a soundness argument. BREAK_SYMMETRIES is excluded because the source lane
     // posts only scalar orders and never SymmetryHandling or precedence chains.
     internal val finiteRepeatsSource: Boolean
-        get() = this == RECOVER_INTEGER_STRUCTURE || this == MERGE_AMO_CLIQUES ||
-            this == DUAL_FIX || this == REMOVE_REDUNDANT || this == SPARSIFY_LINEAR_ROWS || this == SUBSUME_CLAUSES ||
-            this == DROP_DEPENDENT_EQUALITIES
+        get() = this == DUAL_FIX || this == REMOVE_REDUNDANT || this == SPARSIFY_LINEAR_ROWS ||
+            this == SUBSUME_CLAUSES || this == DROP_DEPENDENT_EQUALITIES ||
+            this == ELIMINATE_BOOL_VARS || this == IMPLICATION_GRAPH
 
     // A source run that would examine nothing declines, so its record never stands in for the finite analysis.
     internal fun sourceEligible(problem: Problem): Boolean = when (this) {
@@ -302,21 +256,16 @@ enum class PresolvePass(
 
     @InternalKlauseApi
     fun namespaceEligible(problem: Problem): Boolean = when (this) {
-        RECOVER_INTEGER_STRUCTURE -> problem.numIntVars >= 3 || (problem.numIntVars > 0 && problem.numBoolVars > 0)
-        PROBE_OPEN_RANGES -> (problem.numBoolVars > 0 || problem.numIntVars > 0) &&
-            (problem.numRealVars > 0 || problem.intBounds.hasOpenSides)
         PROBE -> problem.numBoolVars > 0 || problem.numIntVars > 0 || problem.numRealVars == 0
-        DERIVE_XOR_UNITS, BREAK_SYMMETRIES, BREAK_OBJECTIVE_SYMMETRIES, ->
-            problem.numBoolVars > 0 || problem.numIntVars > 0
+        BREAK_SYMMETRIES -> problem.numBoolVars > 0 || problem.numIntVars > 0
         AGGREGATE_SUB_SUMS -> problem.numIntVars >= 3
         SPARSIFY_LINEAR_ROWS -> problem.numIntVars > 0
         FOLD_COMPARISON_CLAUSES -> problem.numBoolVars > 0 && problem.numIntVars > 0
         DROP_DEPENDENT_EQUALITIES -> problem.numIntVars > 0 || problem.numRealVars > 0
-        SUBSUME_CLAUSES, ELIMINATE_BOOL_VARS, ELIMINATE_BLOCKED_CLAUSES, IMPLICATION_GRAPH,
-        PROBE_FAILED_LITERALS, MERGE_AMO_CLIQUES, -> problem.numBoolVars > 0
+        SUBSUME_CLAUSES, ELIMINATE_BOOL_VARS, IMPLICATION_GRAPH -> problem.numBoolVars > 0
         ELIMINATE_AFFINE_SINGLETONS, PROJECT_SINGLETON_INEQUALITIES, ->
             problem.numIntVars > 0 || (problem.numRealVars > 0 && problem.semantics.relaxesRows(problem.numRealVars))
-        REDUCE_DIOPHANTINE, PROBE_INT_BOUNDS, PROBE_INT_HOLES, SUBSTITUTE_BINARY_COLUMNS, -> problem.numIntVars > 0
+        REDUCE_DIOPHANTINE, PROBE_INT, SUBSTITUTE_BINARY_COLUMNS -> problem.numIntVars > 0
         MERGE_DUPLICATE_COLUMNS -> problem.numIntVars >= 2
         else -> true
     }
@@ -342,16 +291,6 @@ enum class PresolvePass(
         ctx: PresolveContext,
         control: ExecutionControl,
     ): MatrixPassResult = when (this) {
-        RECOVER_INTEGER_STRUCTURE -> {
-            if (state.recoveredIntegerStructure) {
-                MatrixPassResult.UNCHANGED
-            } else {
-                val result = IntegerStructure.recover(matrix, control)
-                state.recoveredIntegerStructure = !result.interrupted
-                result
-            }
-        }
-
         STRENGTHEN_COEFFICIENTS -> {
             val options = RowSweepOptions(
                 foldFixed = true,
@@ -380,8 +319,6 @@ enum class PresolvePass(
             }
         }
 
-        DERIVE_XOR_UNITS -> XorUnits.deriveOnMatrix(matrix, state.xorCursor, control)
-
         REMOVE_REDUNDANT -> {
             val clauseSubsumeInterrupted = state.clauseSubsumeInterrupted ||
                 (state.isFinite && control.presolveBudget()?.invocations?.lastOrNull {
@@ -396,13 +333,13 @@ enum class PresolvePass(
                 p12.infeasible -> MatrixPassResult.REFUTED
                 p12.interrupted -> MatrixPassResult(changed = p12.changed, interrupted = true)
                 else -> {
-                    val p35 = RedundantConstraints.applyPhases3To5OnMatrix(
-                        matrix, state.subsets, state.subsetCursor, state.cliqueCursor, state.globalCursor, control,
+                    val p34 = RedundantConstraints.applyPhases3To4OnMatrix(
+                        matrix, state.cliqueCursor, state.globalCursor, control,
                     )
                     MatrixPassResult(
-                        changed = p12.changed || p35.changed,
-                        infeasible = matrix.infeasible || p35.infeasible,
-                        interrupted = p35.interrupted || control.presolveStopped(),
+                        changed = p12.changed || p34.changed,
+                        infeasible = matrix.infeasible || p34.infeasible,
+                        interrupted = p34.interrupted || control.presolveStopped(),
                     )
                 }
             }
@@ -501,26 +438,8 @@ enum class PresolvePass(
             }
         }
 
-        BREAK_OBJECTIVE_SYMMETRIES -> {
-            val r = SymmetryBreaking.breakOnMatrix(
-                matrix,
-                state.objSymmetryCursor,
-                isFinite = true,
-                objectiveIntVars = ctx.objectiveIntVars,
-                objectiveBoolVars = ctx.objectiveBoolVars,
-                objectiveRealVars = ctx.objectiveRealVars,
-                objective = ctx.linearObjective,
-                useObjectiveSymmetry = true,
-                solutionSetSensitive = ctx.solutionSetSensitive,
-                modelBreaksSymmetry = ctx.modelBreaksSymmetry,
-                alreadyBroken = state.clausalSymmetryPosted,
-                control = control,
-            )
-            if (r.postedClausalSymmetry) state.clausalSymmetryPosted = true
-            r.pass
-        }
-
         BREAK_SYMMETRIES -> {
+            val useObjective = state.isFinite && ctx.useObjectiveSymmetry && ctx.linearObjective != null
             val r = SymmetryBreaking.breakOnMatrix(
                 matrix,
                 state.symmetryCursor,
@@ -528,6 +447,8 @@ enum class PresolvePass(
                 objectiveIntVars = ctx.objectiveIntVars,
                 objectiveBoolVars = ctx.objectiveBoolVars,
                 objectiveRealVars = ctx.objectiveRealVars,
+                objective = if (useObjective) ctx.linearObjective else null,
+                useObjectiveSymmetry = useObjective,
                 solutionSetSensitive = ctx.solutionSetSensitive,
                 modelBreaksSymmetry = ctx.modelBreaksSymmetry,
                 alreadyBroken = state.clausalSymmetryPosted,
@@ -550,15 +471,12 @@ enum class PresolvePass(
             allowRealReductions = ctx.allowRealColumnReductions,
         )
 
-        PROBE_OPEN_RANGES ->
-            Probing.probeIntervalOnMatrix(matrix, state.probeOpenCursor, control)
-
         PROBE -> {
             val base = state.finiteBase
             if (state.isFinite && base != null) {
-                Probing.probeFiniteOnMatrix(matrix, state.probeCursor, base, control)
+                Probing.probeFiniteOnMatrix(matrix, state.probeCursor, base, control, ctx.effortScale)
             } else {
-                Probing.probeIntervalOnMatrix(matrix, state.probeCursor, control)
+                Probing.probeIntervalOnMatrix(matrix, state.probeCursor, control, ctx.effortScale)
             }
         }
 
@@ -578,13 +496,6 @@ enum class PresolvePass(
         SUBSUME_CLAUSES -> OriginalClauseSubsumption.simplifyOnMatrix(
             matrix, state.clauseSubsumeCursor, control,
         ).also { state.clauseSubsumeInterrupted = it.interrupted }
-
-        ELIMINATE_BLOCKED_CLAUSES -> BlockedClauseElimination.eliminateOnMatrix(
-            matrix, state.bceCursor, ctx.objectiveBoolVars, control, isFinite = state.isFinite,
-        )
-
-        MERGE_AMO_CLIQUES ->
-            AmoCliqueMerge.mergeOnMatrix(matrix, state.amoCursor, source = !state.isFinite, control = control)
 
         else -> error("$name is a $stage pass and has no Stage.PROBLEM matrix hook")
     }

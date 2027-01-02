@@ -149,7 +149,7 @@ class OpenSourcePreparationTest {
         val captured = model.componentPlan(projections, cancellation = ExecutionControl { true })
         assertEquals(EncoderDecline.RESOURCE, captured.encodingDecline)
 
-        val planned = model.planned(PresolveConfig.NONE, projections, captured)
+        val planned = model.planned(PresolveConfig.OFF, projections, captured)
 
         assertNotSame(captured, planned.plan)
         assertNull(planned.plan.encodingDecline)

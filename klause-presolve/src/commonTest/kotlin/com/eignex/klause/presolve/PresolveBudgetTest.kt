@@ -206,22 +206,38 @@ class PresolveBudgetTest {
     }
 
     @Test
-    fun `passSlice should lift default tier caps for unlimited or larger explicit budgets`() {
+    fun `passSlice should enforce per-pass caps while presolve-work-limit overrides only the outer safety limit`() {
+        val tuning = PresolveTuning.DEFAULT.copy(
+            outerSafetyMinWork = 150L,
+            outerSafetyMaxWork = 300L,
+            outerSafetyEntriesMultiplier = 10L,
+        )
         val automatic = PresolveBudget()
-        val autoSlice = automatic.passSlice(100L, 100L, ExecutionControl.Never)
+        automatic.armOuterSafetyLimit(entries = 10L, effortScale = 1.0, tuning = tuning)
+        val autoFirst = automatic.passSlice(100L, ExecutionControl.Never)
         automatic.charge(100L)
-        assertTrue(autoSlice())
+        assertTrue(autoFirst())
+        assertFalse(automatic.outerSafetyExhausted())
+        val autoSecond = automatic.passSlice(100L, ExecutionControl.Never)
+        automatic.charge(50L)
+        assertTrue(autoSecond())
+        assertTrue(automatic.outerSafetyExhausted())
 
-        val unlimited = PresolveBudget().apply { enforceTierWorkLimits = false }
-        val unlimitedSlice = unlimited.passSlice(100L, 100L, ExecutionControl.Never)
-        unlimited.charge(1_000L)
-        assertFalse(unlimitedSlice())
+        val unlimited = PresolveBudget.unlimited()
+        unlimited.armOuterSafetyLimit(entries = 10L, effortScale = 1.0, tuning = tuning)
+        val unlimitedFirst = unlimited.passSlice(100L, ExecutionControl.Never)
+        unlimited.charge(100L)
+        assertTrue(unlimitedFirst())
+        assertFalse(unlimited.outerSafetyExhausted())
+        val unlimitedSecond = unlimited.passSlice(100L, ExecutionControl.Never)
+        unlimited.charge(99L)
+        assertFalse(unlimitedSecond())
 
         val largeExplicit = PresolveBudget(500L)
-        val largeSlice = largeExplicit.passSlice(100L, 100L, ExecutionControl.Never)
-        largeExplicit.charge(250L)
-        assertFalse(largeSlice())
-        largeExplicit.charge(250L)
+        val largeSlice = largeExplicit.passSlice(100L, ExecutionControl.Never)
+        largeExplicit.charge(100L)
         assertTrue(largeSlice())
+        assertFalse(largeExplicit.outerSafetyExhausted())
+        assertEquals(400L, largeExplicit.remaining())
     }
 }
