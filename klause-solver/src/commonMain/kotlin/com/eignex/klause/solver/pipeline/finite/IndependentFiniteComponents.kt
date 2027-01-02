@@ -1072,26 +1072,11 @@ private fun IndependentSourceProjection.bakeFrom(
     root: PropagationResult.Implied,
     cancellation: ExecutionControl,
 ): BakedProblem {
-    val model = selection.problem
-    val fixed = IntArrayList()
-    for (local in bools.indices) {
-        if (root.boolValueOrNull(bools[local]) != null) fixed.add(local)
-    }
-    val pins = PropagationResult.Implied(
-        fixed.toIntArray(),
-        BooleanArray(fixed.size) { requireNotNull(root.boolValueOrNull(bools[fixed[it]])) },
-        IntArray(0),
-        LongArray(0),
-    )
-    return BakedProblem(
-        model.numBoolVars, model.numIntVars, Array(ints.size) { parent.rootIntDomain(ints[it]) },
-        model.factors, pins, model.impliedFactorMask, model.hasSymmetryBreaking,
-        model.numRealVars, model.realLower, model.realUpper,
-        modelBounds = model.intBounds, cancellation = cancellation, alreadyFolded = true,
-        settings = model.settings, projectionProviders = selection.providers,
-        projectionSelection = selection::forEngineView, semantics = model.semantics,
-        rootDomainRefutation = false, trustedRootDeductions = pins,
-        rootBaker = CpRootBakeSupport, countingSupport = CpCountingSupport,
+    val pins = root.projectBooleans(bools)
+    return BakedProblem.fromSource(
+        selection.problem, Array(ints.size) { parent.rootIntDomain(ints[it]) }, false, cancellation,
+        CpRootBakeSupport, CpCountingSupport, selection.providers, selection::forEngineView,
+        trustedRoot = pins, alreadyFolded = true,
     )
 }
 

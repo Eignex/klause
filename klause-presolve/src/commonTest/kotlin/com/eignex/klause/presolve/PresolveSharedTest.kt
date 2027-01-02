@@ -120,17 +120,14 @@ class PresolveSharedTest {
     }
 
     @Test
-    fun `rebuilding with an expired deadline should skip SAC tightening`() {
+    fun `reseeding with an expired deadline should skip SAC tightening`() {
         val problem = intProblem(
             arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
             Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
         ).bake(ExecutionControl.until(TestTimeSource().markNow()))
 
-        val rebuilt = RootBaker.rebuild(
-            problem,
-            bakeConfig = BakeConfig(probeIntBounds = true),
-        )
+        val rebuilt = RootBaker.reseed(problem, BakeConfig(probeIntBounds = true))
 
         assertEquals(0L, rebuilt.rootIntDomain(0).min)
         assertEquals(0L, rebuilt.rootIntDomain(1).min)

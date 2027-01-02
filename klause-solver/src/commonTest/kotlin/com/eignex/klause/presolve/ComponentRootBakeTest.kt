@@ -14,6 +14,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
+import com.eignex.klause.propagation.bakedWithTrustedRoot
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -31,6 +32,19 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 
 class ComponentRootBakeTest {
+
+    @Test
+    fun `a pin in a later component propagates after unused columns are dropped`() {
+        val problem = boolProblem(
+            4,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(3, true))),
+        ).bakedWithTrustedRoot(emptyArray(), PropagationResult.Implied(mapOf(2 to true)), complete = false)
+
+        val baked = assertNotNull(ComponentRootBake.bakeRoot(problem, null, null, ExecutionControl.Never))
+
+        assertEquals(true, assertIs<PropagationResult.Implied>(baked.rootDeductions).boolValueOrNull(3))
+    }
 
     @Test
     fun `multi component clausal root bake should elide quiescent components and propagate active units`() {

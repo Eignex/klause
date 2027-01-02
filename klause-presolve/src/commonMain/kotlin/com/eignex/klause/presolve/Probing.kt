@@ -281,19 +281,7 @@ internal fun buildLocalProbeProblem(
     if (!matrix.modified) return LocalProbeView.Ready(base)
     val snapshot = PresolveMatrixCodec.materialize(matrix, control) ?: return LocalProbeView.Interrupted
     if (control()) return LocalProbeView.Interrupted
-    val domains = Array(matrix.numIntVars) { v ->
-        matrix.columns.closedIntDomainOrNull(v) ?: base.rootIntDomain(v)
-    }
-    val local = RootBaker.rebuild(
-        problem = base,
-        factors = snapshot.factors,
-        intDomains = domains,
-        numBoolVars = matrix.numBoolVars,
-        seedDeductions = matrix.columns.boolFixings(),
-        cancellation = control,
-        realLower = snapshot.realLower,
-        realUpper = snapshot.realUpper,
-    )
+    val local = matrix.bakeSnapshot(base, snapshot, control)
     if (local.baked is PropagationResult.Unsat) {
         matrix.markInfeasible()
         return LocalProbeView.Refuted
