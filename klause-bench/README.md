@@ -81,14 +81,3 @@ or `$XDG_CACHE_HOME/klause-bench/corpus`. Set `KLAUSE_BENCH_CORPUS_MAX_GB` to ch
 the 60 GB limit. Use `corpus gc` to enforce it or `corpus compress` to reclaim space.
 Solve records include hashes of the installed CLI and Java runtime. The lab
 reuses verified file checksums through its workspace cache.
-
-## LP capture and replay
-
-Capture traces through the lab. Inspect the [basis corpus](../klause-solver/src/jvmTest/resources/basis-corpus/README.md)
-or replay a trace from the repository root.
-
-```sh
-./gradlew :klause-solver:basisTrace --args="list"
-./gradlew :klause-solver:basisTrace --args="verify"
-./gradlew :klause-solver:basisTrace --args="replay trace=/absolute/path/to/trace.kbtrace"
-```
