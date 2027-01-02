@@ -96,6 +96,20 @@ class SmtSessionArmTest {
     }
 
     @Test
+    fun `a session arm should withhold continued share only on integer products`() {
+        val linear = admitAssertions("(> x y)", ints = "x y").source.solveArms.single()
+        val realProduct = admitAssertions("(= (* x y) 1.0)", reals = "x y").source.solveArms.single()
+        val intProduct = admitAssertions("(= (* x y) 15)", ints = "x y").source.solveArms.single()
+        val quad = "(declare-const x Int) (assert (>= x 1)) (minimize (* x x))"
+        val intQuadObj = admitSmt(quad).source.solveArms.single()
+
+        assertTrue(linear.continuedShare)
+        assertTrue(realProduct.continuedShare)
+        assertFalse(intProduct.continuedShare)
+        assertFalse(intQuadObj.continuedShare)
+    }
+
+    @Test
     fun `a point no completion extends should be withheld`() {
         val search = sevenArm(SourceCompletion.Withheld)
 

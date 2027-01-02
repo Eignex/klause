@@ -23,8 +23,11 @@ class PortfolioSchedulerTest {
         improvedBy: Int? = null,
         retirePeer: Boolean = false,
         peers: Int = 1,
+        continuedShare: Boolean = true,
     ): List<PortfolioClaim> {
-        val arm = SchedulingArm(ArmFamily.Backtrack, emptySet(), leads = true, advance = advance)
+        val arm = SchedulingArm(
+            ArmFamily.Backtrack, emptySet(), leads = true, continuedShare = continuedShare, advance = advance,
+        )
         val scheduler = testScheduler(
             List(peers) { complete } + arm,
             retired = BooleanArray(peers + 1) { retirePeer && it < peers },
@@ -67,6 +70,15 @@ class PortfolioSchedulerTest {
         val advance = SearchAdvance(nanos = 0L, work = 1_000L, TestTimeSource().markNow())
         assertTrue(leadingTurns(advance, count = 5, retirePeer = false).all { it.arm == 0 })
         assertEquals(1, leadingTurns(advance, count = 1, retirePeer = true).single().arm)
+    }
+
+    @Test
+    fun `a leading arm without continued share should yield to peers after its opening`() {
+        val advance = SearchAdvance(nanos = 0L, work = 1L, TestTimeSource().markNow())
+        assertTrue(leadingTurns(advance, count = 40, peers = 2, continuedShare = false).all { it.arm < 2 })
+        assertEquals(1, leadingTurns(null, count = 40, peers = 2, continuedShare = false).count { it.arm == 2 })
+        val lone = leadingTurns(advance, count = 1, peers = 2, retirePeer = true, continuedShare = false)
+        assertEquals(2, lone.single().arm)
     }
 
     @Test

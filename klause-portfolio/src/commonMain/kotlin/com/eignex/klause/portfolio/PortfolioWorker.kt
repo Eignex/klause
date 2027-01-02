@@ -122,10 +122,14 @@ class PortfolioWorker private constructor(
     @InternalKlauseApi
     var auxiliaryProof: Boolean = false
 
-    // Runs a search the source brings itself. It opens the first round unless it ran beforehand. Later it is owed
-    // CONTINUED_SEARCH_SHARE of the run until there is a solution, and gets more only while the best one is its own.
+    // Runs a search the source brings itself. When [continuedShare] is set, it opens the first round unless it ran
+    // beforehand, is owed CONTINUED_SEARCH_SHARE of the run until there is a solution, and gets more only while the
+    // best one is its own; otherwise it yields the lane to free peers once it has taken its opening turn.
     @InternalKlauseApi
     var leads: Boolean = false
+
+    @InternalKlauseApi
+    var continuedShare: Boolean = true
 
     // What that search spent before this portfolio, or null when it starts here.
     @InternalKlauseApi
@@ -321,6 +325,7 @@ class PortfolioWorker private constructor(
             worker.controlsObjectiveCutoff = controlsObjectiveCutoff
             worker.auxiliaryProof = auxiliaryProof
             worker.leads = leads
+            worker.continuedShare = continuedShare
             worker.advance = advance
             worker.nativeProjection = nativeProjection
             worker.sharingMeter = sharingMeter

@@ -40,6 +40,7 @@ internal class DerivedSourceArm(
 
     override val label: String get() = arm.label
     override val advance: SearchAdvance? get() = arm.advance
+    override val continuedShare: Boolean get() = arm.continuedShare
 
     override fun open(params: TheoryParams, completion: SourcePointCompletion): ResumableSolve =
         arm.open(params, PlacedCompletion(completion))

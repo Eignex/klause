@@ -21,6 +21,9 @@ interface SourceSolveArm {
     // What this search spent on the source before its portfolio was built, or null when it starts there.
     val advance: SearchAdvance? get() = null
 
+    // Whether this search keeps a share of the portfolio run alongside peer engines before a solution is found.
+    val continuedShare: Boolean get() = true
+
     // Opens one private search within [params], doing no work before its first slice. A satisfiable verdict carries a
     // sample [completion] returned and a refutation covers the whole source; anything less is reported as unknown.
     // The search owns [completion] and closes it.

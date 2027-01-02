@@ -59,6 +59,7 @@ internal class CoveragePolicy(
 
     // The searches a source brings itself have one share together, which counts what one of them spent beforehand.
     private val leading = workers.indices.filter { workers[it].leads }
+    private val leadingShare = if (leading.any { workers[it].continuedShare }) CONTINUED_SEARCH_SHARE else 0.0
     private val advance = leading.firstNotNullOfOrNull { workers[it].advance }
     private val nanosBefore = advance?.elapsedNanos() ?: 0L
 
@@ -254,16 +255,17 @@ internal class CoveragePolicy(
     }
 
     // A search the source brings itself, while it is behind its share and no solution lets it compete by reward.
-    fun owedLeadingArm(eligible: List<Int>): Int? = if (incumbentElapsed != null || aheadOfShare()) null else
-        eligible.firstOrNull { workers[it].leads && roster.free(it) }
+    fun owedLeadingArm(eligible: List<Int>): Int? =
+        if (incumbentElapsed != null || leadingShare <= 0.0 || aheadOfShare()) null
+        else eligible.firstOrNull { workers[it].leads && workers[it].continuedShare && roster.free(it) }
 
     private fun aheadOfShare(): Boolean {
         val own = leading.sumOf { elapsedNanos(it) }
         return if (workScheduled) {
             val before = advance?.work ?: 0L
-            own + before > CONTINUED_SEARCH_SHARE * (chargedWork.toDouble() + before)
+            own + before > leadingShare * (chargedWork.toDouble() + before)
         } else {
-            own + (advance?.nanos ?: 0L) > CONTINUED_SEARCH_SHARE * (totalNanos.toDouble() + nanosBefore)
+            own + (advance?.nanos ?: 0L) > leadingShare * (totalNanos.toDouble() + nanosBefore)
         }
     }
 
