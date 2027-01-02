@@ -53,6 +53,7 @@ internal class SimplexArtificialBounds(
         numerical: LpScalingView,
         pricing: SimplexPhasePricing,
         tolerance: Double,
+        allowBoxing: Boolean = true,
         dualFeasible: () -> Boolean,
     ): Boolean {
         val numVars = model.numVars
@@ -71,6 +72,7 @@ internal class SimplexArtificialBounds(
             when {
                 reduced < -tolerance -> {
                     if (!hasUpper) {
+                        if (!allowBoxing) return false
                         upper[j] = if (hasLower) maxOf(width, numerical.lowerD(j) + width) else width
                         boxed++
                     }
@@ -79,6 +81,7 @@ internal class SimplexArtificialBounds(
 
                 reduced > tolerance -> {
                     if (!hasLower) {
+                        if (!allowBoxing) return false
                         lower[j] = if (hasUpper) minOf(-width, numerical.upperD(j) - width) else -width
                         boxed++
                     }

@@ -128,6 +128,7 @@ internal class DualSimplexPhase(
         // Whether an iterate's basic values are in `beta`, so a solve that stops short can still hand
         // back its bound. The buffer is reused, and holds the last iterate the loop completed.
         var haveBeta = false
+        var lastDualRepairPivots = -1
         iterations@ while (control.iterationsRemain(progress)) {
             kernel.checkpoint(progress)
             progress.dualEpochSteps++
@@ -306,9 +307,9 @@ internal class DualSimplexPhase(
             }
             if (q == null) {
                 // An update chain can produce an inaccurate pivotal row or a tiny violation that turns into a
-                // false infeasibility candidate. Rebuild the factors once per solve when the violation is near
-                // tolerance or the pivotal-row residual fails the refactorization threshold.
-                val needsRecovery = !progress.dualNumericalRecoveryTried && kernel.updateCount > 0 &&
+                // false infeasibility candidate. Rebuild the factors when the violation is near tolerance or
+                // the pivotal-row residual fails the refactorization threshold.
+                val needsRecovery = kernel.updateCount > 0 &&
                     (worst <= recoveryViolationLimit || !kernel.pivotalRowResidualAcceptable(r))
                 if (needsRecovery) {
                     tryNumericalRecovery(model, progress)?.let { return it }
@@ -359,6 +360,16 @@ internal class DualSimplexPhase(
                     }
                     when (verifySmallPivotDualStep(numerical, pivotRow, pivotRowNorm, rowMaxAbs, r, dualStep)) {
                         SmallPivotStepVerification.BLOCKED -> return DualPhaseResult.NUMERICAL_FAILURE
+                        SmallPivotStepVerification.DUAL_INFEASIBLE -> {
+                            if (enforced != null || lastDualRepairPivots == observations.pivots ||
+                                !repairInfeasiblePricing(model, numerical, finiteLower, finiteUpper)
+                            ) {
+                                return DualPhaseResult.NUMERICAL_FAILURE
+                            }
+                            lastDualRepairPivots = observations.pivots
+                            retryPricing(progress)
+                            continue
+                        }
                         SmallPivotStepVerification.CLEAR_SAFE -> Unit
                         SmallPivotStepVerification.CLEAR_UNCERTAIN -> dualFeasibilityUncertain = true
                         SmallPivotStepVerification.CANCELLED ->
@@ -964,10 +975,28 @@ internal class DualSimplexPhase(
         return null
     }
 
+    private fun repairInfeasiblePricing(
+        model: LpModel,
+        numerical: LpScalingView,
+        finiteLower: BooleanArray?,
+        finiteUpper: BooleanArray?,
+    ): Boolean {
+        costPerturbation.clear()
+        if (!kernel.installArtificialBounds(allowBoxing = !numerical.equilibrated)) return false
+        if (artificialBounds.active) {
+            if (finiteLower != null) {
+                for (j in 0 until model.numVars) finiteLower[j] = artificialBounds.finiteLowerAt(model, j)
+            }
+            if (finiteUpper != null) {
+                for (j in 0 until model.numVars) finiteUpper[j] = artificialBounds.finiteUpperAt(model, j)
+            }
+        }
+        invalidateColumnEligibility()
+        return true
+    }
+
     @Suppress("ReturnCount")
     private fun tryNumericalRecovery(model: LpModel, progress: SolveProgress): DualPhaseResult? {
-        if (progress.dualNumericalRecoveryTried) return DualPhaseResult.NUMERICAL_FAILURE
-        progress.dualNumericalRecoveryTried = true
         if (cancellation()) {
             return stop(
                 LpFloatTermination.CANCELLED,
@@ -1230,6 +1259,8 @@ internal class DualSimplexPhase(
         dualStep: Double,
     ): SmallPivotStepVerification {
         var uncertain = false
+        var dualInfeasible = false
+        var blocked = false
         for (i in 0 until smallPivotCols.size) {
             if (cancellation()) return SmallPivotStepVerification.CANCELLED
             if (control.workExhausted()) return SmallPivotStepVerification.WORK_EXHAUSTED
@@ -1254,14 +1285,22 @@ internal class DualSimplexPhase(
             )
             if (verifiedMagnitude == 0.0) continue
             if (!verifiedMagnitude.isFinite()) return SmallPivotStepVerification.BLOCKED
-            val verifiedCeiling = if (oriented < -tolerance) -1.0 else (oriented + tolerance) / verifiedMagnitude
-            if (dualStep > verifiedCeiling) return SmallPivotStepVerification.BLOCKED
-            if (dualStep > safeSmallPivotDualStepCeiling(oriented, verifiedMagnitude)) uncertain = true
+            if (oriented < -tolerance) {
+                dualInfeasible = true
+                continue
+            }
+            val verifiedCeiling = (oriented + tolerance) / verifiedMagnitude
+            if (dualStep > verifiedCeiling) {
+                blocked = true
+            } else if (dualStep > safeSmallPivotDualStepCeiling(oriented, verifiedMagnitude)) {
+                uncertain = true
+            }
         }
-        return if (uncertain) {
-            SmallPivotStepVerification.CLEAR_UNCERTAIN
-        } else {
-            SmallPivotStepVerification.CLEAR_SAFE
+        return when {
+            dualInfeasible -> SmallPivotStepVerification.DUAL_INFEASIBLE
+            blocked -> SmallPivotStepVerification.BLOCKED
+            uncertain -> SmallPivotStepVerification.CLEAR_UNCERTAIN
+            else -> SmallPivotStepVerification.CLEAR_SAFE
         }
     }
 
@@ -1383,15 +1422,16 @@ internal class DualSimplexPhase(
                 if (relaxed < harrisBound) harrisBound = relaxed
             }
         }
+        val target = delta - tolerance
         val leadingRange = artificialBounds.boundRange(model, numerical, leadingCol)
-        val leadingCanFlip = eligSize > 1 && !finishesStep(leadingMag, leadingRange, delta)
+        val leadingCanFlip = eligSize > 1 && !finishesStep(leadingMag, leadingRange, 0.0, target)
         return if (!leadingCanFlip) {
-            val remaining = maxOf(delta, 0.0)
+            val singleTarget = maxOf(delta, 0.0) - tolerance
             val best = if (secondRatio > harrisBound) {
-                singleHarrisCandidate(leadingCol, leadingMag, leadingRange, remaining, theoryCandidates)
+                singleHarrisCandidate(leadingCol, leadingMag, leadingRange, singleTarget, theoryCandidates)
             } else {
                 harrisFinishingColumnLinear(
-                    elig, eligSize, 0, harrisBound, remaining, theoryCandidates, ratioBuf, pivotRowEntry, model,
+                    elig, eligSize, 0, harrisBound, 0.0, singleTarget, theoryCandidates, ratioBuf, pivotRowEntry, model,
                     numerical,
                 )
             }
@@ -1406,21 +1446,21 @@ internal class DualSimplexPhase(
         }
     }
 
-    // Whether a column can cover the `remaining` violation without leaving its range. The walk that passes breakpoints
-    // and the choice among the columns after it ask this alike: a column that stops the walk and is then refused leaves
-    // no entering column, which reads as infeasible.
-    private fun finishesStep(magnitude: Double, range: Double, remaining: Double): Boolean =
-        range == Double.MAX_VALUE || magnitude * range >= remaining - tolerance
+    // Whether a column reaches `target` (`delta - tolerance`) from accumulated flips `acc`. The partition guards, the
+    // breakpoint walk and the Harris finishing scan all share this predicate so a column that stops the walk is never
+    // refused by the finishing scan.
+    private fun finishesStep(magnitude: Double, range: Double, acc: Double, target: Double): Boolean =
+        range >= Double.MAX_VALUE || acc + magnitude * range >= target
 
     private fun singleHarrisCandidate(
         column: Int,
         magnitude: Double,
         range: Double,
-        remaining: Double,
+        target: Double,
         theoryCandidates: IntArrayList,
     ): Int {
         theoryCandidates.clear()
-        if (!finishesStep(magnitude, range, remaining)) return -1
+        if (!finishesStep(magnitude, range, 0.0, target)) return -1
         if (magnitude >= theoryPivotFloor) theoryCandidates.add(column)
         return column
     }
@@ -1433,7 +1473,8 @@ internal class DualSimplexPhase(
         eligSize: Int,
         from: Int,
         harrisBound: Double,
-        remaining: Double,
+        acc: Double,
+        target: Double,
         theoryCandidates: IntArrayList,
         ratioBuf: DoubleArray,
         pivotRowEntry: DoubleArray,
@@ -1450,7 +1491,7 @@ internal class DualSimplexPhase(
             if (ratio > harrisBound) continue
             val mag = abs(pivotRowEntry[cand])
             val candRange = artificialBounds.boundRange(model, numerical, cand)
-            if (finishesStep(mag, candRange, remaining)) {
+            if (finishesStep(mag, candRange, acc, target)) {
                 if (mag > bestMag || (mag == bestMag && ratio < bestRatio)) {
                     bestMag = mag
                     bestRatio = ratio
@@ -1481,129 +1522,126 @@ internal class DualSimplexPhase(
     ): EnteringChoice {
         val target = delta - tolerance
         val greaterScratch = pricingScratch
-        fun finish(from: Int, remaining: Double, ratio: Double = ratioBuf[elig[from]]): EnteringChoice =
+        fun finish(from: Int, acc: Double, ratio: Double = ratioBuf[elig[from]]): EnteringChoice =
             finishBoundFlipping(
-                elig, size, from, remaining, ratio, theoryCandidates,
+                elig, size, from, acc, target, ratio, theoryCandidates,
                 ratioBuf, pivotRowEntry, leavingRow, enforced, model, numerical, zeroObjective,
             )
         var lo = 0
         var hi = size
         var acc = 0.0
         var slowSplits = 0
-        while (hi - lo > DUAL_BFRT_PARTITION_CUTOFF) {
-            val span = hi - lo
-            val pivot = chooseRatioPivot(elig, ratioBuf, lo, hi, slowSplits)
-            var nL = 0
-            var nE = 0
-            var nG = 0
-            var capLess = 0.0
-            var capEqual = 0.0
-            var unboundedLess = false
-            var unboundedEqual = false
-            for (i in lo until hi) {
-                val col = elig[i]
-                val ratio = ratioBuf[col]
-                when {
-                    ratio < pivot -> {
-                        elig[lo + nL] = col
-                        nL++
-                        if (!unboundedLess && acc + capLess < target) {
-                            val range = artificialBounds.boundRange(model, numerical, col)
-                            if (range >= Double.MAX_VALUE) {
-                                unboundedLess = true
-                            } else {
-                                capLess += abs(pivotRowEntry[col]) * range
+        while (true) {
+            while (hi - lo > DUAL_BFRT_PARTITION_CUTOFF) {
+                val span = hi - lo
+                val pivot = chooseRatioPivot(elig, ratioBuf, lo, hi, slowSplits)
+                var nL = 0
+                var nE = 0
+                var nG = 0
+                var capLess = 0.0
+                var capEqual = 0.0
+                var unboundedLess = false
+                var unboundedEqual = false
+                for (i in lo until hi) {
+                    val col = elig[i]
+                    val ratio = ratioBuf[col]
+                    when {
+                        ratio < pivot -> {
+                            elig[lo + nL] = col
+                            nL++
+                            if (!unboundedLess && acc + capLess < target) {
+                                val range = artificialBounds.boundRange(model, numerical, col)
+                                if (range >= Double.MAX_VALUE) {
+                                    unboundedLess = true
+                                } else {
+                                    capLess += abs(pivotRowEntry[col]) * range
+                                }
                             }
                         }
-                    }
 
-                    ratio == pivot -> {
-                        ordered[nE++] = col
-                        if (!unboundedEqual && !unboundedLess && acc + capLess + capEqual < target) {
-                            val range = artificialBounds.boundRange(model, numerical, col)
-                            if (range >= Double.MAX_VALUE) {
-                                unboundedEqual = true
-                            } else {
-                                capEqual += abs(pivotRowEntry[col]) * range
+                        ratio == pivot -> {
+                            ordered[nE++] = col
+                            if (!unboundedEqual && !unboundedLess && acc + capLess + capEqual < target) {
+                                val range = artificialBounds.boundRange(model, numerical, col)
+                                if (range >= Double.MAX_VALUE) {
+                                    unboundedEqual = true
+                                } else {
+                                    capEqual += abs(pivotRowEntry[col]) * range
+                                }
                             }
                         }
-                    }
 
-                    else -> greaterScratch[nG++] = col
-                }
-            }
-            val equalStart = lo + nL
-            val greaterStart = equalStart + nE
-            ordered.copyInto(elig, equalStart, 0, nE)
-            greaterScratch.copyInto(elig, greaterStart, 0, nG)
-
-            if (nL > 0 && (unboundedLess || acc + capLess >= target)) {
-                slowSplits = if (nL > span - span / DUAL_BFRT_MIN_SHRINK_DIVISOR) slowSplits + 1 else 0
-                hi = equalStart
-                continue
-            }
-            acc += capLess
-            if (unboundedEqual || acc + capEqual >= target || greaterStart == size) {
-                for (idx in equalStart until greaterStart) {
-                    val col = elig[idx]
-                    val range = artificialBounds.boundRange(model, numerical, col)
-                    val magnitude = abs(pivotRowEntry[col])
-                    val last = idx == size - 1
-                    if (!last && !finishesStep(magnitude, range, delta - acc)) {
-                        acc += magnitude * range
-                    } else {
-                        return finish(idx, delta - acc)
+                        else -> greaterScratch[nG++] = col
                     }
                 }
+                val equalStart = lo + nL
+                val greaterStart = equalStart + nE
+                ordered.copyInto(elig, equalStart, 0, nE)
+                greaterScratch.copyInto(elig, greaterStart, 0, nG)
+
+                if (nL > 0 && (unboundedLess || acc + capLess >= target)) {
+                    slowSplits = if (nL > span - span / DUAL_BFRT_MIN_SHRINK_DIVISOR) slowSplits + 1 else 0
+                    hi = equalStart
+                    continue
+                }
+                acc += capLess
+                if (unboundedEqual || acc + capEqual >= target || greaterStart == size) {
+                    for (idx in equalStart until greaterStart) {
+                        val col = elig[idx]
+                        val range = artificialBounds.boundRange(model, numerical, col)
+                        val magnitude = abs(pivotRowEntry[col])
+                        val last = idx == size - 1
+                        if (!last && !finishesStep(magnitude, range, acc, target)) {
+                            acc += magnitude * range
+                        } else {
+                            return finish(idx, acc)
+                        }
+                    }
+                    lo = greaterStart
+                    if (lo >= hi) {
+                        if (hi == size) return finish(size - 1, acc)
+                        hi = size
+                    }
+                    slowSplits = 0
+                    continue
+                }
+                acc += capEqual
                 lo = greaterStart
                 if (lo >= hi) {
-                    if (hi == size) return finish(size - 1, delta - acc)
+                    if (hi == size) return finish(size - 1, acc)
                     hi = size
+                    slowSplits = 0
+                    continue
                 }
-                slowSplits = 0
-                continue
+                slowSplits = if (nG > span - span / DUAL_BFRT_MIN_SHRINK_DIVISOR) slowSplits + 1 else 0
             }
-            acc += capEqual
-            lo = greaterStart
-            if (lo >= hi) {
-                if (hi == size) return finish(size - 1, delta - acc)
-                hi = size
-                slowSplits = 0
-                continue
+            // Stable insertion sort of the small active slice [lo, hi).
+            for (i in lo + 1 until hi) {
+                val col = elig[i]
+                val ratio = ratioBuf[col]
+                var j = i - 1
+                while (j >= lo && ratioBuf[elig[j]] > ratio) {
+                    elig[j + 1] = elig[j]
+                    j--
+                }
+                elig[j + 1] = col
             }
-            slowSplits = if (nG > span - span / DUAL_BFRT_MIN_SHRINK_DIVISOR) slowSplits + 1 else 0
+            for (idx in lo until hi) {
+                val col = elig[idx]
+                val range = artificialBounds.boundRange(model, numerical, col)
+                val magnitude = abs(pivotRowEntry[col])
+                val last = idx == size - 1
+                if (!last && !finishesStep(magnitude, range, acc, target)) {
+                    acc += magnitude * range
+                } else {
+                    return finish(idx, acc)
+                }
+            }
+            if (hi == size) return finish(size - 1, acc)
+            lo = hi
+            hi = size
+            slowSplits = 0
         }
-        // Stable insertion sort of the small active slice [lo, hi).
-        for (i in lo + 1 until hi) {
-            val col = elig[i]
-            val ratio = ratioBuf[col]
-            var j = i - 1
-            while (j >= lo && ratioBuf[elig[j]] > ratio) {
-                elig[j + 1] = elig[j]
-                j--
-            }
-            elig[j + 1] = col
-        }
-        for (idx in lo until hi) {
-            val col = elig[idx]
-            val range = artificialBounds.boundRange(model, numerical, col)
-            val magnitude = abs(pivotRowEntry[col])
-            val last = idx == size - 1
-            if (!last && !finishesStep(magnitude, range, delta - acc)) {
-                acc += magnitude * range
-            } else {
-                return finish(idx, delta - acc)
-            }
-        }
-        if (hi < size) {
-            var minRatio = ratioBuf[elig[hi]]
-            for (k in hi + 1 until size) {
-                val r = ratioBuf[elig[k]]
-                if (r < minRatio) minRatio = r
-            }
-            return finish(hi, delta - acc, minRatio)
-        }
-        return finish(size - 1, delta - acc)
     }
 
     private fun chooseRatioPivot(
@@ -1639,7 +1677,8 @@ internal class DualSimplexPhase(
         elig: IntArray,
         eligSize: Int,
         from: Int,
-        remaining: Double,
+        acc: Double,
+        target: Double,
         breakpointRatio: Double,
         theoryCandidates: IntArrayList,
         ratioBuf: DoubleArray,
@@ -1661,7 +1700,7 @@ internal class DualSimplexPhase(
             }
         }
         val best = harrisFinishingColumnLinear(
-            elig, eligSize, from, harrisBound, maxOf(remaining, 0.0), theoryCandidates, ratioBuf, pivotRowEntry, model,
+            elig, eligSize, from, harrisBound, acc, target, theoryCandidates, ratioBuf, pivotRowEntry, model,
             numerical,
         )
         return finalizeEntering(
@@ -1834,6 +1873,7 @@ private enum class SmallPivotVerification {
 
 private enum class SmallPivotStepVerification {
     BLOCKED,
+    DUAL_INFEASIBLE,
     CLEAR_SAFE,
     CLEAR_UNCERTAIN,
     CANCELLED,

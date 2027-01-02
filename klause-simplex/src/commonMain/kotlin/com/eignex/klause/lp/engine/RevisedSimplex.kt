@@ -588,7 +588,6 @@ class RevisedSimplex(
             progress.dualStallPressure = 0
             progress.dualEpochSteps = 0L
             progress.dualEscalations = 0
-            progress.dualNumericalRecoveryTried = false
             progress.primalDegenerate = 0
             val retry = numericalSolve(progress, block, false, reset = false)
             if (savedMatrix != null && retry == null && !basisLifecycle.kept &&
@@ -829,14 +828,14 @@ class RevisedSimplex(
         }
         // A zero objective keeps the real bounds and lets the dual phase prove infeasibility before primal pricing.
         val feasibilityOnly = dualRepair && after == null && enforced == null
-        var retainedRepair = false
+        var slackBoxedStart = false
         if (dualRepair && !feasibilityOnly) {
             // A new objective or matrix can misprice many columns, and the primal continues that pivot path. A bound
             // edit or pop keeps every reduced cost, so only the columns that lost their seat need a flip or a box. A
             // basis that is still primal feasible needs no phase I, and the primal keeps its point.
             val slackStart = !kept && !observations.warmStarted && after != null
             val boundEdit = kept && sameObjective && before != null && after != null && before.sameMatrix(after)
-            retainedRepair = boundEdit && !primalFeasible(basicValues(dualBeta))
+            val retainedRepair = boundEdit && !primalFeasible(basicValues(dualBeta))
             if (!(slackStart || retainedRepair) || !installArtificialBounds()) {
                 if (kept && before != null && after != null && before.model.objective != after.model.objective) {
                     observations.objectiveWarmAttempts++
@@ -844,6 +843,7 @@ class RevisedSimplex(
                 }
                 return CoreStepOutcome.Done(solvePrimalCore(null, reuse = true, reset = false, progress = progress))
             }
+            slackBoxedStart = slackStart && !retainedRepair
         }
         ensureDualPricingWeights()
         // Bounds stay fixed for this solve; the leaving scan otherwise reads every basic column from the
@@ -884,7 +884,7 @@ class RevisedSimplex(
             }
             DualPhaseResult.PRIMAL_HANDOFF -> {
                 costPerturbation.clear()
-                CoreStepOutcome.Done(handArtificialBasisToPrimal(progress, retainedRepair))
+                CoreStepOutcome.Done(handArtificialBasisToPrimal(progress, retained = !slackBoxedStart))
             }
             DualPhaseResult.STALLED_PRIMAL_HANDOFF -> {
                 costPerturbation.clear()
@@ -1031,6 +1031,20 @@ class RevisedSimplex(
             terminalPricingStop()?.let { return stoppedBound(it, y) }
             if (!feasible) {
                 pauseNumerical()
+                if (solver().updateCount > 0) {
+                    when (refactorize(LpRefactorReason.NUMERICAL_RECOVERY)) {
+                        SimplexBasisRefactor.UNCHANGED -> Unit
+                        SimplexBasisRefactor.BASIS_CHANGED -> return CoreStepOutcome.Restart(enforced)
+                        SimplexBasisRefactor.FAILED -> return CoreStepOutcome.Done(null)
+                    }
+                }
+                if (enforced == null && installArtificialBounds(allowBoxing = false)) {
+                    return CoreStepOutcome.Restart(null)
+                }
+                if (canRetryUnscaled(progress)) {
+                    numericalFailure = true
+                    return CoreStepOutcome.Done(null)
+                }
                 return CoreStepOutcome.Done(solvePrimalCore(null, reuse = true, reset = false, progress = progress))
             }
             start = end
@@ -1333,17 +1347,6 @@ class RevisedSimplex(
             }
         }
     }
-
-    private fun installArtificialBounds(): Boolean =
-        artificialBounds.install(model, numerical, this, tolerance) {
-            if (dualFeasible()) {
-                true
-            } else {
-                artificialBounds.clear()
-                repairNonbasicStatuses()
-                false
-            }
-        }
 
     // The primal would only reseat the artificial seats of a slack start arbitrarily, so it restarts there. A retained
     // basis has few such seats, and its pivots stay useful.
