@@ -11,58 +11,6 @@ import kotlin.test.assertTrue
 
 class MixedDualBoundTest {
     @Test
-    fun `finite cancellation should prioritize rows changed by integral bounds`() {
-        for (fresh in listOf(false, true)) {
-            val source = assertNotNull(
-                LpBuilder().apply {
-                    val z = addVar(0L, 1L)
-                    val x = addVar(0L, if (fresh) 1L else 2L)
-                    val first = addRealVar(0.0, 2.0, cost = 1.0)
-                    val second = addRealVar(0.0, 4.0, cost = 1.0)
-                    addRealRow(intArrayOf(z, first), doubleArrayOf(-0.5, 1.0), Relation.GE, 0.0)
-                    addRealRow(intArrayOf(x, second), doubleArrayOf(-2.0, 1.0), Relation.GE, 0.0)
-                }.build(Sense.MINIMIZE).authoritativeModel(),
-            )
-            val state = if (fresh) {
-                LpExactState(source)
-            } else {
-                val trail = LpBoundTrail(source)
-                assertTrue(trail.push())
-                assertTrue(trail.assertBound(1, true, ExactLpSide(ExactLpNumber.of(1L)), 7L))
-                trail.state
-            }
-            val model = assertNotNull(state.toWorkingModel())
-            val additional = ArrayList<LpDeductionCertificate>()
-
-            assertNotNull(
-                nodeDualCertificate(
-                    model,
-                    doubleArrayOf(0.0, 0.0),
-                    onAdditionalCertificate = { additional.add(it) },
-                    preferredColumns = if (fresh) intArrayOf(-1, 1, 2, source.n) else null,
-                ),
-            )
-
-            assertTrue(additional.any { it.fixSteps(1, 1L, 0L) == 0L })
-        }
-    }
-
-    @Test
-    fun `a supported continuous endpoint should not hide an integral fixing direction`() {
-        val model = mixedModel {
-            val x = addVar(0L, 1L)
-            val r = addRealVar(0.0, 2.0, cost = 1.0)
-            addRow(intArrayOf(x, r), longArrayOf(-2L, 1L), Relation.GE, 0L)
-        }
-        val additional = ArrayList<LpDeductionCertificate>()
-
-        val certificate = nodeCertificate(model, doubleArrayOf(0.0)) { additional.add(it) }
-
-        assertEquals(BigFraction.ZERO, certificate.exactObjectiveBound())
-        assertTrue(additional.any { it.fixSteps(0, 1L, 0L) == 0L })
-    }
-
-    @Test
     fun `objective expression fixing should preserve exact integer and fractional defining multipliers`() {
         for (coefficient in listOf(1.0, 3.0)) {
             val model = mixedModel {
@@ -101,36 +49,6 @@ class MixedDualBoundTest {
     }
 
     @Test
-    fun `endpoint repair should supply integral fixing without a continuous upper bound`() {
-        val model = mixedModel {
-            val x = addVar(0L, 3L)
-            val r = addRealVar(0.0, null, cost = 1.0)
-            addRealRow(intArrayOf(x, r), doubleArrayOf(0.5, 1.0), Relation.GE, 2.5)
-        }
-
-        val certificate = assertNotNull(nodeDualCertificate(model, doubleArrayOf(-2.0)))
-
-        assertEquals(BigFraction.ONE, certificate.exactObjectiveBound())
-        assertEquals(BigFraction.ZERO, certificate.exactReducedCost(1))
-        assertEquals(0L, certificate.fixStepsAtCutoff(0, BigFraction.ONE, 0L))
-        assertNull(certificate.fixSteps(1, 1L, 0L))
-    }
-
-    @Test
-    fun `endpoint repair should withhold a candidate coupling unbounded real coordinates`() {
-        val model = mixedModel {
-            val x = addVar(0L, 3L)
-            val r = addRealVar(0.0, null, cost = 1.0)
-            val q = addRealVar(0.0, null)
-            addRealRow(intArrayOf(x, r, q), doubleArrayOf(0.5, 1.0, 1.0), Relation.GE, 2.5)
-        }
-
-        val certificate = nodeDualCertificate(model, doubleArrayOf(-2.0))
-
-        assertNull(certificate)
-    }
-
-    @Test
     fun `directly integral mixed objectives should retain lattice support without defining rows`() {
         val model = mixedModel {
             addVar(0L, 10L, cost = 2L)
@@ -141,37 +59,6 @@ class MixedDualBoundTest {
 
         assertEquals(emptyList(), certificate.integralObjectiveRows()?.toList())
         assertEquals(BigFraction.ZERO, certificate.exactObjectiveBound())
-    }
-
-    @Test
-    fun `combined dual costs should fix an integral coordinate when either component leaves it free`() {
-        val model = mixedModel {
-            val x = addVar(0L, 1L, cost = 10L)
-            val z = addVar(0L, 1L, cost = 100L)
-            addRealVar(0.0, 1.0)
-            addRealRow(intArrayOf(x, z), doubleArrayOf(4.0, 1000.0), Relation.GE, 1001.0)
-        }
-        val additional = ArrayList<LpDeductionCertificate>()
-
-        val certificate = nodeCertificate(model, doubleArrayOf(-2.5)) { additional.add(it) }
-
-        assertNull(certificate.fixSteps(0, 106L, 0L))
-        assertTrue(additional.any { it.fixSteps(0, 106L, 0L) == 0L })
-        assertTrue(additional.any { it.fixSteps(0, 106L, 0L)?.let { steps -> steps >= 1L } == true })
-    }
-
-    @Test
-    fun `objective equalities should cancel unsupported continuous reduced costs`() {
-        val model = mixedModel {
-            val x = addVar(0L, 1L)
-            val r = addRealVar(0.0, null, cost = 1.0)
-            addRealRow(intArrayOf(x, r), doubleArrayOf(-4.0, 1.0), Relation.EQ, 0.0)
-        }
-        val certificate = assertNotNull(nodeDualCertificate(model, doubleArrayOf(2.0)))
-
-        assertEquals(BigFraction.ZERO, certificate.exactObjectiveBound())
-        assertEquals(0L, certificate.fixSteps(0, 1L, 0L))
-        assertEquals(BigFraction.ZERO, certificate.exactReducedCost(1))
     }
 
     @Test
@@ -283,19 +170,17 @@ class MixedDualBoundTest {
 
     @Test
     fun `mixed duals should require exact cancellation on free continuous columns`() {
-        for (coefficient in listOf(-3.0, -3.0000000001)) {
-            val model = mixedModel {
-                val x = addVar(0L, 10L, cost = 1L)
-                val r = addRealVar(null, null)
-                addRealRow(intArrayOf(x, r), doubleArrayOf(3.0, coefficient), Relation.EQ, 3.0)
-                addRealRow(intArrayOf(r), doubleArrayOf(1.0), Relation.EQ, 0.0)
-            }
-
-            val certificate = assertNotNull(nodeDualCertificate(model, doubleArrayOf(1.0 / 3.0, 1.0)))
-
-            assertEquals(1L, certificate.objectiveBoundCeil(0L))
-            assertEquals(BigFraction.ZERO, certificate.exactReducedCost(1))
+        val model = mixedModel {
+            val x = addVar(0L, 10L, cost = 1L)
+            val r = addRealVar(null, null)
+            addRealRow(intArrayOf(x, r), doubleArrayOf(3.0, -3.0), Relation.EQ, 3.0)
+            addRealRow(intArrayOf(r), doubleArrayOf(1.0), Relation.EQ, 0.0)
         }
+
+        val certificate = assertNotNull(nodeDualCertificate(model, doubleArrayOf(1.0 / 3.0, 1.0)))
+
+        assertEquals(1L, certificate.objectiveBoundCeil(0L))
+        assertEquals(BigFraction.ZERO, certificate.exactReducedCost(1))
     }
 
     @Test
@@ -362,33 +247,6 @@ class MixedDualBoundTest {
         val certificate = assertNotNull(nodeDualCertificate(model, DoubleArray(10)))
 
         assertEquals(listOf(9), certificate.integralObjectiveRows()?.toList())
-    }
-
-    @Test
-    fun `finite endpoint cancellation should inspect past eight candidates`() {
-        val model = mixedModel {
-            val openUpper = addFreeVar(0L, null, cost = 0L)
-            val bounded = addVar(0L, 10L, cost = 0L)
-            val r = addRealVar(0.0, 5.0, cost = 1.0)
-            addRealVar(0.0, 5.0, cost = 1.0)
-            repeat(8) {
-                addRealRow(intArrayOf(r, openUpper), doubleArrayOf(1.0, 1.0), Relation.EQ, 5.0)
-            }
-            addRealRow(intArrayOf(r, bounded), doubleArrayOf(1.0, 1.0), Relation.EQ, 5.0)
-        }
-        val extras = ArrayList<LpDeductionCertificate>()
-        val certificate = assertNotNull(
-            nodeDualCertificate(
-                model,
-                DoubleArray(9),
-                onAdditionalCertificate = { extras.add(it) },
-            ),
-        )
-
-        assertEquals(BigFraction.ZERO, certificate.exactObjectiveBound())
-        val repaired = extras.single()
-        assertEquals(BigFraction.ONE, repaired.exactMultiplier(8))
-        assertEquals(BigFraction.ZERO, repaired.exactReducedCost(2))
     }
 
     @Test

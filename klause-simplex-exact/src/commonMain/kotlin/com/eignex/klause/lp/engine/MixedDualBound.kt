@@ -2,7 +2,6 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.toDoubleExactOrNull
 import com.eignex.klause.util.work.PollStride
 import com.eignex.util.numbers.BigFraction
 
@@ -15,7 +14,6 @@ fun nodeDualCertificate(
     eliminateContinuousObjective: Boolean = false,
     onAdditionalCertificate: ((LpDeductionCertificate) -> Unit)? = null,
     sharedMeter: MixedCertificateMeter? = null,
-    preferredColumns: IntArray? = null,
     requireIntegerPrimary: Boolean = false,
     tuning: LpEngineTuning = sharedMeter?.tuning ?: LpEngineTuning.DEFAULT,
 ): LpDeductionCertificate? {
@@ -35,8 +33,6 @@ fun nodeDualCertificate(
         } else {
             integer ?: meter.attempt(observer, "ROUNDED") {
                 mixedCertificate(model, state, duals, meter)
-            } ?: meter.attempt(observer, "ENDPOINT_REPAIR") {
-                repairMixedEndpoints(model, state, duals, meter)
             } ?: meter.attempt(observer, "RECONSTRUCTED") {
                 reconstructedMixedCertificate(model, state, duals, meter)
             }
@@ -89,19 +85,7 @@ fun nodeDualCertificate(
     } else {
         certificate
     }
-    val alternative = if (fixingCertificate != null && fixingCertificate !== primary) {
-        fixingCertificate
-    } else if (primary != null && onAdditionalCertificate != null) {
-        unlessStopped {
-            meter.attempt(observer, "FINITE_ENDPOINT_CANCEL") {
-                finiteEndpointCancellation(model, primary, meter, preferredColumns)
-            } ?: objectiveCertificate?.let {
-                meter.attempt(observer, "BLENDED") { blendedCertificate(model, primary, it, meter) }
-            }
-        }
-    } else {
-        null
-    }
+    val alternative = fixingCertificate.takeIf { it !== primary }
     val candidates = listOfNotNull(primary, objectiveCertificate, alternative)
     var accepted = candidates.firstOrNull()
     for (candidate in candidates) {
@@ -218,25 +202,6 @@ private fun objectiveBoxCertificate(model: LpModel, meter: MixedCertificateMeter
         ?: mixedCertificate(model, state, List(model.m) { BigFraction.ZERO }, meter)
 }
 
-private fun blendedCertificate(
-    model: LpModel,
-    primary: LpDeductionCertificate,
-    objective: LpDeductionCertificate,
-    meter: MixedCertificateMeter,
-): LpDeductionCertificate? {
-    val state = model.exactState ?: return null
-    meter.reserve(model.m * 8L)
-    val half = BigFraction.ofLong(2L).reciprocal()
-    var different = false
-    val y = List(model.m) { row ->
-        val a = meter.multiplier(primary, row)
-        val b = meter.multiplier(objective, row)
-        if (a != b) different = true
-        meter.multiply(meter.add(a, b), half)
-    }
-    return if (different) mixedCertificate(model, state, y, meter) else null
-}
-
 private fun objectiveExpressionCertificate(
     model: LpModel,
     row: Int,
@@ -251,29 +216,10 @@ private fun objectiveExpressionCertificate(
     }
     if (coefficient.isZero) return null
     val multiplier = meter.multiply(model.exactCost(objective), coefficient.reciprocal())
-    integralObjectiveExpressionCertificate(model, row, multiplier, meter)?.let { return it }
     meter.reserve(model.m * 8L)
     val y = MutableList(model.m) { BigFraction.ZERO }
     y[row] = multiplier
     return mixedCertificate(model, state, y, meter)
-}
-
-private fun integralObjectiveExpressionCertificate(
-    model: LpModel,
-    row: Int,
-    multiplier: BigFraction,
-    meter: MixedCertificateMeter,
-): LpDeductionCertificate? {
-    if (ExactLpNumber.of(multiplier).exactLong() == null) return null
-    meter.reserve(128L)
-    val proposed = multiplier.toDoubleExactOrNull() ?: return null
-    meter.reserve(model.numVars.toLong() * 16L + model.m * 24L + 512L)
-    val duals = DoubleArray(model.m)
-    duals[row] = proposed
-    val certificate = integerCertifyUnchecked(
-        model, duals, meter.tuning.defaultDualScaleBits, allowMixed = true, scan = meter::step,
-    ) ?: return null
-    return certificate.takeIf { meter.read(it.exactMultiplier(row)) == multiplier }
 }
 
 private fun objectiveEliminationCertificate(
@@ -328,174 +274,6 @@ private fun reconstructedMixedCertificate(
         meter.multiply(BigFraction.ofLong(rational.numerator), BigFraction.ofLong(rational.denominator).reciprocal())
     }
     return mixedCertificate(model, state, y, meter)
-}
-
-private fun finiteEndpointCancellation(
-    model: LpModel,
-    certificate: LpDeductionCertificate,
-    meter: MixedCertificateMeter,
-    preferredColumns: IntArray?,
-): LpDeductionCertificate? {
-    val state = model.exactState ?: return null
-    var first = -1
-    for (column in 0 until model.n) {
-        meter.step()
-        if (state.model.column(column).integral) continue
-        val sign = certificate.reducedCostSign(column)
-        val bounds = model.exactBounds(column)
-        if ((sign > 0 && bounds.lower != null) || (sign < 0 && bounds.upper != null)) {
-            first = column
-            break
-        }
-    }
-    if (first < 0) return null
-    val changedRows = changedIntegralRows(state, meter, preferredColumns)
-    meter.reserve(model.m * 8L + 128L)
-    val y = MutableList(model.m) { meter.multiplier(certificate, it) }
-    val counts = continuousRowCounts(model, state, meter)
-    val passes = if (changedRows == null) 1 else 2
-    for (pass in 0 until passes) {
-        val preferred = pass == 0
-        for (column in first until model.n) {
-            meter.step()
-            if (state.model.column(column).integral) continue
-            val entries = state.model.columnEntries(column)
-            if (changedRows != null && entries.none {
-                    meter.step()
-                    changedRows[it.row] == preferred && state.rows.row(it.row).active &&
-                        counts[it.row] == 1 && !it.number.value.isZero
-                }) continue
-            var residual = meter.read(model.exactCost(column))
-            model.forEachRationalColumn(column) { row, coefficient ->
-                meter.step()
-                residual = meter.add(residual, meter.multiply(y[row], coefficient).negated())
-            }
-            if (residual.isZero) continue
-            val bounds = model.exactBounds(column)
-            val endpoint = if (residual.signum() > 0) bounds.lower else bounds.upper
-            if (endpoint == null) continue
-            for (entry in entries) {
-                meter.step()
-                if (changedRows != null && changedRows[entry.row] != preferred) continue
-                if (!state.rows.row(entry.row).active || counts[entry.row] != 1 || entry.number.value.isZero) continue
-                val inverse = meter.read(meter.read(entry.number.value).reciprocal())
-                val proposed = meter.add(y[entry.row], meter.multiply(residual, inverse))
-                val slack = model.slackCol(entry.row)
-                val cost = meter.read(model.exactCost(slack))
-                val sides = model.exactBounds(slack)
-                if ((sides.lower == null && proposed < cost) || (sides.upper == null && proposed > cost)) continue
-                if (proposed != cost) {
-                    val support = state.activeSide(slack, proposed > cost) ?: continue
-                    if (support.witness >= 0L || support.side.premises != null) continue
-                }
-                val previous = y[entry.row]
-                y[entry.row] = proposed
-                mixedCertificate(model, state, y, meter)?.let { return it }
-                y[entry.row] = previous
-            }
-        }
-    }
-    return null
-}
-
-private fun changedIntegralRows(
-    state: LpExactState,
-    meter: MixedCertificateMeter,
-    preferredColumns: IntArray?,
-): BooleanArray? {
-    val source = state.model
-    val columns = if (preferredColumns != null) preferredColumns.asIterable() else {
-        meter.reserve(source.numVars.toLong() * 8L + 64L)
-        state.changedColumns
-    }
-    if (!columns.iterator().hasNext()) return null
-    meter.reserve(source.m.toLong() + 32L)
-    val selected = BooleanArray(source.m)
-    var any = false
-    for (column in columns) {
-        meter.step()
-        if (column !in 0 until source.n || !source.column(column).integral) continue
-        for (entry in source.columnEntries(column)) {
-            meter.step()
-            if (entry.number.value.isZero || !state.rows.row(entry.row).active) continue
-            selected[entry.row] = true
-            any = true
-        }
-    }
-    return if (any) selected else null
-}
-
-private fun repairMixedEndpoints(
-    model: LpModel,
-    state: LpExactState,
-    duals: DoubleArray,
-    meter: MixedCertificateMeter,
-): LpDeductionCertificate? {
-    meter.reserve(model.m * 16L)
-    val rounded = roundDuals(model, duals, meter.tuning.defaultDualScaleBits) ?: return null
-    val inverseScale = meter.read(BigFraction.ofLong(rounded.scale).reciprocal())
-    val y = MutableList(model.m) { meter.multiply(BigFraction.ofLong(rounded.mult[it]), inverseScale) }
-    clampMixedMultipliers(model, y, meter)
-    val continuousCounts = continuousRowCounts(model, state, meter)
-    var repaired = false
-    for (column in 0 until model.n) {
-        meter.step()
-        if (state.model.column(column).integral) continue
-        val corrected = repairMixedColumn(model, y, continuousCounts, column, meter)
-            ?: return meter.decline("MISSING_ENDPOINT")
-        repaired = repaired || corrected
-    }
-    return if (repaired) mixedCertificate(model, state, y, meter) else null
-}
-
-private fun continuousRowCounts(model: LpModel, state: LpExactState, meter: MixedCertificateMeter): IntArray {
-    meter.reserve(model.m * 4L)
-    val counts = IntArray(model.m)
-    for (column in 0 until model.n) {
-        meter.step()
-        if (state.model.column(column).integral) continue
-        for (entry in state.model.columnEntries(column)) {
-            meter.step()
-            if (!entry.number.value.isZero && state.rows.row(entry.row).active) {
-                counts[entry.row] = minOf(2, counts[entry.row] + 1)
-            }
-        }
-    }
-    return counts
-}
-
-private fun repairMixedColumn(
-    model: LpModel,
-    y: MutableList<BigFraction>,
-    continuousCounts: IntArray,
-    column: Int,
-    meter: MixedCertificateMeter,
-): Boolean? {
-    val state = checkNotNull(model.exactState)
-    var residual = meter.read(model.exactCost(column))
-    model.forEachRationalColumn(column) { row, coefficient ->
-        meter.step()
-        residual = meter.add(residual, meter.multiply(y[row], coefficient).negated())
-    }
-    val bounds = model.exactBounds(column)
-    if (!((residual.signum() > 0 && bounds.lower == null) ||
-            (residual.signum() < 0 && bounds.upper == null))) return false
-    for (entry in state.model.columnEntries(column)) {
-        meter.step()
-        if (!state.rows.row(entry.row).active || continuousCounts[entry.row] != 1 ||
-            entry.number.value.isZero) continue
-        val inverse = meter.read(meter.read(entry.number.value).reciprocal())
-        val candidate = meter.add(y[entry.row], meter.multiply(residual, inverse))
-        val slack = model.slackCol(entry.row)
-        val slackBounds = model.exactBounds(slack)
-        val slackCost = meter.read(model.exactCost(slack))
-        if ((slackBounds.lower == null && candidate < slackCost) ||
-            (slackBounds.upper == null && candidate > slackCost)) continue
-        // A singleton continuous row cancels this residual without changing another real reduced cost.
-        y[entry.row] = candidate
-        return true
-    }
-    return null
 }
 
 private fun clampMixedMultipliers(model: LpModel, y: MutableList<BigFraction>, meter: MixedCertificateMeter) {
