@@ -151,7 +151,9 @@ internal class OpenPortfolio(
         val verifier = openWitnessVerifier(sourceModel, objective, context, stop, preparedPlan,
             theoryParams.nodeBudget, tuning.lp, usePreparedProjections = !neighborhoodOnly)
         val evidence = PortfolioEvidence(identity, verifier).bindInvocation(binding, stop)
-        val portfolio = PortfolioInvocation(preparedPlan, factories, controls(stop), evidence, policy = ::policy)
+        val portfolio = PortfolioInvocation(
+            preparedPlan.planView, factories, controls(stop), evidence, policy = ::policy,
+        )
         if (objective == null) {
             val result = portfolio.use { it.solve(cancellation) }
             check(!neighborhoodOnly || result !is SolveResult.Unsat) {

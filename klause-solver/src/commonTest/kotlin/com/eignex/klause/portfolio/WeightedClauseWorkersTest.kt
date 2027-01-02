@@ -196,7 +196,7 @@ class WeightedClauseWorkersTest {
             weightedSource = source,
         ).map { factory ->
             PortfolioArmFactory(
-                plan,
+                plan.planView,
                 factory.armId,
                 factory.family,
                 binding = { worker ->
@@ -220,7 +220,7 @@ class WeightedClauseWorkersTest {
         var hasWeightedProof = false
 
         PortfolioInvocation(
-            plan,
+            plan.planView,
             factories,
             PortfolioInvocationControls(parallelism = 2),
             evidence,

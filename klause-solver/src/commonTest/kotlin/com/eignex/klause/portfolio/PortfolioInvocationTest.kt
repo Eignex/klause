@@ -28,7 +28,7 @@ import kotlin.test.assertSame
 
 class PortfolioInvocationTest {
     private val source = Problem(0, 0, emptyArray(), emptyArray())
-    private val plan = source.prepareExecutionPlan()
+    private val plan = source.prepareExecutionPlan().planView
     private val evidence = PortfolioEvidence(ModelIdentity.of(source), CandidateVerifier.trusting())
 
     private fun boundFactory(create: (PortfolioWorkerSlot) -> PortfolioWorker) = PortfolioArmFactory(
@@ -156,7 +156,7 @@ class PortfolioInvocationTest {
 
     @Test
     fun `foreign plan failure during construction should roll back prior slots`() {
-        val foreign = Problem(0, 0, emptyArray(), emptyArray()).prepareExecutionPlan()
+        val foreign = Problem(0, 0, emptyArray(), emptyArray()).prepareExecutionPlan().planView
         var rolledBack = 0
         val first = boundFactory { slot ->
             slot.own(AutoCloseable { rolledBack++ })

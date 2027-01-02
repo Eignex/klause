@@ -27,6 +27,9 @@ data class PolynomialStrategyParams(
     internal fun nodeBudget(engine: FiniteEngine): NodeBudget? =
         if (engine.isWitnessOnly) localSearch.nodeBudget else nodeBudget
 
+    internal fun portfolioSeed(engine: FiniteEngine): Long? =
+        if (engine == FiniteEngine.BACKTRACK) backtrack.randomSeed else localSearch.randomSeed
+
     // The pins every arm of engine shares. A mixed run pins only what the invocation does.
     internal fun assumptions(engine: FiniteEngine): Assumptions = when (engine) {
         FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> backtrack.assumptions

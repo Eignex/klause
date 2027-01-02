@@ -13,6 +13,7 @@ import com.eignex.klause.solver.open.PolynomialTheoryRequest
 import com.eignex.klause.solver.open.QuadraticIncumbentPublication
 import com.eignex.klause.solver.open.polynomialRequest
 import com.eignex.klause.solver.open.resolvedModel
+import com.eignex.klause.solver.open.stopReason
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.observedPolynomialPlan
@@ -154,12 +155,8 @@ internal fun PolynomialTheoryRequest.prepareSourceReconstruction(
     }.iterator()
 }
 
-internal fun PolynomialTheoryParams.sourceVerificationReason(verification: ExecutionControl): TerminationReason = when {
-    timeout() -> TerminationReason.Timeout
-    cancellation() -> TerminationReason.Cancelled
-    verification() -> TerminationReason.BudgetExhausted
-    else -> TerminationReason.Unsupported
-}
+internal fun PolynomialTheoryParams.sourceVerificationReason(verification: ExecutionControl): TerminationReason =
+    stopReason(if (verification()) TerminationReason.BudgetExhausted else TerminationReason.Unsupported)
 
 internal fun PolynomialTheoryRequest.preparationStats(stats: SolveStats): SolveStats {
     val preparation = sourcePreparation?.stats ?: return stats

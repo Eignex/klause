@@ -153,8 +153,7 @@ internal class PolynomialStrategyAdapters(
             }
         }
         val sources = sourceFactories(armSpecs.maxOf { it.armId } + 1, binding)
-        val complete = engine == FiniteEngine.BACKTRACK
-        val seed = if (complete) params.backtrack.randomSeed else params.localSearch.randomSeed
+        val seed = params.portfolioSeed(engine)
         val budget = params.nodeBudget(engine)
         return binding.polynomialPortfolio(factories + sources,
             PortfolioInvocationControls(parallelism = parallelism,

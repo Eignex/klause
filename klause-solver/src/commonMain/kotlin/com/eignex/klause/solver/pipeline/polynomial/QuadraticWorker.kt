@@ -138,7 +138,7 @@ internal abstract class QuadraticWorker(
                     ExecutionStrategy.MIXED -> error("mixed execution requires the shared invocation")
                 }
             }) { _, _, _, _ -> error("quadratic search runs by slice") }
-            .bindSource(SourceWorkerBinding(identity, provesResults = complete, preparedPlan = prepared,
+            .bindSource(SourceWorkerBinding(identity, provesResults = complete, preparedPlan = prepared.planView,
                 quadraticInvocation = scope))
     }
 

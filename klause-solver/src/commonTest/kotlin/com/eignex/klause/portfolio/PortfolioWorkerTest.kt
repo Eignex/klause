@@ -88,7 +88,7 @@ class PortfolioWorkerTest {
         assertFailsWith<IllegalArgumentException> {
             SourceWorkerBinding(
                 ModelIdentity.of(foreign, objective),
-                preparedPlan = plan,
+                preparedPlan = plan.planView,
                 quadraticInvocation = producer,
             )
         }
@@ -110,7 +110,7 @@ class PortfolioWorkerTest {
         assertFailsWith<IllegalArgumentException> {
             SourceWorkerBinding(
                 ModelIdentity.of(source, objective),
-                preparedPlan = plan,
+                preparedPlan = plan.planView,
                 quadraticInvocation = producer,
             )
         }

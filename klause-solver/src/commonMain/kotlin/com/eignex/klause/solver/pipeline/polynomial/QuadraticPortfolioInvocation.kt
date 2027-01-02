@@ -24,7 +24,6 @@ import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.StrategyArmSpec
 import com.eignex.klause.portfolio.expandStrategyArms
-import com.eignex.klause.portfolio.factory
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.routePortfolioPolicy
 import com.eignex.klause.result.TerminationReason
@@ -45,6 +44,7 @@ import com.eignex.klause.solver.objective.closesDeclaredGap
 import com.eignex.klause.solver.objective.evaluateExact
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.stopReason
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -133,10 +133,10 @@ internal class QuadraticPortfolioInvocation(
         val engines = armSpecs.map { spec ->
             val strategy = spec.strategy
             spec.factory(
-                plan, identity, assumptions,
+                plan.planView, identity, assumptions,
                 binding = {
                     SourceWorkerBinding(
-                        identity, provesResults = it, preparedPlan = plan, quadraticInvocation = expected,
+                        identity, provesResults = it, preparedPlan = plan.planView, quadraticInvocation = expected,
                     )
                 },
                 startAfterIncumbent = engine == FiniteEngine.MIXED && strategy == ExecutionStrategy.ALNS,
@@ -148,13 +148,13 @@ internal class QuadraticPortfolioInvocation(
         // Behind the engines, whose seeds follow their places.
         val firstSource = armSpecs.maxOf { it.armId } + 1
         val factories = engines + sources?.arms.orEmpty().mapIndexed { index, arm ->
-            PortfolioArmFactory(plan, firstSource + index, ArmFamily.Backtrack) { slot ->
+            PortfolioArmFactory(plan.planView, firstSource + index, ArmFamily.Backtrack) { slot ->
                 sourceWorker(arm, firstSource + index, slot, requireNotNull(sources))
             }
         }
         val profile = (plan.originalSource as? Problem)?.let { problemProfileOf(it, optimizing = true) }
             ?: ProblemProfile(ProblemClass.Open, optimizing = true, wide = true, scheduling = false)
-        val invocation = PortfolioInvocation(plan, factories,
+        val invocation = PortfolioInvocation(plan.planView, factories,
             PortfolioInvocationControls(parallelism = if (engine == FiniteEngine.FIXED) 1 else cores,
                 seed = params.strategy.localSearch.randomSeed ?: 1L,
                 cancellation = native.polynomial,
@@ -184,9 +184,7 @@ internal class QuadraticPortfolioInvocation(
         }
         terminal?.let { return it.withAcceptedValue().withStats(scalar.stats) }
         val best = acceptedIncumbent()
-        val reason = if (params.timeout()) TerminationReason.Timeout else if (params.cancellation()) {
-            TerminationReason.Cancelled
-        } else TerminationReason.BudgetExhausted
+        val reason = params.stopReason()
         return if (best == null) QuadraticOptimizationResult.Unknown(sharedBound, reason, sense, scalar.stats)
         else QuadraticOptimizationResult.BestFound(best, sharedBound, reason, sense, scalar.stats)
     }
@@ -210,7 +208,7 @@ internal class QuadraticPortfolioInvocation(
                 identity, source, AlgebraicArithmetic(PolynomialArithmetic(verification, limits)),
                 scope, ::acceptedIncumbent,
             ) { pool -> arm.minimize(allowance, sources.completion(slot, scope), pool) }
-        }.bindSource(SourceWorkerBinding(identity, preparedPlan = plan, quadraticInvocation = source))
+        }.bindSource(SourceWorkerBinding(identity, preparedPlan = plan.planView, quadraticInvocation = source))
             .leadingWith(arm)
     }
 
