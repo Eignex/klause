@@ -5,9 +5,21 @@ import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.intProblem
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceIntDomains
+import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.engine.Basis
+import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.LpExactState
+import com.eignex.klause.lp.engine.LpFloatAllowance
+import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.PersistentLpSolver
+import com.eignex.klause.lp.engine.persistentEngineFactory
+import com.eignex.klause.lp.engine.production
 import com.eignex.klause.portfolio.BacktrackWorkerConfig
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SharedObjectiveBound
@@ -193,6 +205,133 @@ class LpShavingTest {
             ),
         )
         assertTrue(res is MinimizeResult.Optimal && res.objectiveValue == 3.0)
+    }
+
+    @Test
+    fun `prebake bounds should reuse one retained solver across objective changes`() {
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 1000) },
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 10),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            Linear(intArrayOf(1, -1), intArrayOf(1, 2), LinearOp.LE, 0),
+        )
+        var opened = 0
+        var primalSolves = 0
+        var adopted = 0
+        var resolved = 0
+        var closed = 0
+        val factory = persistentEngineFactory { request ->
+            opened++
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                override fun solvePrimal(warm: Basis?): FloatLpResult? {
+                    primalSolves++
+                    return delegate.solvePrimal(warm)
+                }
+
+                override fun adopt(state: LpExactState, token: ExecutionControl): Boolean {
+                    adopted++
+                    return delegate.adopt(state, token)
+                }
+
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
+                    resolved++
+                    return delegate.resolveBounds(allowance)
+                }
+
+                override fun close() {
+                    closed++
+                    delegate.close()
+                }
+            }
+        }
+        val bounds = LpEngine(
+            problem,
+            LinearObjective(),
+            LpParams(lpPlan = LpPlan(bounding = true)),
+            SolveStatsSink(backend = "prebake-reuse"),
+            LpSolveContext(factory),
+        ).use { it.rootLpBoundsNoBake(ExecutionControl.Never) }
+
+        assertEquals(1, opened)
+        assertEquals(1, primalSolves)
+        assertTrue(adopted > 0)
+        assertTrue(resolved > 0)
+        assertEquals(1, closed)
+        assertEquals(5L, bounds.single { it.varId == 0 }.hi)
+        assertEquals(5L, bounds.single { it.varId == 1 }.hi)
+        assertEquals(10L, bounds.single { it.varId == 2 }.hi)
+    }
+
+    @Test
+    fun `prebake bounds should stop instead of replaying an unfunded feasibility phase`() {
+        val problem = intProblem(
+            Array(4) { IntDomain(0, 1000) },
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 10),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 10),
+            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 10),
+            Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.LE, 40),
+        )
+        var solves = 0
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                override fun solvePrimal(warm: Basis?): FloatLpResult? {
+                    solves++
+                    return delegate.solvePrimal(warm)
+                }
+
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
+                    solves++
+                    return delegate.resolveBounds(allowance)
+                }
+            }
+        }
+        val params = LpParams(lpPlan = LpPlan(bounding = true))
+            .withTuning(LpTuning(bounding = LpBoundingTuning(initialNodeWorkOps = 1L)))
+        val bounds = LpEngine(
+            problem,
+            LinearObjective(),
+            params,
+            SolveStatsSink(backend = "prebake-unfunded"),
+            LpSolveContext(factory),
+        ).use { it.rootLpBoundsNoBake(ExecutionControl.Never) }
+
+        assertEquals(emptyList(), bounds)
+        assertEquals(1, solves)
+    }
+
+    @Test
+    fun `prebake bounds should keep probing after an unbounded side`() {
+        val domains = SourceIntDomains.ofBounds(
+            IntBounds.fromFiniteBounds(
+                longArrayOf(-1000L, 0L),
+                longArrayOf(1000L, 1000L),
+                openLo = booleanArrayOf(true, false),
+                openHi = booleanArrayOf(false, false),
+                packedOpenLo = null,
+                packedOpenHi = null,
+            ),
+        )
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            declaredIntDomains = domains,
+            factors = arrayOf(
+                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 5),
+                Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 5),
+            ),
+        )
+        val bounds = LpEngine(
+            problem,
+            LinearObjective(),
+            LpParams(lpPlan = LpPlan(bounding = true)),
+            SolveStatsSink(backend = "prebake-unbounded"),
+        ).use { it.rootLpBoundsNoBake(ExecutionControl.Never) }
+
+        assertEquals(10L, bounds.single { it.varId == 0 }.hi)
+        assertEquals(5L, bounds.single { it.varId == 1 }.hi)
     }
 
     private inner class ShavingWorkerSetup {
