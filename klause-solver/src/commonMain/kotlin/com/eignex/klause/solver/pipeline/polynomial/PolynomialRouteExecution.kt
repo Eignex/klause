@@ -1,138 +1,86 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
-import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.SourceAnalyticFunction
 import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.PreparedSource
-import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.DerivedSourceArm
+import com.eignex.klause.solver.execution.NativeEvidence
+import com.eignex.klause.solver.execution.SourceAnswer
+import com.eignex.klause.solver.execution.SourceBound
+import com.eignex.klause.solver.execution.SourceExecutionResult
+import com.eignex.klause.solver.execution.SourceRouteRun
 import com.eignex.klause.solver.execution.containingCancellation
+import com.eignex.klause.solver.execution.declineBeforeExecution
+import com.eignex.klause.solver.execution.declined
 import com.eignex.klause.solver.execution.placesOf
+import com.eignex.klause.solver.execution.refuted
+import com.eignex.klause.solver.execution.routeWork
+import com.eignex.klause.solver.execution.sourceAnswer
+import com.eignex.klause.solver.execution.sourceSense
+import com.eignex.klause.solver.execution.sourceValue
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryExecution
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.PolynomialTheoryRequest
-import com.eignex.klause.solver.open.QuadraticIncumbentPublication
-import com.eignex.klause.solver.open.QuadraticOptimizationExecution
-import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
+import com.eignex.klause.solver.pipeline.linear.sourceAnswer
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.resources.NodeBudget
-import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.plan.linearWorkingPlan
 import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceArithmetic
+import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.solver.source.containingDeadline
 import com.eignex.klause.solver.source.maximizeSourceObjective
+import com.eignex.klause.solver.source.sourceQuadraticObjective
+import com.eignex.klause.solver.source.workingGapTolerance
 import com.eignex.klause.solver.source.workingLinearObjective
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.util.ExecutionControl
 
-internal sealed class PolynomialRouteExecution(val preparationStats: PresolveStats?) {
-    class Refuted(preparationStats: PresolveStats) : PolynomialRouteExecution(preparationStats)
-
-    class Declined(val reason: TerminationReason, preparationStats: PresolveStats?) :
-        PolynomialRouteExecution(preparationStats)
-
-    class Satisfaction(val execution: PolynomialTheoryExecution, preparationStats: PresolveStats?) :
-        PolynomialRouteExecution(preparationStats)
-
-    class Optimization(val execution: QuadraticOptimizationExecution, preparationStats: PresolveStats?) :
-        PolynomialRouteExecution(preparationStats)
-
-    class NumericalOptimization(
-        val execution: OpenTheoryExecution.Optimize,
-        preparationStats: PresolveStats? = null,
-    ) : PolynomialRouteExecution(preparationStats)
-}
-
-internal fun executePolynomialRoute(
-    invocation: PreparedSourceInvocation,
-    original: PolynomialTheoryRequest,
-    affine: LinearObjective?,
-    quadratic: QuadraticObjectiveSpec?,
-    controls: PolynomialTheoryParams,
-    presolveConfig: PresolveConfig?,
-    presolveCancellation: ExecutionControl,
-    presolveBudget: PresolveBudget?,
-    cores: Int,
-    nodeBudget: NodeBudget?,
-    onLinearIncumbent: ((SourceIncumbentPublication) -> Unit)?,
-    onQuadraticIncumbent: ((QuadraticIncumbentPublication) -> Unit)?,
-    tuning: EngineTuning,
-    sourceArms: List<SourceSolveArm> = emptyList(),
-): PolynomialRouteExecution {
-    val params = controls.boundTo(invocation)
+internal fun SourceRouteRun.executePolynomialRoute(route: SourceProblemRoute.Polynomial): SourceExecutionResult {
+    onScope?.invoke(ExecutionControl.Never, request.polynomial.strategy.hasNoAssumptions)
+    invocation.declineBeforeExecution(route.preparedPlan)?.let { return it }
+    val linearSource = invocation.linearSource
+    val original = if (linearSource == null) {
+        route.request
+    } else {
+        PolynomialTheoryRequest(
+            route.request.problem,
+            route.preparedPlan.linearWorkingPlan(),
+            gapTolerance = linearSource.workingGapTolerance(),
+        )
+    }
+    val affine = invocation.workingLinearObjective
+    val quadratic = invocation.sourceQuadraticObjective
+    val sourceArms = exactSourceArms(request.polynomial.strategy)
+    val params = request.polynomial.boundTo(invocation)
     val model = original.resolvedModel().source
     val engine = invocation.request.engine
     val hasAssumptions = params.strategy.hasExecutionAssumptions(engine)
-    if (invocation.arithmetic == SourceArithmetic.NUMERICAL) {
-        val objective = invocation.workingLinearObjective
-        if (invocation.operation == ExecutionOperation.OPTIMIZE && objective == null) {
-            return PolynomialRouteExecution.Declined(TerminationReason.Unsupported, null)
-        }
-        val prepared = if (!hasAssumptions) {
-            val exactProtection = objective?.let { if (invocation.maximizeSourceObjective) it.negatedOrNull() else it }
-            val protection = exactProtection ?: objective?.let {
-                LinearObjective(
-                    boolWeights = LongArray(model.numBoolVars) { 1L },
-                    intCoefficients = LongArray(model.numIntVars) { 1L },
-                    realCoefficients = it.realCoefficientValues,
-                )
-            }
-            original.prepareSource(
-                presolveConfig ?: PresolveConfig.DEFAULT,
-                protection,
-                presolveCancellation.includingStop(params.cancellation).includingStop(params.timeout),
-                invocation.cancellation.includingStop(params.cancellation).includingStop(params.timeout),
-                presolveBudget,
-                solutionSetSensitive = hasHiddenDiscreteQuadraticOperands(invocation.linearSource) ||
-                    (objective != null && exactProtection == null),
-            )
-        } else {
-            PreparedSource.unchanged(model, presolveBudget)
-        }
-        if (prepared.infeasible) {
-            return if (engine.isWitnessOnly) {
-                PolynomialRouteExecution.Declined(TerminationReason.BudgetExhausted, prepared.stats)
-            } else {
-                PolynomialRouteExecution.Refuted(prepared.stats)
-            }
-        }
-        val onAccepted = forwardQuadraticIncumbent(onLinearIncumbent, onQuadraticIncumbent)
-        val numerical = executeNumericalPolynomial(
-            invocation, original, prepared, params, cores, nodeBudget, onAccepted, tuning,
-        )
-        val stats = prepared.stats
-        return when (numerical) {
-            NumericalPolynomialResult.Unsupported ->
-                PolynomialRouteExecution.Declined(TerminationReason.Unsupported, stats)
-            is NumericalPolynomialResult.Satisfaction ->
-                PolynomialRouteExecution.Satisfaction(numerical.execution, stats)
-            is NumericalPolynomialResult.Optimization ->
-                PolynomialRouteExecution.NumericalOptimization(numerical.execution, stats)
-        }
+    val numerical = invocation.arithmetic == SourceArithmetic.NUMERICAL
+    if (numerical && invocation.operation == ExecutionOperation.OPTIMIZE && affine == null) {
+        return invocation.declined(TerminationReason.Unsupported)
     }
-    val source = if (invocation.canonicalPolynomial && !hasAssumptions) {
-        val exactProtection = if (quadratic == null) {
+    val source = if (!hasAssumptions && (numerical || invocation.canonicalPolynomial)) {
+        val quadraticObjective = !numerical && quadratic != null
+        val exactProtection = if (quadraticObjective) null else
             affine?.let { if (invocation.maximizeSourceObjective) it.negatedOrNull() else it }
-        } else {
-            null
-        }
         val protection = when {
             exactProtection != null -> exactProtection
-            quadratic != null || affine != null -> LinearObjective(
+            quadraticObjective || affine != null -> LinearObjective(
                 boolWeights = LongArray(model.numBoolVars) { 1L },
                 intCoefficients = LongArray(model.numIntVars) { 1L },
                 realCoefficients = affine?.realCoefficientValues ?: DoubleArray(0),
@@ -140,38 +88,75 @@ internal fun executePolynomialRoute(
             else -> null
         }
         original.prepareSource(
-            presolveConfig ?: PresolveConfig.DEFAULT,
+            (request.presolveConfig ?: PresolveConfig.DEFAULT).withTuning(request.tuning.presolve),
             protection,
-            presolveCancellation.includingStop(params.cancellation).includingStop(params.timeout),
+            request.presolveCancellation.includingStop(params.cancellation).includingStop(params.timeout),
             invocation.cancellation.includingStop(params.cancellation).includingStop(params.timeout),
-            presolveBudget,
-            solutionSetSensitive = quadratic != null || (affine != null && exactProtection == null),
+            request.presolveBudget,
+            solutionSetSensitive = quadraticObjective || (affine != null && exactProtection == null) ||
+                (numerical && hasHiddenDiscreteQuadraticOperands(linearSource)),
         )
     } else null
-    if (source?.infeasible == true) return PolynomialRouteExecution.Refuted(source.stats)
+    if (source?.infeasible == true) {
+        return if (numerical && engine.isWitnessOnly) {
+            invocation.declined(TerminationReason.BudgetExhausted, source.stats)
+        } else {
+            invocation.refuted(source.stats)
+        }
+    }
+    if (numerical) {
+        val prepared = source ?: PreparedSource.unchanged(model, request.presolveBudget)
+        val onAccepted = forwardQuadraticIncumbent(callbacks.onLinearIncumbent, callbacks.onQuadraticIncumbent)
+        val result = executeNumericalPolynomial(
+            invocation, original, prepared, params, request.cores, request.nodeBudget, onAccepted, request.tuning,
+        )
+        return when (result) {
+            NumericalPolynomialResult.Unsupported -> invocation.declined(TerminationReason.Unsupported, prepared.stats)
+            is NumericalPolynomialResult.Satisfaction -> result.execution.satisfaction(invocation, prepared.stats)
+            is NumericalPolynomialResult.Optimization -> result.execution.numericalResult(
+                invocation, result.execution.numericalAnswer(invocation), prepared.stats,
+            )
+        }
+    }
     val prepared = if (source == null) original else {
         original.afterSourcePreparation(source, params.cancellation.includingStop(params.timeout))
-            ?: return PolynomialRouteExecution.Declined(TerminationReason.BudgetExhausted, source.stats)
+            ?: return invocation.declined(TerminationReason.BudgetExhausted, source.stats)
     }
     val arms = if (source == null) sourceArms else sourceArms.beside(source, params)
-    val sense = if (invocation.maximizeSourceObjective) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
     val optimization = when {
         quadratic != null -> OpenTheoryPipeline.minimize(
-            prepared, quadratic, params, engine, sense, cores, onQuadraticIncumbent,
-            tuning, arms,
+            prepared, quadratic, params, engine, invocation.sourceSense, request.cores, callbacks.onQuadraticIncumbent,
+            request.tuning, arms,
         )
         affine != null -> OpenTheoryPipeline.optimize(
-            prepared, affine, params, engine, sense, cores, onQuadraticIncumbent,
-            tuning, arms,
+            prepared, affine, params, engine, invocation.sourceSense, request.cores, callbacks.onQuadraticIncumbent,
+            request.tuning, arms,
         )
-        else -> return PolynomialRouteExecution.Satisfaction(
-            executePolynomialWithBlocks(
-                prepared, params, engine, cores, tuning, arms,
-            ),
-            source?.stats,
-        )
+        else -> return executePolynomialWithBlocks(
+            prepared, params, engine, request.cores, request.tuning, arms,
+        ).satisfaction(invocation, source?.stats)
     }
-    return PolynomialRouteExecution.Optimization(optimization, source?.stats)
+    return optimization.quadraticResult(invocation, source?.stats)
+}
+
+private fun PolynomialTheoryExecution.satisfaction(
+    invocation: PreparedSourceInvocation,
+    observed: PresolveStats?,
+): SourceExecutionResult = SourceExecutionResult(
+    invocation, result.sourceAnswer(), NativeEvidence.Open(OpenTheoryExecution.Satisfy(result)), routeWork,
+    result.stats.presolve ?: observed,
+)
+
+// The numerical search states a ray's base value in the source's own direction, and an optimum without a rational value
+// as a bounded point beside the bound that closed its gap.
+private fun OpenTheoryExecution.Optimize.numericalAnswer(invocation: PreparedSourceInvocation): SourceAnswer {
+    (result as? OpenTheoryOptimum.Unbounded)?.let {
+        return SourceAnswer.Unbounded(it.witness, SourceValue.Rational(it.value))
+    }
+    val answer = sourceAnswer(invocation)
+    val bound = evidence.nonrationalGapBound
+    if (bound == null || answer !is SourceAnswer.Incumbent) return answer
+    return SourceAnswer.Optimal(answer.point, answer.value, SourceBound(invocation.sourceValue(bound), strict = false))
 }
 
 // These arms beside the problem that [prepared] derives from their source.

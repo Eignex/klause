@@ -1,12 +1,20 @@
 package com.eignex.klause.solver.pipeline.linear
 
+import com.eignex.klause.solver.execution.NativeEvidence
+import com.eignex.klause.solver.execution.RouteWork
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceBound
+import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.sourceAnswer
 import com.eignex.klause.solver.execution.sourceValue
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.source.PreparedSourceInvocation
+
+internal fun OpenTheoryExecution.openResult(
+    invocation: PreparedSourceInvocation,
+    work: RouteWork? = null,
+): SourceExecutionResult = SourceExecutionResult(invocation, sourceAnswer(invocation), NativeEvidence.Open(this), work)
 
 // The answer of an open execution whose optimum holds minimized working values. Its publication keeps the source
 // direction.

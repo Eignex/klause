@@ -1,10 +1,7 @@
 package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.execution.NativeEvidence
-import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionResult
-import com.eignex.klause.solver.execution.SourceRouteExecutor
 import com.eignex.klause.solver.execution.SourceRouteRun
 import com.eignex.klause.solver.execution.boundTo
 import com.eignex.klause.solver.execution.declineReason
@@ -15,61 +12,45 @@ import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.linearWorkingPlan
-import com.eignex.klause.solver.source.EngineTuning
-import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.maximizeSourceObjective
 import com.eignex.klause.solver.source.preparationDecline
 import com.eignex.klause.solver.source.workingLinearObjective
 
-internal object UnsupportedOpenRoute : SourceRouteExecutor<SourceProblemRoute.UnsupportedOpen> {
-    override fun execute(run: SourceRouteRun<SourceProblemRoute.UnsupportedOpen>): SourceExecutionResult {
-        val request = run.request
-        val invocation = run.invocation
-        val route = run.route
-        if (route.preparationDecline != null) {
-            invocation.declineReason(route.preparedPlan)?.let { reason ->
-                return if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {
-                    invocation.declined(reason)
-                } else {
-                    val objective = invocation.request.finiteObjective(invocation.workingLinearObjective)
-                    val incomplete = incompleteOpenExecution(objective, reason)
-                        .withSourceSemantics(invocation.source.semantics)
-                    val answer = incomplete.sourceAnswer(invocation)
-                    SourceExecutionResult(invocation, answer, NativeEvidence.Open(incomplete))
-                }
+internal fun SourceRouteRun.executeUnsupportedOpenRoute(
+    route: SourceProblemRoute.UnsupportedOpen,
+): SourceExecutionResult {
+    if (route.preparationDecline != null) {
+        invocation.declineReason(route.preparedPlan)?.let { reason ->
+            return if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {
+                invocation.declined(reason)
+            } else {
+                val objective = invocation.request.finiteObjective(invocation.workingLinearObjective)
+                val incomplete = incompleteOpenExecution(objective, reason)
+                    .withSourceSemantics(invocation.source.semantics)
+                incomplete.openResult(invocation)
             }
         }
-        if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {
-            return invocation.declined(TerminationReason.Unsupported)
-        }
-        val result = executeSourceHeuristic(
-            invocation,
-            route.preparedPlan.linearWorkingPlan(),
-            request.theory.boundTo(invocation),
-            request.cores,
-            run.callbacks,
-            request.tuning,
-        )
-        return SourceExecutionResult(invocation, result.sourceAnswer(invocation), NativeEvidence.Open(result))
     }
+    if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {
+        return invocation.declined(TerminationReason.Unsupported)
+    }
+    return executeSourceHeuristic(
+        route.preparedPlan.linearWorkingPlan(), request.theory.boundTo(invocation),
+    ).openResult(invocation)
 }
 
-internal fun executeSourceHeuristic(
-    invocation: PreparedSourceInvocation,
+internal fun SourceRouteRun.executeSourceHeuristic(
     plan: PreparedSourcePlan,
     params: TheoryParams,
-    cores: Int,
-    callbacks: SourceExecutionCallbacks,
-    tuning: EngineTuning = EngineTuning.DEFAULT,
 ): OpenTheoryExecution = OpenTheoryPipeline.searchWithoutTheory(
     plan,
     params,
     invocation.request.finiteObjective(invocation.workingLinearObjective),
     invocation.request.engine,
     invocation.maximizeSourceObjective,
-    cores,
+    request.cores,
     callbacks.onLinearIncumbent,
-    tuning,
+    request.tuning,
 )

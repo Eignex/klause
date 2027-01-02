@@ -11,7 +11,6 @@ import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.execution.SourceExecutionResult
-import com.eignex.klause.solver.execution.SourceRouteExecutor
 import com.eignex.klause.solver.execution.SourceRouteRun
 import com.eignex.klause.solver.execution.boundTo
 import com.eignex.klause.solver.execution.sourceUnits
@@ -20,41 +19,35 @@ import com.eignex.klause.solver.objective.evaluateCost
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.source.PreparedSourceInvocation
-import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.requestsNumericalJointRepair
 import com.eignex.klause.solver.source.workingLinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
-internal object FiniteRoute : SourceRouteExecutor<SourceProblemRoute.Finite> {
-    override fun execute(run: SourceRouteRun<SourceProblemRoute.Finite>): SourceExecutionResult {
-        val request = run.request
-        val invocation = run.invocation
-        val callbacks = run.callbacks
-        val shape = invocation.finiteShape()
-        val finite = request.finiteRequest?.invoke(shape)
-            ?: throw PipelineConfigException("finite source execution requires its typed finite controls")
-        require(finite.shape === shape) { "finite execution belongs to a different source invocation" }
-        invocation.requireFiniteExecution(finite.shape, finite.engine, finite.operation)
-        run.onScope?.invoke(
-            finite.cancellation or ExecutionControl { finite.deadlineExceeded() },
-            finite.toleranceCheck == null,
-        )
-        // A portfolio streams its satisfying point without repeating it in the outcome.
-        var streamed: Sample? = null
-        val observed = FiniteSolveCallbacks(
-            { sample ->
-                streamed = sample
-                callbacks.finite.onSample(sample)
-            },
-            callbacks.finite.onImprovement,
-        )
-        val result = FinitePipeline.solve(finite, observed, finite.lpSolveContext,
-            if (invocation.requestsNumericalJointRepair) request.theory.boundTo(invocation) else null,
-            if (request.sourceArm) request.theory.boundTo(invocation) else null)
-        val answer = result.sourceAnswer(invocation, streamed)
-        return SourceExecutionResult(invocation, answer, NativeEvidence.Finite(result))
-    }
+internal fun SourceRouteRun.executeFiniteRoute(): SourceExecutionResult {
+    val shape = invocation.finiteShape()
+    val finite = request.finiteRequest?.invoke(shape)
+        ?: throw PipelineConfigException("finite source execution requires its typed finite controls")
+    require(finite.shape === shape) { "finite execution belongs to a different source invocation" }
+    invocation.requireFiniteExecution(finite.shape, finite.engine, finite.operation)
+    onScope?.invoke(
+        finite.cancellation or ExecutionControl { finite.deadlineExceeded() },
+        finite.toleranceCheck == null,
+    )
+    // A portfolio streams its satisfying point without repeating it in the outcome.
+    var streamed: Sample? = null
+    val observed = FiniteSolveCallbacks(
+        { sample ->
+            streamed = sample
+            callbacks.finite.onSample(sample)
+        },
+        callbacks.finite.onImprovement,
+    )
+    val result = FinitePipeline.solve(finite, observed, finite.lpSolveContext,
+        if (invocation.requestsNumericalJointRepair) request.theory.boundTo(invocation) else null,
+        if (request.sourceArm) request.theory.boundTo(invocation) else null)
+    val answer = result.sourceAnswer(invocation, streamed)
+    return SourceExecutionResult(invocation, answer, NativeEvidence.Finite(result))
 }
 
 private fun FiniteSolveResult.sourceAnswer(invocation: PreparedSourceInvocation, streamed: Sample?): SourceAnswer {
