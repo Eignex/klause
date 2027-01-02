@@ -26,7 +26,10 @@ class ExactPointFeasibleTest {
 
     @Test
     fun `a binary decimal projection should not count as a parsed decimal witness`() {
-        val model = singleRealRowLp(doubleArrayOf(1.0), Relation.EQ, 0.1) { addRealVar(0.0, 1.0) }
+        val model = LpBuilder().apply {
+            val x = addRealVar(0.0, 1.0)
+            addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.EQ, 0.1)
+        }.build(Sense.MINIMIZE)
         val decimal = BigFraction.of(BIG_ONE, bigIntOf(10))
 
         val witness = assertNotNull(exactPointWitness(model, doubleArrayOf(0.1)))
