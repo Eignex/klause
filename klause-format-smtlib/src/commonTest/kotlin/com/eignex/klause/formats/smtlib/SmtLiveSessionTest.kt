@@ -17,7 +17,8 @@ class SmtLiveSessionTest {
 
     @Test
     fun `unmetered deferred session should keep bounded watch polling active`() {
-        val script = "(set-logic QF_UFIDL) (declare-fun f (Int) Int) ${pigeonScript(pigeons = 5, holes = 4)} (check-sat)"
+        val script = "(set-logic QF_UFIDL) (declare-fun f (Int) Int) " +
+            "${pigeonScript(pigeons = 5, holes = 4)} (check-sat)"
         var unmeteredPolls = 0
         var meteredPolls = 0
 
