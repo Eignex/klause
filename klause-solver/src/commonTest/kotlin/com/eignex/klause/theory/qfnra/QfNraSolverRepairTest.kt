@@ -183,7 +183,6 @@ class QfNraSolverRepairTest {
         val source = polynomialSource("(> (* x y) 1)", reals = "x y")
         val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
         val guides = requireNotNull(formula.conjunctiveAtoms(PolynomialArithmetic(), 128))
-        val counts = guides.map { it.polynomial.terms.size }
         lateinit var work: QfNraWork
         work = QfNraWork(QfNraParams(ExecutionControl { work.dyadicPreExtraction }))
         val arithmetic = PolynomialArithmetic(work)
@@ -196,7 +195,6 @@ class QfNraSolverRepairTest {
                         guides,
                         List(source.realCount) { BigFraction.ZERO },
                         emptyMap(),
-                        atomTermCounts = counts,
                     )
                 }
             }
@@ -254,7 +252,6 @@ class QfNraSolverRepairTest {
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
         val guides = requireNotNull(formula.conjunctiveAtoms(arithmetic, 128))
-            .map { it to it.polynomial.terms.size }
         val algebraic = AlgebraicArithmetic(arithmetic)
         val probe = WitnessProbe(formula, source.boolCount, arithmetic, algebraic)
         val point = linkedMapOf(

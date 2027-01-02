@@ -215,7 +215,7 @@ class PolynomialWitnessSupportsTest {
         takeAxis: () -> Boolean = { true },
         takeProposal: () -> Boolean = { true },
     ): Map<Int, BigFraction>? = PolynomialWitnessSupports(arithmetic, terms, degree, bits, 4)
-        .point(atoms, atoms.map { it.polynomial.terms }, realCount, fixed, takeAxis, takeProposal)
+        .point(atoms, realCount, fixed, takeAxis, takeProposal)
 
     private fun SmtLibPolynomialProblem.assertSatisfiedBy(point: Map<Int, BigFraction>) {
         val algebraic = AlgebraicArithmetic()
