@@ -82,15 +82,18 @@ internal fun PropagationState.addLearnedPb(
     permanent: Boolean = false,
     origin: Int = OWN_ORIGIN,
 ): Int {
-    nativeEngine?.let { return it.addLearnedPb(weights, literals, degree, lbd, permanent, origin) }
+    val native = nativeEngine?.ensurePbRows()
     var total = 0L
     for (w in weights) {
         checkFiniteWork()
         total += w
     }
     val (sortedWeights, sortedLiterals) = PbSlackRows.sortDescending(weights, literals)
-    val pbRows = generalPbRows ?: GeneralPbRows(this).also { generalPbRows = it }
     val limit = total - degree
+    if (native != null) {
+        return native.addRow(sortedLiterals, lbd, permanent, origin, sortedWeights, degree, limit)
+    }
+    val pbRows = generalPbRows ?: GeneralPbRows(this).also { generalPbRows = it }
     val initialSlack = pbRows.computeAdmissionSlack(sortedLiterals, sortedWeights, limit)
     learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
     val prop = WatchedPseudoBooleanPropagator(
@@ -113,28 +116,7 @@ internal fun PropagationState.addLearnedPb(
     permanent: Boolean = false,
     origin: Int = OWN_ORIGIN,
 ): Int {
-    nativeEngine?.let { return it.addLearnedPb(weights, literals, degree, lbd, permanent, origin) }
-    val total = pbWeightTotal(weights, degree) { words, wordDegree ->
-        return addLearnedPb(words, literals, wordDegree, lbd, permanent, origin)
-    }
-    learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
-    val n = literals.size
-    val order = argsortBy(n) { a, b -> weights[b].compareTo(weights[a]) }
-    val sortedWeights = Array(n) { weights[order[it]] }
-    val sortedLiterals = IntArray(n) { literals[order[it]] }
-    val prop = LearnedExactPbPropagator(sortedWeights, sortedLiterals, degree, total - degree)
-    val factor = admitPbRow(prop, 0, lbd, permanent, origin)
-    for (literal in prop.literals) installLitWatch(literal, factor, NO_BLOCKER)
-    refPayload[factor] = prop.literals
-    return factor
-}
-
-// The sum of [weights], unless the row's arithmetic fits words: then [narrow] takes the row over.
-internal inline fun PropagationState.pbWeightTotal(
-    weights: Array<BigInt>,
-    degree: BigInt,
-    narrow: (LongArray, Long) -> Nothing,
-): BigInt {
+    val native = nativeEngine?.ensurePbRows()
     var total = BIG_ZERO
     var largest = BIG_ZERO
     for (weight in weights) {
@@ -145,9 +127,26 @@ internal inline fun PropagationState.pbWeightTotal(
     }
     checkIntegerScalarWork(degree, largest)
     if (total.fitsLong() && (degree + largest).fitsLong()) {
-        narrow(LongArray(weights.size) { weights[it].toLongExact() }, degree.toLongExact())
+        val words = LongArray(weights.size) { weights[it].toLongExact() }
+        return addLearnedPb(words, literals, degree.toLongExact(), lbd, permanent, origin)
     }
-    return total
+    val n = literals.size
+    val order = argsortBy(n) { a, b -> weights[b].compareTo(weights[a]) }
+    val sortedWeights = Array(n) { weights[order[it]] }
+    val sortedLiterals = IntArray(n) { literals[order[it]] }
+    val limit = total - degree
+    if (native != null) {
+        return native.addRow(
+            sortedLiterals, lbd, permanent, origin,
+            exactWeights = sortedWeights, exactDegree = degree, exactLimit = limit,
+        )
+    }
+    learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
+    val prop = LearnedExactPbPropagator(sortedWeights, sortedLiterals, degree, limit)
+    val factor = admitPbRow(prop, 0, lbd, permanent, origin)
+    for (literal in prop.literals) installLitWatch(literal, factor, NO_BLOCKER)
+    refPayload[factor] = prop.literals
+    return factor
 }
 
 private fun PropagationState.admitPbRow(

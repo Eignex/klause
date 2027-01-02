@@ -7,7 +7,6 @@ import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.klause.solver.search.OWN_ORIGIN
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.partitionPoint
 import com.eignex.util.collections.IntArrayList
@@ -25,7 +24,10 @@ import com.eignex.util.numbers.unaryMinus
 // Compact word-width rows propagate via trailed slack over static per-literal postings and descending weights;
 // wide rows fall back to exact sums. Logical retirement clears payloads and compacts postings lazily on touch.
 @InternalKlauseApi
-class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.Row>(state) {
+class NativePbRows internal constructor(
+    state: PropagationState,
+    private val engine: NativeSatState,
+) : PbSlackRows<NativePbRows.Row>(state) {
 
     @InternalKlauseApi
     class Row(
@@ -65,87 +67,30 @@ class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.Row>(stat
 
     fun overCap(cap: Int): Boolean = activePostings > postingCap(cap) || activeCount > cap
 
-    fun addRow(
-        weights: LongArray,
+    internal fun addRow(
         literals: IntArray,
-        degree: Long,
         lbd: Int,
         permanent: Boolean,
         origin: Int,
-        bcpHead: Int,
+        compactWeights: LongArray? = null,
+        compactDegree: Long = 0L,
+        compactLimit: Long = 0L,
+        exactWeights: Array<BigInt>? = null,
+        exactDegree: BigInt? = null,
+        exactLimit: BigInt? = null,
     ): Int {
-        val n = literals.size
-        var total = 0L
-        for (i in 0 until n) {
-            state.checkFiniteWork()
-            total += weights[i]
-        }
-        val (sortedWeights, sortedLits) = PbSlackRows.sortDescending(weights, literals)
-        val limit = total - degree
-        val maxWeight = if (n > 0) sortedWeights[0] else 0L
-        val initialSlack = computeCompactSlack(sortedLits, sortedWeights, limit, bcpHead, interruptible = true)
-        state.learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
-        val rowId = rows.size
-        val basePos = if (state.levelToDecisionVar.size == 0) 0 else bcpHead
-        val row = Row(
-            literals = sortedLits,
-            compactWeights = sortedWeights,
-            exactWeights = null,
-            compactLimit = limit,
-            compactDegree = degree,
-            compactMaxWeight = maxWeight,
-            exactLimit = null,
-            exactDegree = null,
-            lbd = lbd,
-            permanent = permanent,
-            origin = origin,
-            admissionKey = state.nextLearnedAdmissionKey++,
-            slack = initialSlack,
-            baseTrailPos = basePos,
-        )
-        return registerRow(rowId, row, bcpHead)
-    }
-
-    fun addRow(
-        weights: Array<BigInt>,
-        literals: IntArray,
-        degree: BigInt,
-        lbd: Int,
-        permanent: Boolean,
-        origin: Int,
-        bcpHead: Int,
-    ): Int {
-        val total = state.pbWeightTotal(weights, degree) { words, wordDegree ->
-            return addRow(words, literals, wordDegree, lbd, permanent, origin, bcpHead)
+        val bcpHead = engine.bcpHead
+        val slack = if (compactWeights == null) 0L else {
+            computeCompactSlack(literals, compactWeights, compactLimit, bcpHead, interruptible = true)
         }
         state.learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
-        val n = literals.size
-        val order = argsortBy(n) { a, b -> weights[b].compareTo(weights[a]) }
-        val sortedLits = IntArray(n) { literals[order[it]] }
-        val sortedWeights = Array(n) { weights[order[it]] }
-        val limit = total - degree
         val rowId = rows.size
-        val basePos = if (state.levelToDecisionVar.size == 0) 0 else bcpHead
         val row = Row(
-            literals = sortedLits,
-            compactWeights = null,
-            exactWeights = sortedWeights,
-            compactLimit = 0L,
-            compactDegree = 0L,
-            compactMaxWeight = 0L,
-            exactLimit = limit,
-            exactDegree = degree,
-            lbd = lbd,
-            permanent = permanent,
-            origin = origin,
-            admissionKey = state.nextLearnedAdmissionKey++,
-            slack = 0L,
-            baseTrailPos = basePos,
+            literals, compactWeights, exactWeights, compactLimit, compactDegree,
+            compactWeights?.firstOrNull() ?: 0L, exactLimit, exactDegree, lbd, permanent, origin,
+            state.nextLearnedAdmissionKey++, slack,
+            baseTrailPos = if (state.levelToDecisionVar.size == 0) 0 else bcpHead,
         )
-        return registerRow(rowId, row, bcpHead)
-    }
-
-    private fun registerRow(rowId: Int, row: Row, bcpHead: Int): Int {
         state.checkBindingCurrent()
         rows.add(row)
         state.admittedPbRows++
@@ -157,14 +102,14 @@ class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.Row>(stat
             if (!checkRowImmediate(rowId, row, state.finiteWork.cancellation)) {
                 if (!wasCancelled && state.runCancelled) {
                     enqueuePendingCheck(rowId, row)
-                    return rowId
+                } else {
+                    engine.notePbConflict()
                 }
-                return -1 - rowId
             }
         } else {
             enqueuePendingCheck(rowId, row)
         }
-        return rowId
+        return NATIVE_PB_FACTOR_BASE - rowId
     }
 
     private fun computeCompactSlack(
@@ -355,36 +300,20 @@ class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.Row>(stat
         enqueuePendingCheck(rowId, rows[rowId])
     }
 
-    fun exportGlue(
-        maxLbd: Int,
-        maxLen: Int,
-        skipPermanent: Boolean,
-        initialTokens: LongArray,
-        alreadyShared: ((Long) -> Boolean?)?,
-        cancelled: () -> Boolean,
-        out: MutableList<SharedClause>,
-        minAdmissionKey: Long = 0L,
-    ): Boolean {
-        if (maxLen <= 0) return true
-        val start = firstRowAtLeast(minAdmissionKey)
-        var tokens = initialTokens
-        for (i in start until rows.size) {
+    internal fun exportGlue(export: GlueExport, cancelled: () -> Boolean, minAdmissionKey: Long): Boolean {
+        if (export.maxLen <= 0) return true
+        for (i in firstRowAtLeast(minAdmissionKey) until rows.size) {
             if (cancelled()) return false
             val row = rows[i]
-            if (row.retired || (skipPermanent && row.permanent) || row.origin != OWN_ORIGIN) continue
-            if (row.lbd > maxLbd || row.size == 0) continue
-            val need = minOf(row.size, maxLen)
-            if (tokens.size < need) tokens = LongArray(need)
+            if (row.retired || (export.skipPermanent && row.permanent) || row.origin != OWN_ORIGIN) continue
+            if (row.lbd > export.maxLbd) continue
             val compact = row.compactWeights
             val ok = if (compact != null) {
-                exportCompactPbRow(
-                    row.literals, compact, row.compactDegree, row.compactLimit,
-                    row.lbd, maxLen, tokens, alreadyShared, out,
-                )
+                export.row(row.literals, compact, row.compactDegree, row.compactLimit, row.lbd)
             } else {
-                exportExactPbRow(
+                export.row(
                     row.literals, checkNotNull(row.exactWeights), checkNotNull(row.exactDegree),
-                    checkNotNull(row.exactLimit), row.lbd, maxLen, tokens, alreadyShared, out,
+                    checkNotNull(row.exactLimit), row.lbd,
                 )
             }
             if (!ok) return false

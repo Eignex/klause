@@ -40,10 +40,8 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
     fun addRow(
         factorId: Int,
         propagator: WatchedPseudoBooleanPropagator,
-        initialSlack: Long = computeSlack(
-            propagator.literals, propagator.weights, propagator.limit, bcpHead, interruptible = true,
-        ),
-    ): Int {
+        initialSlack: Long,
+    ) {
         val learnedIdx = factorId - state.baseFactorCount
         ensureSlotCapacity(learnedIdx)
         val lits = propagator.literals
@@ -66,7 +64,6 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
         slotByLearned[learnedIdx] = slot
         postRow(slot, entry, lits)
         enqueuePendingCheck(slot, entry)
-        return slot
     }
 
     private fun ensureSlotCapacity(learnedIdx: Int) {
