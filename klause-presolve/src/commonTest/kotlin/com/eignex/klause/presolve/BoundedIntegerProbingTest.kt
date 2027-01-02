@@ -55,20 +55,21 @@ class BoundedIntegerProbingTest {
     }
 
     @Test
-    fun `integer probe work slice should enforce exhaustivePassWorkLimit`() {
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        budget.tuning = PresolveTuning.DEFAULT.copy(exhaustivePassWorkLimit = 4_000_000L)
-        val source = intProblem(
+    fun `integer probe work slice should use integerProbeWorkLimit rather than exhaustivePassWorkLimit`() {
+        val model = intProblem(
             Array(2) { IntDomain(0, 2) },
             Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
             Table(intArrayOf(0, 1), longArrayOf(0, 0, 0, 1, 0, 2, 1, 0, 1, 2, 2, 0, 2, 1, 2, 2)),
-        ).bake(budget.orSpent(ExecutionControl.Never))
+        )
+        fun runWith(tuning: PresolveTuning): List<List<Long>> {
+            val budget = PresolveBudget(Long.MAX_VALUE)
+            val token = budget.orSpent(ExecutionControl.Never)
+            val result = RootBaker.reseedBounded(model.bake(token), BakeConfig(), token, tuning)
+            return (0..1).map { v -> (0L..2L).filter { it in result.rootIntDomain(v) } }
+        }
 
-        val result = RootBaker.reseedBounded(source, BakeConfig())
-
-        assertEquals(List(2) { listOf(0L, 2L) }, (0..1).map { v ->
-            (0L..2L).filter { it in result.rootIntDomain(v) }
-        })
+        assertEquals(List(2) { listOf(0L, 2L) }, runWith(PresolveTuning.DEFAULT.copy(exhaustivePassWorkLimit = 1L)))
+        assertEquals(List(2) { listOf(0L, 1L, 2L) }, runWith(PresolveTuning.DEFAULT.copy(integerProbeWorkLimit = 1L)))
     }
 
     @Test

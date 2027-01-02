@@ -160,7 +160,7 @@ class PresolveRoundEngineTest {
         val parity = PresolvePass.DERIVE_XOR_UNITS
         val cheap = PresolvePass.STRENGTHEN_COEFFICIENTS
         val host = ScriptedHost(
-            1_000, mapOf(cheap to listOf(10L)), budget = PresolveBudget(Long.MAX_VALUE),
+            1_000, mapOf(cheap to listOf(100L)), budget = PresolveBudget(Long.MAX_VALUE),
             interrupted = setOf(parity),
         )
 
@@ -170,10 +170,32 @@ class PresolveRoundEngineTest {
     }
 
     @Test
+    fun `interrupted fast and medium passes should cool down until interrupted rerun change accumulates`() {
+        val fast = PresolvePass.ELIMINATE_AFFINE_SINGLETONS
+        val medium = PresolvePass.DUAL_FIX
+        val helper = PresolvePass.REMOVE_REDUNDANT
+        val mediumHelper = PresolvePass.SUBSUME_CLAUSES
+        val passes = listOf(fast, helper, medium, mediumHelper)
+
+        val small = ScriptedHost(
+            1_000, mapOf(helper to listOf(20L, 20L), mediumHelper to listOf(20L)), true,
+            interrupted = setOf(fast, medium),
+        )
+        runs(passes, small)
+        assertEquals(listOf(1, 1), listOf(small.runs.count { it == fast }, small.runs.count { it == medium }))
+
+        val large = ScriptedHost(
+            1_000, mapOf(mediumHelper to listOf(100L)), true, interrupted = setOf(fast, medium),
+        )
+        runs(passes, large)
+        assertEquals(listOf(2, 2), listOf(large.runs.count { it == fast }, large.runs.count { it == medium }))
+    }
+
+    @Test
     fun `an expensive interrupted analysis should retry after sufficient accumulated change`() {
         val expensive = PresolvePass.BREAK_SYMMETRIES
         val mediumHelper = PresolvePass.SUBSUME_CLAUSES
-        val cheap = PresolvePass.STRENGTHEN_COEFFICIENTS
+        val cheap = PresolvePass.REMOVE_REDUNDANT
         val host = ScriptedHost(
             1_000,
             mapOf(mediumHelper to listOf(50L), cheap to listOf(0L, 50L)),

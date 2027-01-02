@@ -186,6 +186,26 @@ class PresolveBudgetTest {
     }
 
     @Test
+    fun `sourceCovers should skip finite rerun after work-interrupted source run on identical dimensions`() {
+        val budget = PresolveBudget(1_000L)
+        fun recordInterrupted(work: Long) = budget.observe(
+            PresolvePass.DUAL_FIX, PresolveLane.SOURCE, { PresolveSizeStats(2, 3, 0, occurrences = 6L) },
+        ) { inv ->
+            inv?.outputOccurrences = 6L
+            inv?.interrupted = true
+            if (work > 0L) budget.charge(work)
+        }
+        val pass = PresolvePass.DUAL_FIX
+        recordInterrupted(0L)
+        assertFalse(budget.sourceCovers(pass, PresolveSizeStats(2, 3, 0, occurrences = 6L)))
+
+        recordInterrupted(50L)
+        assertTrue(budget.sourceCovers(pass, PresolveSizeStats(2, 3, 0, occurrences = 6L)))
+        assertTrue(budget.sourceCovers(pass, PresolveSizeStats(2, 3, 0), allowUnmeasuredOccurrences = true))
+        assertFalse(budget.sourceCovers(pass, PresolveSizeStats(3, 3, 0, occurrences = 6L)))
+    }
+
+    @Test
     fun `passSlice should lift default tier caps for unlimited or larger explicit budgets`() {
         val automatic = PresolveBudget()
         val autoSlice = automatic.passSlice(100L, 100L, ExecutionControl.Never)

@@ -58,9 +58,10 @@ class PresolveBudget(
 
     internal val lastInvocation: PresolveInvocationStats? get() = observations.lastOrNull()
 
-    // Whether the source lane's last invocation of `pass` completed over a model of `input`'s dimensions, so a
-    // finite run of a `PresolvePass.finiteRepeatsSource` pass would repeat it. A reduction counts as completed
-    // too, above `PresolveTiming.FAST`: the round engine never reruns a costly pass for its own change alone.
+    // Whether the source lane's last invocation of `pass` already covered a model of `input`'s dimensions, so a
+    // finite run of a `PresolvePass.finiteRepeatsSource` pass would repeat it. A reduction counts above
+    // `PresolveTiming.FAST` (the round engine never reruns a costly pass for its own change alone), and an
+    // interrupted run that spent work counts because identical dimensions would hit the same work limit again.
     internal fun sourceCovers(
         pass: PresolvePass,
         input: PresolveSizeStats,
@@ -69,9 +70,10 @@ class PresolveBudget(
         if (!pass.finiteRepeatsSource) return false
         if (input.occurrences == null && !allowUnmeasuredOccurrences) return false
         val last = observations.lastOrNull { it.pass == pass.id && it.lane == PresolveLane.SOURCE } ?: return false
-        val completed = last.outcome == PresolveInvocationOutcome.COMPLETE_MISS ||
+        val covered = last.outcome == PresolveInvocationOutcome.COMPLETE_MISS ||
+            (last.outcome == PresolveInvocationOutcome.INTERRUPTED && last.work > 0L) ||
             (last.outcome == PresolveInvocationOutcome.CHANGED && pass.timing != PresolveTiming.FAST)
-        if (!completed) return false
+        if (!covered) return false
         val output = last.output
         if (output.occurrences == null) return false
         val occurrencesMatch = if (input.occurrences != null) {
