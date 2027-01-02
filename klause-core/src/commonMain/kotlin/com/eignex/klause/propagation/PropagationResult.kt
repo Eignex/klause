@@ -8,6 +8,7 @@ import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.arrays.emptyBooleanArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntLongMap
@@ -32,6 +33,20 @@ sealed interface PropagationResult {
         intValues: LongArray,
         deductions: DeducedRestrictions = DeducedRestrictions.None,
     ) : VariablePins(boolKeys, boolValues, intKeys, intValues, deductions), PropagationResult {
+
+        @InternalKlauseApi
+        fun projectBooleans(localBools: IntArray): Implied {
+            if (numBools == 0 || localBools.isEmpty()) return EMPTY
+            val keys = IntArrayList()
+            val values = ArrayList<Boolean>()
+            for (local in localBools.indices) {
+                val value = boolValueOrNull(localBools[local]) ?: continue
+                keys.add(local)
+                values.add(value)
+            }
+            if (keys.isEmpty()) return EMPTY
+            return Implied(keys.toIntArray(), values.toBooleanArray(), emptyIntArray(), emptyLongArray())
+        }
 
         /** This implied set as [Assumptions]; the layouts match, so each array is copied without rebuilding. */
         fun toAssumptions(): Assumptions = Assumptions(boolKeys, boolValues, intKeys, intValues, deductions).snapshot()

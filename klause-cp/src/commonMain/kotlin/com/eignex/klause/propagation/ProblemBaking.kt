@@ -123,9 +123,9 @@ private fun Problem.bakeSelected(
 ): BakedProblem {
     if (this is BakedProblem && reusesBake(providers, selection)) return this
     val reader = RootIntDomainReader(this)
-    val domains = Array(numIntVars, reader::domain)
+    val domains = reader.readAll()
     val priorDeductions = (this as? BakedProblem)?.rootDeductions ?: PropagationResult.Implied.EMPTY
-    val refuted = reader.refuted || hasEmptyRealDomain() || (this as? BakedProblem)?.rootDomainsRefuted == true
+    val refuted = reader.rootRefuted
     val root = if (
         skipQuiescentNativeRoot && !refuted && selection?.nativePropagation == true &&
         priorDeductions !is PropagationResult.Unsat &&
@@ -133,29 +133,10 @@ private fun Problem.bakeSelected(
     ) {
         quiescentNativeRoot(cancellation)
     } else null
-    return BakedProblem(
-        settings = this.settings,
-        semantics = this.semantics,
-        numBoolVars = numBoolVars,
-        numIntVars = numIntVars,
-        intDomains = domains,
-        factors = factors,
-        seedDeductions = priorDeductions,
-        cancellation = cancellation,
-        impliedFactorMask = impliedFactorMask,
-        hasSymmetryBreaking = hasSymmetryBreaking,
-        numRealVars = numRealVars,
-        realLower = realLower,
-        realUpper = realUpper,
-        modelBounds = intBounds,
-        rootDomainRefutation = refuted,
-        trustedRootDeductions = root,
-        projectionProviders = providers,
+    return BakedProblem.fromSource(
+        this, domains, refuted, cancellation, CpRootBakeSupport, CpCountingSupport, providers,
         projectionSelection = selection?.let { it::projectedOnSameFactors },
-        skipFactorValidation = true,
-        booleanLayout = sourceLayout,
-        rootBaker = CpRootBakeSupport,
-        countingSupport = CpCountingSupport,
+        trustedRoot = root,
     )
 }
 
@@ -169,30 +150,10 @@ fun Problem.bakedWithTrustedRoot(
     alreadyFolded: Boolean = true,
     cancellation: ExecutionControl = ExecutionControl.Never,
     selection: PreparedFactorProjections? = null,
-): BakedProblem = BakedProblem(
-    settings = this.settings,
-    semantics = this.semantics,
-    numBoolVars = numBoolVars,
-    numIntVars = numIntVars,
-    intDomains = domains,
-    factors = factors,
-    cancellation = cancellation,
-    alreadyFolded = alreadyFolded,
-    impliedFactorMask = impliedFactorMask,
-    hasSymmetryBreaking = hasSymmetryBreaking,
-    numRealVars = numRealVars,
-    realLower = realLower,
-    realUpper = realUpper,
-    modelBounds = intBounds,
-    rootDomainRefutation = refuted,
-    trustedRootDeductions = deductions,
-    trustedRootBakeComplete = complete,
-    projectionProviders = selection?.providers,
+): BakedProblem = BakedProblem.fromSource(
+    this, domains, refuted, cancellation, CpRootBakeSupport, CpCountingSupport, selection?.providers,
     projectionSelection = selection?.let { it::projectedOnSameFactors },
-    skipFactorValidation = true,
-    booleanLayout = sourceLayout,
-    rootBaker = CpRootBakeSupport,
-    countingSupport = CpCountingSupport,
+    trustedRoot = deductions, complete = complete, alreadyFolded = alreadyFolded,
 )
 
 private fun Problem.quiescentNativeRoot(cancellation: ExecutionControl): PropagationResult? {

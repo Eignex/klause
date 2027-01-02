@@ -211,31 +211,9 @@ class BakedProblem @InternalKlauseApi constructor(
             return sibling
         }
         val reader = RootIntDomainReader(sibling)
-        val domains = Array(sibling.numIntVars, reader::domain)
-        val priorDeductions = (sibling as? BakedProblem)?.rootDeductions ?: PropagationResult.Implied.EMPTY
-        val refuted = reader.refuted || sibling.hasEmptyRealDomain() ||
-            (sibling as? BakedProblem)?.rootDomainsRefuted == true
-        return BakedProblem(
-            settings = sibling.settings,
-            semantics = sibling.semantics,
-            numBoolVars = sibling.numBoolVars,
-            numIntVars = sibling.numIntVars,
-            intDomains = domains,
-            factors = sibling.factors,
-            seedDeductions = priorDeductions,
-            cancellation = cancellation,
-            impliedFactorMask = sibling.impliedFactorMask,
-            hasSymmetryBreaking = sibling.hasSymmetryBreaking,
-            numRealVars = sibling.numRealVars,
-            realLower = sibling.realLower,
-            realUpper = sibling.realUpper,
-            modelBounds = sibling.intBounds,
-            rootDomainRefutation = refuted,
-            projectionProviders = projectionProviders,
-            skipFactorValidation = true,
-            booleanLayout = sibling.sourceLayout,
-            rootBaker = rootBaker,
-            countingSupport = countingSupport,
+        val domains = reader.readAll()
+        return fromSource(
+            sibling, domains, reader.rootRefuted, cancellation, rootBaker, countingSupport, projectionProviders,
         )
     }
 
@@ -277,6 +255,46 @@ class BakedProblem @InternalKlauseApi constructor(
 
     @InternalKlauseApi
     companion object {
+        // The reader or component projection hands over a fresh array in the source storage format.
+        // Folding may replace its entries without copying the entire column table a second time.
+        @Suppress("LongParameterList")
+        fun fromSource(
+            source: Problem,
+            domains: Array<IntDomain>,
+            refuted: Boolean,
+            cancellation: ExecutionControl,
+            rootBaker: RootBakeSupport?,
+            countingSupport: CountingSupport?,
+            providers: FactorProjectionProviders?,
+            projectionSelection: ((Problem) -> PreparedFactorProjections)? = null,
+            trustedRoot: PropagationResult? = null,
+            complete: Boolean = trustedRoot != null,
+            alreadyFolded: Boolean = false,
+        ): BakedProblem = BakedProblem(
+            source.numBoolVars, source.numIntVars, domains, source.factors,
+            seedDeductions = (source as? BakedProblem)?.rootDeductions ?: PropagationResult.Implied.EMPTY,
+            impliedFactorMask = source.impliedFactorMask,
+            hasSymmetryBreaking = source.hasSymmetryBreaking,
+            numRealVars = source.numRealVars,
+            realLower = source.realLower,
+            realUpper = source.realUpper,
+            modelBounds = source.intBounds,
+            cancellation = cancellation,
+            alreadyFolded = alreadyFolded,
+            settings = source.settings,
+            projectionProviders = providers,
+            projectionSelection = projectionSelection,
+            semantics = source.semantics,
+            rootDomainRefutation = refuted,
+            trustedRootDeductions = trustedRoot,
+            trustedRootBakeComplete = complete,
+            foldedIntDomains = domains,
+            skipFactorValidation = true,
+            booleanLayout = source.sourceLayout,
+            rootBaker = rootBaker,
+            countingSupport = countingSupport,
+        )
+
         fun withObjectiveBound(base: BakedProblem, bound: ObjectiveBoundFactor): BakedProblem {
             val selection = base.factorProjections
             if (selection != null && base.rootBaker?.usesCustomPropagation(selection) == true) {
@@ -314,36 +332,13 @@ class BakedProblem @InternalKlauseApi constructor(
             val pins = PropagationResult.Implied(
                 ids.sortedArray(), BooleanArray(ids.size), emptyIntArray(), emptyLongArray(),
             )
-            return fromPresolvedRoot(
-                base, domains, base.factors.asList(), root.merge(pins), base.cancellation,
+            return overSameColumns(
+                base, domains, base.factors,
+                trustedRootDeductions = root.merge(pins),
+                trustedRootBakeComplete = base.rootBakeComplete,
                 impliedFactorMask = base.impliedFactorMask,
-                rootBakeComplete = base.rootBakeComplete,
             )
         }
-
-        // Only for presolve's established root state: domains carry integer deductions and the result
-        // carries captured Boolean pins or a root conflict, including after their defining factors drop.
-        fun fromPresolvedRoot(
-            base: BakedProblem,
-            domains: Array<IntDomain>,
-            factors: List<Factor>,
-            deductions: PropagationResult,
-            cancellation: ExecutionControl,
-            realLower: DoubleArray = base.realLower,
-            realUpper: DoubleArray = base.realUpper,
-            numBoolVars: Int = base.numBoolVars,
-            impliedFactorMask: BooleanArray? = null,
-            rootBakeComplete: Boolean = false,
-        ): BakedProblem = overSameColumns(
-            base, domains, factors.toTypedArray(),
-            trustedRootDeductions = deductions,
-            trustedRootBakeComplete = rootBakeComplete,
-            numBoolVars = numBoolVars,
-            impliedFactorMask = impliedFactorMask,
-            realLower = realLower,
-            realUpper = realUpper,
-            cancellation = cancellation,
-        )
 
         // [base] with other factors over the same integer and real columns, so its open-side marks still address
         // them. A side a pass tightened only leaves the LP column wider than needed, which stays sound; dropping

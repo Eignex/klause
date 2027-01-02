@@ -67,7 +67,7 @@ internal object BoundedIntegerProbing {
             is ProbeComponentProjection.Subset -> {
                 val sub = projection.projected
                 val subBase = ComponentRootBake.projectProbeSeed(
-                    base, sub.bools, sub.ints, problem.numBoolVars, problem.numIntVars,
+                    base, sub.bools, sub.ints, problem.numIntVars,
                 )
                 val subBaked = sub.problem.bakedWithTrustedRoot(
                     domains = Array(sub.ints.size) { problem.rootIntDomain(sub.ints[it]) },
