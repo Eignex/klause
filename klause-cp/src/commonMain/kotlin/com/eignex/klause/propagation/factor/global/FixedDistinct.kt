@@ -7,7 +7,6 @@ import com.eignex.klause.propagation.factor.global.internals.fixedOwnerReason
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
-import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
@@ -34,7 +33,7 @@ internal fun PropagationState.filterFixedDistinct(
     val wide = if (batch && offsets != null && shifts == null) HashMap<BigInt, Int>() else null
     val owners = when {
         !batch || wide != null -> null
-        offsets == null -> MutableLongIntMap()
+        offsets == null -> MutableLongIntMap(initialCount)
         else -> {
             affineFixedOwners?.also { it.clear() } ?: MutableLongIntMap().also { affineFixedOwners = it }
         }
@@ -72,23 +71,22 @@ internal fun PropagationState.filterFixedDistinct(
 
     // Shared reason arrays let Hall explanations collapse holes made by the same owner.
     // A cascade visits each owner once. Only a batch needs the same reason across multiple targets.
-    val reasons = if (batch) MutableIntObjectMap<IntArray>() else null
+    val reasons = if (batch && initialCount < vars.size) arrayOfNulls<IntArray>(vars.size) else null
     fun reason(owner: Int): IntArray? {
         if (offsets != null && currentLevel == 0) return null
         val variable = vars[owner]
-        val key = if (offsets == null) variable else owner
-        val cached = reasons?.get(key)
+        val cached = reasons?.get(owner)
         if (cached != null) return if (cached === NO_FIXED_REASON) null else cached
         val built = if (offsets == null) {
             fixedOwnerReason(variable, premises)
         } else {
             fixedHallReason(variable, intDomains[variable].min, undo.size, currentLevel).takeIf { it.isNotEmpty() }
         }
-        reasons?.put(key, built ?: NO_FIXED_REASON)
+        reasons?.set(owner, built ?: NO_FIXED_REASON)
         return built
     }
 
-    if (batch) {
+    fun filterBatch(): IntArray? {
         for (i in vars.indices) {
             finiteWork.check()
             val domain = intDomains[vars[i]]
@@ -129,8 +127,10 @@ internal fun PropagationState.filterFixedDistinct(
             }
             enqueueFixed(i)?.let { return it }
         }
+        return null
     }
 
+    if (batch) filterBatch()?.let { return it }
     var head = if (batch) initialCount else 0
     while (head < singles.size) {
         val owner = singles[head++]
@@ -161,6 +161,10 @@ private inline fun translated(
 ): Long {
     if (offsets == null) return raw
     if (shifts != null) return checkedSub(raw + shifts[owner], shifts[target], outside)
-    val value = bigIntOf(raw) + offsets[owner] - offsets[target]
-    return if (value.fitsLong()) value.toLongExact() else outside()
+    return translateWide(raw, offsets[owner], offsets[target]) ?: outside()
+}
+
+private fun translateWide(raw: Long, from: BigInt, to: BigInt): Long? {
+    val value = bigIntOf(raw) + from - to
+    return if (value.fitsLong()) value.toLongExact() else null
 }

@@ -94,7 +94,8 @@ internal class AllDifferentPropagator(
         val singles = cache.newlyFixed(state, filteredVars)
         if (!singles.isEmpty()) {
             val initialSingles = singles.size
-            val conflict = state.filterFixedDistinct(filteredVars, singles, exceptValues, premises)
+            val except = exceptValues.takeUnless { it.isEmpty() }
+            val conflict = state.filterFixedDistinct(filteredVars, singles, except, premises)
             if (conflict != null) {
                 cache.conflict = AllDifferentConflict.Hall(conflict)
                 return false
