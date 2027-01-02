@@ -19,7 +19,7 @@ internal fun LocalSearchEngine.streamImpl(
     val seed = params.randomSeed ?: Random.Default.nextLong()
     val maxFlips = moveCap(params)
     return sequence {
-        val state = newSatisfyState(params, effectiveAssumptions, warm, seed, checkpoint, timing)
+        val state = newWalkState(null, params, effectiveAssumptions, warm, checkpoint, timing, seed = seed)
         val progress = LocalSearchProgress(state, params, null, sink, checkpoint)
         var flipsSinceRestart = 0
         var bestCost = state.cost

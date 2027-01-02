@@ -19,6 +19,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.work.WorkCursor
 import com.eignex.klause.util.work.WorkStep
+import com.eignex.klause.util.work.complete
 import com.eignex.util.numbers.saturatedAdd
 
 // An exact rational completion need not have a zero-violation floating representation.
@@ -170,7 +171,7 @@ private fun LocalSearchEngine.setReals(state: LocalSearchState, solution: Sample
 // 32-bit domains. Continuous columns are scored in floating point, so they also need a CandidateCompletion.
 @InternalKlauseApi
 fun localSearchSupports(model: LocalSearchModel, completes: Boolean = false): Boolean =
-    localSearchSupportSteps(model, completes, null).filterNotNull().first()
+    localSearchSupportSteps(model, completes, null).iterator().complete()
 
 internal fun localSearchSupportSteps(
     model: LocalSearchModel,

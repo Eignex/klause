@@ -10,6 +10,7 @@ import com.eignex.klause.localsearch.feedsDefinitions
 import com.eignex.klause.localsearch.probeDefinitions
 import com.eignex.klause.solution.Move
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.work.complete
 
 /**
  * Greedy-repair restart initializer. Walks variables in randomized order; for each, commits the
@@ -27,7 +28,7 @@ class GreedyInit {
         pass(state).advance(stop)
     }
 
-    internal fun pass(state: LocalSearchState): Pass = preparation(state).filterNotNull().first()
+    internal fun pass(state: LocalSearchState): Pass = preparation(state).iterator().complete()
 
     internal fun preparation(
         state: LocalSearchState,

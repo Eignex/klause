@@ -14,6 +14,7 @@ import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.attachedFactorProjections
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.complete
 import com.eignex.klause.util.work.paused
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
@@ -49,11 +50,11 @@ class LocalSearchProblem private constructor(
 
     /** Compile [problem], retaining exact linear rows when sums over [domains] can leave the 64-bit range. */
     constructor(problem: Problem, domains: Array<IntDomain>? = null) :
-        this(preparation(problem, domains).asSequence().filterNotNull().first())
+        this(preparation(problem, domains).complete())
 
     /** Compile private scoring mechanisms from the selected canonical source. */
     constructor(problem: Problem, selection: PreparedFactorProjections, domains: Array<IntDomain>? = null) :
-        this(preparation(problem, domains, selection).asSequence().filterNotNull().first())
+        this(preparation(problem, domains, selection).complete())
 
     @InternalKlauseApi
     companion object {

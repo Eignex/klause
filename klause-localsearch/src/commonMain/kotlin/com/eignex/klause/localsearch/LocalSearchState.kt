@@ -25,6 +25,7 @@ import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.search.ContinuousLocalSupport
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.work.complete
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntSwapSet
@@ -35,7 +36,7 @@ import kotlin.random.Random
  * Mutable state of an ongoing solve. Owns the [Assignment], the violated-factor set, the
  * per-factor scratch arrays ([intPayload], [refPayload]), and the aggregated hard cost.
  */
-class LocalSearchState private constructor(
+class LocalSearchState internal constructor(
     /** The model being searched. */
     val model: LocalSearchModel,
     /** Search RNG. */
@@ -44,7 +45,7 @@ class LocalSearchState private constructor(
     var assumptions: Assumptions,
     /** Local-search projection for this state. */
     val projection: LocalSearchProblem,
-    buffers: LocalSearchBuffers,
+    buffers: LocalSearchBuffers = LocalSearchBuffers.preparation(model.problem).iterator().complete(),
     internal val tuning: LocalSearchTuning,
     internal val continuousSupport: ContinuousLocalSupport? = null,
 ) {
@@ -55,14 +56,7 @@ class LocalSearchState private constructor(
         rng: Random,
         assumptions: Assumptions = Assumptions.None,
         projection: LocalSearchProblem = model.openProjection(),
-    ) : this(
-        model,
-        rng,
-        assumptions,
-        projection,
-        LocalSearchBuffers.preparation(model.problem).filterNotNull().first(),
-        LocalSearchTuning.DEFAULT,
-    )
+    ) : this(model, rng, assumptions, projection, tuning = LocalSearchTuning.DEFAULT)
 
     @InternalKlauseApi
     constructor(
@@ -71,15 +65,7 @@ class LocalSearchState private constructor(
         tuning: LocalSearchTuning,
         assumptions: Assumptions = Assumptions.None,
         continuousSupport: ContinuousLocalSupport? = null,
-    ) : this(
-        model,
-        rng,
-        assumptions,
-        model.openProjection(),
-        LocalSearchBuffers.preparation(model.problem).filterNotNull().first(),
-        tuning,
-        continuousSupport,
-    )
+    ) : this(model, rng, assumptions, model.openProjection(), tuning = tuning, continuousSupport = continuousSupport)
 
     @InternalKlauseApi
     constructor(
@@ -89,26 +75,6 @@ class LocalSearchState private constructor(
         assumptions: Assumptions = Assumptions.None,
         continuousSupport: ContinuousLocalSupport? = null,
     ) : this(LocalSearchModel.of(problem, tuning.scheduleWindow), rng, tuning, assumptions, continuousSupport)
-
-    internal companion object {
-        fun preparation(
-            model: LocalSearchModel,
-            rng: Random,
-            assumptions: Assumptions,
-            projection: LocalSearchProblem,
-            tuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-            work: WorkMeter? = null,
-            continuousSupport: ContinuousLocalSupport? = null,
-        ): Sequence<LocalSearchState?> = sequence {
-            for (buffers in LocalSearchBuffers.preparation(model.problem)) {
-                yield(
-                    buffers?.let {
-                        LocalSearchState(model, rng, assumptions, projection, it, tuning, continuousSupport)
-                    },
-                )
-            }
-        }
-    }
 
     /** A search over the finite model [problem]. */
     constructor(
