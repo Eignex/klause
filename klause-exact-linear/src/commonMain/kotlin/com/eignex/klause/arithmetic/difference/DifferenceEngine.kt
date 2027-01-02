@@ -119,9 +119,10 @@ internal class DifferenceEngine private constructor(
     }
 
     fun appendDisequality(index: Int, bound: BigFraction) {
-        if (!lane.appendDisequality(index, bound, system.weightRoom)) {
+        val scaled = lane as? LongDifferenceLane ?: return
+        if (!scaled.appendDisequality(index, bound, system.weightRoom)) {
             check(promoteLane())
-        } else if (tightGraph == null && activeTrail.isEmpty() && lane is LongDifferenceLane) {
+        } else if (tightGraph == null && activeTrail.isEmpty()) {
             tightGraph = DifferenceTightGraph(numNodes, source.size)
             tightSeed = null
             tightSeedPos = 0
@@ -225,7 +226,14 @@ internal class DifferenceEngine private constructor(
     // Checks whether the current feasible potential satisfies `x[t] - x[s] == bound` exactly in
     // `(value, eps)` space. Only when it does can active edges possibly force the equality.
     fun matchesDisequalityBound(s: Int, t: Int, index: Int): Boolean =
-        lane.matchesDisequalityBound(s, t, index)
+        when (val values = lane) {
+            is LongDifferenceLane -> matchesScaledBound(
+                values.potential[s], values.potential[t], values.disequalityBound(index),
+            ) && values.potentialEps[t] == values.potentialEps[s]
+
+            is ExactDifferenceLane -> values.potentialEps[t] == values.potentialEps[s] &&
+                values.difference(t, s) == exactDiseqBound(index)
+        }
 
     @Suppress("LongParameterList")
     fun advanceConsistentSccDisequalities(
@@ -240,10 +248,34 @@ internal class DifferenceEngine private constructor(
     ): Long {
         if (!sccValid || nodePos >= sccEnd) return packSccCursor(nodePos, diseq)
         val nodes = if (sccStart[scc] < 0) null else sccNodes
-        return lane.advanceConsistentSccDisequalities(
-            scc, sccEnd, nodePos, diseq, hasStrictEdge, sccId, nodes,
-            activeDiseqBySourceHead, activeDiseqBySourceNext, diseqTarget, stop,
-        )
+        val values = lane
+        val eps = values.potentialEps
+        val ids = sccId
+        return when (values) {
+            is LongDifferenceLane -> {
+                val potential = values.potential
+                val bounds = values.boundsUnlessAllZero
+                val checkEps = hasStrictEdge
+                scanComponent(
+                    scc, sccEnd, nodePos, diseq, nodes, activeDiseqBySourceHead,
+                    activeDiseqBySourceNext, diseqTarget, stop,
+                    sourceValue = { potential[it] },
+                    sourceEps = { if (checkEps) eps[it] else 0L },
+                ) { from, fromEps, to, d ->
+                    matchesScaledBound(from, potential[to], bounds?.get(d) ?: 0L) &&
+                        ids[to] == scc && (!checkEps || eps[to] == fromEps)
+                }
+            }
+
+            is ExactDifferenceLane -> scanComponent(
+                scc, sccEnd, nodePos, diseq, nodes, activeDiseqBySourceHead,
+                activeDiseqBySourceNext, diseqTarget, stop,
+                sourceValue = { values.potentialAt(it) },
+                sourceEps = { eps[it] },
+            ) { from, fromEps, to, d ->
+                ids[to] == scc && eps[to] == fromEps && values.potentialAt(to) - from == exactDiseqBound(d)
+            }
+        }
     }
 
     @Suppress("LongParameterList")
@@ -255,9 +287,31 @@ internal class DifferenceEngine private constructor(
         stop: ExecutionControl,
     ): Int {
         if (!sccValid || start >= activeDiseq.size) return start
-        return lane.advanceConsistentActiveDisequalities(
-            start, activeDiseq.size, hasStrictEdge, sccId, activeDiseq, diseqSource, diseqTarget, stop,
-        )
+        val values = lane
+        val eps = values.potentialEps
+        val ids = sccId
+        val end = activeDiseq.size
+        return when (values) {
+            is LongDifferenceLane -> {
+                val potential = values.potential
+                val bounds = values.boundsUnlessAllZero
+                val checkEps = hasStrictEdge
+                if (!checkEps && bounds == null) {
+                    scanActive(start, end, activeDiseq, diseqSource, diseqTarget, stop) { s, t, _ ->
+                        potential[s] == potential[t] && ids[s] == ids[t]
+                    }
+                } else {
+                    scanActive(start, end, activeDiseq, diseqSource, diseqTarget, stop) { s, t, d ->
+                        ids[s] == ids[t] && matchesScaledBound(potential[s], potential[t], bounds?.get(d) ?: 0L) &&
+                            (!checkEps || eps[s] == eps[t])
+                    }
+                }
+            }
+
+            is ExactDifferenceLane -> scanActive(start, end, activeDiseq, diseqSource, diseqTarget, stop) { s, t, d ->
+                ids[s] == ids[t] && eps[t] == eps[s] && values.difference(t, s) == exactDiseqBound(d)
+            }
+        }
     }
 
     // BFS over active edges with zero reduced weight `(0, 0)`. Under a feasible potential every active
@@ -446,7 +500,8 @@ internal class DifferenceEngine private constructor(
     }
 
     private fun promoteLane(): Boolean {
-        lane = lane.promoted(edgeCount, strict, exactEdgeBound, exactDiseqBound) ?: return false
+        val scaled = lane as? LongDifferenceLane ?: return false
+        lane = scaled.promoted(edgeCount, strict, exactEdgeBound)
         tightGraph = null
         invalidateScc()
         potentialRevision++
@@ -809,7 +864,7 @@ internal class DifferenceEngine private constructor(
                 LongDifferenceLane(scale, strict, LongArray(numNodes), LongArray(numNodes))
             } else {
                 ExactDifferenceLane(
-                    edgeCount, exactEdgeBound, exactDiseqBound, strict,
+                    edgeCount, exactEdgeBound, strict,
                     LongArray(numNodes), Array(numNodes) { BigFraction.ZERO },
                 )
             }
@@ -817,6 +872,80 @@ internal class DifferenceEngine private constructor(
         }
     }
 }
+
+// An implicit singleton has no entry in the packed node array. The component id is its only source.
+// Inline both lane operations so a source potential is loaded once per chain and stays unboxed.
+@Suppress("LongParameterList")
+private inline fun <T> scanComponent(
+    scc: Int,
+    sccEnd: Int,
+    nodePos: Int,
+    diseq: Int,
+    sccNodes: IntArray?,
+    headBySource: IntArray,
+    nextBySource: IntArray,
+    targetByDiseq: IntArray,
+    stop: ExecutionControl,
+    sourceValue: (Int) -> T,
+    sourceEps: (Int) -> Long,
+    matches: (T, Long, Int, Int) -> Boolean,
+): Long {
+    val budget = stop.unmeteredSteps()
+    if (budget <= 0 || nodePos >= sccEnd) return packSccCursor(nodePos, diseq)
+    var pos = nodePos
+    var d = diseq
+    var remaining = budget
+    while (pos < sccEnd && remaining > 0) {
+        val source = sccNodes?.get(pos) ?: scc
+        if (d < 0) {
+            val head = headBySource[source]
+            if (head < 0) {
+                pos++
+                remaining--
+                continue
+            }
+            d = head
+        }
+        val value = sourceValue(source)
+        val eps = sourceEps(source)
+        while (d >= 0 && remaining > 0) {
+            val target = targetByDiseq[d]
+            if (matches(value, eps, target, d)) break
+            d = nextBySource[d]
+            remaining--
+        }
+        if (d >= 0) break
+        pos++
+    }
+    if (budget != remaining) stop.consumeUnmeteredSteps(budget - remaining)
+    return packSccCursor(pos, d)
+}
+
+@Suppress("LongParameterList")
+private inline fun scanActive(
+    start: Int,
+    end: Int,
+    active: IntArrayList,
+    source: IntArray,
+    target: IntArray,
+    stop: ExecutionControl,
+    matches: (Int, Int, Int) -> Boolean,
+): Int {
+    val budget = stop.unmeteredSteps()
+    if (budget <= 0 || start >= end) return start
+    val limit = start + minOf(end - start, budget)
+    var pos = start
+    while (pos < limit) {
+        val d = active[pos]
+        if (matches(source[d], target[d], d)) break
+        pos++
+    }
+    if (pos > start) stop.consumeUnmeteredSteps(pos - start)
+    return pos
+}
+
+private fun matchesScaledBound(sourcePotential: Long, targetPotential: Long, bound: Long): Boolean =
+    sourcePotential + bound == targetPotential && !addOverflows(sourcePotential, bound)
 
 private fun chooseDelta(minRatio: BigFraction?, ceiling: BigFraction): BigFraction =
     if (minRatio == null || minRatio > ceiling) ceiling else minRatio * HALF
