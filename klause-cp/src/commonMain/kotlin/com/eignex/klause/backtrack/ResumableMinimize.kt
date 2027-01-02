@@ -62,6 +62,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.numeric.floorDouble
 import com.eignex.klause.util.numeric.toLongOrNull
 import com.eignex.klause.util.orFailureOf
@@ -337,7 +338,10 @@ class ResumableMinimize(
         private set
 
     private var opening = if (slicedOpening) {
-        params.propagationPreparation(problem, control.runEnd, sharedIndexes = solver.sharedPropagationIndexes)
+        // The session keeps this token across slices. Sharing traversal's polling cursor shifts propagation stops.
+        val end = control.runEnd
+        val stop = cancelledWhen({ end.deadline() }, { end.workScheduled }) { end() }
+        params.propagationPreparation(problem, stop, sharedIndexes = solver.sharedPropagationIndexes)
     } else null
 
     private suspend fun SequenceScope<Unit>.prepareRoot(root: PropagationPreparation): PropagationSession? {
