@@ -22,11 +22,14 @@ internal const val QP_PSD_MAX_SHIFT_RATIO: Double = 0.25
 internal const val QP_EIGEN_CONVERGENCE_TOL: Double = 64.0 * UNIT_ROUNDOFF
 internal const val QP_EIGEN_INITIAL_SWEEP_THRESHOLD: Double = 0.2
 internal const val QP_EIGEN_SKIP_FACTOR: Double = 0.1
-internal const val QP_EIGEN_ZERO_TOL: Double = 1e-12
+
+@InternalKlauseApi
+const val QP_EIGEN_ZERO_TOL: Double = 1e-12
 
 // Maximum residual-to-scale ratio allowed when replacing an indefinite quadratic block with its
 // eigendecomposition in a spatial relaxation; larger residuals keep the original Product ops.
-internal const val QP_EIGEN_MAX_RELATIVE_RESIDUAL: Double = 1e-6
+@InternalKlauseApi
+const val QP_EIGEN_MAX_RELATIVE_RESIDUAL: Double = 1e-6
 
 // Primal-dual KKT regularization floor and replacement pivot for sparse symmetric quasi-definite LDL^T
 // (Vanderbei 1995): keeps singular PSD Hessians and rank-deficient constraint matrices nonsingular while
@@ -93,3 +96,11 @@ internal const val QP_DUAL_REPAIR_PROGRESS_RATIO: Double = 0.5
 // absorption across singular PSD factors and equality rows; values below 1 prove C invertible in R^s and
 // 0.5 keeps the amplification factor 1 / (1 - rho) <= 2.
 internal const val QP_DUAL_ABSORB_MAX_DEFECT: Double = 0.5
+
+// Scaled primal residual and dual multiplier cutoffs used to extract candidate active inequality sets from
+// the numerical IPM iterate before exact rational KKT certification; mismatches are repaired or rejected
+// in exact arithmetic without affecting soundness.
+internal const val QP_EXACT_IPM_STRICT_RESIDUAL_TOL: Double = 1e-8
+internal const val QP_EXACT_IPM_TIGHT_RESIDUAL_TOL: Double = 1e-6
+internal const val QP_EXACT_IPM_LOOSE_RESIDUAL_TOL: Double = 1e-4
+internal const val QP_EXACT_IPM_ACTIVE_DUAL_TOL: Double = 1e-7

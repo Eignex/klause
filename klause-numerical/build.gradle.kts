@@ -3,7 +3,6 @@ eignexPublish.description.set("Numerical open MIP, convex QP interior-point solv
 kotlin {
     sourceSets.commonMain.dependencies {
         api(project(":klause-core"))
-        implementation(project(":klause-cp"))
         implementation(project(":klause-simplex"))
         implementation(project(":klause-lp"))
     }

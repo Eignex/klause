@@ -6,7 +6,6 @@ kotlin {
         implementation(project(":klause-simplex"))
         implementation(project(":klause-simplex-exact"))
         implementation(project(":klause-lp"))
-        implementation(project(":klause-numerical"))
         implementation(project(":klause-exact-linear"))
     }
     sourceSets.commonTest.dependencies {

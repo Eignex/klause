@@ -26,25 +26,28 @@ import kotlin.math.round
 @Suppress("LongParameterList")
 abstract class NumericalSpatialPrimal(
     graph: SpatialExpressionGraph,
-    driver: BnbNodeLpDriver,
+    val driver: BnbNodeLpDriver,
     val config: SpatialBnbConfig,
     witnessChecker: SpatialWitnessChecker,
-    solveContext: LpFloatSolveContext,
-    sink: SolveStatsSink,
+    protected val solveContext: LpFloatSolveContext,
+    protected val sink: SolveStatsSink,
     private val extraPrimalProposals: ((DoubleArray, ExecutionControl) -> List<DoubleArray>)?,
 ) : SpatialBnbAdapterBase(
     graph = graph,
-    driver = driver,
     witnessChecker = witnessChecker,
-    solveContext = solveContext,
-    sink = sink,
     satisfactionOnly = config.satisfactionOnly,
     discreteSource = config.discreteSource,
     integralityTolerance = config.integralityTolerance,
     maxTangentRoundsPerNode = config.maxTangentRoundsPerNode,
     maxObbtColumnsPerNode = config.maxObbtColumnsPerNode,
     tuning = config.tuning,
-    cutTuning = config.cutTuning,
+    cutLimits = SpatialCutLimits(
+        defaultRootCutRounds = config.cutTuning.defaultRootCutRounds,
+        maxRootCuts = config.cutTuning.maxRootCuts,
+        maxRootCutsPerRound = config.cutTuning.maxRootCutsPerRound,
+        rootCutRoundWorkLimit = config.cutTuning.rootCutRoundWorkLimit,
+        cutTailingOffRelative = config.cutTuning.cutTailingOffRelative,
+    ),
 ) {
     protected var bestLocalIncumbentObjective: Double = Double.POSITIVE_INFINITY
     private val pointPolish by lazy(LazyThreadSafetyMode.NONE) {
@@ -183,22 +186,16 @@ abstract class NumericalSpatialPrimal(
         lpResult: BnbNodeLpResult.Optimal,
         stop: ExecutionControl,
     ): BnbIncumbentCheck.Feasible? {
+        fun tryPoint(pt: DoubleArray): BnbIncumbentCheck.Feasible? =
+            tryWitness(pt, null, stop)?.let { buildFeasibleOutcome(node, it, lpResult, isExactPoint = false) }
         val rounded = roundDiscreteAndRepair(primal, stop)
         if (rounded != null) {
-            tryWitness(rounded, null, stop)?.let {
-                return buildFeasibleOutcome(node, it, lpResult, isExactPoint = false)
-            }
+            tryPoint(rounded)?.let { return it }
             if (!stop() &&
-                (!bestLocalIncumbentObjective.isFinite() || node.depth <= config.tuning.roundingHeuristicFullDepth)
-            ) {
+                (!bestLocalIncumbentObjective.isFinite() || node.depth <= config.tuning.roundingHeuristicFullDepth)) {
                 pointPolish.polish(rounded, stop)?.let { polished ->
-                    tryWitness(polished, null, stop)?.let {
-                        return buildFeasibleOutcome(node, it, lpResult, isExactPoint = false)
-                    }
-                    val repaired = graph.repairForwardNumerical(polished, stop)
-                    tryWitness(repaired, null, stop)?.let {
-                        return buildFeasibleOutcome(node, it, lpResult, isExactPoint = false)
-                    }
+                    tryPoint(polished)?.let { return it }
+                    tryPoint(graph.repairForwardNumerical(polished, stop))?.let { return it }
                 }
             }
         }
@@ -208,28 +205,17 @@ abstract class NumericalSpatialPrimal(
         val stepIters = config.tuning.spatialPrimalDiveStepIterations
         val maxDiveSteps = config.tuning.spatialPrimalDiveMaxSteps
         if (stepIters <= 0) return null
-
-        val completionCadence = if (hasIncumbent) {
-            config.tuning.spatialPrimalCompletionIncumbentCadence
-        } else {
-            config.tuning.spatialPrimalCompletionCadence
-        }
-        val runCompletion = node.depth == 0 ||
-            node.depth <= config.tuning.roundingHeuristicFullDepth ||
-            checkIndex % completionCadence == 0L
-        if (runCompletion) {
+        val t = config.tuning
+        val completionCadence =
+            if (hasIncumbent) t.spatialPrimalCompletionIncumbentCadence else t.spatialPrimalCompletionCadence
+        if (node.depth == 0 || node.depth <= t.roundingHeuristicFullDepth || checkIndex % completionCadence == 0L) {
             tryFixedDiscreteLpCompletion(node, primal, lpResult, stepIters, stop)?.let { return it }
         }
         if (stop() || maxDiveSteps <= 0) return null
-        val diveCadence = if (hasIncumbent) {
-            config.tuning.spatialPrimalDiveIncumbentCadence
-        } else {
-            config.tuning.spatialPrimalDiveCadence
-        }
-        if (node.depth == 0 || checkIndex % diveCadence == 0L) {
-            trySpatialLpRoundingDive(node, primal, lpResult, maxDiveSteps, stepIters, stop)?.let { return it }
-        }
-        return null
+        val diveCadence = if (hasIncumbent) t.spatialPrimalDiveIncumbentCadence else t.spatialPrimalDiveCadence
+        return if (node.depth == 0 || checkIndex % diveCadence == 0L) {
+            trySpatialLpRoundingDive(node, primal, lpResult, maxDiveSteps, stepIters, stop)
+        } else null
     }
 
     @Suppress("ReturnCount")
@@ -348,25 +334,32 @@ abstract class NumericalSpatialPrimal(
     private fun fixedAt(column: Int, value: Long): List<BnbBoundChange> =
         listOf(BnbBoundChange(column, upper = false, value), BnbBoundChange(column, upper = true, value))
 
-    @Suppress("ReturnCount")
+    private fun discreteLower(col: Int): Double =
+        nodeBoxes[col].lower.let {
+            if (it.isFinite()) ceil(it - config.integralityTolerance) else Double.NEGATIVE_INFINITY
+        }
+
+    private fun discreteUpper(col: Int): Double =
+        nodeBoxes[col].upper.let {
+            if (it.isFinite()) floor(it + config.integralityTolerance) else Double.POSITIVE_INFINITY
+        }
+
     private fun roundedDiscreteTarget(col: Int, rawValue: Double): Long? {
         if (!rawValue.isFinite() || abs(rawValue) >= MAX_EXACT_INTEGER_DOUBLE) return null
-        val box = nodeBoxes[col]
-        val lo = if (box.lower.isFinite()) ceil(box.lower - config.integralityTolerance) else Double.NEGATIVE_INFINITY
-        val hi = if (box.upper.isFinite()) floor(box.upper + config.integralityTolerance) else Double.POSITIVE_INFINITY
+        val lo = discreteLower(col)
+        val hi = discreteUpper(col)
         if (lo > hi) return null
         val rounded = round(rawValue).coerceIn(lo, hi)
-        if (!rounded.isFinite() || abs(rounded) >= MAX_EXACT_INTEGER_DOUBLE) return null
-        return rounded.toLong()
+        return if (rounded.isFinite() && abs(rounded) < MAX_EXACT_INTEGER_DOUBLE) rounded.toLong() else null
     }
 
     private fun alternateDiscreteTarget(col: Int, rawValue: Double, preferred: Long): Long? {
-        val box = nodeBoxes[col]
-        val lo = if (box.lower.isFinite()) ceil(box.lower - config.integralityTolerance) else Double.NEGATIVE_INFINITY
-        val hi = if (box.upper.isFinite()) floor(box.upper + config.integralityTolerance) else Double.POSITIVE_INFINITY
         val alt = if (rawValue >= preferred.toDouble()) preferred + 1L else preferred - 1L
         val altD = alt.toDouble()
-        return alt.takeIf { altD >= lo && altD <= hi && abs(altD) < MAX_EXACT_INTEGER_DOUBLE }
+        return alt.takeIf {
+            altD >= discreteLower(col) && altD <= discreteUpper(col) &&
+                abs(altD) < MAX_EXACT_INTEGER_DOUBLE
+        }
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
@@ -456,16 +449,12 @@ abstract class NumericalSpatialPrimal(
 
     private fun clampRealBounds(point: DoubleArray, nominal: Boolean): DoubleArray? {
         var copy: DoubleArray? = null
-        val limit = minOf(point.size, graph.numColumns)
-        for (c in 0 until limit) {
+        for (c in 0 until minOf(point.size, graph.numColumns)) {
             val col = graph.columns[c]
-            if (col.kind != BnbColumnKind.REAL) continue
             val v = point[c]
-            if (!v.isFinite()) continue
-            val lo = if (nominal) col.lower
-            else (col.exactLower?.toInwardLowerDouble() ?: Double.NEGATIVE_INFINITY)
-            val hi = if (nominal) col.upper
-            else (col.exactUpper?.toInwardUpperDouble() ?: Double.POSITIVE_INFINITY)
+            if (col.kind != BnbColumnKind.REAL || !v.isFinite()) continue
+            val lo = if (nominal) col.lower else (col.exactLower?.toInwardLowerDouble() ?: Double.NEGATIVE_INFINITY)
+            val hi = if (nominal) col.upper else (col.exactUpper?.toInwardUpperDouble() ?: Double.POSITIVE_INFINITY)
             val clamped = v.coerceIn(lo, hi)
             if (clamped != v) {
                 if (copy == null) copy = point.copyOf()
@@ -485,38 +474,25 @@ abstract class NumericalSpatialPrimal(
             val y = cur[op.result]
             if (!y.isFinite()) continue
             val argPoints = List(op.arguments.size) { k ->
-                val v = cur[op.arguments[k]]
-                if (v.isFinite()) RealBox.point(v) else nodeBoxes[op.arguments[k]]
+                cur[op.arguments[k]].let { v -> if (v.isFinite()) RealBox.point(v) else nodeBoxes[op.arguments[k]] }
             }
             val fwd = NonlinearFunctionTable.forwardNumerical(op.operator, argPoints) { stop.charge(1L) }
-            val viol = when {
-                fwd.isEmpty -> Double.POSITIVE_INFINITY
-                y < fwd.lower -> fwd.lower - y
-                y > fwd.upper -> y - fwd.upper
-                else -> 0.0
-            }
-            if (viol <= 0.0) continue
+            if (!fwd.isEmpty && y >= fwd.lower && y <= fwd.upper) continue
             val targetImg = RealBox.point(y)
             for (k in op.arguments.indices) {
                 val argCol = op.arguments[k]
-                if (graph.columns[argCol].kind != BnbColumnKind.REAL) continue
                 val box = nodeBoxes[argCol]
-                if (box.isPoint) continue
-                val probeArgs = List(op.arguments.size) { j ->
-                    if (j == k) box else argPoints[j]
-                }
-                val bwd = NonlinearFunctionTable.backwardNumerical(op.operator, probeArgs, targetImg) {
-                    stop.charge(1L)
-                } ?: continue
+                if (graph.columns[argCol].kind != BnbColumnKind.REAL || box.isPoint) continue
+                val probeArgs = List(op.arguments.size) { j -> if (j == k) box else argPoints[j] }
+                val bwd =
+                    NonlinearFunctionTable.backwardNumerical(op.operator, probeArgs, targetImg) { stop.charge(1L) }
+                        ?: continue
                 val candBox = bwd[k].intersect(box)
                 if (candBox.isEmpty) continue
                 val v = cur[argCol]
                 val next = when {
-                    candBox.isBounded -> if (v.isFinite()) {
-                        v.coerceIn(candBox.lower, candBox.upper)
-                    } else {
-                        candBox.midpoint()
-                    }
+                    candBox.isBounded ->
+                        if (v.isFinite()) v.coerceIn(candBox.lower, candBox.upper) else candBox.midpoint()
                     candBox.lower.isFinite() -> maxOf(candBox.lower, if (v.isFinite()) v else candBox.lower)
                     candBox.upper.isFinite() -> minOf(candBox.upper, if (v.isFinite()) v else candBox.upper)
                     else -> continue

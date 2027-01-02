@@ -1,14 +1,11 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.intColumns
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.nonlinear.NonlinearOperator
 import com.eignex.klause.lp.bnb.withLpTolerances
-import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.propagation.atomIdOf
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -79,27 +76,6 @@ class SpatialBnbTest {
             assertTrue(abs(opt.objective - (-1.0)) <= 2e-3, "expected -1.0, got ${opt.objective}")
             assertTrue(it.spatialSplits > 0L, "expected spatial splits on cosine interval")
         }
-    }
-
-    @Test
-    fun `search interrupted while pinning integer bounds should stop without a verdict`() {
-        var interrupted: () -> Boolean = { false }
-        val stop = ExecutionControl { interrupted() }
-        val session = PropagationSession(intColumns(IntDomain(0, 255), IntDomain(0, 255)), stop)
-        val state = session.explanationState
-        val thresholds = IntArray(128) { state.atomVarGe(0, it.toLong() + 1) }
-        interrupted = { state.atoms.truth[state.atomIdOf(thresholds[15])] == 1 }
-        val graph = SpatialExpressionGraph(
-            columns = List(2) { SpatialColumnSpec("x$it", BnbColumnKind.INTEGER, 0.0, 255.0, intVarId = it) },
-            linearRows = List(2) { SpatialLinearRow(intArrayOf(it), doubleArrayOf(1.0), lower = 129.0) },
-            ops = emptyList(),
-            objective = SpatialObjective(doubleArrayOf(1.0, 1.0)),
-        )
-        val adapter = openAdapter(graph, SpatialBnbConfig(), rejecting, session = session)
-
-        val terminal = adapter.use { BnbEngine(it, BnbConfig().withLpTolerances()).run(stop) }
-
-        assertIs<BnbTerminal.Stopped>(terminal)
     }
 
     @Test

@@ -31,6 +31,7 @@ import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.numericalBudget
 import com.eignex.klause.solver.open.stopReason
+import com.eignex.klause.solver.pipeline.polynomial.spatialCpTrailOpener
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.FactorOwner
 import com.eignex.klause.solver.plan.FactorPolynomialProjection
@@ -308,8 +309,8 @@ private fun searchNumericalNonlinearInteger(
             }
             NumericalSpatialBnbSearch(
                 build = build,
-                bakedFinite = bakedFinite,
-                backtrack = backtrack.copy(nodeBudget = budget, cancellation = stop),
+                openDiscreteTrail = spatialCpTrailOpener(bakedFinite, backtrack.assumptions, build.graph),
+                nodeBudget = budget,
                 sink = sink,
                 config = config,
                 witnessChecker = checker,

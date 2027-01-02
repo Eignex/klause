@@ -291,7 +291,8 @@ private fun infinityNorm(matrix: Array<DoubleArray>): Double {
  * soundly certified PSD even on unbounded variables.
  */
 @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
-internal fun pivotedLdltPsd(
+@InternalKlauseApi
+fun pivotedLdltPsd(
     matrix: Array<DoubleArray>,
     stop: ExecutionControl = ExecutionControl.Never,
     allowGershgorinShift: Boolean = true,
@@ -535,7 +536,8 @@ private fun isExactBinary64Sum(
     return sum == target
 }
 
-internal class SymmetricEigenResult(
+@InternalKlauseApi
+class SymmetricEigenResult(
     val eigenvalues: DoubleArray,
     val eigenvectors: Array<DoubleArray>,
     val rowResidualSums: DoubleArray,
@@ -548,7 +550,8 @@ internal class SymmetricEigenResult(
  * in pure binary64, returning explicit outward row-sum residual bounds `rowResidualSums[i] >= sum_j |E[i][j]|`.
  */
 @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
-internal fun symmetricEigen(
+@InternalKlauseApi
+fun symmetricEigen(
     matrix: Array<DoubleArray>,
     stop: ExecutionControl = ExecutionControl.Never,
     maxSweeps: Int = QP_EIGEN_MAX_SWEEPS,

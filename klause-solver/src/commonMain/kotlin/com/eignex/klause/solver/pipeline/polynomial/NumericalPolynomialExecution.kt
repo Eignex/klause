@@ -598,8 +598,8 @@ private class NumericalPolynomialExecution(
                     val terminal = NumericalSpatialBnbSearch(
                         scope = scope,
                         build = build,
-                        bakedFinite = baked,
-                        backtrack = backtrack,
+                        openDiscreteTrail = spatialCpTrailOpener(baked, backtrack.assumptions, build.graph),
+                        nodeBudget = backtrack.nodeBudget,
                         sink = sink,
                         config = config,
                         witnessChecker = checker,
@@ -735,8 +735,8 @@ private class NumericalPolynomialExecution(
                     NumericalSpatialBnbSearch(
                         scope = scope,
                         build = bnbBuild,
-                        bakedFinite = bakedFinite,
-                        backtrack = backtrack.copy(cancellation = stop),
+                        openDiscreteTrail = spatialCpTrailOpener(bakedFinite, backtrack.assumptions, bnbBuild.graph),
+                        nodeBudget = backtrack.nodeBudget,
                         sink = workerSink,
                         config = config,
                         witnessChecker = bnbChecker,

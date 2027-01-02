@@ -295,15 +295,10 @@ internal class NumericalSpatialNeighborhood(
         activeSearchStop = subproblemStop
         // Pass `subproblemStop` as lifetime so ephemeral slice pauses keep the B&B tree and LP basis open for
         // resumption while hard work/budget exhaustion stops any active LP, OBBT, cut or polish phase immediately.
-        val subBacktrack = backtrack.copy(
-            assumptions = subAssumptions,
-            nodeBudget = null,
-            cancellation = subproblemStop,
-        )
         return NumericalSpatialBnbSearch(
             build = subBuild,
-            bakedFinite = bakedFinite,
-            backtrack = subBacktrack,
+            openDiscreteTrail = spatialCpTrailOpener(bakedFinite, subAssumptions, subBuild.graph),
+            nodeBudget = null,
             sink = SolveStatsSink("alns-spatial-repair", LpRoute.STANDALONE),
             config = config,
             witnessChecker = makeChecker(subBuild),

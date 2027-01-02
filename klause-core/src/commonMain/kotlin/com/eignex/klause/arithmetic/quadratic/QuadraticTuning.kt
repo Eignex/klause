@@ -1,5 +1,7 @@
 package com.eignex.klause.arithmetic.quadratic
 
+import com.eignex.klause.InternalKlauseApi
+
 // Heuristic tuning constants for numerical quadratic algebra and the direct convex QP IPM solver.
 // Every limit falls back cleanly to spatial branch-and-bound when exceeded; none ever drops soundness.
 
@@ -13,11 +15,13 @@ internal const val QP_EIGEN_MAX_SWEEPS: Int = 50
 
 // Maximum dense Hessian component dimension factored with dense pivoted LDL^T during convexity detection;
 // larger components decline direct convex QP solving and fall back to spatial B&B.
-internal const val QP_MAX_DENSE_COMPONENT_DIM: Int = 512
+@InternalKlauseApi
+const val QP_MAX_DENSE_COMPONENT_DIM: Int = 512
 
 // Maximum KKT system dimension (primal variables + slacks + equality rows) accepted by the direct IPM
 // solver before falling back to spatial B&B.
-internal const val QP_IPM_MAX_KKT_DIM: Int = 4096
+@InternalKlauseApi
+const val QP_IPM_MAX_KKT_DIM: Int = 4096
 
 // Maximum symbolic nonzeros allowed in the sparse LDL^T factor L before declining direct IPM (bounds
 // memory on dense constraint matrices and falls back cleanly to spatial B&B).

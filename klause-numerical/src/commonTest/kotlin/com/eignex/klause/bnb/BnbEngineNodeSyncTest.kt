@@ -1,7 +1,5 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.intProblem
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.lp.bnb.BnbNodeLpDriver
 import com.eignex.klause.lp.bnb.lpWarmBasis
 import com.eignex.klause.lp.engine.Basis
@@ -17,8 +15,6 @@ import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.exactColumn
 import com.eignex.klause.lp.engine.exactEntries
 import com.eignex.klause.lp.engine.exactModel
-import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -190,100 +186,6 @@ class BnbEngineNodeSyncTest {
         val otherRoot = rootNode(id = 9_999L)
         assertEquals(0, computePathTransition(currentPath, otherRoot, pending))
         assertEquals(listOf(otherRoot), pending)
-    }
-
-    @Test
-    fun `interrupted branch replay retracts partial pins before resuming the same child`() {
-        val session = PropagationSession(intProblem(arrayOf(IntDomain(0, 10))).bake(), ExecutionControl.Never)
-        val root = rootNode()
-        val child = BnbNode(
-            id = 2L, parent = root, depth = 1,
-            boundChanges = listOf(
-                BnbBoundChange(0, upper = false, 3L),
-                BnbBoundChange(0, upper = true, 6L),
-            ),
-            localRows = emptyList(), dualBound = -10.0, exactDualBound = null, warmBasis = null,
-            branchColumn = 0, branchUpper = true, branchFraction = 0.5, parentLpObjective = -10.0, estimate = -10.0,
-        )
-        var interrupt = true
-        val trail = BnbCpTrail(session, rootLevel = 0) { step ->
-            for (change in step.boundChanges) {
-                if (!session.pinIntBound(change.column, change)) return@BnbCpTrail false
-                if (interrupt) return@BnbCpTrail null
-            }
-            true
-        }
-
-        assertNull(trail.syncTo(child, ExecutionControl.Never))
-        assertEquals(0L, session.intDomain(0).min)
-        interrupt = false
-        assertEquals(true, trail.syncTo(child, ExecutionControl.Never))
-        assertEquals(3L, session.intDomain(0).min)
-        assertEquals(6L, session.intDomain(0).max)
-    }
-
-    @Test
-    fun `cp trail and lp driver stay synchronized across descent sibling switch and backtrack`() {
-        val problem = intProblem(arrayOf(IntDomain(0, 10))).bake()
-        val session = PropagationSession(problem, ExecutionControl.Never)
-        val trail = BnbCpTrail(session, rootLevel = 0) { step ->
-            for (change in step.boundChanges) {
-                if (!session.pinIntBound(change.column, change)) return@BnbCpTrail false
-            }
-            true
-        }
-        val model = exactModel(
-            listOf(exactColumn(0L, 10L), exactColumn(0L, integral = false)),
-            matrix = listOf(exactEntries(1L)),
-            rhs = longArrayOf(10L),
-            costs = longArrayOf(-1L, 0L),
-        )
-        val root = rootNode(id = 0L)
-        val left = BnbNode(
-            id = 1L, parent = root, depth = 1,
-            boundChanges = listOf(BnbBoundChange(0, upper = true, 6L)),
-            localRows = emptyList(), dualBound = -10.0, exactDualBound = null, warmBasis = null,
-            branchColumn = 0, branchUpper = true, branchFraction = 0.5, parentLpObjective = -10.0, estimate = -10.0,
-        )
-        val leftChild = BnbNode(
-            id = 2L, parent = left, depth = 2,
-            boundChanges = listOf(BnbBoundChange(0, upper = true, 3L)),
-            localRows = emptyList(), dualBound = -6.0, exactDualBound = null, warmBasis = null,
-            branchColumn = 0, branchUpper = true, branchFraction = 0.5, parentLpObjective = -6.0, estimate = -6.0,
-        )
-        val right = BnbNode(
-            id = 3L, parent = root, depth = 1,
-            boundChanges = listOf(BnbBoundChange(0, upper = false, 7L)),
-            localRows = emptyList(), dualBound = -10.0, exactDualBound = null, warmBasis = null,
-            branchColumn = 0, branchUpper = false, branchFraction = 0.5, parentLpObjective = -10.0, estimate = -10.0,
-        )
-        numericalDriver(model).use { driver ->
-            assertEquals(true, trail.syncTo(root, ExecutionControl.Never))
-            assertEquals(10L, session.intDomain(0).max)
-            driver.assertOptimum(-10.0, root, warm = null)
-
-            assertEquals(true, trail.syncTo(left, ExecutionControl.Never))
-            assertEquals(6L, session.intDomain(0).max)
-            driver.assertOptimum(-6.0, left, warm = null)
-            assertEquals(1, driver.lastSharedNodes)
-
-            assertEquals(true, trail.syncTo(leftChild, ExecutionControl.Never))
-            assertEquals(3L, session.intDomain(0).max)
-            driver.assertOptimum(-3.0, leftChild, warm = null)
-            assertEquals(2, driver.lastSharedNodes)
-
-            assertEquals(true, trail.syncTo(right, ExecutionControl.Never))
-            assertEquals(7L, session.intDomain(0).min)
-            assertEquals(10L, session.intDomain(0).max)
-            driver.assertOptimum(-10.0, right, warm = null)
-            assertEquals(1, driver.lastSharedNodes)
-
-            assertEquals(true, trail.syncTo(root, ExecutionControl.Never))
-            assertEquals(0L, session.intDomain(0).min)
-            assertEquals(10L, session.intDomain(0).max)
-            driver.assertOptimum(-10.0, root, warm = null)
-            assertEquals(1, driver.lastSharedNodes)
-        }
     }
 
     // Minimize -x_0 (real in [0, 4]) subject to x_0 <= 4.

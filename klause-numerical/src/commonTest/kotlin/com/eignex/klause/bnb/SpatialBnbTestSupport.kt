@@ -1,7 +1,6 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.lp.bnb.withLpTolerances
-import com.eignex.klause.propagation.PropagationSession
 import com.eignex.util.numbers.BigFraction
 
 internal fun real(name: String, lower: Double, upper: Double) =
@@ -24,9 +23,7 @@ internal fun openAdapter(
     graph: SpatialExpressionGraph,
     config: SpatialBnbConfig,
     checker: SpatialWitnessChecker,
-    session: PropagationSession? = null,
-) = requireNotNull(
-    NumericalSpatialBnbAdapter.open(graph, config, checker, session = session),
-)
+    discreteTrail: BnbDiscreteTrail? = null,
+) = requireNotNull(NumericalSpatialBnbAdapter.open(graph, config, checker, discreteTrail = discreteTrail))
 
 internal val tightPruning = BnbConfig().withLpTolerances()

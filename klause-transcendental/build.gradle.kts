@@ -5,7 +5,6 @@ kotlin {
         api(project(":klause-core"))
         implementation(project(":klause-simplex"))
         implementation(project(":klause-lp"))
-        implementation(project(":klause-numerical"))
         implementation(project(":klause-polynomial"))
     }
     sourceSets.commonTest.dependencies {
