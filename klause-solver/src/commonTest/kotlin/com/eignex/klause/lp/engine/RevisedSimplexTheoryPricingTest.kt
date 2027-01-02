@@ -43,7 +43,7 @@ class RevisedSimplexTheoryPricingTest {
         val result = assertNotNull(simplex.solve())
 
         assertFalse(result.optimal)
-        assertEquals(1, simplex.lastTheoryPricingResourceStops)
+        assertEquals(LpFloatTermination.WORK, simplex.lastTermination)
         assertTrue(updates.isEmpty())
         assertTrue(charged > 0L)
     }
@@ -87,7 +87,6 @@ class RevisedSimplexTheoryPricingTest {
         assertTrue(assertNotNull(theory.solve(warm)).warmStarted)
 
         assertEquals(transformedCandidate, theoryUpdates.first())
-        assertEquals(transformedCandidate, theory.lastTheorySelectedColumn)
     }
 
     @Test
@@ -95,18 +94,24 @@ class RevisedSimplexTheoryPricingTest {
         val b = LpBuilder()
         val columns = IntArray(12) { b.addVar(0L, 10L) }
         b.addRow(columns, LongArray(columns.size) { 1L }, Relation.GE, 1L)
-        val checked = ArrayList<Int>()
-        val simplex = RevisedSimplex(
-            b.build(Sense.MINIMIZE),
-            basisSolverFactory = recordingFactory(checked, requireFreshSpike = true),
-            pricing = LpPricingOptions(7L),
-        )
+        val model = b.build(Sense.MINIMIZE)
+        fun sample(limit: Int): Long {
+            val checked = ArrayList<Int>()
+            return RevisedSimplex(
+                model,
+                basisSolverFactory = recordingFactory(checked, requireFreshSpike = true),
+                pricing = LpPricingOptions(7L),
+                tuning = LpEngineTuning.DEFAULT.copy(theorySampleLimit = limit),
+            ).use { simplex ->
+                assertTrue(assertNotNull(simplex.solve()).optimal)
+                assertEquals(1, checked.size)
+                simplex.lastMetrics.workOps
+            }
+        }
 
-        assertNotNull(simplex.solve())
+        val capped = sample(3)
 
-        assertEquals(8, simplex.lastTheoryPricingSamples)
-        assertEquals(1, checked.size)
-        assertTrue(simplex.lastTheoryPricingWorkOps > simplex.lastTheoryPricingEstimatedFtranWorkOps)
+        assertTrue(sample(columns.size) > capped)
     }
 
     @Test
@@ -140,8 +145,7 @@ class RevisedSimplexTheoryPricingTest {
 
         assertNotNull(simplex.solve())
 
-        assertEquals(1, simplex.lastTheoryPricingDeclines)
-        assertTrue(updates.isNotEmpty())
+        assertEquals(0, updates.firstOrNull())
     }
 
     @Test
@@ -150,6 +154,7 @@ class RevisedSimplexTheoryPricingTest {
         val trail = LpBoundTrail(source)
         RevisedSimplex(assertNotNull(trail.state.toWorkingModel())).use { simplex ->
             assertNotNull(simplex.solve())
+            assertTrue(simplex.lastTheoryPricingAttempts > 0)
             val one = ExactLpNumber.of(1L)
             val zero = ExactLpNumber.of(0L)
             val objective = ExactLpObjective(listOf(one, ExactLpNumber.of(2L), zero))

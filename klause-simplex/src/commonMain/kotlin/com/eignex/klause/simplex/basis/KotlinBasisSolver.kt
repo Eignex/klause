@@ -4,7 +4,6 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.util.linalg.SparseMatrix
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 
 // Single-threaded owner of source, factors, row transforms and scratch. Caller vectors never become retained buffers.
 // Mandatory operations/reports reject close; n and the last refactorization's singular flag remain readable.
@@ -78,19 +77,6 @@ class KotlinBasisSolver(
         get() {
             requireOpen()
             return cache?.ft?.updateCount ?: 0
-        }
-    override val rcond: Double
-        get() {
-            requireOpen()
-            val current = cache ?: return 0.0
-            var smallest = Double.POSITIVE_INFINITY
-            var largest = 0.0
-            for (j in 0 until n) {
-                val pivot = abs(current.ft.diagonal[j])
-                smallest = min(smallest, pivot)
-                largest = max(largest, pivot)
-            }
-            return if (n == 0) 1.0 else smallest / largest
         }
 
     override fun refactorize(basicIndex: IntArray): Boolean {

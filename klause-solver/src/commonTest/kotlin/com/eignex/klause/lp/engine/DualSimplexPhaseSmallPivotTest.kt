@@ -345,7 +345,7 @@ class DualSimplexPhaseSmallPivotTest {
 
             val resumed = assertNotNull(solver.resolveBounds())
             assertTrue(resumed.optimal)
-            assertTrue(solver.lastWarmStarted)
+            assertTrue(resumed.warmStarted)
             assertEquals(0, solver.lastMetrics.initialRefactorizations)
             assertFalse(resumed.objective.isNaN())
             assertEquals(7.0, resumed.objective, 1e-6)

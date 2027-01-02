@@ -103,7 +103,7 @@ class DualSimplexPhaseTest {
         assertNull(model.exactState)
         val fullWork = RevisedSimplex(model).use { solver ->
             assertNotNull(solver.solve())
-            solver.lastWorkOps
+            solver.lastMetrics.workOps
         }
 
         RevisedSimplex(model, workLimit = fullWork / 2L).use { solver ->

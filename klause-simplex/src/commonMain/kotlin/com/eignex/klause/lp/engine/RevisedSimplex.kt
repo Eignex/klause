@@ -64,23 +64,6 @@ class RevisedSimplex(
 
     val lastTheoryPricingAttempts: Int get() = observations.lastTheoryPricingAttempts
 
-    val lastTheoryPricingSamples: Int get() = observations.lastTheoryPricingSamples
-
-    val lastTheoryPricingSuccessfulSamples: Int get() = observations.lastTheoryPricingSuccessfulSamples
-
-    val lastTheoryPricingDeclines: Int get() = observations.lastTheoryPricingDeclines
-
-    val lastTheoryPricingResourceStops: Int get() = observations.lastTheoryPricingResourceStops
-
-    val lastTheoryPricingWorkOps: Long get() = observations.lastTheoryPricingWorkOps
-
-    val lastTheoryPricingEstimatedFtranWorkOps: Long
-        get() = observations.lastTheoryPricingEstimatedFtranWorkOps
-
-    val lastTheoryPricingSelections: Int get() = observations.lastTheoryPricingSelections
-
-    val lastTheorySelectedColumn: Int get() = observations.lastTheorySelectedColumn
-
     fun enableProgressTrace() {
         check(activeSolve == null)
         progressTrace = SimplexProgressTrace()
@@ -201,10 +184,6 @@ class RevisedSimplex(
     override val lastColumns: Int get() = numVars
     override val lastPivots: Int get() = observations.pivots
     override val lastRefactorizations: Int get() = observations.refactorizations
-    override val lastWarmStarted: Boolean get() = observations.warmStarted
-    override val lastWorkOps: Long get() = work.ops
-    override val lastSingularRefactorizations: Int get() = observations.singularRefactorizations
-    override val lastSmallPivotBails: Int get() = observations.smallPivotBails
     override val lastMetrics: LpSolveMetrics get() = observations.snapshot(work.ops)
     override fun pausedDualProposal(cancellation: ExecutionControl): DoubleArray? {
         if (activeSolve?.isAdvancing != false || cancellation()) return null
@@ -854,7 +833,7 @@ class RevisedSimplex(
         val useCached = kept && model.exactState != null && !artificialBounds.active && basicValueCache.restore(
             model, numerical, status, beta, workspace, work, colPtr,
             accumulate = { rhs, delta, column -> sparseAxpy(rhs, delta, column) },
-            solve = { rhs, change -> ftranDense(rhs, change, rhsVec, boundUpdateFtran = true) },
+            solve = { rhs, change -> ftranDense(rhs, change, rhsVec) },
         )
         return when (dualPhase.run(
             model, numerical, enforced, progress, finite?.lower, finite?.upper, finite?.fixed,
