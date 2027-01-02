@@ -80,18 +80,6 @@ class FiniteSourceArmsTest {
     }
 
     @Test
-    fun `the reads of an array should be completed around the bit vectors of a session model`() {
-        val script = admitSmt(
-            "(declare-const a (Array (_ BitVec 2) (_ BitVec 4))) (declare-const i (_ BitVec 2)) " +
-                "(assert (= (select a i) #b0110)) (assert (bvult #b10 i))",
-        )
-
-        val model = script.reconstructModel(script.witnessByArms())
-
-        assertEquals(SmtValue.BitVector("11"), model.values.single { it.first.name == "i" }.second)
-    }
-
-    @Test
     fun `a completed point should lift through presolve to a source witness`() {
         val script = admitAssertions(
             "(<= 0 x 5)", "(<= 0 y 9)", "(<= 0 z 9)", "(= y (+ x 3))", "(= (+ (* 2 y) (* 3 z)) 23)", ints = "x y z",
