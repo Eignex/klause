@@ -17,6 +17,7 @@ import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.realTerm
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -266,6 +267,39 @@ class IncrementalLiraCoreIntegerTest {
                 setOf(true to BigFraction.ZERO, false to BigFraction.ONE),
                 split.map { it.upper to it.threshold }.toSet(),
             )
+        }
+    }
+
+    @Test
+    fun `cooled down tableau GMI gate should skip separation on the next fractional point`() {
+        IncrementalLiraCore(lp = LpPropagator(DeferredAssertions)).use { core ->
+            val vars = IntArray(4) { core.addIntVariable() }
+            val session = core.startSession(1)
+            val guard = Lit.make(0, true)
+            core.decide(session, guard)
+            for (pair in listOf(0 to 1, 2 to 3)) {
+                val a = SourceBoundTerm(SearchIntValue(vars[pair.first]), BigFraction.ofLong(4))
+                val b = SourceBoundTerm(SearchIntValue(vars[pair.second]), BigFraction.ONE)
+                val negB = SourceBoundTerm(SearchIntValue(vars[pair.second]), BigFraction.MINUS_ONE)
+                core.assertRelation(session, guard, listOf(a, b), LinearOp.GE, BigFraction.ONE)
+                core.assertRelation(session, guard, listOf(a, negB), LinearOp.GE, BigFraction.ONE)
+            }
+            assertIs<ComponentResult.Consistent>(core.flushPending(session))
+            val point = assertIs<RelaxationSolveOutcome.Feasible>(core.solveRelaxation(session)).primal
+
+            fun gmiWork(candidate: List<BigFraction>): Long {
+                var work = 0L
+                core.candidatePoint = candidate
+                val control = ExecutionControl(accounting = WorkMeter { work += it })
+                assertNull(core.tryTableauGmi(session, candidate, control))
+                return work
+            }
+            val skippedWork = gmiWork(List(point.size) { BigFraction.ZERO })
+            val firstWork = gmiWork(point)
+            val secondWork = gmiWork(point)
+
+            assertTrue(firstWork > skippedWork)
+            assertEquals(skippedWork, secondWork)
         }
     }
 }

@@ -81,4 +81,22 @@ class LatticeReductionFundingTest {
         assertTrue(firstExhausted)
         assertEquals(ExactLiraReduction.Infeasible, result)
     }
+
+    @Test
+    fun `search budget work should spend the grant and back off when exhausted`() {
+        val funding = funding(quantum = 100L)
+
+        assertTrue(funding.hasAvailableWork)
+        funding.spend(20L, ExactLiraReduction.Infeasible)
+        funding.searchBudget.observe(floatWork = 80L)
+        funding.completeSearch(productive = false)
+
+        assertTrue(funding.searchBudget.paused)
+        assertTrue(funding.exhausted)
+        assertFalse(funding.hasAvailableWork)
+        funding.observeSearch(150L)
+        assertFalse(funding.hasAvailableWork)
+        funding.observeSearch(50L)
+        assertTrue(funding.hasAvailableWork)
+    }
 }
