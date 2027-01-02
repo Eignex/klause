@@ -77,21 +77,24 @@ class FirstFailComparisonClauses : VariableSelector, IntConflictLiteralSelector,
         for (i in clauses.indices) {
             if (clauseMinVar[i] > bestLitVar || (!found && bestIsBinary && clauseMinVar[i] >= bestLitVar)) break
             val clause = clauses[i]
-            if (isComparisonClauseEntailed(session, clause)) continue
-            for (k in clause.vars.indices) {
-                val v = clause.vars[k]
-                if (v > bestLitVar || (!found && bestIsBinary && v >= bestLitVar)) continue
-                val op = clause.ops[k]
-                val isEq = op == LinearOp.EQ || op == LinearOp.NE
-                val threshold = openLiteralThreshold(session.intDomain(v), op, clause.consts[k]) ?: continue
-                if (!openPredicate.isOpen(v, isEq, threshold)) continue
-                val better = !found || v < bestLitVar || threshold < bestThreshold ||
-                    (threshold == bestThreshold && isEq && !bestIsEq)
-                if (better) {
-                    bestLitVar = v
-                    bestIsEq = isEq
-                    bestThreshold = threshold
-                    found = true
+            if (!isComparisonClauseEntailed(session, clause)) {
+                for (k in clause.vars.indices) {
+                    val v = clause.vars[k]
+                    val eligibleVar = v < bestLitVar || (v == bestLitVar && (found || !bestIsBinary))
+                    val op = clause.ops[k]
+                    val isEq = op == LinearOp.EQ || op == LinearOp.NE
+                    val threshold = if (eligibleVar) {
+                        openLiteralThreshold(session.intDomain(v), op, clause.consts[k])
+                    } else null
+                    val better = threshold != null && openPredicate.isOpen(v, isEq, threshold) &&
+                        (!found || v < bestLitVar || threshold < bestThreshold ||
+                            (threshold == bestThreshold && isEq && !bestIsEq))
+                    if (better) {
+                        bestLitVar = v
+                        bestIsEq = isEq
+                        bestThreshold = threshold
+                        found = true
+                    }
                 }
             }
         }

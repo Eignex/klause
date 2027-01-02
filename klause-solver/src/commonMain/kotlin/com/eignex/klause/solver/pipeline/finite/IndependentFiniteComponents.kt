@@ -1187,7 +1187,7 @@ private fun FiniteExecutionRequest.child(
         basePlan
     }
     val blockSubstituted = substitutedBools?.let { parent ->
-        val vars = state.block.boolVars
+        val vars = state.block.bools
         var bits: Bits? = null
         for (local in vars.indices) {
             val global = vars[local]
