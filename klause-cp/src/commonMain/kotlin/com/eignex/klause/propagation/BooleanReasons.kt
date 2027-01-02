@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.util.work.paused
 import com.eignex.util.collections.ContiguousColumnPromotion
 import com.eignex.util.collections.PagedIntColumn
 
@@ -232,13 +233,12 @@ class BooleanReasons private constructor(
             }
         }
 
-        fun preparation(assignments: BooleanAssignments, size: Int): Sequence<BooleanReasons?> = sequence {
-            val levels = prepareAbsentColumn(size)
-            val factors = prepareAbsentColumn(size)
-            val premises = arrayOfNulls<IntArray>(size)
-            yield(null)
-            val positions = IntArray(size)
-            yield(BooleanReasons(assignments, size, levels, factors, premises, positions))
-        }
+        suspend fun <T> SequenceScope<T?>.prepareReasons(
+            assignments: BooleanAssignments,
+            size: Int,
+        ): BooleanReasons = paused(BooleanReasons(
+            assignments, size, prepareAbsentColumn(size), prepareAbsentColumn(size), paused(arrayOfNulls(size)),
+            IntArray(size),
+        ))
     }
 }

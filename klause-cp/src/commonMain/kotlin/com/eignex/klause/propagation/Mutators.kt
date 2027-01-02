@@ -11,40 +11,25 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 
 internal fun PropagationState.seedAssumptions(a: Assumptions): Boolean {
-    val bk = a.boolKeys
-    val bv = a.boolValues
-    for (i in bk.indices) {
-        if (!pinBoolAsDecision(bk[i], bv[i])) return false
-    }
-    val ik = a.intKeys
-    val iv = a.intValues
-    for (i in ik.indices) {
-        if (!setIntAsDecision(ik[i], iv[i])) return false
-    }
+    a.forEachBool { id, value -> if (!pinBoolAsDecision(id, value)) return false }
+    a.forEachInt { id, value -> if (!setIntAsDecision(id, value)) return false }
     // Bound tightenings, holes and set restrictions are seed-time inputs, not propagated conclusions.
     // Each takes its own decision level so the conflict analyzer can attribute backjumps to it.
-    val minK = a.deductions.intMinKeys
-    val minV = a.deductions.intMinValues
-    for (i in minK.indices) {
-        openDecisionLevel(problem.numBoolVars + minK[i])
-        if (!tightenIntMinImpl(minK[i], minV[i], null)) return false
+    a.deductions.forEachIntMin { id, value ->
+        openDecisionLevel(problem.numBoolVars + id)
+        if (!tightenIntMinImpl(id, value, null)) return false
     }
-    val maxK = a.deductions.intMaxKeys
-    val maxV = a.deductions.intMaxValues
-    for (i in maxK.indices) {
-        openDecisionLevel(problem.numBoolVars + maxK[i])
-        if (!tightenIntMaxImpl(maxK[i], maxV[i], null)) return false
+    a.deductions.forEachIntMax { id, value ->
+        openDecisionLevel(problem.numBoolVars + id)
+        if (!tightenIntMaxImpl(id, value, null)) return false
     }
-    val holeIds = a.deductions.intHoleVarIds
-    val holeVals = a.deductions.intHoleValues
-    for (i in holeIds.indices) {
-        openDecisionLevel(problem.numBoolVars + holeIds[i])
-        if (!excludeIntValueImpl(holeIds[i], holeVals[i], null)) return false
+    a.deductions.forEachIntHole { id, value ->
+        openDecisionLevel(problem.numBoolVars + id)
+        if (!excludeIntValueImpl(id, value, null)) return false
     }
-    val setKeys = a.deductions.intSetKeys
-    for (i in setKeys.indices) {
-        openDecisionLevel(problem.numBoolVars + setKeys[i])
-        if (!restrictIntToSurvivors(setKeys[i], a.deductions.intSetSurvivorsAt(i))) return false
+    a.deductions.forEachIntSet { id, values ->
+        openDecisionLevel(problem.numBoolVars + id)
+        if (!restrictIntToSurvivors(id, values)) return false
     }
     return true
 }

@@ -59,7 +59,7 @@ class SeedCoreProjectionTest(private val nativeSat: Boolean, private val pinValu
 
         val projected = session.projectSeedCore(pins, conflict, ExecutionControl.Never)
 
-        assertContentEquals(conflict.conflictLevels, projected.conflictLevels)
+        assertContentEquals(intArrayOf(1, 2), projected.conflictLevels)
     }
 
     @Test

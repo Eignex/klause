@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.util.work.paused
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayDeque
@@ -140,10 +141,8 @@ internal class PropagationQueue private constructor(
         fun create(projection: PropagationProblem, native: Boolean, compactRoot: Boolean): PropagationQueue =
             build(projection, native, compactRoot, staged = false) {}
 
-        fun preparation(projection: PropagationProblem): Sequence<PropagationQueue?> = sequence {
-            val queue = build(projection, native = false, compactRoot = false, staged = true) { yield(null) }
-            yield(queue)
-        }
+        suspend fun <T> SequenceScope<T?>.prepareQueue(projection: PropagationProblem): PropagationQueue =
+            paused(build(projection, native = false, compactRoot = false, staged = true) { yield(null) })
 
         private inline fun build(
             projection: PropagationProblem,

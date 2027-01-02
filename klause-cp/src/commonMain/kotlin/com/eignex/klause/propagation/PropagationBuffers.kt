@@ -2,8 +2,13 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.BooleanAssignments.Companion.prepareAssignments
+import com.eignex.klause.propagation.BooleanReasons.Companion.prepareReasons
+import com.eignex.klause.propagation.BoundHistory.Companion.prepareBoundHistory
+import com.eignex.klause.propagation.IntEventMachinery.Companion.prepareEvents
+import com.eignex.klause.propagation.PropagationQueue.Companion.prepareQueue
 import com.eignex.klause.util.work.paused
-import com.eignex.klause.util.work.prepared
 import com.eignex.util.collections.IntArrayDeque
 
 internal class PropagationBuffers(
@@ -28,80 +33,73 @@ internal class PropagationBuffers(
     val watches: BoolWatcherIndex,
     val refPayloadStore: ArrayList<Any?>,
     val binaryClauseCount: Int,
-) {
-    companion object {
-        fun preparation(projection: PropagationProblem): Sequence<PropagationBuffers?> = sequence {
-            val problem = projection.problem
-            val pins = prepared(BooleanAssignments.preparation(problem.numBoolVars, projection.mixedClauseWatches))
-            val baked = problem as? BakedProblem
-            val folded = baked?.foldedIntDomains
-            val roots = if (folded == null) arrayOfNulls<IntDomain>(problem.numIntVars) else null
-            val reader = if (roots != null) RootIntDomainReader(problem) else null
-            yield(null)
-            if (roots != null && reader != null) {
-                for (v in roots.indices) {
-                    roots[v] = reader.domain(v)
-                    if ((v + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-                }
-            }
-            @Suppress("UNCHECKED_CAST")
-            val rootDomains = folded ?: (roots as Array<IntDomain>)
-            val domains = paused(arrayOfNulls<IntDomain>(problem.numIntVars))
-            for (v in domains.indices) {
-                domains[v] = rootDomains[v]
-                if ((v + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-            }
-            @Suppress("UNCHECKED_CAST")
-            val intDomains = domains as Array<IntDomain>
-            val dirtyBools = paused(propagationDeque(problem.numBoolVars, projection.mixedClauseWatches))
-            val dirtyInts = paused(propagationDeque(problem.numIntVars))
-            val intEvents = prepared(IntEventMachinery.preparation(projection))
-            val factorQueue = prepared(PropagationQueue.preparation(projection))
-            val booleanReasons = prepared(BooleanReasons.preparation(pins, problem.numBoolVars))
-            val intLevel = prepareAbsentColumn(problem.numIntVars)
-            val intMinLevel = prepareAbsentColumn(problem.numIntVars)
-            val intMaxLevel = prepareAbsentColumn(problem.numIntVars)
-            val intMinReason = prepareAbsentColumn(problem.numIntVars)
-            val intMaxReason = prepareAbsentColumn(problem.numIntVars)
-            val boundHistory = prepared(BoundHistory.preparation(problem.numIntVars))
-            val intMinAntecedents = paused(arrayOfNulls<IntArray>(problem.numIntVars))
-            val intMaxAntecedents = paused(arrayOfNulls<IntArray>(problem.numIntVars))
-            val atoms = paused(AtomStore(problem.numIntVars))
-            val watches = prepared(BoolWatcherIndex.preparation(problem.numBoolVars, problem.numFactors))
-            val refPayloadStore = paused(ArrayList<Any?>(problem.numFactors))
-            repeat(problem.numFactors) { fid ->
-                refPayloadStore.add(null)
-                if ((fid + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-            }
-            var binaryClauseCount = 0
-            for (fid in problem.factors.indices) {
-                val factor = problem.factors[fid]
-                if (factor is Clause && factor.literals.size == 2) binaryClauseCount++
-                if ((fid + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-            }
-            yield(PropagationBuffers(
-                pins,
-                rootDomains,
-                baked?.rootDomainsRefuted ?: (reader?.refuted == true || problem.hasEmptyRealDomain()),
-                intDomains,
-                dirtyBools,
-                dirtyInts,
-                intEvents,
-                factorQueue,
-                booleanReasons,
-                intLevel,
-                intMinLevel,
-                intMaxLevel,
-                intMinReason,
-                intMaxReason,
-                boundHistory,
-                intMinAntecedents,
-                intMaxAntecedents,
-                atoms,
-                watches,
-                refPayloadStore,
-                binaryClauseCount,
-            ))
-        }
+)
+
+internal suspend fun <T> SequenceScope<T?>.prepareBuffers(projection: PropagationProblem): PropagationBuffers {
+    val problem = projection.problem
+    val pins = prepareAssignments(problem.numBoolVars, projection.mixedClauseWatches)
+    val baked = problem as? BakedProblem
+    val folded = baked?.foldedIntDomains
+    val reader = if (folded == null) RootIntDomainReader(problem) else null
+    val rootDomains = if (folded != null) paused(folded) else {
+        val source = checkNotNull(reader)
+        prepareDomains(problem.numIntVars) { source.domain(it) }
     }
+    return paused(PropagationBuffers(
+        assignments = pins,
+        rootDomains = rootDomains,
+        intDomains = prepareDomains(problem.numIntVars) { rootDomains[it] },
+        dirtyBools = paused(propagationDeque(problem.numBoolVars, projection.mixedClauseWatches)),
+        dirtyInts = paused(propagationDeque(problem.numIntVars)),
+        intEvents = prepareEvents(projection),
+        factorQueue = prepareQueue(projection),
+        booleanReasons = prepareReasons(pins, problem.numBoolVars),
+        intLevel = prepareAbsentColumn(problem.numIntVars),
+        intMinLevel = prepareAbsentColumn(problem.numIntVars),
+        intMaxLevel = prepareAbsentColumn(problem.numIntVars),
+        intMinReason = prepareAbsentColumn(problem.numIntVars),
+        intMaxReason = prepareAbsentColumn(problem.numIntVars),
+        boundHistory = prepareBoundHistory(problem.numIntVars),
+        intMinAntecedents = paused(arrayOfNulls(problem.numIntVars)),
+        intMaxAntecedents = paused(arrayOfNulls(problem.numIntVars)),
+        atoms = paused(AtomStore(problem.numIntVars)),
+        watches = prepareWatches(problem),
+        refPayloadStore = preparePayloads(problem.numFactors),
+        binaryClauseCount = countBinaries(problem),
+        rootDomainsRefuted = baked?.rootDomainsRefuted ?: (reader?.refuted == true || problem.hasEmptyRealDomain()),
+    ))
+}
+
+private suspend inline fun <T> SequenceScope<T?>.prepareDomains(size: Int, read: (Int) -> IntDomain): Array<IntDomain> {
+    val domains = paused(arrayOfNulls<IntDomain>(size))
+    for (v in domains.indices) {
+        domains[v] = read(v)
+        if ((v + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
+    }
+    @Suppress("UNCHECKED_CAST")
+    return domains as Array<IntDomain>
+}
+
+private suspend fun <T> SequenceScope<T?>.prepareWatches(problem: Problem): BoolWatcherIndex {
+    yield(null)
+    return paused(BoolWatcherIndex(problem.numBoolVars, baseFactorCount = problem.numFactors, staged = true))
+}
+
+private suspend fun <T> SequenceScope<T?>.preparePayloads(size: Int): ArrayList<Any?> {
+    val payloads = paused(ArrayList<Any?>(size))
+    repeat(size) { fid ->
+        payloads.add(null)
+        if ((fid + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
+    }
+    return payloads
+}
+
+private suspend fun <T> SequenceScope<T?>.countBinaries(problem: Problem): Int {
+    var count = 0
+    for (fid in problem.factors.indices) {
+        val factor = problem.factors[fid]
+        if (factor is Clause && factor.literals.size == 2) count++
+        if ((fid + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
+    }
+    return count
 }

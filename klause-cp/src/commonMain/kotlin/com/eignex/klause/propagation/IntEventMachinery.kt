@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.util.work.paused
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -59,12 +60,11 @@ internal class IntEventMachinery private constructor(
         fun create(projection: PropagationProblem): IntEventMachinery =
             build(projection, staged = false, checkpoint = {}, visit = {})
 
-        fun preparation(projection: PropagationProblem): Sequence<IntEventMachinery?> = sequence {
+        suspend fun <T> SequenceScope<T?>.prepareEvents(projection: PropagationProblem): IntEventMachinery {
             var visits = 0
-            val machinery = build(projection, staged = true, checkpoint = { yield(null) }) {
+            return paused(build(projection, staged = true, checkpoint = { yield(null) }) {
                 if (++visits % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-            }
-            yield(machinery)
+            })
         }
 
         private inline fun build(
