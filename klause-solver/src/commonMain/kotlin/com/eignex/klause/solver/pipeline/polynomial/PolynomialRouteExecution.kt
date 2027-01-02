@@ -12,7 +12,6 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.DerivedSourceArm
 import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceAnswer
-import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceRouteRun
 import com.eignex.klause.solver.execution.containingCancellation
@@ -23,7 +22,6 @@ import com.eignex.klause.solver.execution.refuted
 import com.eignex.klause.solver.execution.routeWork
 import com.eignex.klause.solver.execution.sourceAnswer
 import com.eignex.klause.solver.execution.sourceSense
-import com.eignex.klause.solver.execution.sourceValue
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
@@ -147,16 +145,12 @@ private fun PolynomialTheoryExecution.satisfaction(
     result.stats.presolve ?: observed,
 )
 
-// The numerical search states a ray's base value in the source's own direction, and an optimum without a rational value
-// as a bounded point beside the bound that closed its gap.
+// The numerical search states a ray's base value in the source's own direction.
 private fun OpenTheoryExecution.Optimize.numericalAnswer(invocation: PreparedSourceInvocation): SourceAnswer {
     (result as? OpenTheoryOptimum.Unbounded)?.let {
         return SourceAnswer.Unbounded(it.witness, SourceValue.Rational(it.value))
     }
-    val answer = sourceAnswer(invocation)
-    val bound = evidence.nonrationalGapBound
-    if (bound == null || answer !is SourceAnswer.Incumbent) return answer
-    return SourceAnswer.Optimal(answer.point, answer.value, SourceBound(invocation.sourceValue(bound), strict = false))
+    return sourceAnswer(invocation)
 }
 
 // These arms beside the problem that [prepared] derives from their source.

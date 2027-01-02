@@ -13,8 +13,6 @@ import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.hasCompleteFiniteCheck
 import com.eignex.klause.solver.validation.readsRealSlack
-import com.eignex.klause.solver.validation.statesStrictMargin
-import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncoderSupport
@@ -116,10 +114,6 @@ internal fun Problem.integerPolynomialProjection(
             ?: return null
         val numerical = original.semantics.relaxesFeasibility
         val lowering = if (numerical) null else PolynomialRealLowering(numIntVars + numRealVars)
-        val margin = if (ownership != null || numerical) {
-            original.semantics.effective.feasibilityTolerance.strictMargin()
-        } else BigFraction.ZERO
-        val strictScale by lazy(LazyThreadSafetyMode.NONE) { original.toleranceRowScale(request.cancellation) }
         val formulas = ArrayList<PolynomialRealFormula>()
         val attributions = ArrayList<EncodingAttribution>()
         val conditions = EncodingConditions.of(request.fixedIntegers, request.fixedBooleans)
@@ -140,8 +134,7 @@ internal fun Problem.integerPolynomialProjection(
                 integerCoordinate = { it }, realCoordinate = { numIntVars + it },
                 fixedIntegers = request.fixedIntegers, fixedBooleans = request.fixedBooleans,
                 conditions = conditions)
-            val decline = if (factor.statesStrictMargin(margin)) encoding.strictRow(margin, strictScale)
-            else request.encoders[position].install(factor, encoding)
+            val decline = request.encoders[position].install(factor, encoding)
             if (decline != null || encoding.formulas.isEmpty()) {
                 request.reportFailure(decline ?: EncoderDecline.UNSUPPORTED, index)
                 onDecline(decline ?: EncoderDecline.UNSUPPORTED)

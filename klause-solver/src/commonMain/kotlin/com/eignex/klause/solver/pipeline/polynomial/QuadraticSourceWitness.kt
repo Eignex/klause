@@ -50,8 +50,13 @@ internal fun prepareQuadraticSourceWitness(
         is NonlinearIntegerProblem -> checkQuadraticIntegerWitness(source, point, scope)
         is Problem -> {
             val projection = (plan.execution as? PreparedExecution.NonlinearInteger)?.projection
-            if (projection != null) checkQuadraticIntegerWitness(projection.formula, point, scope)
-            else checkQuadraticIrWitness(plan, point, scope)
+            if (projection != null) {
+                val formula = projection.formulaOrNull
+                    ?: return@prepareWitnessCheck SourceEvidenceCheck.Unavailable(
+                        "numerical nonlinear integer projection has no exact polynomial formula",
+                    )
+                checkQuadraticIntegerWitness(formula, point, scope)
+            } else checkQuadraticIrWitness(plan, point, scope)
         }
         else -> SourceEvidenceCheck.Unavailable("quadratic source has no installed witness checker")
     }
