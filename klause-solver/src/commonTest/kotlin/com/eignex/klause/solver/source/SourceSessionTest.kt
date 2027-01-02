@@ -232,6 +232,10 @@ class SourceSessionTest {
             )
             assertEquals(SourceValue.Rational(BigFraction.of(-1L, 1L)), pinnedOne.value)
             assertEquals(SourceAnswer.Infeasible, session.solve(Assumptions(ints = mapOf(xCol to 2L))).answer)
+            assertEquals(
+                SourceAnswer.Infeasible,
+                session.solve(Assumptions(bools = mapOf(xCol to false), ints = mapOf(xCol to 1L))).answer,
+            )
         }
     }
 

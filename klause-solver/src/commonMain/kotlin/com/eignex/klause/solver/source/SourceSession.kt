@@ -126,12 +126,17 @@ internal fun LinearSourceView.withLinearAssumptions(assumptions: Assumptions): L
     val d = assumptions.deductions
     require(d.intSetKeys.isEmpty()) { "linear sources do not support integer set deductions" }
     val boolPins = LinkedHashMap<Int, Boolean>()
+    val intPins = LinkedHashMap<Int, Long>()
     var translated = Assumptions.None
     fun pinBoolRef(ref: Int, value: Boolean): Boolean {
         val lit = Term.lit(ref)
         val pinned = if (Lit.isPositive(lit)) value else !value
         val previous = boolPins.put(Lit.variable(lit), pinned)
         return previous == null || previous == pinned
+    }
+    fun pinInt(id: Int, value: Long): Boolean {
+        val previous = intPins.put(id, value)
+        return previous == null || previous == value
     }
     fun discreteRef(col: Int): Int {
         require(col in columns.indices) { "linear column assumption $col out of bounds for ${columns.size} columns" }
@@ -150,7 +155,7 @@ internal fun LinearSourceView.withLinearAssumptions(assumptions: Assumptions): L
                 col in source.binaryColumns ||
                     (bounds.hasLower(id) && bounds.hasUpper(id) && bounds.lower(id) == 0L && bounds.upper(id) == 1L),
             ) { "Boolean assumption $col requires a binary linear column" }
-            translated = translated.withInt(id, if (value) 1L else 0L)
+            if (!pinInt(id, if (value) 1L else 0L)) return null
         }
     }
     assumptions.forEachInt { col, value ->
@@ -159,7 +164,7 @@ internal fun LinearSourceView.withLinearAssumptions(assumptions: Assumptions): L
             if (value != 0L && value != 1L) return null
             if (!pinBoolRef(ref, value == 1L)) return null
         } else {
-            translated = translated.withInt(Term.intVar(ref), value)
+            if (!pinInt(Term.intVar(ref), value)) return null
         }
     }
     for (i in d.intMinKeys.indices) {
@@ -191,6 +196,7 @@ internal fun LinearSourceView.withLinearAssumptions(assumptions: Assumptions): L
         }
     }
     for ((id, value) in boolPins) translated = translated.withBool(id, value)
+    for ((id, value) in intPins) translated = translated.withInt(id, value)
     val conditioned = model.withAssumptions(translated) ?: return null
     return LinearSourceView(
         source, conditioned, objective, columns, sourceIntegerCoordinates, sourceRealCoordinates,
