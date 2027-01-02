@@ -14,6 +14,7 @@ import com.eignex.klause.util.WorkReservation
 import com.eignex.klause.util.withQuota
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedMul
+import kotlin.math.abs
 
 /**
  * Tracks presolve work, invocation statistics, and an optional outer work ceiling.
@@ -58,10 +59,9 @@ class PresolveBudget(
 
     internal val lastInvocation: PresolveInvocationStats? get() = observations.lastOrNull()
 
-    // Whether the source lane's last invocation of `pass` already covered a model of `input`'s dimensions, so a
-    // finite run of a `PresolvePass.finiteRepeatsSource` pass would repeat it. A reduction counts above
-    // `PresolveTiming.FAST` (the round engine never reruns a costly pass for its own change alone), and an
-    // interrupted run that spent work counts because identical dimensions would hit the same work limit again.
+    // Whether the source lane's last invocation of `pass` already covered `input`, so a finite run of a
+    // `PresolvePass.finiteRepeatsSource` pass would repeat it. Completed runs require identical dimensions;
+    // work-spending interrupted runs cover minor reductions below `interruptedRerunChangeFraction`.
     internal fun sourceCovers(
         pass: PresolvePass,
         input: PresolveSizeStats,
@@ -70,21 +70,42 @@ class PresolveBudget(
         if (!pass.finiteRepeatsSource) return false
         if (input.occurrences == null && !allowUnmeasuredOccurrences) return false
         val last = observations.lastOrNull { it.pass == pass.id && it.lane == PresolveLane.SOURCE } ?: return false
-        val covered = last.outcome == PresolveInvocationOutcome.COMPLETE_MISS ||
-            (last.outcome == PresolveInvocationOutcome.INTERRUPTED && last.work > 0L) ||
-            (last.outcome == PresolveInvocationOutcome.CHANGED && pass.timing != PresolveTiming.FAST)
-        if (!covered) return false
         val output = last.output
-        if (output.occurrences == null) return false
-        val occurrencesMatch = if (input.occurrences != null) {
-            output.occurrences == input.occurrences
-        } else {
-            observations.lastOrNull {
-                it.lane == PresolveLane.SOURCE && it.output.occurrences != null
-            }?.output?.occurrences == output.occurrences
+        val sourceOccurrences = output.occurrences ?: return false
+        val inputOccurrences = input.occurrences ?: observations.lastOrNull {
+            it.lane == PresolveLane.SOURCE && it.output.occurrences != null
+        }?.output?.occurrences ?: return false
+        return when {
+            last.outcome == PresolveInvocationOutcome.COMPLETE_MISS ||
+                (last.outcome == PresolveInvocationOutcome.CHANGED && pass.timing != PresolveTiming.FAST) ->
+                sameDimensions(output, sourceOccurrences, input, inputOccurrences)
+            last.outcome == PresolveInvocationOutcome.INTERRUPTED && last.work > 0L ->
+                withinInterruptedMargin(output, sourceOccurrences, input, inputOccurrences)
+            else -> false
         }
-        return occurrencesMatch && output.factors == input.factors &&
-            output.booleans == input.booleans && output.integers == input.integers && output.reals == input.reals
+    }
+
+    private fun sameDimensions(
+        a: PresolveSizeStats,
+        aOccurrences: Long,
+        b: PresolveSizeStats,
+        bOccurrences: Long,
+    ): Boolean = aOccurrences == bOccurrences && a.factors == b.factors &&
+        a.booleans == b.booleans && a.integers == b.integers && a.reals == b.reals
+
+    private fun withinInterruptedMargin(
+        source: PresolveSizeStats,
+        sourceOccurrences: Long,
+        input: PresolveSizeStats,
+        inputOccurrences: Long,
+    ): Boolean {
+        val delta = abs(source.factors.toLong() - input.factors) + abs(source.booleans.toLong() - input.booleans) +
+            abs(source.integers.toLong() - input.integers) + abs(source.reals.toLong() - input.reals)
+        val sourceSize = source.factors.toLong() + source.booleans + source.integers + source.reals
+        val occDelta = abs(sourceOccurrences - inputOccurrences)
+        val fraction = tuning.interruptedRerunChangeFraction
+        return (delta == 0L || delta < fraction * sourceSize) &&
+            (occDelta == 0L || occDelta < fraction * sourceOccurrences)
     }
 
     internal fun recordPreparation(observation: PresolvePreparationStats) {

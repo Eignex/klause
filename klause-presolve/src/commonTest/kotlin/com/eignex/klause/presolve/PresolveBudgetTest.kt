@@ -186,23 +186,23 @@ class PresolveBudgetTest {
     }
 
     @Test
-    fun `sourceCovers should skip finite rerun after work-interrupted source run on identical dimensions`() {
+    fun `sourceCovers should skip finite rerun after work-interrupted source run within cooldown margin`() {
         val budget = PresolveBudget(1_000L)
         fun recordInterrupted(work: Long) = budget.observe(
-            PresolvePass.DUAL_FIX, PresolveLane.SOURCE, { PresolveSizeStats(2, 3, 0, occurrences = 6L) },
+            PresolvePass.DUAL_FIX, PresolveLane.SOURCE, { PresolveSizeStats(100, 100, 0, occurrences = 200L) },
         ) { inv ->
-            inv?.outputOccurrences = 6L
+            inv?.outputOccurrences = 200L
             inv?.interrupted = true
             if (work > 0L) budget.charge(work)
         }
         val pass = PresolvePass.DUAL_FIX
         recordInterrupted(0L)
-        assertFalse(budget.sourceCovers(pass, PresolveSizeStats(2, 3, 0, occurrences = 6L)))
+        assertFalse(budget.sourceCovers(pass, PresolveSizeStats(100, 100, 0, occurrences = 200L)))
 
         recordInterrupted(50L)
-        assertTrue(budget.sourceCovers(pass, PresolveSizeStats(2, 3, 0, occurrences = 6L)))
-        assertTrue(budget.sourceCovers(pass, PresolveSizeStats(2, 3, 0), allowUnmeasuredOccurrences = true))
-        assertFalse(budget.sourceCovers(pass, PresolveSizeStats(3, 3, 0, occurrences = 6L)))
+        assertTrue(budget.sourceCovers(pass, PresolveSizeStats(99, 100, 0, occurrences = 199L)))
+        assertTrue(budget.sourceCovers(pass, PresolveSizeStats(100, 100, 0), allowUnmeasuredOccurrences = true))
+        assertFalse(budget.sourceCovers(pass, PresolveSizeStats(40, 100, 0, occurrences = 200L)))
     }
 
     @Test

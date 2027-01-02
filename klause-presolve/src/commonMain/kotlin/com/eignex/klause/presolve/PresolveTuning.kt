@@ -90,8 +90,9 @@ data class PresolveTuning(
     // Share of the model that other passes must change before a pass above `PresolveTiming.FAST` runs again.
     val rerunChangeFraction: Double = 0.01,
     // Share of the model that other passes must change before a pass that hit its work limit without a
-    // reduction runs again; prevents dense passes from stalling repeatedly after minor edits.
-    val interruptedRerunChangeFraction: Double = 0.10,
+    // reduction runs again (within a lane or across source -> finite); 0.25 avoids repeating dense stalls
+    // after minor edits or clause-rewrite churn while still retrying after substantial shrinkage.
+    val interruptedRerunChangeFraction: Double = 0.25,
     // Consecutive rounds without complexity reduction before exiting the round loop under a positive
     // abortFraction; allows one follow-up round after a rewrite before handing the reduced model to search.
     val maxNonShrinkingRounds: Int = 2,

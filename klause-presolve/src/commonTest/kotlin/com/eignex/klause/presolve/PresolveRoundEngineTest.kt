@@ -160,7 +160,7 @@ class PresolveRoundEngineTest {
         val parity = PresolvePass.DERIVE_XOR_UNITS
         val cheap = PresolvePass.STRENGTHEN_COEFFICIENTS
         val host = ScriptedHost(
-            1_000, mapOf(cheap to listOf(100L)), budget = PresolveBudget(Long.MAX_VALUE),
+            1_000, mapOf(cheap to listOf(250L)), budget = PresolveBudget(Long.MAX_VALUE),
             interrupted = setOf(parity),
         )
 
@@ -182,13 +182,14 @@ class PresolveRoundEngineTest {
             interrupted = setOf(fast, medium),
         )
         runs(passes, small)
-        assertEquals(listOf(1, 1), listOf(small.runs.count { it == fast }, small.runs.count { it == medium }))
 
         val large = ScriptedHost(
-            1_000, mapOf(mediumHelper to listOf(100L)), true, interrupted = setOf(fast, medium),
+            1_000, mapOf(mediumHelper to listOf(250L)), true, interrupted = setOf(fast, medium),
         )
         runs(passes, large)
-        assertEquals(listOf(2, 2), listOf(large.runs.count { it == fast }, large.runs.count { it == medium }))
+
+        assertTrue(fast in small.runs && small.runs.count { it == fast } < large.runs.count { it == fast })
+        assertTrue(medium in small.runs && small.runs.count { it == medium } < large.runs.count { it == medium })
     }
 
     @Test
@@ -198,7 +199,7 @@ class PresolveRoundEngineTest {
         val cheap = PresolvePass.REMOVE_REDUNDANT
         val host = ScriptedHost(
             1_000,
-            mapOf(mediumHelper to listOf(50L), cheap to listOf(0L, 50L)),
+            mapOf(mediumHelper to listOf(150L), cheap to listOf(0L, 100L)),
             decreasingComplexity = true,
             budget = PresolveBudget(Long.MAX_VALUE),
             interrupted = setOf(expensive),
