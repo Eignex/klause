@@ -229,7 +229,7 @@ class LpRootStepTest {
     }
 
     @Test
-    fun `the feasibility pump should reuse the cut strengthened root step and restore its objective for real completion`() {
+    fun `the feasibility pump should reuse the root step and restore its objective for real completion`() {
         val pair = { a: Int, b: Int ->
             Linear(intArrayOf(a, b), doubleArrayOf(1.0, 1.0), intArrayOf(), doubleArrayOf(), LinearOp.GE, 1.0)
         }
