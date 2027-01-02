@@ -1,4 +1,4 @@
-eignexPublish.description.set("Exact linear theories (QF_LRA, QF_LIA, difference logic), linear factor encoders, and exact LP/CP-LP relaxation bridges for the Klause constraint solver.")
+eignexPublish.description.set("Exact linear theories (QF_LRA, QF_LIA, difference logic), built-in factor encoders, and exact LP certification bridges for the Klause constraint solver.")
 
 kotlin {
     sourceSets.commonMain.dependencies {

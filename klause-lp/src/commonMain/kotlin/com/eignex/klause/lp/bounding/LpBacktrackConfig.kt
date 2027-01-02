@@ -1,20 +1,14 @@
 package com.eignex.klause.lp.bounding
 
-import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRelaxationConfig
 import com.eignex.klause.backtrack.BacktrackRelaxationHandle
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.backtrack.ClausePrimalEliminator
-import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.backtrack.LpBacktrackRelaxationProvider
 import com.eignex.klause.lp.cut.CutExchange
-import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.LpFloatSolveContext
+import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.PropagationProblem
-import com.eignex.klause.util.ExecutionControl
 
 /**
  * LP-relaxation and cut-exchange configuration carried on [BacktrackParams.relaxation].
@@ -52,7 +46,7 @@ data class LpBacktrackConfig(
         ?: if (lpPlan.bounding) "bounding${if (lpPlan.variableShaving) "+shave" else ""}" else "off"
 
     override fun runtimeHandle(): BacktrackRelaxationHandle =
-        BacktrackRelaxationHandle(LpBacktrackRelaxationProvider(LpSolveContext.Production))
+        BacktrackRelaxationHandle(LpBacktrackRelaxationProvider(LpFloatSolveContext.numerical()))
 }
 
 /** Emphasis-driven LP-relaxation selector configured on these params, or `null` when unset. */
@@ -95,25 +89,10 @@ fun BacktrackParams.lpParams(): LpParams {
         .withComponentReuseWorkHorizon(horizon)
 }
 
-/** Construct a [BacktrackSolver] equipped with exact LP relaxation and continuous leaf completion. */
+/** Construct a [BacktrackSolver] equipped with float LP relaxation and continuous leaf completion. */
 fun BacktrackSolver.Companion.withLp(problem: BakedProblem): BacktrackSolver = BacktrackSolver(
     problem,
-    relaxation = LpBacktrackRelaxationProvider(LpSolveContext.Production),
-)
-
-@InternalKlauseApi
-fun BacktrackSolver.Companion.withLp(
-    problem: BakedProblem,
-    solveContext: LpSolveContext = LpSolveContext.Production,
-    nativeProjection: PropagationProblem? = null,
-    tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
-    clauseEliminator: ClausePrimalEliminator? = null,
-    realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::ExactRationalArithmetic,
-): BacktrackSolver = BacktrackSolver(
-    problem,
-    nativeProjection = nativeProjection,
-    tuning = tuning,
-    relaxation = LpBacktrackRelaxationProvider(solveContext, lpTuning, realArithmetic),
-    clauseEliminator = clauseEliminator,
+    relaxation = LpBacktrackRelaxationProvider(
+        LpFloatSolveContext.numerical(problem.semantics.effective.feasibilityTolerance.simplexFeasibilityTolerance()),
+    ),
 )

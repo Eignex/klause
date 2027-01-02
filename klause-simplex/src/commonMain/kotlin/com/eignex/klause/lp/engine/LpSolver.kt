@@ -3,7 +3,9 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.work.WorkCursor
+import com.eignex.klause.util.work.WorkStep
 import com.eignex.util.numbers.BigFraction
 
 // Engine-local: consumers adapt it into their own statistics rather than making the kernel depend on solver results.
@@ -464,4 +466,34 @@ fun newRetainedLpSolver(
         request.split(factory, numericalDeductions, tuning) { factory.newPersistentSolver(it) }?.let { return it }
     }
     return factory.newPersistentSolver(request)
+}
+
+// Warm hits count only on completion. A paused solve reports the work since its last suspension.
+@InternalKlauseApi
+suspend inline fun WorkCursor<*>.solveFloating(
+    solver: LpSolver,
+    observer: LpSolveObserver?,
+    allowance: LpFloatAllowance? = null,
+    crossinline cumulative: (Long) -> Long = { it },
+    resume: (Long) -> Boolean,
+): FloatLpResult? {
+    var reported = LpSolveMetrics()
+    val component = solver is ComponentLpSolverCapability
+    return runFinally({ observer?.observeSolveProgress(solver.lastMetrics - reported, component, true) }) {
+        if (solver !is ResumableLpSolver) {
+            return if (allowance == null) solver.solve() else (solver as RetainedLpSolver).resolveBounds(allowance)
+        }
+        solver.openSolve(allowance).use { numerical ->
+            var step = numerical.advance(shouldPause = { shouldPause(cumulative(solver.currentWork)) })
+            while (step is WorkStep.Paused) {
+                val emitted = solver.lastMetrics.copy(warmHits = 0)
+                val delta = emitted - reported
+                reported = emitted
+                observer?.observeSolveProgress(delta, component, false)
+                if (!resume(cumulative(solver.currentWork))) return null
+                step = numerical.advance(shouldPause = { shouldPause(cumulative(solver.currentWork)) })
+            }
+            (step as WorkStep.Completed).value
+        }
+    }
 }

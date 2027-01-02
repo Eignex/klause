@@ -7,7 +7,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.backtrack.LpBacktrackRelaxationProvider
+import com.eignex.klause.lp.bounding.exactLpBacktrackRelaxationProvider
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
@@ -84,7 +84,7 @@ class CellContextTest {
         val model = tripledRealProblem(IntDomain(0, 1), realUpper = 1.0).bake()
         val context = CellContext.resolve(
             model, intArrayOf(), intArrayOf(0),
-            relaxation = LpBacktrackRelaxationProvider(LpSolveContext.Production),
+            relaxation = exactLpBacktrackRelaxationProvider(LpSolveContext.Production),
         )
         val hash = Xor(intArrayOf(Lit.make(context.hashDomain.single(), true)), 1)
 

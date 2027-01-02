@@ -42,7 +42,6 @@ class IncrementalLiraCoreCompleteCheckTest {
             affordable = 14L,
             rejectedPrimal = { 0.0 },
             refinementLimits = null,
-            effort = LpEffortProfile(),
         )
     }
 
@@ -114,7 +113,7 @@ class IncrementalLiraCoreCompleteCheckTest {
             affordable = 12L,
             rejectedPrimal = { if (it == 0) 0.0 else Double.NaN },
             refinementLimits = LpRefinementLimits(maxRounds = 0, maxCoordinates = 0),
-            effort = LpEffortProfile(continuation = ExactContinuationLimits(maxRows = 0, maxColumns = 0)),
+            continuationLimits = ExactContinuationLimits(maxRows = 0, maxColumns = 0),
         )
     }
 
@@ -126,7 +125,7 @@ class IncrementalLiraCoreCompleteCheckTest {
         affordable: Long,
         rejectedPrimal: (Int) -> Double,
         refinementLimits: LpRefinementLimits?,
-        effort: LpEffortProfile,
+        continuationLimits: ExactContinuationLimits? = null,
     ) {
         val factory = RejectingFactory(rejectedPrimal)
         var spentWork = 0L
@@ -135,10 +134,10 @@ class IncrementalLiraCoreCompleteCheckTest {
         val context = LpSolveContext(
             engineFactory = factory.factory,
             refinementLimits = refinementLimits,
+            exactContinuationLimits = continuationLimits,
         )
         val lp = LpPropagator(
             policy = DeferredAssertions,
-            effort = { effort },
             solveContext = context,
             cancellation = stop,
             certificationObserver = object : LpCertificationObserver {

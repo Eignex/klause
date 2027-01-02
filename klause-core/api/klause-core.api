@@ -7184,6 +7184,209 @@ public final class com/eignex/klause/stats/ValueOrderingStats {
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/eignex/klause/theory/Encoder {
+	public fun <init> (Lcom/eignex/klause/theory/EncoderSupport;Ljava/util/List;Ljava/util/Map;Lkotlin/jvm/functions/Function2;)V
+	public synthetic fun <init> (Lcom/eignex/klause/theory/EncoderSupport;Ljava/util/List;Ljava/util/Map;Lkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getEnforcesSource ()Z
+	public final fun getRequiredBooleans ()Ljava/util/Map;
+	public final fun getRequiredIntegers ()Ljava/util/List;
+	public final fun getSupport ()Lcom/eignex/klause/theory/EncoderSupport;
+	public final fun install (Lcom/eignex/klause/ir/Factor;Lcom/eignex/klause/theory/TheoryEncoding;)Lcom/eignex/klause/theory/EncoderDecline;
+}
+
+public final class com/eignex/klause/theory/EncoderDecline : java/lang/Enum {
+	public static final field CONDITIONS Lcom/eignex/klause/theory/EncoderDecline;
+	public static final field RESOURCE Lcom/eignex/klause/theory/EncoderDecline;
+	public static final field UNSUPPORTED Lcom/eignex/klause/theory/EncoderDecline;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/theory/EncoderDecline;
+	public static fun values ()[Lcom/eignex/klause/theory/EncoderDecline;
+}
+
+public final class com/eignex/klause/theory/EncoderFailure {
+	public synthetic fun <init> (Ljava/lang/String;Lcom/eignex/klause/theory/EncoderDecline;Ljava/lang/Integer;Ljava/util/List;Ljava/util/Map;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getCause ()Lcom/eignex/klause/theory/EncoderDecline;
+	public final fun getFactorIndex ()Ljava/lang/Integer;
+	public final fun getMissingBooleans ()Ljava/util/Map;
+	public final fun getMissingIntegers ()Ljava/util/List;
+	public final fun getTarget-UtreXms ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/theory/EncoderProjectionRoleKt {
+	public static final fun encoder-18c20RA (Lcom/eignex/klause/projection/PreparedFactorProjections;ILjava/lang/String;)Lcom/eignex/klause/theory/Encoder;
+	public static final fun getEncoder (Lcom/eignex/klause/projection/FactorProjectionProviders;)Lcom/eignex/klause/theory/EncoderProvider;
+	public static final fun getEncodingTargets (Lcom/eignex/klause/projection/FactorProjectionProviders;)Ljava/util/Set;
+	public static final fun withEncoder (Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/theory/EncoderProvider;Ljava/util/Set;)Lcom/eignex/klause/projection/FactorProjectionProviders;
+	public static synthetic fun withEncoder$default (Lcom/eignex/klause/projection/FactorProjectionProviders;Lcom/eignex/klause/theory/EncoderProvider;Ljava/util/Set;ILjava/lang/Object;)Lcom/eignex/klause/projection/FactorProjectionProviders;
+}
+
+public abstract interface class com/eignex/klause/theory/EncoderProvider {
+	public abstract fun select-yJKIlq4 (Lcom/eignex/klause/ir/Factor;Ljava/lang/String;)Lcom/eignex/klause/theory/Encoder;
+}
+
+public final class com/eignex/klause/theory/EncoderSupport : java/lang/Enum {
+	public static final field CONDITIONED Lcom/eignex/klause/theory/EncoderSupport;
+	public static final field DIRECT Lcom/eignex/klause/theory/EncoderSupport;
+	public static final field EQUIVALENT Lcom/eignex/klause/theory/EncoderSupport;
+	public static final field RELAXATION_ONLY Lcom/eignex/klause/theory/EncoderSupport;
+	public static final field UNSUPPORTED Lcom/eignex/klause/theory/EncoderSupport;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/theory/EncoderSupport;
+	public static fun values ()[Lcom/eignex/klause/theory/EncoderSupport;
+}
+
+public final class com/eignex/klause/theory/EncodingAffineExpression {
+	public fun <init> (Ljava/util/List;Lcom/eignex/util/numbers/BigFraction;)V
+	public synthetic fun <init> (Ljava/util/List;Lcom/eignex/util/numbers/BigFraction;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getConstant ()Lcom/eignex/util/numbers/BigFraction;
+	public final fun getTerms ()Ljava/util/List;
+}
+
+public final class com/eignex/klause/theory/EncodingAttribution {
+	public final fun getAffineAuxiliaries ()Ljava/util/List;
+	public final fun getAuxiliaries ()Ljava/util/List;
+	public final fun getBooleanConditions ()Ljava/util/Map;
+	public final fun getBooleans ()Ljava/util/List;
+	public final fun getIntegerConditions ()Ljava/util/Map;
+	public final fun getIntegerEmbeddings ()Ljava/util/Map;
+	public final fun getIntegers ()Ljava/util/List;
+	public final fun getLinearGuards ()Ljava/util/List;
+	public final fun getRealEmbeddings ()Ljava/util/Map;
+	public final fun getReals ()Ljava/util/List;
+	public final fun getSourceFactorIndex ()I
+}
+
+public final class com/eignex/klause/theory/EncodingAuxiliary {
+	public final fun getIndex ()I
+}
+
+public final class com/eignex/klause/theory/EncodingGuard {
+	public final fun getIndex ()I
+}
+
+public final class com/eignex/klause/theory/EncodingLinearTerm {
+	public static final field Companion Lcom/eignex/klause/theory/EncodingLinearTerm$Companion;
+	public final fun getAuxiliary ()Lcom/eignex/klause/theory/EncodingAuxiliary;
+	public final fun getCoefficient ()Lcom/eignex/util/numbers/BigFraction;
+	public final fun getRealAuxiliary ()Lcom/eignex/klause/theory/EncodingRealAuxiliary;
+	public final fun getReference ()Ljava/lang/Integer;
+}
+
+public final class com/eignex/klause/theory/EncodingLinearTerm$Companion {
+	public final fun auxiliary (Lcom/eignex/klause/theory/EncodingAuxiliary;Lcom/eignex/util/numbers/BigFraction;)Lcom/eignex/klause/theory/EncodingLinearTerm;
+	public final fun auxiliary (Lcom/eignex/klause/theory/EncodingRealAuxiliary;Lcom/eignex/util/numbers/BigFraction;)Lcom/eignex/klause/theory/EncodingLinearTerm;
+	public final fun source (ILcom/eignex/util/numbers/BigFraction;)Lcom/eignex/klause/theory/EncodingLinearTerm;
+}
+
+public final class com/eignex/klause/theory/EncodingNamespace {
+	public fun <init> ()V
+	public final fun auxiliary (I)Lcom/eignex/klause/theory/EncodingAuxiliary;
+	public final fun guard (I)Lcom/eignex/klause/theory/EncodingGuard;
+	public final fun owns (Lcom/eignex/klause/theory/EncodingAuxiliary;)Z
+	public final fun owns (Lcom/eignex/klause/theory/EncodingGuard;)Z
+	public final fun owns (Lcom/eignex/klause/theory/EncodingRealAuxiliary;)Z
+	public final fun realAuxiliary-O-N0hN4 (I)Lcom/eignex/klause/theory/EncodingRealAuxiliary;
+}
+
+public final class com/eignex/klause/theory/EncodingRealAuxiliary {
+	public final fun getCoordinate-PjD8VLc ()I
+}
+
+public final class com/eignex/klause/theory/EncodingTarget {
+	public static final field Companion Lcom/eignex/klause/theory/EncodingTarget$Companion;
+	public static final synthetic fun box-impl (Ljava/lang/String;)Lcom/eignex/klause/theory/EncodingTarget;
+	public static fun constructor-impl (Ljava/lang/String;)Ljava/lang/String;
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (Ljava/lang/String;Ljava/lang/Object;)Z
+	public static final fun equals-impl0 (Ljava/lang/String;Ljava/lang/String;)Z
+	public final fun getId ()Ljava/lang/String;
+	public fun hashCode ()I
+	public static fun hashCode-impl (Ljava/lang/String;)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (Ljava/lang/String;)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()Ljava/lang/String;
+}
+
+public final class com/eignex/klause/theory/EncodingTarget$Companion {
+	public final fun getDIFFERENCE-UtreXms ()Ljava/lang/String;
+	public final fun getLINEAR-UtreXms ()Ljava/lang/String;
+	public final fun getPOLYNOMIAL-UtreXms ()Ljava/lang/String;
+}
+
+public abstract class com/eignex/klause/theory/LinearEncodingFormula {
+}
+
+public final class com/eignex/klause/theory/LinearEncodingFormula$And : com/eignex/klause/theory/LinearEncodingFormula {
+	public fun <init> (Ljava/util/List;)V
+	public final fun getOperands ()Ljava/util/List;
+}
+
+public final class com/eignex/klause/theory/LinearEncodingFormula$Comparison : com/eignex/klause/theory/LinearEncodingFormula {
+	public fun <init> (Lcom/eignex/klause/theory/EncodingAffineExpression;Lcom/eignex/klause/ir/LinearOp;Lcom/eignex/util/numbers/BigFraction;Z)V
+	public synthetic fun <init> (Lcom/eignex/klause/theory/EncodingAffineExpression;Lcom/eignex/klause/ir/LinearOp;Lcom/eignex/util/numbers/BigFraction;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getBound ()Lcom/eignex/util/numbers/BigFraction;
+	public final fun getExpression ()Lcom/eignex/klause/theory/EncodingAffineExpression;
+	public final fun getRelation ()Lcom/eignex/klause/ir/LinearOp;
+	public final fun getStrict ()Z
+}
+
+public final class com/eignex/klause/theory/LinearEncodingFormula$Guard : com/eignex/klause/theory/LinearEncodingFormula {
+	public fun <init> (Lcom/eignex/klause/theory/EncodingGuard;)V
+	public final fun getGuard ()Lcom/eignex/klause/theory/EncodingGuard;
+}
+
+public final class com/eignex/klause/theory/LinearEncodingFormula$Or : com/eignex/klause/theory/LinearEncodingFormula {
+	public fun <init> (Ljava/util/List;)V
+	public final fun getOperands ()Ljava/util/List;
+}
+
+public final class com/eignex/klause/theory/LinearEncodingFormula$Relation : com/eignex/klause/theory/LinearEncodingFormula {
+	public fun <init> (Lcom/eignex/klause/ir/LinearForm;)V
+	public final fun getForm ()Lcom/eignex/klause/ir/LinearForm;
+}
+
+public abstract interface class com/eignex/klause/theory/TheoryEncoding {
+	public fun auxiliary ()Lcom/eignex/klause/theory/EncodingAuxiliary;
+	public abstract fun conditional (Lcom/eignex/klause/ir/PolynomialRealFormula;Lcom/eignex/klause/ir/PolynomialExpression;Lcom/eignex/klause/ir/PolynomialExpression;)Lcom/eignex/klause/ir/PolynomialExpression;
+	public fun define (Lcom/eignex/klause/theory/EncodingAuxiliary;Lcom/eignex/klause/theory/EncodingAffineExpression;)V
+	public fun define (Lcom/eignex/klause/theory/EncodingGuard;Lcom/eignex/klause/theory/LinearEncodingFormula;)V
+	public abstract fun fixedBoolean-Tr0PeTE (I)Ljava/lang/Boolean;
+	public abstract fun fixedInteger-BbWYBdc (I)Ljava/math/BigInteger;
+	public abstract fun getCancellation ()Lcom/eignex/klause/util/ExecutionControl;
+	public abstract fun getSourceFactorIndex ()I
+	public abstract fun getTarget-UtreXms ()Ljava/lang/String;
+	public fun guard ()Lcom/eignex/klause/theory/EncodingGuard;
+	public abstract fun integer-BbWYBdc (I)Lcom/eignex/klause/ir/PolynomialExpression;
+	public abstract fun linear (Lcom/eignex/klause/ir/LinearForm;)V
+	public fun linearFormula (Lcom/eignex/klause/theory/LinearEncodingFormula;)V
+	public abstract fun polynomial (Lcom/eignex/klause/ir/PolynomialRealFormula;)V
+	public abstract fun real-NWoOmUI (I)Lcom/eignex/klause/ir/PolynomialExpression;
+	public fun realAuxiliary ()Lcom/eignex/klause/theory/EncodingRealAuxiliary;
+}
+
+public final class com/eignex/klause/theory/TheoryEncoding$DefaultImpls {
+	public static fun auxiliary (Lcom/eignex/klause/theory/TheoryEncoding;)Lcom/eignex/klause/theory/EncodingAuxiliary;
+	public static fun define (Lcom/eignex/klause/theory/TheoryEncoding;Lcom/eignex/klause/theory/EncodingAuxiliary;Lcom/eignex/klause/theory/EncodingAffineExpression;)V
+	public static fun define (Lcom/eignex/klause/theory/TheoryEncoding;Lcom/eignex/klause/theory/EncodingGuard;Lcom/eignex/klause/theory/LinearEncodingFormula;)V
+	public static fun guard (Lcom/eignex/klause/theory/TheoryEncoding;)Lcom/eignex/klause/theory/EncodingGuard;
+	public static fun linearFormula (Lcom/eignex/klause/theory/TheoryEncoding;Lcom/eignex/klause/theory/LinearEncodingFormula;)V
+	public static fun realAuxiliary (Lcom/eignex/klause/theory/TheoryEncoding;)Lcom/eignex/klause/theory/EncodingRealAuxiliary;
+}
+
+public final class com/eignex/klause/theory/TheoryRealId {
+	public static final synthetic fun box-impl (I)Lcom/eignex/klause/theory/TheoryRealId;
+	public static fun constructor-impl (I)I
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (ILjava/lang/Object;)Z
+	public static final fun equals-impl0 (II)Z
+	public final fun getIndex ()I
+	public fun hashCode ()I
+	public static fun hashCode-impl (I)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (I)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()I
+}
+
 public final class com/eignex/klause/theory/qfnra/ExactNraAssignment {
 	public fun <init> ([ZLjava/util/List;)V
 	public final fun boolValue (I)Z

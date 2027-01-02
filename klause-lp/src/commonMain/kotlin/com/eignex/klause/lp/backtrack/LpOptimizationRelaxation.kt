@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.backtrack
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.backtrack.BacktrackBranching
 import com.eignex.klause.backtrack.BacktrackCompletion
 import com.eignex.klause.backtrack.BacktrackCompletionRequest
@@ -20,7 +19,9 @@ import com.eignex.klause.backtrack.BacktrackRootRelaxation
 import com.eignex.klause.backtrack.RelaxationNogood
 import com.eignex.klause.bound.StripEnergyFloor
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.bounding.LpBacktrackExactSupport
 import com.eignex.klause.lp.bounding.LpEngine
+import com.eignex.klause.lp.bounding.LpExactCertifier
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.cutExchange
 import com.eignex.klause.lp.bounding.harvestRootRelaxation
@@ -28,13 +29,12 @@ import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.lp.bounding.lpConfig
 import com.eignex.klause.lp.bounding.lpParams
 import com.eignex.klause.lp.bounding.lpPlan
+import com.eignex.klause.lp.bounding.observeClaimConsumed
 import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.bounding.shaveObjectiveLb
 import com.eignex.klause.lp.bounding.shaveVariableBounds
 import com.eignex.klause.lp.bounding.withLp
-import com.eignex.klause.lp.certificationObserver
-import com.eignex.klause.lp.engine.LpClaim
-import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.LpFloatSolveContext
 import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.lpOrNull
 import com.eignex.klause.propagation.PropagationSession
@@ -51,12 +51,13 @@ import kotlin.time.TimeSource
 
 @InternalKlauseApi
 class LpBacktrackRelaxationProvider(
-    private val solveContext: LpSolveContext,
+    private val solveContext: LpFloatSolveContext,
     private val lpTuning: LpTuning = LpTuning.DEFAULT,
-    private val realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::ExactRationalArithmetic,
+    private val exact: LpBacktrackExactSupport? = null,
 ) : BacktrackRelaxationProvider {
     override fun openCompletion(request: BacktrackCompletionRequest): BacktrackCompletion =
-        openLpCompletion(request, solveContext, lpTuning, realArithmetic)
+        if (request.problem.numRealVars == 0) BacktrackCompletion.Discrete
+        else ResidualRealCompletion(request, solveContext, exact?.openResidual(request, lpTuning))
 
     override fun openFeasibility(request: BacktrackFeasibilityRequest): BacktrackFeasibilityRelaxation? {
         val params = request.params
@@ -64,22 +65,24 @@ class LpBacktrackRelaxationProvider(
             request.problem.numRealVars > 0 && params.componentFactory == null
         if (pureContinuousLeaf) return null
         if (params.lpConfig == null && params.lpPlan.hasDefaultNumericalSettings()) return null
-        return LpFeasibilityComponent(request, solveContext, lpTuning)
+        return LpFeasibilityComponent(request, solveContext, lpTuning, exact?.createCertifier())
     }
 
     override fun openRealLeaf(request: BacktrackLeafRequest): BacktrackRealLeaf =
-        RealLeafCompletion(request, solveContext, realArithmetic)
+        exact?.openRealLeaf(request) ?: RealLeafCompletion(request, solveContext)
 
     override fun openOptimization(request: BacktrackOptimizationRequest): BacktrackOptimizationRelaxation =
-        LpOptimizationRelaxation(request, solveContext, lpTuning)
+        LpOptimizationRelaxation(request, solveContext, lpTuning, exact?.createCertifier())
 
     override fun standaloneWork(sink: SolveStatsSink?): Long = sink?.lpOrNull?.standaloneWork ?: 0L
 }
 
-internal class LpOptimizationRelaxation(
+@InternalKlauseApi
+class LpOptimizationRelaxation(
     request: BacktrackOptimizationRequest,
-    solveContext: LpSolveContext,
+    solveContext: LpFloatSolveContext,
     lpTuning: LpTuning,
+    exactCertifier: LpExactCertifier? = null,
 ) : BacktrackOptimizationRelaxation {
     private val problem = request.problem
     private val objective = request.objective
@@ -105,6 +108,7 @@ internal class LpOptimizationRelaxation(
         sharedRootLpPoint = request.sharedRootLpPoint,
         nodeWorkAllowance = request.nodeWorkAllowance,
         rootWorkAllowance = request.rootWorkAllowance,
+        exactCertifier = exactCertifier,
     )
 
     private val rootLpDutyCycle = RootLpDutyCycle()
@@ -454,7 +458,7 @@ internal class LpOptimizationRelaxation(
             sink.lp.observeRootBound(0, rootBound)
             params.objectiveLowerBoundSink?.invoke(rootBound)
             host.noteProvedRootBound(rootBound)
-            LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.ROOT))
+            observeClaimConsumed(sink.lp.solveObserver(LpRoute.ROOT), "BOUND")
         }
     }
 }

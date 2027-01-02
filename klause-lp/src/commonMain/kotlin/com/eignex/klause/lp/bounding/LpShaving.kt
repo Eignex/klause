@@ -12,14 +12,11 @@ import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBoundTrail
-import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpProjectionMeter
 import com.eignex.klause.lp.engine.RetainedLpSolver
-import com.eignex.klause.lp.engine.acceptNullable
 import com.eignex.klause.lp.engine.authoritativeModel
-import com.eignex.klause.lp.engine.integerFarkasRay
 import com.eignex.klause.lp.engine.newRetainedLpSolver
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
@@ -241,7 +238,7 @@ private fun LpEngine.certifiedMinimum(relaxation: LpRelaxation, token: Execution
             null
         }
     } ?: return null
-    val lower = objectiveLowerBound(relaxation.model, result.duals, rootCertificationObserver()) ?: return null
+    val lower = objectiveLowerBound(relaxation.model, result.duals) ?: return null
     return sumDown(lower, relaxation.objectiveConstant)
 }
 
@@ -361,7 +358,7 @@ fun LpEngine.rootLpBoundsNoBake(
             return null
         }
         feasible = true
-        return objectiveLowerBound(model, result.duals, rootCertificationObserver())
+        return objectiveLowerBound(model, result.duals)
     }
     try {
         for (v in candidates) {
@@ -437,13 +434,7 @@ fun LpEngine.rootLpInfeasibleNoBake(token: ExecutionControl): Boolean {
             return@use simplex.lastTermination == LpFloatTermination.INFEASIBLE_CANDIDATE
         }
         val floatRay = simplex.infeasibleRay ?: return@use false
-        solveContext.certificationPolicy.acceptNullable(
-            LpCertifier.EXACT_FARKAS,
-            integerFarkasRay(
-                model, floatRay, scaleBits = solveContext.tuning.defaultDualScaleBits,
-                observer = rootCertificationObserver(), tuning = solveContext.tuning,
-            ),
-        ) != null
+        exactCertifier?.certifyRootFarkas(model, floatRay, sink) == true
     }
 }
 

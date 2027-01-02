@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.primal
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.relaxation.LpRelaxation
@@ -13,7 +14,8 @@ import com.eignex.util.collections.IntArrayList
 import kotlin.math.abs
 import kotlin.math.round
 
-internal fun snapshotDiscreteAssignment(
+@InternalKlauseApi
+fun snapshotDiscreteAssignment(
     session: PropagationSession,
     problem: Problem = session.problem,
 ): Sample = Sample.fromOwned(
@@ -21,12 +23,14 @@ internal fun snapshotDiscreteAssignment(
     LongArray(problem.numIntVars) { session.intDomain(it).min },
 )
 
-internal fun pinnedDiscreteLeaf(session: PropagationSession): Sample? =
+@InternalKlauseApi
+fun pinnedDiscreteLeaf(session: PropagationSession): Sample? =
     if (session.checkSelectedProjection() == ComponentCheck.Feasible) snapshotDiscreteAssignment(session) else null
 
 // Pins most-confident discrete variables first with two-sided fallback through `probeInt`/`probeBool`, so a
 // non-null result is a discrete search leaf. Continuous completion remains the caller's duty.
-internal fun pinTowardLp(
+@InternalKlauseApi
+fun pinTowardLp(
     problem: Problem,
     session: PropagationSession,
     relaxation: LpRelaxation,

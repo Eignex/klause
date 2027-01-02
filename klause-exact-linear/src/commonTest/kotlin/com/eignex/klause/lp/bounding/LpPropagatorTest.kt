@@ -276,19 +276,16 @@ class LpPropagatorTest {
                 ),
             )
         }
-        var profile = LpEffortProfile(continuation = ExactContinuationLimits(maxPivots = 1))
         val stats = LpStatsSink()
         LpPropagator(
             object : LpSearchPolicy {},
-            effort = { profile },
             solveContext = LpSolveContext(engineFactory = factory),
             certificationObserver = stats.certificationObserver(),
         ).use { lp ->
             assertTrue(lp.install(Any(), source))
-            val short = assertNotNull(lp.solve())
-            profile = profile.copy(continuation = ExactContinuationLimits(maxPivots = 3))
+            val short = assertNotNull(lp.solve(continuationLimits = ExactContinuationLimits(maxPivots = 1)))
 
-            val full = assertNotNull(lp.solve())
+            val full = assertNotNull(lp.solve(continuationLimits = ExactContinuationLimits(maxPivots = 3)))
 
             assertEquals(LpVerdict.INDETERMINATE, short.verdict)
             assertEquals(List(3) { BigFraction.ONE }, full.exactPrimal)

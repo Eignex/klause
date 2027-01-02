@@ -7,12 +7,11 @@ import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.FloatRayColumnLookup
-import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpDeductionCertificate
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpSolveObserver
 import com.eignex.klause.lp.engine.exactBounds
-import com.eignex.klause.lp.engine.integerFarkasRay
 import com.eignex.klause.lp.engine.integerRayColumnCombination
 import com.eignex.klause.lp.engine.toCutPremises
 import com.eignex.klause.solver.search.DomainPremiseView
@@ -180,7 +179,7 @@ object LpExplanation {
         relaxation: LpRelaxation,
         cert: LpDeductionCertificate,
         session: DomainPremiseView,
-        observer: LpCertificationObserver? = null,
+        observer: LpSolveObserver? = null,
     ): IntArray? {
         val lits = IntArrayList()
         val seen = IntHashSet()
@@ -194,7 +193,7 @@ object LpExplanation {
     }
 
     /**
-     * Nogood for an exact integer Farkas [ray] ([integerFarkasRay]): columns with `ρ·A_j > 0` cite their
+     * Nogood for an exact integer Farkas [ray]: columns with `ρ·A_j > 0` cite their
      * upper bound, those with `ρ·A_j < 0` their lower bound, plus the recorded premises of ray-weighted
      * non-global rows. Together they contradict the rows, so `⋁ ¬(premise)` follows from the problem alone.
      */
@@ -230,21 +229,19 @@ object LpExplanation {
                 }
                 continue
             }
-            val sign = rayColumnSign(model, ray, col, dot) ?: return null
-            if (sign == 0) continue
-            if (!citeBound(lits, seen, relaxation, session, col, lowerSide = sign < 0)) return null
+            if (model.exactState != null || model.doubleView != null) {
+                val sum = model.integerRayColumnCombination(col, ray, dot)
+                if (sum.isZero) continue
+                if (!citeBound(lits, seen, relaxation, session, col, lowerSide = sum.signum() < 0)) return null
+                continue
+            }
+            dot.clear()
+            model.forEachInColumn(col) { row, value -> dot.addProduct(ray[row], value) }
+            if (dot.overflow) return null
+            if (dot.hi == 0L && dot.lo == 0L) continue
+            if (!citeBound(lits, seen, relaxation, session, col, lowerSide = !dot.isNonNegative())) return null
         }
         return lits.toIntArray()
-    }
-
-    private fun rayColumnSign(model: LpModel, ray: LongArray, column: Int, dot: Int128): Int? {
-        if (model.exactState != null || model.doubleView != null) {
-            return model.integerRayColumnCombination(column, ray, dot).signum()
-        }
-        dot.clear()
-        model.forEachInColumn(column) { row, value -> dot.addProduct(ray[row], value) }
-        if (dot.overflow) return null
-        return if (dot.hi == 0L && dot.lo == 0L) 0 else if (dot.isNonNegative()) 1 else -1
     }
 
     // Theory lemma for an exact rational infeasibility over rows: their validity premises plus both bound
@@ -308,7 +305,7 @@ object LpExplanation {
         relaxation: LpRelaxation,
         cert: LpDeductionCertificate,
         session: DomainPremiseView,
-        observer: LpCertificationObserver? = null,
+        observer: LpSolveObserver? = null,
     ): Boolean {
         if (!cert.belongsTo(relaxation.model, observer)) return false
         val integralRows = cert.integralObjectiveRows()

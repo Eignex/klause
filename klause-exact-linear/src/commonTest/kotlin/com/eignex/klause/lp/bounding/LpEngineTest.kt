@@ -181,6 +181,8 @@ class LpEngineTest {
             LinearObjective(),
             LpParams(lpPlan = LpPlan(bounding = true, realResidual = true)),
             sink,
+            LpSolveContext.Production,
+            exactCertifier = ExactLpCertifier(LpSolveContext.Production),
         ).use { engine ->
             val relaxation = assertNotNull(engine.nodeRelaxation(assertNotNull(engine.lpRelaxer), session))
             assertNotNull(relaxation.model.exactState)

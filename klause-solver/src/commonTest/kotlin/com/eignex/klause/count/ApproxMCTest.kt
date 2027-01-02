@@ -6,6 +6,7 @@ import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
+import com.eignex.klause.lp.bounding.withExactLp
 import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
@@ -53,7 +54,7 @@ class ApproxMCTest {
                 realUpper = doubleArrayOf(3.0, Double.POSITIVE_INFINITY),
             )
 
-            val count = BacktrackSolver.withLp(model.bake()).approximateCount(ApproxCountConfig(seed = 0L))
+            val count = BacktrackSolver.withExactLp(model.bake()).approximateCount(ApproxCountConfig(seed = 0L))
 
             assertTrue(count.exact)
             assertEquals(2 * max, count.estimate)
@@ -65,7 +66,7 @@ class ApproxMCTest {
         for (max in listOf(1L, 2L)) {
             val model = tripledRealProblem(IntDomain(1, max))
 
-            val count = BacktrackSolver.withLp(model.bake()).approximateCount(
+            val count = BacktrackSolver.withExactLp(model.bake()).approximateCount(
                 ApproxCountConfig(samplingSet = intArrayOf(), intSamplingSet = intArrayOf(0), seed = 0L),
             )
 
@@ -83,7 +84,7 @@ class ApproxMCTest {
                 realUpper = doubleArrayOf(1.0),
             )
 
-            val count = BacktrackSolver.withLp(model.bake()).approximateCount(ApproxCountConfig(seed = 0L))
+            val count = BacktrackSolver.withExactLp(model.bake()).approximateCount(ApproxCountConfig(seed = 0L))
 
             assertTrue(count.exact)
             assertEquals(0L, count.estimate)

@@ -6,9 +6,9 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.backtrack.LpBacktrackRelaxationProvider
 import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.exactLpBacktrackRelaxationProvider
 import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
@@ -102,7 +102,7 @@ class ResumableSatisfactionRealLeafTest(private val tolerant: Boolean) {
         val context = fixture.context.copy(onQuery = { queries++ })
         val sink = SolveStatsSink("cancelled-leaf")
 
-        CpSatisfactionTraversal(fixture.problem, params, sink, LpBacktrackRelaxationProvider(context),
+        CpSatisfactionTraversal(fixture.problem, params, sink, exactLpBacktrackRelaxationProvider(context),
             slice = TraversalSlice(
                 pauses = { !cancelled }, beforeBranch = { false }, remainingLpWork = { 1L },
             )).use { traversal ->
@@ -122,7 +122,7 @@ class ResumableSatisfactionRealLeafTest(private val tolerant: Boolean) {
         val fixture = UnresolvedRealLeafFixture(false)
         val params = fixture.params.copy(toleranceCheck = if (tolerant) ({ true }) else null)
 
-        CpSatisfactionTraversal(fixture.problem, params, null, LpBacktrackRelaxationProvider(fixture.context),
+        CpSatisfactionTraversal(fixture.problem, params, null, exactLpBacktrackRelaxationProvider(fixture.context),
             slice = TraversalSlice(
                 pauses = { true }, beforeBranch = { false }, remainingLpWork = { 1L },
             )).use { traversal ->

@@ -10,6 +10,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.bounding.withExactLp
 import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -155,7 +156,7 @@ class BacktrackSolverRealTest {
         val row = Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), LinearOp.LE, 1L)
         val p = problem(1, arrayOf(IntDomain(0, 3)), 0.0, Double.POSITIVE_INFINITY, row)
 
-        val result = BacktrackSolver.withLp(p.bake())
+        val result = BacktrackSolver.withExactLp(p.bake())
             .minimize(LinearObjective(realCoefficients = doubleArrayOf(-1.0)), BacktrackParams(randomSeed = 0L))
 
         val unbounded = assertIs<MinimizeResult.Unbounded>(result)
@@ -190,7 +191,7 @@ class BacktrackSolverRealTest {
         val source = problem(1, arrayOf(IntDomain(0, 2)), 0.0, 1.0, row).bake()
         val objective = LinearObjective(constant = 1L shl 62, realCoefficients = doubleArrayOf(-1.0))
 
-        val result = BacktrackSolver.withLp(source).minimize(
+        val result = BacktrackSolver.withExactLp(source).minimize(
             objective,
             BacktrackParams(randomSeed = 17, valueSelector = IndomainMin),
         )

@@ -15,7 +15,10 @@ internal fun boundingEngine(
     objective: LinearObjective,
     sink: SolveStatsSink,
     context: LpSolveContext = LpSolveContext.Production,
-) = LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink, context)
+) = LpEngine(
+    problem, objective, LpParams(lpPlan = LpPlan(bounding = true)), sink, context,
+    exactCertifier = ExactLpCertifier(context),
+)
 
 // One node pass with the engine's own relaxer and no objective variable.
 internal fun LpEngine.safePrune(

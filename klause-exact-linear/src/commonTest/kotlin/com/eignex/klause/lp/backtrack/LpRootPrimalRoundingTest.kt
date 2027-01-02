@@ -7,6 +7,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.bounding.ExactLpCertifier
 import com.eignex.klause.lp.bounding.LpBoundingTuning
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
@@ -28,6 +29,7 @@ import com.eignex.klause.lp.engine.ResumableLpSolver
 import com.eignex.klause.lp.engine.SolverRequest
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.tableauEngineFactory
+import com.eignex.klause.lp.primal.pinTowardLp
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
@@ -43,7 +45,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class LpPrimalHeuristicsRoundingTest {
+class LpRootPrimalRoundingTest {
     private fun assertAdmissionRetriesCompletedPins(problem: Problem, objective: LinearObjective, backend: String) {
         val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
         val primal = DoubleArray(relaxation.model.n)
@@ -276,11 +278,7 @@ class LpPrimalHeuristicsRoundingTest {
         val relaxation = CpToLpRelaxation(problem, objective).build(session)
         armed = true
 
-        val proposal = boundingEngine(
-            problem, objective, SolveStatsSink(backend = "interrupted-cumulative-pinning"),
-        ).use { engine ->
-            engine.pinToward(session, relaxation) { 0.0 }
-        }
+        val proposal = pinTowardLp(problem, session, relaxation) { 0.0 }
 
         assertNull(proposal)
         assertTrue(session.probeCancelled)
@@ -300,11 +298,7 @@ class LpPrimalHeuristicsRoundingTest {
         val relaxation = CpToLpRelaxation(problem, objective).build(session)
         armed = true
 
-        val proposal = boundingEngine(
-            problem, objective, SolveStatsSink(backend = "interrupted-pinning"),
-        ).use { engine ->
-            engine.pinToward(session, relaxation) { 129.0 }
-        }
+        val proposal = pinTowardLp(problem, session, relaxation) { 129.0 }
 
         assertNull(proposal)
         assertTrue(session.probeCancelled)
@@ -419,16 +413,18 @@ class LpPrimalHeuristicsRoundingTest {
         for ((problem, numerical) in listOf(discrete to true, discrete to false, mixed to true)) {
             val factory = RecordingLpEngineFactory()
             var sliceEnd = Long.MAX_VALUE
+            val context = LpSolveContext(factory, numericalDeductions = numerical)
             lateinit var engine: LpEngine
             engine = LpEngine(
                 problem,
                 objective,
                 LpParams(lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false)),
                 SolveStatsSink("ordinary-sliced-root-rounding"),
-                LpSolveContext(factory, numericalDeductions = numerical),
+                context,
                 nodeWorkAllowance = {
                     if (sliceEnd == Long.MAX_VALUE) null else (sliceEnd - engine.totalSolveWork()).coerceAtLeast(0L)
                 },
+                exactCertifier = ExactLpCertifier(context),
             )
             engine.use {
                 val relaxer = assertNotNull(it.lpRelaxer)

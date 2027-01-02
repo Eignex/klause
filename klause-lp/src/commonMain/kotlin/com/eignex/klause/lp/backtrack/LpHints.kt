@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.backtrack
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.PseudocostStore
 import com.eignex.klause.lp.bounding.LpEngine
@@ -19,7 +20,8 @@ import kotlin.math.roundToLong
 
 // LP values and checked directional history from node solves, read by the descent to order variables and values.
 // Advisory only: it changes search order, never feasibility or the optimum.
-internal class LpHints(
+@InternalKlauseApi
+class LpHints(
     numIntVars: Int,
     private val numBoolVars: Int,
     observe: (String) -> Unit = {},

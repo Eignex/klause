@@ -4,6 +4,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.bounding.ExactLpCertifier
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
@@ -68,15 +69,17 @@ private inline fun <T : Any> onRootEngine(
 ): T? {
     val cancellation = params.cancellation
     if (cancellation()) return null
+    val solveContext = LpSolveContext.forProblem(problem, numericalLp, tuning = params.tuning.engine)
     return LpEngine(
         problem,
         objective,
         params,
         sink,
-        LpSolveContext.forProblem(problem, numericalLp, tuning = params.tuning.engine),
+        solveContext,
         deferred = true,
         projections = projections,
         eagerSourcePreparation = eagerSourcePreparation,
+        exactCertifier = if (numericalLp) null else ExactLpCertifier(solveContext),
     ).use { engine ->
         val prep = engine.preparation()
         while (prep.hasNext()) {

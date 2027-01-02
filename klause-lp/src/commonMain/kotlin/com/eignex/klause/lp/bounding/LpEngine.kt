@@ -1,6 +1,9 @@
 package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.backtrack.BacktrackCompletionRequest
+import com.eignex.klause.backtrack.BacktrackLeafRequest
+import com.eignex.klause.backtrack.BacktrackRealLeaf
 import com.eignex.klause.bound.StripEnergyFloor
 import com.eignex.klause.bound.StripEnergyMakespanBound
 import com.eignex.klause.factor.arithmetic.Linear
@@ -11,8 +14,8 @@ import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.backtrack.ExactResidualCompletion
 import com.eignex.klause.lp.builtInRelaxation
-import com.eignex.klause.lp.certificationObserver
 import com.eignex.klause.lp.cut.AggregationMirSeparator
 import com.eignex.klause.lp.cut.AllDifferentSeparator
 import com.eignex.klause.lp.cut.AssignmentObjectiveCut
@@ -37,11 +40,11 @@ import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBoundAssertion
-import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
-import com.eignex.klause.lp.engine.LpCounterResults
+import com.eignex.klause.lp.engine.LpDeductionCertificate
 import com.eignex.klause.lp.engine.LpFloatAllowance
+import com.eignex.klause.lp.engine.LpFloatSolveContext
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpNumericalDirectionalBounds
@@ -51,33 +54,23 @@ import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpScopedRows
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
+import com.eignex.klause.lp.engine.LpSolveObserver
 import com.eignex.klause.lp.engine.LpSolvePhase
-import com.eignex.klause.lp.engine.LpSolveSession
 import com.eignex.klause.lp.engine.LpSolver
-import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ResumableLpSolver
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.engine.newPersistentLpSolver
 import com.eignex.klause.lp.lp
-import com.eignex.klause.lp.primal.snapshotDiscreteAssignment
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
-import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpAuxiliarySources
-import com.eignex.klause.lp.relaxation.LpExplanation
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.LpRelaxationTuning
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.lp.relaxation.RootDomains
-import com.eignex.klause.lp.relaxation.floatReals
 import com.eignex.klause.lp.relaxation.gatedEnforcement
-import com.eignex.klause.lp.relaxation.leafPoint
-import com.eignex.klause.lp.relaxation.observeConsumption
-import com.eignex.klause.lp.relaxation.openLeafInteriorPoint
-import com.eignex.klause.lp.relaxation.solvePreparedLeaf
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.lp.usesBuiltInRelaxation
 import com.eignex.klause.projection.PreparedFactorProjections
@@ -91,8 +84,6 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.RootLpPoint
 import com.eignex.klause.solver.search.SharedRootLpPoint
-import com.eignex.klause.solver.validation.FiniteSourceAcceptance
-import com.eignex.klause.solver.validation.floatingOptimumAcceptance
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -127,7 +118,8 @@ private class RootProgress(
 
 // One simplex re-solves the node-invariant relaxation with its kept factorization. The model is a pure
 // function of the enforcement, so lastEnforced/lastFeasible memoize the previous feasible verdict.
-internal class GatedResidual(
+@InternalKlauseApi
+class GatedResidual(
     val relaxation: LpRelaxation,
     val simplex: PersistentLpSolver,
     val enforced: BooleanArray,
@@ -136,7 +128,8 @@ internal class GatedResidual(
     var lastFeasible: Boolean = false
 }
 
-internal class RootRoundingWarmStart(
+@InternalKlauseApi
+class RootRoundingWarmStart(
     val objective: LinearObjective,
     val relaxation: LpRelaxation,
     val basis: Basis? = null,
@@ -180,7 +173,8 @@ internal class PendingRootSolve(
     override fun close() = runAll(cursor::close, solver::close)
 }
 
-internal enum class RootRoundingStage { NEAREST, SEED, UP, DOWN }
+@InternalKlauseApi
+enum class RootRoundingStage { NEAREST, SEED, UP, DOWN }
 
 // Per-node relaxation-bounding runtime for branch-and-bound: owns the relaxer, cut separators and pool,
 // the combinatorial bounds, the effort ladder, warm-start bases, branching hints and the LP nogood pool.
@@ -188,10 +182,10 @@ internal enum class RootRoundingStage { NEAREST, SEED, UP, DOWN }
 @InternalKlauseApi
 class LpEngine(
     val problem: Problem,
-    internal val objective: LinearObjective,
+    val objective: LinearObjective,
     params0: LpParams,
-    internal var sink: SolveStatsSink,
-    internal val solveContext: LpSolveContext = LpSolveContext.Production,
+    var sink: SolveStatsSink,
+    val solveContext: LpFloatSolveContext = LpFloatSolveContext.numerical(),
     private val deferred: Boolean = false,
     internal val projections: PreparedFactorProjections? = problem.attachedFactorProjections(),
     private val nodeWorkAllowance: () -> Long? = { null },
@@ -202,6 +196,7 @@ class LpEngine(
     private val scopedSearch: Boolean = false,
     private val sharedRootLpPoint: SharedRootLpPoint? = null,
     private val feasibilityOnly: Boolean = false,
+    val exactCertifier: LpExactCertifier? = null,
 ) : AutoCloseable {
     init {
         projections?.requireSource(problem)
@@ -218,8 +213,8 @@ class LpEngine(
     internal val relaxationTuning: LpRelaxationTuning = tuning.relaxation
     private var rootBoundHandedOff = false
     private var rootProgress: RootProgress? = null
-    internal var primalPropagationWork: Long = 0L
-    internal var rootRoundingWarmStart: RootRoundingWarmStart? = null
+    var primalPropagationWork: Long = 0L
+    var rootRoundingWarmStart: RootRoundingWarmStart? = null
         set(value) {
             if (field !== value) {
                 if (value == null || value.primal != null || pendingRootSolve?.relaxation !== value.relaxation) {
@@ -230,10 +225,10 @@ class LpEngine(
             }
             field = value
         }
-    internal var rootRoundingInterrupted: Boolean = false
-    internal var rootRoundingAbandoned: Boolean = false
+    var rootRoundingInterrupted: Boolean = false
+    var rootRoundingAbandoned: Boolean = false
     internal var rootRoundingBaseline: Double = Double.NaN
-    internal var continuedRootLowerBound: Double? = null
+    var continuedRootLowerBound: Double? = null
     internal var pendingRootSolve: PendingRootSolve? = null
         private set
     private var nextRootContinuation = 0L
@@ -298,7 +293,7 @@ class LpEngine(
         closePendingRootSolve()
     }
 
-    internal val rootRoundingQueryPaused: Boolean
+    val rootRoundingQueryPaused: Boolean
         get() {
             val guidance = rootRoundingWarmStart ?: return false
             if (guidance.primal != null) return false
@@ -361,7 +356,7 @@ class LpEngine(
     }
 
     // Retain the model and discrete warm-start caches; only native factor-owning solvers are released.
-    internal fun releasePersistentSolvers() {
+    fun releasePersistentSolvers() {
         rootProgress = null
         val node = nodeSimplex
         nodeSimplex = null
@@ -372,7 +367,7 @@ class LpEngine(
         pendingRootSolve = null
         runAll(
             { listOfNotNull(node, gated, rootSolve).runAll { it.close() } },
-            { leafSolver?.releaseSolvers() },
+            { exactCertifier?.releasePersistentSolvers() },
             propagator::releaseSolver,
         )
     }
@@ -400,7 +395,7 @@ class LpEngine(
                 try {
                     releasePersistentSolvers()
                 } finally {
-                    propagator.close()
+                    runAll({ exactCertifier?.close() }, propagator::close)
                 }
             }
         } finally {
@@ -410,7 +405,7 @@ class LpEngine(
         }
     }
 
-    internal fun requireOpen() {
+    fun requireOpen() {
         check(!closed) { "LP engine is closed" }
     }
 
@@ -481,7 +476,7 @@ class LpEngine(
         target.publish(RootLpPoint(boolValues, intValues, realValues, boolKnown, intKnown, realKnown))
     }
 
-    internal fun rootCertificationObserver(): LpCertificationObserver = sink.lp.certificationObserver(LpRoute.ROOT)
+    internal fun rootCertificationObserver(): LpSolveObserver = sink.lp.solveObserver(LpRoute.ROOT)
 
     internal fun observeRootCutAccounting(candidates: Int, selected: Int, active: Int) {
         sink.lp.observeCutAccounting(candidates, selected, active)
@@ -493,7 +488,7 @@ class LpEngine(
     var params: LpParams = params0
         private set
 
-    internal val pricingOptions: LpPricingOptions
+    val pricingOptions: LpPricingOptions
         get() = LpPricingOptions(params.randomSeed ?: 0L)
 
     private val auxiliarySources = LpAuxiliarySources()
@@ -650,7 +645,7 @@ class LpEngine(
 
     // `(v, g, r)` when the objective variable is defined by `a·v + Σ cⱼ·xⱼ = b` with `|a| = 1` and
     // `g = gcd(cⱼ) > 1`, so `v ≡ r (mod g)` in every solution and an LP bound on `v` rounds up to residue `r`.
-    internal val objectiveModulus: Triple<Int, Long, Long>? by lazy { computeObjectiveModulus() }
+    val objectiveModulus: Triple<Int, Long, Long>? by lazy { computeObjectiveModulus() }
 
     private fun computeObjectiveModulus(): Triple<Int, Long, Long>? {
         val v = objective.singleIntObjective()?.varId ?: return null
@@ -923,7 +918,7 @@ class LpEngine(
 
     internal fun rootWorkSpentSince(work: Long): Boolean = rootWorkLimit > 0L && totalSolveOps - work >= rootWorkLimit
 
-    internal fun nodeWorkBudget(): Long {
+    fun nodeWorkBudget(): Long {
         val budget = if (lpEffortGovernor.isDemoted) boundingTuning.minNodeWorkOps else lpWorkBudget.ops()
         // A solve limit of 0 means unbounded, so a spent allowance still leaves one operation.
         val remaining = lpEffortGovernor.remainingWork()?.coerceAtLeast(1L) ?: return budget
@@ -1017,12 +1012,12 @@ class LpEngine(
     // Work charged since this engine was built, across every solve including the one-shot root work.
     private var totalSolveOps = 0L
 
-    internal fun totalSolveWork(): Long = totalSolveOps
+    fun totalSolveWork(): Long = totalSolveOps
 
     fun ownsCheckedBranchPoint(model: LpModel): Boolean =
         numericalDeductions && propagator.ownsCheckedBranchPoint(model)
 
-    internal fun pendingNodeSolveWork(): Long = pendingSolveOps
+    fun pendingNodeSolveWork(): Long = pendingSolveOps
 
     fun numericalBranchProbeAllowance(): Long =
         minOf(nodeQueryWorkBudget() ?: Long.MAX_VALUE, nodeWorkAllowance() ?: Long.MAX_VALUE,
@@ -1036,7 +1031,7 @@ class LpEngine(
         val work = minOf(allowance, numericalBranchProbeAllowance())
         if (work <= 0L) return null
         val stop = params.cancellation or ExecutionControl { lpWorkAllowanceSpent() }
-        val report = sink.lp.certificationObserver(LpRoute.NODE)
+        val report = sink.lp.solveObserver(LpRoute.NODE)
         return propagator.numericalDirectionalBounds(
             model, column, split, work, directions, stop, retainDeductions,
         ) { metrics ->
@@ -1054,7 +1049,7 @@ class LpEngine(
 
     // Node-LP work the simplex does not meter (assembly, solver setup, exact certification, fixing, bound
     // edits) counts like solve work, so the effort governor sees what an LP node costs.
-    internal fun noteNodeOverhead(ops: Long) {
+    fun noteNodeOverhead(ops: Long) {
         if (ops <= 0L) return
         noteSolveOps(ops)
         sink.lp.observeOverhead(ops)
@@ -1074,7 +1069,7 @@ class LpEngine(
         lpWorkBudget.observe(reachedOptimum, degenerateColumns, columns, sizeBudget(columns, rows, nonzeros))
     }
 
-    internal fun observeNodeWorkStop(solver: LpSolver) {
+    fun observeNodeWorkStop(solver: LpSolver) {
         if (solver.lastTermination == LpFloatTermination.WORK && solver.lastPivots > 0) {
             lpWorkBudget.observeWorkStop()
             nodeWorkStoppedAfterProgress = true
@@ -1105,7 +1100,7 @@ class LpEngine(
     }
 
     // Root and node work share one allowance.
-    internal fun lpWorkAllowanceSpent(additionalWork: Long = 0L): Boolean =
+    fun lpWorkAllowanceSpent(additionalWork: Long = 0L): Boolean =
         lpEffortGovernor.allowanceSpent || lpEffortGovernor.remainingWork()?.let { it <= additionalWork } == true
 
     private lateinit var lpLadder: LpEffortLadder
@@ -1140,14 +1135,14 @@ class LpEngine(
 
     // The least objective value a propagating cutoff row held by the search refutes; NaN when no row is held. A node
     // reaching it already failed propagation, so the domain-sum prune skips any cutoff at or above it.
-    internal var heldObjectiveCutoff = Double.NaN
+    var heldObjectiveCutoff = Double.NaN
 
     // A lower bound on every point of the last pruned node: positive infinity for a prune that read no
     // objective bound, the pruning cutoff where the arm records nothing tighter.
-    internal var lastPruneBound = Double.NaN
+    var lastPruneBound = Double.NaN
         private set
 
-    internal fun recordPruneBound(bound: Double) {
+    fun recordPruneBound(bound: Double) {
         lastPruneBound = bound
     }
 
@@ -1160,11 +1155,11 @@ class LpEngine(
     internal fun cachedRootRelaxationModel(): LpModel? = persistentRelaxation?.model
 
     // The fallback node solver stays live for metrics until it is replaced or the engine closes.
-    internal var nodeSimplex: PersistentLpSolver? = null
-    internal var nodeUsesTrail: Boolean = false
+    var nodeSimplex: PersistentLpSolver? = null
+    var nodeUsesTrail: Boolean = false
 
-    internal val cpAdapter = CpLpAdapter(this)
-    internal val propagator = LpPropagator(
+    val cpAdapter = CpLpAdapter(this)
+    val propagator = LpPropagator(
         cpAdapter,
         onEdit = { noteNodeOverhead(it * LpNodeOverhead.EDIT) },
         emptyScopeCharge = ::emptyScopeCharge,
@@ -1192,7 +1187,7 @@ class LpEngine(
         structuralPreparationAllowance = if (scopedSearch) ::scopedNodeAllowance else null,
     )
 
-    internal fun nodeRelaxation(
+    fun nodeRelaxation(
         relaxer: CpToLpRelaxation,
         session: PropagationSession,
         selectedCuts: List<Cut>? = null,
@@ -1227,12 +1222,12 @@ class LpEngine(
         if (basis != null) if (lpBasisByDepth.isEmpty()) lpBasisByDepth.add(basis) else lpBasisByDepth[0] = basis
     }
 
-    internal fun prepareRootLayout(lifetime: ExecutionControl, pause: ExecutionControl): Boolean {
+    fun prepareRootLayout(lifetime: ExecutionControl, pause: ExecutionControl): Boolean {
         check(!closed) { "LP engine is closed" }
         val relaxer = lpRelaxer ?: return true
         if (!scopedSearch || !relaxer.persistentLayoutCandidate) return true
         if (persistentRelaxer === relaxer) return !pause()
-        val timer = LpPhaseTimer(sink.lp.certificationObserver(LpRoute.ROOT), LpSolvePhase.ROOT_LAYOUT_PREPARATION)
+        val timer = LpPhaseTimer(sink.lp.solveObserver(LpRoute.ROOT), LpSolvePhase.ROOT_LAYOUT_PREPARATION)
         val before = totalSolveWork()
         var outcome = "PAUSED"
         return try {
@@ -1308,17 +1303,12 @@ class LpEngine(
         return true
     }
 
-    internal var lpCounterResults = LpCounterResults()
-        private set
-
-    private var leafSolver: LpSolveSession? = null
-
     // Exact certificates for the gated filter read the retained source rows and live bounds.
     private var gatedResolved = false
     private var gatedFilter: GatedResidual? = null
 
     @Suppress("TooGenericExceptionCaught") // failed acquisition must restore ownership state for every throwable
-    internal fun gatedResidual(session: PropagationSession): GatedResidual? {
+    fun gatedResidual(session: PropagationSession): GatedResidual? {
         requireOpen()
         if (!params.lpPlan.realResidual) return null
         if (!gatedResolved) {
@@ -1355,109 +1345,22 @@ class LpEngine(
 
     fun lastBackjump(): LearnedConstraint? = lpBackjump
 
-    // Exact residual verdict at a full-assignment leaf. An infeasible leaf pools a theory lemma over the
-    // activating literals. FEASIBLE and ATTAINED_OPTIMUM reals complete the assignment exactly;
-    // TOLERANCE_OPTIMUM reals are the float optimum toleranceCheck accepted.
-    internal fun leafCertify(
-        session: PropagationSession,
-        toleranceCheck: ((Sample) -> Boolean)? = null,
-    ): LeafRealResult =
-        openLeafCertify(session, toleranceCheck, snapshotDiscreteAssignment(session, problem)).complete()
-
-    internal fun openLeafCertify(
-        session: PropagationSession,
-        toleranceCheck: ((Sample) -> Boolean)?,
-        discrete: Sample,
-    ): WorkCursor<LeafRealResult> = WorkCursor {
-        requireOpen()
+    fun clearBackjump() {
         lpBackjump = null
-        val relaxer = selectedSourceRelaxation ?: lpRelaxer
-            ?: return@WorkCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-        val relaxation = leafRelaxation(relaxer, session)
-            ?: return@WorkCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-        val baseSample = discrete.copy(reals = DoubleArray(problem.numRealVars))
-        solvePreparedLeaf(
-            leafSession(), relaxation, problem, objective, baseSample, params.cancellation, toleranceCheck,
-            sink.lp, counterResults = lpCounterResults,
-        ) { certified, refused, polished ->
-            certified.float?.let { sink.lp.observeComponentSplit(it.blocks) }
-            polished ?: when (certified.verdict) {
-                LpVerdict.TOLERANCE_OPTIMUM, LpVerdict.FEASIBLE, LpVerdict.ATTAINED_OPTIMUM, LpVerdict.UNBOUNDED ->
-                    relaxation.leafPoint(certified, problem, objective, discrete)
-
-                LpVerdict.INFEASIBLE -> {
-                    // The leaf only rejects; the next restart registers the pooled lemma as a permanent clause.
-                    val floatInfeasibility = certified.floatInfeasibility
-                    val clause = if (floatInfeasibility != null) {
-                        floatInfeasibility.takeIf { it.isNotEmpty() }
-                            ?.let { LpExplanation.infeasibilityClause(relaxation, it, session, numericalMode = true) }
-                    } else {
-                        certified.farkasRay
-                            ?.let { LpExplanation.infeasibilityClause(relaxation, it, session) }
-                            ?: certified.infeasibleRows?.let {
-                                LpExplanation.premiseClauseForRows(relaxation, it, session)
-                            } ?: activePremiseClause(relaxation, session)
-                    }
-                    if (clause != null) lpNogoods?.add(clause)
-                    LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray())
-                }
-
-                LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND -> {
-                    val interior = (toleranceCheck as? FiniteSourceAcceptance)?.leafInteriorModel
-                    val point = if (refused && interior != null && solveContext.numericalDeductions &&
-                        !params.cancellation()
-                    ) {
-                        await(openLeafInteriorPoint(
-                            interior, baseSample, toleranceCheck,
-                            params.cancellation, solveContext, pricingOptions, sink.lp,
-                            onSetupWork = ::noteNodeOverhead,
-                        ))
-                    } else null
-                    if (point == null) LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-                    else LeafRealResult(LpVerdict.FEASIBLE, point, toleranceCompletion = true)
-                }
-            }
-        }.also { it.observeConsumption(sink.lp) }
     }
 
-    // A refusal starts no exact work.
-    internal fun openLeafFloatCompletion(
-        session: PropagationSession,
-        toleranceCheck: (Sample) -> Boolean,
-        discrete: Sample,
-    ): WorkCursor<Sample?> = WorkCursor {
-        requireOpen()
-        val check = toleranceCheck.floatingOptimumAcceptance() ?: return@WorkCursor null
-        val relaxer = selectedSourceRelaxation ?: lpRelaxer ?: return@WorkCursor null
-        val relaxation = leafRelaxation(relaxer, session) ?: return@WorkCursor null
-        val float = await(leafSession().openSolveFloat(
-            relaxation.model,
-            params.cancellation,
-            sink.lp.certificationObserver(LpRoute.STANDALONE),
-            { result -> check(discrete.copy(reals = relaxation.floatReals(result.primal, problem))) },
-        )) ?: return@WorkCursor null
-        sink.lp.observeComponentSplit(float.blocks)
-        discrete.copy(reals = relaxation.floatReals(float.primal, problem))
+    fun addNogood(clause: IntArray) {
+        lpNogoods?.add(clause)
     }
-
-    private fun leafSession(): LpSolveSession =
-        leafSolver ?: LpSolveSession(solveContext, pricingOptions).also { leafSolver = it }
 
     // An engine that runs no node bounding assembles its layout here, at its first leaf.
-    private fun leafRelaxation(relaxer: CpToLpRelaxation, session: PropagationSession): LpRelaxation? = try {
-        nodeRelaxation(relaxer, session)
-    } catch (_: LpAssemblyCancelled) {
-        null
-    }
-
-    // Weaker than a ray-filtered clause but still a valid lemma; null when some non-global row has no
-    // recorded premise.
-    private fun activePremiseClause(relaxation: LpRelaxation, session: PropagationSession): IntArray? {
-        val lits = IntArrayList()
-        val seen = IntHashSet()
-        val rows = IntArray(relaxation.model.m) { it }
-        val ok = LpExplanation.addRowPremiseLits(lits, seen, relaxation, rows, session)
-        return if (ok && lits.size > 0) lits.toIntArray() else null
+    fun leafRelaxation(session: PropagationSession): LpRelaxation? {
+        val relaxer = selectedSourceRelaxation ?: lpRelaxer ?: return null
+        return try {
+            nodeRelaxation(relaxer, session)
+        } catch (_: LpAssemblyCancelled) {
+            null
+        }
     }
 
     fun pruneNode(
@@ -1587,7 +1490,7 @@ class LpEngine(
             consequence.asserting -> "ASSERTING"
             else -> "NONASSERTING"
         }
-        sink.lp.certificationObserver(LpRoute.NODE).observePhase(
+        sink.lp.solveObserver(LpRoute.NODE).observePhase(
             LpPhaseMetrics(LpSolvePhase.NODE_DEDUCTION, "PRUNE_${outcome.kind ?: "OTHER"}_$status", 0L),
         )
         if (consequence != null && consequence.asserting) {
@@ -1711,12 +1614,47 @@ private fun lpWorkAllowance(budgetMillis: Long?, fraction: Double): Long {
     return (budgetMillis * fraction * LP_WORK_PER_MILLI).toLong().coerceAtLeast(1L)
 }
 
-internal inline fun LpCertificationObserver.charging(crossinline charge: (Long) -> Unit): LpCertificationObserver {
+internal inline fun LpSolveObserver.charging(crossinline charge: (Long) -> Unit): LpSolveObserver {
     val observer = this
-    return object : LpCertificationObserver by observer {
+    return object : LpSolveObserver by observer {
         override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
             observer.observe(certifier, success, cost)
             if (cost is LpCertifierCost.Metered) charge(cost.work)
         }
     }
+}
+
+// Exact-mode LP certification hooks installed by exact-linear callers; absent in float-only numerical runs.
+@InternalKlauseApi
+interface LpExactCertifier {
+    fun hasCounterWitness(model: LpModel): Boolean
+    fun strictSourcePrune(
+        engine: LpEngine, relaxation: LpRelaxation, session: PropagationSession,
+        bound: Double, sink: SolveStatsSink, cancellation: ExecutionControl, learn: Boolean,
+    ): LpNodeOutcome?
+    fun nodeDualCertificate(
+        model: LpModel, duals: DoubleArray, cancellation: ExecutionControl,
+        eliminateContinuousObjective: Boolean, requireIntegerPrimary: Boolean,
+        additionalOut: MutableList<LpDeductionCertificate>?, sink: SolveStatsSink,
+    ): LpDeductionCertificate?
+    fun acceptAdditionalCertificate(candidate: LpDeductionCertificate): LpDeductionCertificate?
+    fun tightObjectiveLowerBound(
+        model: LpModel, duals: DoubleArray, cert: LpDeductionCertificate?, sink: SolveStatsSink, route: LpRoute,
+    ): Double?
+    fun certifyFarkas(engine: LpEngine, model: LpModel, floatRay: DoubleArray, sink: SolveStatsSink): LongArray?
+    fun certifyRootFarkas(model: LpModel, floatRay: DoubleArray, sink: SolveStatsSink): Boolean
+    fun releasePersistentSolvers() = Unit
+    fun close() = Unit
+}
+
+// Exact-mode CP-LP factory hooks for backtracking (exact leaf completion and per-engine exact certifiers).
+@InternalKlauseApi
+interface LpBacktrackExactSupport {
+    fun createCertifier(): LpExactCertifier
+    fun openResidual(request: BacktrackCompletionRequest, lpTuning: LpTuning): ExactResidualCompletion
+    fun openRealLeaf(request: BacktrackLeafRequest): BacktrackRealLeaf
+}
+
+internal fun observeClaimConsumed(observer: LpSolveObserver?, claim: String) {
+    observer?.observePhase(LpPhaseMetrics(LpSolvePhase.CLAIM_CONSUMPTION, claim, 0L))
 }

@@ -8,10 +8,7 @@ import com.eignex.klause.util.work.PollStride
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.Int128
-import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.saturatedAdd
-import com.eignex.util.numbers.shl
 
 @InternalKlauseApi
 fun certifyLpBound(
@@ -514,35 +511,6 @@ fun LpModel.withinExactBounds(j: Int, value: BigFraction, meter: RefinementMeter
         }
     }
     return true
-}
-
-@InternalKlauseApi
-fun LpModel.integerRayColumnCombination(column: Int, ray: LongArray, accumulator: Int128): BigFraction {
-    if (column >= n) return BigFraction.ofLong(ray[column - n])
-    val source = exactState?.model
-    if (source != null) {
-        val entries = source.columnEntries(column)
-        accumulator.clear()
-        for (index in entries.indices) {
-            val entry = entries[index]
-            val weight = ray[entry.row]
-            if (weight == 0L) continue
-            val value = entry.number.exactLong() ?: return rationalRayColumnCombination(column, ray)
-            accumulator.addProduct(weight, value)
-            if (accumulator.overflow) return rationalRayColumnCombination(column, ray)
-        }
-        if (accumulator.fitsLong()) return BigFraction.ofLong(accumulator.toLong())
-        return BigFraction.ofInteger((bigIntOf(accumulator.hi) shl 64) + bigIntOf(accumulator.lo.toULong()))
-    }
-    return rationalRayColumnCombination(column, ray)
-}
-
-private fun LpModel.rationalRayColumnCombination(column: Int, ray: LongArray): BigFraction {
-    var result = BigFraction.ZERO
-    forEachRationalColumn(column) { row, coefficient ->
-        if (ray[row] != 0L) result += BigFraction.ofLong(ray[row]) * coefficient
-    }
-    return result
 }
 
 // A bounded value snapshot prevents sibling, objective and premise changes from reusing counters.

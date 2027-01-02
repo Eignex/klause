@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.lp.certificationObserver
 import com.eignex.klause.lp.cut.CutContext
 import com.eignex.klause.lp.cut.CutPool
 import com.eignex.klause.lp.cut.CutSeparator
@@ -47,7 +46,7 @@ fun LpEngine.rootLpRelaxationBound(
     globalCuts: List<Cut>,
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): Double {
-    val timer = LpPhaseTimer(sink.lp.certificationObserver(LpRoute.ROOT), LpSolvePhase.ROOT_QUERY)
+    val timer = LpPhaseTimer(sink.lp.solveObserver(LpRoute.ROOT), LpSolvePhase.ROOT_QUERY)
     val before = totalSolveWork()
     val sourceCuts = if (problem.intBounds.hasOpenSides) globalCuts.filterNot { cut ->
         cut.family == CutFamily.SCHEDULING_COMPLETION ||
@@ -179,7 +178,7 @@ private fun LpEngine.checkedRootBound(
     result: FloatLpResult,
     charged: Boolean = false,
 ): Double {
-    val lower = objectiveLowerBound(relaxation.model, result.duals, rootCertificationObserver(), charged)
+    val lower = objectiveLowerBound(relaxation.model, result.duals, LpRoute.ROOT, charged)
     return projectCertifiedLowerBound(relaxation, lower)
 }
 
@@ -198,7 +197,7 @@ internal fun LpEngine.checkOrdinaryRootBound(
         pausedSolver?.pausedDualProposal(cancellation) ?: return Double.NaN
     }
     if (duals.size != relaxation.model.m || cancellation.pollStop()) return Double.NaN
-    val lower = objectiveLowerBound(relaxation.model, duals, rootCertificationObserver(), charged = false)
+    val lower = objectiveLowerBound(relaxation.model, duals, LpRoute.ROOT, charged = false)
     val bound = if (cancellation.pollStop()) Double.NaN else projectCertifiedLowerBound(relaxation, lower)
     if (!bound.isFinite()) return Double.NaN
     recordOrdinaryRootLowerBound(bound)
@@ -226,7 +225,8 @@ private fun LpEngine.projectCertifiedLowerBound(relaxation: LpRelaxation, lower:
 // Root separation alone does not make a cut global: a root box may close a source-open side. A 64-bit
 // overflow keeps the global cuts already pooled.
 @Suppress("LongParameterList", "TooGenericExceptionCaught") // root ownership must preserve arbitrary solver failures
-internal fun LpEngine.harvestRootCuts(
+@InternalKlauseApi
+fun LpEngine.harvestRootCuts(
     relaxer: CpToLpRelaxation,
     session: PropagationSession,
     separators: List<CutSeparator>,

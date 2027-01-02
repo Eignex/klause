@@ -35,7 +35,9 @@ value class EncodingTarget(
 
         /** Exact polynomial relations with source integer and real identities. */
         val POLYNOMIAL: EncodingTarget = EncodingTarget("polynomial")
-        internal val entries = listOf(LINEAR, DIFFERENCE, POLYNOMIAL)
+
+        @InternalKlauseApi
+        val entries: List<EncodingTarget> = listOf(LINEAR, DIFFERENCE, POLYNOMIAL)
     }
 }
 

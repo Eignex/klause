@@ -235,7 +235,7 @@ private class LinearTheoryEncoding(
     }
 
     override fun define(auxiliary: EncodingAuxiliary, expression: EncodingAffineExpression) {
-        require(auxiliary.owner === owner) { "foreign encoding auxiliary" }
+        require(owner.owns(auxiliary)) { "foreign encoding auxiliary" }
         require(auxiliaries[auxiliary.index] == null) { "duplicate encoding auxiliary definition" }
         lowering.checkpoint()
         auxiliaries[auxiliary.index] = expression
@@ -247,7 +247,7 @@ private class LinearTheoryEncoding(
     }
 
     override fun define(guard: EncodingGuard, formula: LinearEncodingFormula) {
-        require(guard.owner === owner) { "foreign encoding guard" }
+        require(owner.owns(guard)) { "foreign encoding guard" }
         require(guards[guard.index] == null) { "duplicate encoding guard definition" }
         lowering.checkpoint()
         guards[guard.index] = formula
@@ -293,7 +293,7 @@ private class LinearTheoryEncoding(
             val auxiliary = term.auxiliary
             val privateReal = term.realAuxiliary
             if (privateReal != null) {
-                require(privateReal.owner === owner) { "foreign encoding real auxiliary" }
+                require(owner.owns(privateReal)) { "foreign encoding real auxiliary" }
                 usedReals += privateReal.coordinate
                 val reference = Term.ofRealVar(privateReal.coordinate.index)
                 coefficients[reference] = (coefficients[reference] ?: BigFraction.ZERO) + term.coefficient
@@ -302,7 +302,7 @@ private class LinearTheoryEncoding(
                 validate(reference)
                 coefficients[reference] = (coefficients[reference] ?: BigFraction.ZERO) + term.coefficient
             } else {
-                require(auxiliary.owner === owner) { "foreign encoding auxiliary" }
+                require(owner.owns(auxiliary)) { "foreign encoding auxiliary" }
                 require(auxiliary.index !in active) { "cyclic encoding auxiliary definition" }
                 val (nested, offset) = expand(checkNotNull(auxiliaries[auxiliary.index]), active + auxiliary.index)
                 constant += offset * term.coefficient
@@ -336,7 +336,7 @@ private class LinearTheoryEncoding(
                 lowering.relation(row.linearForm)
             }
             is LinearEncodingFormula.Guard -> {
-                require(formula.guard.owner === owner) { "foreign encoding guard" }
+                require(owner.owns(formula.guard)) { "foreign encoding guard" }
                 val index = formula.guard.index
                 require(index !in active) { "cyclic encoding guard definition" }
                 clauses(checkNotNull(guards[index]), active + index)

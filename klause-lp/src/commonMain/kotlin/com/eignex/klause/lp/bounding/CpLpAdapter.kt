@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.bounding
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutSourceKind
 import com.eignex.klause.lp.engine.ExactLpModel
@@ -29,7 +30,8 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.stats.LpPhaseStats
 import com.eignex.klause.util.ExecutionControl
 
-internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
+@InternalKlauseApi
+class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
     // CP decisions reach the LP in a bound batch; its scopes are synchronized when that batch is assembled.
     override val eagerAssertionScopes: Boolean get() = false
     private var native: PropagationSession? = null

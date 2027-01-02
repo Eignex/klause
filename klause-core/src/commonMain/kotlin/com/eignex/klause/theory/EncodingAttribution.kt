@@ -57,7 +57,8 @@ class EncodingAttribution @InternalKlauseApi constructor(
     booleanConditions: Map<SourceBoolId, Boolean> = emptyMap(),
     affineAuxiliaries: List<EncodingAffineExpression> = emptyList(),
     linearGuards: List<LinearEncodingFormula> = emptyList(),
-    internal val conditions: EncodingConditions = EncodingConditions.of(integerConditions, booleanConditions),
+    @InternalKlauseApi
+    val conditions: EncodingConditions = EncodingConditions.of(integerConditions, booleanConditions),
 ) {
     private val boolIds = booleans.toList()
     private val intIds = integers.toList()
@@ -98,7 +99,8 @@ class EncodingAttribution @InternalKlauseApi constructor(
     /** Source Boolean pins supporting a conditioned relation. */
     val booleanConditions: Map<SourceBoolId, Boolean> get() = conditions.booleans()
 
-    internal fun atFactorIndex(index: Int): EncodingAttribution = EncodingAttribution(
+    @InternalKlauseApi
+    fun atFactorIndex(index: Int): EncodingAttribution = EncodingAttribution(
         index, boolIds, intIds, realIds, integerEmbeddings, realEmbeddings, auxiliaryIds,
         affineAuxiliaries = affineDefinitions, linearGuards = guardDefinitions, conditions = conditions,
     )

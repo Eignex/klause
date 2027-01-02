@@ -5,7 +5,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.CpSatisfactionTraversal
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.TraversalSlice
-import com.eignex.klause.lp.backtrack.LpBacktrackRelaxationProvider
+import com.eignex.klause.lp.bounding.exactLpBacktrackRelaxationProvider
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
@@ -50,7 +50,7 @@ internal class QuadraticTraversalCursor(
         problem,
         params.copy(cancellation = control.sliceEnd),
         sink,
-        LpBacktrackRelaxationProvider(
+        exactLpBacktrackRelaxationProvider(
             LpSolveContext.Production.copy(tuning = tuning.lpEngine),
             realArithmetic = ::TranscendentalArithmetic,
         ),

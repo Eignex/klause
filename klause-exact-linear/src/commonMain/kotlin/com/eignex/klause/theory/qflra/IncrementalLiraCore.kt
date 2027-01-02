@@ -17,6 +17,9 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.bounding.LpPremisedBound
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSeparatorGate
+import com.eignex.klause.lp.bounding.explainConflict
+import com.eignex.klause.lp.bounding.solve
+import com.eignex.klause.lp.bounding.solvePartialConflict
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn

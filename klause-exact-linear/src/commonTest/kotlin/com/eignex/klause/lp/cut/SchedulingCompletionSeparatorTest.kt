@@ -6,6 +6,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.ExactLpCertifier
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEngine
@@ -14,6 +15,7 @@ import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.harvestRootRelaxation
 import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.engine.CutPremise
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
@@ -81,7 +83,8 @@ class SchedulingCompletionSeparatorTest {
             realCoefficients = doubleArrayOf(1.0))
         val plan = LpPlan()
         LpEngine(problem, objective, LpParams(lpPlan = plan, lpConfig = LpConfig.AGGRESSIVE),
-            SolveStatsSink("open-mixed-scheduling-root-bound")).use { engine ->
+            SolveStatsSink("open-mixed-scheduling-root-bound"), LpSolveContext.Production,
+            exactCertifier = ExactLpCertifier(LpSolveContext.Production)).use { engine ->
             val relaxer = assertNotNull(engine.harvestRootRelaxation(ExecutionControl.Never))
 
             val bound = engine.rootLpRelaxationBound(relaxer, engine.lpGlobalCuts)
