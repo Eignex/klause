@@ -3,22 +3,9 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.work.WorkCursor
 import com.eignex.util.arrays.stableMergeSort
 import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
-
-internal class BveResume : ClauseSweepResume() {
-    val candidateOrder = ResumablePassWork<IntArray>()
-
-    override val hasPending: Boolean
-        get() = super.hasPending || candidateOrder.hasPending
-
-    override fun clear() {
-        super.clear()
-        candidateOrder.clear()
-    }
-}
 
 // Bounded variable elimination over the pure-SAT part of the model. A Boolean `v` is eliminated by
 // replacing every clause on `v` with the non-tautological resolvents of its two polarities, only when
@@ -39,122 +26,117 @@ internal object BoundedVariableElimination {
         cursor: MatrixChangeCursor,
         objectiveBoolVars: Set<Int> = emptySet(),
         control: ExecutionControl = ExecutionControl.Never,
-        resume: BveResume = BveResume(),
     ): MatrixPassResult {
-        matrix.resultWithoutPass(
-            cursor, control, empty = matrix.numBoolVars == 0, bools = true, resuming = resume.hasPending,
-        )?.let { return it }
+        matrix.resultWithoutPass(cursor, control, empty = matrix.numBoolVars == 0, bools = true)?.let { return it }
 
-        val scope = matrix.cleanClauseColumns(objectiveBoolVars, DEFAULT_PASS_WORK_WEIGHT, control, resume.columns)
+        val scope = matrix.cleanClauseColumns(objectiveBoolVars, DEFAULT_PASS_WORK_WEIGHT, control)
         if (scope.interrupted) return MatrixPassResult(changed = scope.changed, interrupted = true)
-        val sweep = resume.begin(matrix, bools = true) {
-            candidateOrderOnMatrix(matrix, scope.eligible, control, resume.candidateOrder)
-                ?: run {
-                    resume.columns.acknowledgeOwnEdits(matrix)
-                    return MatrixPassResult(changed = scope.changed, interrupted = true)
-                }
-        }
-        if (scope.changed) sweep.markChanged()
+        val order = candidateOrderOnMatrix(matrix, scope.eligible, control)
+            ?: return MatrixPassResult(changed = scope.changed, interrupted = true)
 
+        var changed = scope.changed
         val eliminations = ArrayList<VarElim>()
         val marks = GenerationMarks(2 * matrix.numBoolVars)
         var refuted = false
-        val completed = sweep.visitAll { v ->
-            if (control()) return@visitAll false
-            if (v >= scope.eligible.size || !scope.eligible[v]) return@visitAll true
+        var completed = true
+        for (v in order) {
+            if (control()) {
+                completed = false
+                break
+            }
+            if (v >= scope.eligible.size || !scope.eligible[v]) continue
             when (eliminateVarOnMatrix(v, matrix, eliminations, marks, control)) {
-                Outcome.KEPT -> true
+                Outcome.KEPT -> Unit
                 Outcome.ELIMINATED -> {
-                    resume.columns.markIneligible(v)
-                    sweep.markChanged()
-                    true
+                    scope.eligible[v] = false
+                    changed = true
                 }
-                Outcome.STOPPED -> false
+                Outcome.STOPPED -> {
+                    completed = false
+                    break
+                }
                 Outcome.REFUTED -> {
                     refuted = true
-                    false
+                    break
                 }
             }
         }
         if (refuted) matrix.markInfeasible()
         if (eliminations.isNotEmpty()) matrix.pushRebuild(eliminations.asRebuilds())
         if (refuted) {
-            resume.clear()
             matrix.syncCursor(cursor)
             return MatrixPassResult.REFUTED
         }
-        val result = resume.end(matrix, cursor, sweep, completed && !control())
-        if (result.interrupted) resume.columns.acknowledgeOwnEdits(matrix)
-        return result
+        val interrupted = !completed || control()
+        if (!interrupted) matrix.syncCursor(cursor)
+        return MatrixPassResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
     }
 
     private fun candidateOrderOnMatrix(
         matrix: PresolveMatrix,
         eligible: BooleanArray,
         control: ExecutionControl,
-        work: ResumablePassWork<IntArray>,
     ): IntArray? {
-        val order = work.advance(matrix, control, bools = true) { currentControl ->
-            val nb = matrix.numBoolVars
-            val occ = matrix.occurrences
-            val candidates = IntArrayList()
-            val degrees = IntArray(nb)
-            var minDeg = Int.MAX_VALUE
-            var maxDeg = 0
-            for (v in 0 until nb) {
-                if (eligible[v]) {
-                    val deg = occ.boolDegree(v)
-                    if (deg > 0) {
-                        candidates.add(v)
-                        degrees[v] = deg
-                        if (deg < minDeg) minDeg = deg
-                        if (deg > maxDeg) maxDeg = deg
-                    }
+        val nb = matrix.numBoolVars
+        val occ = matrix.occurrences
+        val candidates = IntArrayList()
+        val degrees = IntArray(nb)
+        var minDeg = Int.MAX_VALUE
+        var maxDeg = 0
+        for (v in 0 until nb) {
+            if (eligible[v]) {
+                val deg = occ.boolDegree(v)
+                if (deg > 0) {
+                    candidates.add(v)
+                    degrees[v] = deg
+                    if (deg < minDeg) minDeg = deg
+                    if (deg > maxDeg) maxDeg = deg
                 }
-                if (currentControl().stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) pauseAt(0L)
             }
-            if (currentControl()()) pauseAt(0L)
-            val n = candidates.size
-            val span = maxDeg - minDeg
-            if (n <= 1 || span == 0) return@advance candidates.toIntArray()
-            if (span > n) {
-                stableMergeSort(candidates.toIntArray(), IntArray(n), { a, b -> degrees[a] <= degrees[b] }) {
-                    if (currentControl().stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) pauseAt(0L)
-                }
-            } else {
-                countingSortByDegree(candidates, degrees, minDeg, span, currentControl)
+            if (control.stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) return null
+        }
+        if (control()) return null
+        val n = candidates.size
+        val span = maxDeg - minDeg
+        if (n <= 1 || span == 0) return candidates.toIntArray()
+        return if (span > n) {
+            var stopped = false
+            val sorted = stableMergeSort(candidates.toIntArray(), IntArray(n), { a, b -> degrees[a] <= degrees[b] }) {
+                if (!stopped && control.stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) stopped = true
             }
-        } ?: return null
-        return if (control()) null else order
+            if (stopped || control()) null else sorted
+        } else {
+            countingSortByDegree(candidates, degrees, minDeg, span, control)
+        }
     }
 
-    private suspend fun WorkCursor<IntArray>.countingSortByDegree(
+    private fun countingSortByDegree(
         candidates: IntArrayList,
         degrees: IntArray,
         minDeg: Int,
         span: Int,
-        currentControl: () -> ExecutionControl,
-    ): IntArray {
+        control: ExecutionControl,
+    ): IntArray? {
         val n = candidates.size
         val counts = IntArray(span + 1)
         for (i in 0 until n) {
             counts[degrees[candidates[i]] - minDeg]++
-            if (currentControl().stoppedAfter()) pauseAt(0L)
+            if (control.stoppedAfter()) return null
         }
         var offset = 0
         for (b in 0..span) {
             val count = counts[b]
             counts[b] = offset
             offset += count
-            if (currentControl().stoppedAfter()) pauseAt(0L)
+            if (control.stoppedAfter()) return null
         }
         val out = IntArray(n)
         for (i in 0 until n) {
             val v = candidates[i]
             out[counts[degrees[v] - minDeg]++] = v
-            if (currentControl().stoppedAfter()) pauseAt(0L)
+            if (control.stoppedAfter()) return null
         }
-        return out
+        return if (control()) null else out
     }
 
     private enum class Outcome { KEPT, ELIMINATED, STOPPED, REFUTED }

@@ -83,7 +83,6 @@ private fun chargesSignature(effort: PresolveEffortStats): String {
     hasher.hashNullableLong(effort.probeCalls)
     hasher.hashNullableLong(effort.rootConstructionEntries)
     hasher.hashNullableLong(effort.rootPropagationWork)
-    hasher.hashNullableLong(effort.entrySizeVisits)
     val calls = effort.passCalls.entries.sortedBy { it.key }
     hasher.updateInt(calls.size)
     for ((pass, count) in calls) {

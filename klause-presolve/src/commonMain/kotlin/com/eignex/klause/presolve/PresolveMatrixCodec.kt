@@ -187,52 +187,7 @@ object PresolveMatrixCodec {
         }
     }
 
-    internal fun tombstoneWork(matrix: PresolveMatrix, slot: Int): Long {
-        matrix.rowOrNull(slot)?.let { return 1L + it.size }
-        val factor = matrix.factorOrNull(slot) ?: return 0L
-        return 1L + factorOccurrenceBound(factor)
-    }
-
-    internal inline fun replacementWork(
-        factors: List<Factor>,
-        initial: Long,
-        minimum: (Factor) -> Long = { 0L },
-    ): Long {
-        var work = initial
-        for (factor in factors) work = saturatedAdd(work, maxOf(minimum(factor), ingestWork(factor)))
-        return work
-    }
-
-    private fun ingestWork(factor: Factor): Long = when (factor) {
-        is Clause -> {
-            val pinCost = if (factor.literals.size == 1) 1L else 0L
-            1L + pinCost + maxOf(factor.literals.size, factor.boolVars.size)
-        }
-        is Linear -> 1L + maxOf(factor.size.toLong(), factorOccurrenceBound(factor))
-        is PseudoBoolean -> 1L + factor.size
-        is ReifiedPseudoBoolean -> 1L + factor.size
-        is Cardinality -> 1L + factor.literals.size
-        is ReifiedCardinality -> 1L + factor.distinctLiterals.size
-        is ExactSearchRow -> 1L + factor.size
-        else -> {
-            val singleRow = (factor.linearForm as? LinearForm.Conjunction)?.rows?.singleOrNull()
-            val indexed = factorOccurrenceBound(factor)
-            if (singleRow != null) {
-                1L + singleRow.size.toLong() + maxOf(singleRow.size.toLong(), indexed)
-            } else {
-                1L + indexed
-            }
-        }
-    }
-
-    private fun factorOccurrenceBound(factor: Factor): Long =
-        if (factor is Clause) {
-            maxOf(factor.literals.size, factor.boolVars.size).toLong()
-        } else {
-            factor.boolVars.size.toLong() + factor.intVars.size + factor.variables.reals.size
-        }
-
-    // A reserved rewrite must finish all replacements without a cancellation poll midway through the commit.
+    // Ingests all replacement factors atomically without a cancellation poll midway through the commit.
     internal fun ingestReservedFactors(
         matrix: PresolveMatrix,
         factors: List<Factor>,
@@ -240,9 +195,7 @@ object PresolveMatrixCodec {
         scan: ExecutionControl,
     ) {
         for (factor in factors) {
-            check(ingestFactor(matrix, factor, isImplied, scan, allowStop = false)) {
-                "reserved presolve commit work unexpectedly exhausted during ingestion"
-            }
+            ingestFactor(matrix, factor, isImplied, scan, allowStop = false)
         }
     }
 
@@ -260,7 +213,7 @@ object PresolveMatrixCodec {
         val markAsModified = sourceFactorId < 0
         val row = when (factor) {
             is Clause -> {
-                if (!scan.fitsPresolveWork(1L + factor.literals.size)) return false
+                if (allowStop && scan()) return false
                 if (seedUnitClauses && factor.literals.size == 1) {
                     val lit = factor.literals[0]
                     if (markAsModified) {

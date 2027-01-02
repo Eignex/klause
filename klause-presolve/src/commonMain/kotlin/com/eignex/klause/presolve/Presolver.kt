@@ -122,8 +122,6 @@ private class MatrixRoundHost(
     // Lazy pure-clausal check to avoid allocating PresolveMatrix when only non-clausal passes touch SAT models.
     private var pureClausalChecked = false
     private var pureClausalValue = false
-    private var minLoadWork: Long =
-        problem.numBoolVars.toLong() + problem.numIntVars + problem.numRealVars + problem.factors.size
     private var loadFailedOnOuterStop = false
 
     // Incremental O(delta) fixed-column trackers seeded when the matrix loads.
@@ -162,24 +160,13 @@ private class MatrixRoundHost(
             ctx.presolveBudget?.activeInvocation?.interrupted = true
             return null
         }
-        val budget = ctx.presolveBudget
-        if (token.admission != null && !token.fitsPresolveEntry(minLoadWork)) {
-            budget?.activeInvocation?.interrupted = true
-            return null
-        }
-        val spentBefore = budget?.spent() ?: 0L
         val loaded = if (isFinite && finiteBase != null) {
             PresolveMatrixCodec.loadFinite(finiteBase, ctx.linearObjective, token, tuning)
         } else {
             PresolveMatrixCodec.load(problem, ctx.linearObjective, token, tuning = tuning)
         }
         if (loaded == null) {
-            if (stop()) {
-                loadFailedOnOuterStop = true
-            } else if (budget != null) {
-                val spent = budget.spent() - spentBefore
-                if (spent >= minLoadWork) minLoadWork = spent + 1L
-            }
+            if (stop()) loadFailedOnOuterStop = true
             return null
         }
         matrix = loaded
@@ -403,9 +390,7 @@ private class MatrixRoundHost(
             },
         ) { invocation ->
             if (matrix == null && isPureClausalNoOpPass(pass)) {
-                if (!pureClausalChecked && token.admission != null &&
-                    !token.fitsPresolveEntry(problem.factors.size.toLong())
-                ) {
+                if (!pureClausalChecked && token()) {
                     invocation?.interrupted = true
                     return@observeRoundPass PassOutcome.INTERRUPTED
                 }

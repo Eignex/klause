@@ -199,7 +199,7 @@ private fun Problem.quiescentNativeRoot(cancellation: ExecutionControl): Propaga
     if (!isClausal() || factors.any { (it as Clause).literals.size < 2 }) return null
     // Without a unit to seed the trail, no literal can wake a watch at this root.
     val meter = cancellation.accounting as? RootWorkMeter
-    if (meter != null && meter.admitsNativeConstruction(this, cancellation)) {
+    if (meter != null && !cancellation()) {
         meter.construction(rootConstructionEntries())
         meter.propagation(2L * numFactors)
     }

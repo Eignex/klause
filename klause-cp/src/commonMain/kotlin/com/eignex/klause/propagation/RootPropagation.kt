@@ -7,7 +7,6 @@ import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.intdomain.runBounds
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.DeducedRestrictions
-import com.eignex.klause.solver.resources.RootWorkMeter
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.emptyBooleanArray
@@ -44,10 +43,6 @@ private fun captureRootPropagation(
     skipExpensiveBake: Boolean,
 ): RootPropagationCapture? {
     val projection = PropagationProblem(problem)
-    val meter = cancellation.accounting as? RootWorkMeter
-    if (meter != null && projection.isNativeSatEligible && !meter.admitsNativeConstruction(problem, cancellation)) {
-        return null
-    }
     if (cancellation()) return null
     val state = PropagationState.root(projection, assumptions)
     if (cancellation.accounting == null) {

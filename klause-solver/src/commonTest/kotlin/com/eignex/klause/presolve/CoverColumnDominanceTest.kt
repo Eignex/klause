@@ -61,22 +61,6 @@ class CoverColumnDominanceTest {
     }
 
     @Test
-    fun `a tight budget slice should interrupt before upfront column buffer allocation`() {
-        val numBools = 512
-        val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
-        val problem = Problem(numBools, 0, emptyArray(), listOf(clause))
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
-        val costs = mapOf(0 to 2L, 1 to 1L)
-        val budget = PresolveBudget(64)
-
-        val result = CoverColumnDominance.pinOnMatrix(matrix, costs, budget.orSpent(ExecutionControl.Never))
-
-        assertFalse(result.changed)
-        assertTrue(result.interrupted)
-        assertTrue(budget.spent() <= 2L)
-    }
-
-    @Test
     fun `indexed weights should fund comparisons for a wide positive cover`() {
         val negativeCount = 128
         val width = 90
@@ -248,7 +232,7 @@ class CoverColumnDominanceTest {
     }
 
     @Test
-    fun `broad candidate scans should be bounded by presolve budget and resume across slices`() {
+    fun `broad candidate scans should be bounded by presolve budget and finish on a funded rerun`() {
         val width = 48
         val factors = (0 until width).map { row ->
             Clause((0 until width).filter { it != row }.map { Lit.make(it, true) }.toIntArray())
@@ -260,18 +244,17 @@ class CoverColumnDominanceTest {
         val costs = (0 until width).associateWith { it.toLong() + 1L } +
             mapOf(width to 5L, width + 1 to 1L, width + 2 to 1L)
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
-        val resume = PassResume()
 
         val firstBudget = PresolveBudget(6_000L)
         val first = CoverColumnDominance.pinOnMatrix(
-            matrix, costs, firstBudget.orSpent(ExecutionControl.Never), resume,
+            matrix, costs, firstBudget.orSpent(ExecutionControl.Never),
         )
         assertTrue(first.interrupted)
         assertTrue(firstBudget.spent() in 6_000L..6_200L)
 
         val secondBudget = PresolveBudget(Long.MAX_VALUE)
         val second = CoverColumnDominance.pinOnMatrix(
-            matrix, costs, secondBudget.orSpent(ExecutionControl.Never), resume,
+            matrix, costs, secondBudget.orSpent(ExecutionControl.Never),
         )
         assertTrue(second.changed)
         assertFalse(second.interrupted)

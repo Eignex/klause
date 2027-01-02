@@ -13,7 +13,6 @@ import com.eignex.klause.model.PbOp
 import com.eignex.klause.presolve.COMPACT_EXPANSION_WORK_WEIGHT
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
-import com.eignex.klause.presolve.fitsPresolveWork
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
@@ -50,8 +49,7 @@ internal object CompactFactorExpansion {
             BuildStatus.SKIPPED -> return ExpansionOutcome.SKIPPED
             BuildStatus.INTERRUPTED -> return ExpansionOutcome.INTERRUPTED
             BuildStatus.INFEASIBLE -> {
-                val commitWork = 2L + factor.boolVars.size + factor.intVars.size
-                if (!scan.fitsPresolveWork(commitWork) || scan.isCancelled()) return ExpansionOutcome.INTERRUPTED
+                if (scan.isCancelled()) return ExpansionOutcome.INTERRUPTED
                 matrix.tombstone(slot, scan)
                 matrix.markInfeasible()
                 return ExpansionOutcome.EXPANDED
@@ -60,10 +58,7 @@ internal object CompactFactorExpansion {
         }
         if (scan.isCancelled()) return ExpansionOutcome.INTERRUPTED
 
-        return expansion.commit(factor) { rep ->
-            val extra = if (rep is PseudoBoolean) rep.literals.size.toLong() else 0L
-            4L + 3L * (rep.boolVars.size + rep.intVars.size) + extra
-        }
+        return expansion.commit()
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")

@@ -45,8 +45,7 @@ import kotlin.math.nextUp
 
 internal object Probing {
 
-    private fun refuted(matrix: PresolveMatrix, cursor: MatrixChangeCursor, resume: PassResume): MatrixPassResult {
-        resume.clear()
+    private fun refuted(matrix: PresolveMatrix, cursor: MatrixChangeCursor): MatrixPassResult {
         matrix.syncCursor(cursor)
         return MatrixPassResult.REFUTED
     }
@@ -58,45 +57,26 @@ internal object Probing {
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         control: ExecutionControl = ExecutionControl.Never,
-        resume: PassResume = PassResume(),
     ): MatrixPassResult {
-        matrix.resultWithoutPass(
-            cursor, control, bools = true, ints = true, reals = true, resuming = resume.nextIndex != 0,
-        )?.let { return it }
+        matrix.resultWithoutPass(cursor, control, bools = true, ints = true, reals = true)?.let { return it }
         val probe = MatrixIntervalProbe(matrix, control)
         if (!probe.hasRows) {
-            if (!probe.stopped) {
-                resume.clear()
-                matrix.syncCursor(cursor)
-            }
+            if (!probe.stopped) matrix.syncCursor(cursor)
             return MatrixPassResult(changed = false, interrupted = probe.stopped)
         }
         if (!probe.propagateRoot()) {
             matrix.markInfeasible()
-            return refuted(matrix, cursor, resume)
+            return refuted(matrix, cursor)
         }
-        val totalCandidates = matrix.numBoolVars + matrix.numIntVars
-        val startVar = resume.nextIndex.coerceIn(0, totalCandidates)
-        val wrap = startVar > 0 && !resume.unchangedSinceStop(matrix, bools = true, ints = true, reals = true)
-        val nextVar = probe.probeAll(startVar, wrap)
-        if (nextVar < 0) {
+        if (!probe.probeAll()) {
             matrix.markInfeasible()
-            return refuted(matrix, cursor, resume)
+            return refuted(matrix, cursor)
         }
-        val commit = probe.commitToMatrix(matrix, control, startVar)
-        val interrupted = probe.stopped || probe.firstSkippedLiftCand >= 0 || commit.earliestUncommitted >= 0 ||
-            control()
-        if (!interrupted) {
-            resume.clear()
-            matrix.syncCursor(cursor)
-        } else {
-            val resumeAt = earliestResumeCandidate(
-                nextVar, probe.firstSkippedLiftCand, commit.earliestUncommitted, startVar, totalCandidates,
-            )
-            resume.recordStop(matrix, if (resumeAt >= totalCandidates) 0 else resumeAt, totalCandidates)
-        }
+        val changed = probe.commitToMatrix(matrix, control)
+        val interrupted = probe.stopped || probe.liftSliceReached || control()
+        if (!interrupted) matrix.syncCursor(cursor)
         return MatrixPassResult(
-            changed = commit.changed,
+            changed = changed,
             infeasible = matrix.infeasible,
             interrupted = interrupted,
         )
@@ -104,50 +84,33 @@ internal object Probing {
 
     // Finite probing on PresolveMatrix: reuses the base BakedProblem when the matrix is unmodified,
     // runs pure matrix interval probing when no non-linear CP globals or domain holes require
-    // propagators, and otherwise builds a budget-admitted local probe-only BakedProblem.
+    // propagators, and otherwise builds a local probe-only BakedProblem.
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     fun probeFiniteOnMatrix(
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         problem: BakedProblem,
         control: ExecutionControl = ExecutionControl.Never,
-        resume: PassResume = PassResume(),
-        realResume: PassResume = PassResume(),
     ): MatrixPassResult {
-        matrix.resultWithoutPass(
-            cursor, control, bools = true, ints = true, reals = true,
-            resuming = resume.nextIndex != 0 || realResume.nextIndex != 0,
-        )?.let { return it }
+        matrix.resultWithoutPass(cursor, control, bools = true, ints = true, reals = true)?.let { return it }
 
         if (matrix.modified && !hasNonLinearCpFactor(matrix) && !hasIntDomainHoles(matrix)) {
-            return probeIntervalOnMatrix(matrix, cursor, control, resume)
+            return probeIntervalOnMatrix(matrix, cursor, control)
         }
 
         var changed = false
-        var stoppedNextVar: Int? = null
-        val budget = control.presolveBudget()
+        var incomplete = false
         if (hasLiveUnfixedBool(matrix) && !control()) {
             val probeProblem = when (val view = buildLocalProbeProblem(problem, matrix, control)) {
                 is LocalProbeView.Ready -> view.problem
-                LocalProbeView.Refuted -> {
-                    return refuted(matrix, cursor, resume)
-                }
-                LocalProbeView.Interrupted -> {
-                    return MatrixPassResult.INTERRUPTED
-                }
+                LocalProbeView.Refuted -> return refuted(matrix, cursor)
+                LocalProbeView.Interrupted -> return MatrixPassResult.INTERRUPTED
             }
-            val startVar = resume.nextIndex.coerceIn(0, matrix.numBoolVars)
-            val wrap = startVar > 0 && !resume.unchangedSinceStop(matrix, bools = true, ints = true, reals = true)
             val candidates = probeProblem.freeBooleanProbeCandidates(
-                cancellation = control, startVar = startVar, wrap = wrap,
+                cancellation = control, startVar = 0, wrap = false,
             )
             if (control()) return MatrixPassResult.INTERRUPTED
             if (candidates.isNotEmpty()) {
-                val admitted = budget == null || budget.admitsRootConstruction(probeProblem, control)
-                if (!admitted) {
-                    budget.activeInvocation?.interrupted = true
-                    return MatrixPassResult.INTERRUPTED
-                }
                 val domains = probeProblem.rootIntDomains()
                 val lifter = FiniteProbeLifter.build(matrix, control) ?: return MatrixPassResult.INTERRUPTED
                 if (control()) return MatrixPassResult.INTERRUPTED
@@ -156,13 +119,13 @@ internal object Probing {
                     val failed = tryTrue is PropagationResult.Unsat
                     if (failed) {
                         if (matrix.pinBool(v, false, control)) changed = true
-                        if (matrix.infeasible) return refuted(matrix, cursor, resume)
+                        if (matrix.infeasible) return refuted(matrix, cursor)
                     }
                     !failed
                 }) { v, tryTrue, tryFalse ->
                     if (tryFalse is PropagationResult.Unsat) {
                         if (matrix.pinBool(v, true, control)) changed = true
-                        if (matrix.infeasible) return refuted(matrix, cursor, resume)
+                        if (matrix.infeasible) return refuted(matrix, cursor)
                     } else {
                         val whenTrue = tryTrue as PropagationResult.Implied
                         val whenFalse = tryFalse as PropagationResult.Implied
@@ -173,60 +136,39 @@ internal object Probing {
                             domains,
                             matrix,
                         ) || domainsChanged
-                        if (matrix.infeasible) return refuted(matrix, cursor, resume)
+                        if (matrix.infeasible) return refuted(matrix, cursor)
                         if (harvestCommonBoolPins(whenTrue, whenFalse, matrix, control)) changed = true
-                        if (matrix.infeasible) return refuted(matrix, cursor, resume)
+                        if (matrix.infeasible) return refuted(matrix, cursor)
                         lifter.liftCandidate(v, whenTrue, whenFalse, domains, matrix, control)
                     }
                 }
-                if (completed < candidates.size) {
-                    stoppedNextVar = candidates[completed]
-                }
-                if (matrix.infeasible) {
-                    return refuted(matrix, cursor, resume)
-                }
+                if (completed < candidates.size) incomplete = true
+                if (matrix.infeasible) return refuted(matrix, cursor)
                 if (domainsChanged) {
                     for (v in domains.indices) {
                         if (matrix.restrictIntDomain(v, domains[v], control)) changed = true
-                        if (matrix.infeasible) {
-                            return refuted(matrix, cursor, resume)
-                        }
+                        if (matrix.infeasible) return refuted(matrix, cursor)
                     }
                 }
                 if (!matrix.infeasible) {
-                    val commit = lifter.commit(matrix, control, startVar, matrix.numBoolVars)
-                    if (commit.changed) changed = true
-                    val total = matrix.numBoolVars
-                    val resumeAt = earliestResumeCandidate(
-                        stoppedNextVar ?: total, lifter.firstInterruptedVar, commit.earliestUncommitted,
-                        startVar, total,
-                    )
-                    if (resumeAt < total) stoppedNextVar = resumeAt
+                    if (lifter.commit(matrix, control)) changed = true
+                    if (lifter.sliceReached) incomplete = true
                 }
             }
         }
-        if (stoppedNextVar == null &&
+        if (!incomplete &&
             (matrix.numRealVars > 0 || hasLiveUnfixedBinaryInt(matrix)) &&
             !matrix.infeasible && !control()
         ) {
-            val realRes = probeIntervalOnMatrix(matrix, matrix.newCursor(), control, realResume)
-            if (realRes.infeasible) {
-                realResume.clear()
-                return refuted(matrix, cursor, resume)
-            }
+            val realRes = probeIntervalOnMatrix(matrix, matrix.newCursor(), control)
+            if (realRes.infeasible) return refuted(matrix, cursor)
             if (realRes.changed) changed = true
             if (realRes.interrupted) {
-                resume.clear()
                 return MatrixPassResult(changed = changed, interrupted = true)
             }
         }
-        val interrupted = stoppedNextVar != null || control()
-        if (!interrupted) {
-            resume.clear()
-            matrix.syncCursor(cursor)
-        } else {
-            resume.recordStop(matrix, stoppedNextVar ?: resume.nextIndex, matrix.numBoolVars)
-        }
+        val interrupted = incomplete || control()
+        if (!interrupted) matrix.syncCursor(cursor)
         return MatrixPassResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
     }
 
@@ -338,11 +280,7 @@ internal fun buildLocalProbeProblem(
 ): LocalProbeView {
     if (!matrix.modified) return LocalProbeView.Ready(base)
     val snapshot = PresolveMatrixCodec.materialize(matrix, control) ?: return LocalProbeView.Interrupted
-    val budget = control.presolveBudget()
-    if (budget != null && !budget.admitsRootConstruction(snapshot, control)) {
-        budget.activeInvocation?.interrupted = true
-        return LocalProbeView.Interrupted
-    }
+    if (control()) return LocalProbeView.Interrupted
     val domains = Array(matrix.numIntVars) { v ->
         matrix.columns.closedIntDomainOrNull(v) ?: base.rootIntDomain(v)
     }
@@ -399,12 +337,11 @@ private class MatrixIntervalProbe(
     private val rowGuardValue = LongArrayList()
     private val rowIsAmoClique = DynamicBits()
 
-    // Funded by the pass work budget and bounded per invocation by a resumable slice.
+    // Funded by the pass work budget and bounded per invocation by a lift slice.
     private val implications = ProbeImplications(
         numInts, numBools, matrix.tuning.probeLiftSlice(matrix.liveSlotCount), ::chargeLift,
     )
-    private var currentCandIdx = 0
-    val firstSkippedLiftCand: Int get() = implications.firstSkipped
+    val liftSliceReached: Boolean get() = implications.sliceReached
 
     // Clause entries (using discrete col indices numInts + b, and sign +1/-1).
     private val clauseCols = ArrayList<IntArray>()
@@ -1209,34 +1146,21 @@ private class MatrixIntervalProbe(
         currentTag = ENTRY_INDIRECT
     }
 
-    // Returns -1 on refutation, `numDiscrete` when all candidates complete, or the next unprobed index on stop.
-    fun probeAll(startVar: Int, wrap: Boolean): Int {
-        if (checkStop()) return startVar
-        val total = numDiscrete
-        val start = startVar.coerceIn(0, total)
-        val next = probeRange(start, total)
-        if (next < total || stopped || !wrap) return next
-        val wrapped = probeRange(0, start)
-        return if (wrapped < start || stopped) wrapped else total
-    }
-
-    // As [probeAll], where only a stop during the last candidate also returns `until`.
-    private fun probeRange(from: Int, until: Int): Int {
-        var idx = from
-        while (idx < until) {
-            if (checkStop() || !visit()) return idx
+    // Returns false on refutation, true otherwise (`stopped` tells if interrupted).
+    fun probeAll(): Boolean {
+        if (checkStop()) return true
+        for (idx in 0 until numDiscrete) {
+            if (checkStop() || !visit()) return true
             val col = candidateToCol(idx)
             if (isBinaryCandidateCol(col) && incidenceStart[col] != incidenceStart[col + 1]) {
-                currentCandIdx = idx
                 when (probe(col)) {
-                    PROBE_INFEASIBLE -> return -1
-                    PROBE_INTERRUPTED -> return idx
+                    PROBE_INFEASIBLE -> return false
+                    PROBE_INTERRUPTED -> return true
                 }
             }
-            idx++
-            if (checkStop()) return idx
+            if (checkStop()) return true
         }
-        return until
+        return true
     }
 
     @Suppress("ReturnCount")
@@ -1255,7 +1179,7 @@ private class MatrixIntervalProbe(
         val falseHolds = propagate()
         if (trueHolds && falseHolds && !stopped) {
             collectCommon(dMark, rMark)
-            if (!stopped && firstSkippedLiftCand < 0) recordFalseTouched(dMark, rMark)
+            if (!stopped && !liftSliceReached) recordFalseTouched(dMark, rMark)
         }
         currentProbeCol = -1
         undoTo(dMark, rMark)
@@ -1269,7 +1193,7 @@ private class MatrixIntervalProbe(
         if (crossed) return PROBE_INFEASIBLE
         if (!propagate()) return PROBE_INFEASIBLE
         if (stopped || checkStop()) return PROBE_INTERRUPTED
-        if (trueHolds && falseHolds && !fixed(col) && firstSkippedLiftCand < 0) {
+        if (trueHolds && falseHolds && !fixed(col) && !liftSliceReached) {
             liftImplicationsForCandidate(col)
             if (stopped || checkStop()) return PROBE_INTERRUPTED
         }
@@ -1393,13 +1317,13 @@ private class MatrixIntervalProbe(
 
     private fun liftImplicationsForCandidate(col: Int) {
         liftBranch(col, branchVal = 1, whenTrue)
-        if (stopped || firstSkippedLiftCand >= 0) return
+        if (stopped || liftSliceReached) return
         liftBranch(col, branchVal = 0, whenFalse)
     }
 
     private fun liftBranch(col: Int, branchVal: Int, branch: BranchIntervals) {
         liftDiscreteBranch(col, branchVal, branch)
-        if (stopped || firstSkippedLiftCand >= 0) return
+        if (stopped || liftSliceReached) return
         liftRealBranch(col, branchVal, branch)
     }
 
@@ -1418,7 +1342,7 @@ private class MatrixIntervalProbe(
             if (isBinaryCandidateCol(other)) {
                 if (!branch.lowerOpen[s] && !branch.upperOpen[s] && bLo == bHi && (bLo == 0L || bLo == 1L) &&
                     isBinaryTagUseful(if (bLo == 1L) lTag else hTag) &&
-                    !implications.liftBinary(currentCandIdx, col, branchVal, other, bLo.toInt())
+                    !implications.liftBinary(col, branchVal, other, bLo.toInt())
                 ) {
                     return
                 }
@@ -1427,13 +1351,13 @@ private class MatrixIntervalProbe(
             if (other >= numInts) continue
             if (!hiOpen[other] && !branch.upperOpen[s] && bHi < hi[other] &&
                 isDiscreteVBoundTagUseful(hTag, col, other, isUpper = true, branchBound = bHi) &&
-                !implications.liftIntBound(currentCandIdx, col, branchVal, other, isUpper = true, hi[other], bHi)
+                !implications.liftIntBound(col, branchVal, other, isUpper = true, hi[other], bHi)
             ) {
                 return
             }
             if (!loOpen[other] && !branch.lowerOpen[s] && bLo > lo[other] &&
                 isDiscreteVBoundTagUseful(lTag, col, other, isUpper = false, branchBound = bLo) &&
-                !implications.liftIntBound(currentCandIdx, col, branchVal, other, isUpper = false, lo[other], bLo)
+                !implications.liftIntBound(col, branchVal, other, isUpper = false, lo[other], bLo)
             ) {
                 return
             }
@@ -1443,7 +1367,6 @@ private class MatrixIntervalProbe(
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
     private fun liftRealBranch(col: Int, branchVal: Int, branch: BranchIntervals) {
         if (!cols.relaxesRows || cols.relTolerance > 0.0) return
-        val candidate = currentCandIdx
         for (s in 0 until branch.reals.size) {
             val r = branch.reals[s]
             val allCol = numDiscrete + r
@@ -1460,7 +1383,7 @@ private class MatrixIntervalProbe(
             ) {
                 val uEff = rootHi.nextUp()
                 val d = if (uEff.isFinite() && uEff > bHi) (uEff - bHi).nextDown() else Double.NaN
-                if (!implications.liftRealBound(candidate, col, branchVal, r, isUpper = true, uEff, bHi, d)) return
+                if (!implications.liftRealBound(col, branchVal, r, isUpper = true, uEff, bHi, d)) return
             }
             val bLo = branch.realLower[s]
             if (bLo.isFinite() && bLo > rootLo &&
@@ -1468,7 +1391,7 @@ private class MatrixIntervalProbe(
             ) {
                 val lEff = rootLo.nextDown()
                 val d = if (lEff.isFinite() && bLo > lEff) (bLo - lEff).nextDown() else Double.NaN
-                if (!implications.liftRealBound(candidate, col, branchVal, r, isUpper = false, lEff, bLo, d)) return
+                if (!implications.liftRealBound(col, branchVal, r, isUpper = false, lEff, bLo, d)) return
             }
         }
     }
@@ -1577,30 +1500,29 @@ private class MatrixIntervalProbe(
     }
 
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
-    fun commitToMatrix(target: PresolveMatrix, control: ExecutionControl, startVar: Int): CommitOutcome {
+    fun commitToMatrix(target: PresolveMatrix, control: ExecutionControl): Boolean {
         var changed = false
         for (b in 0 until numBools) {
             val col = numInts + b
             if (fixed(col)) {
                 if (target.pinBool(b, lo[col] == 1L, control)) changed = true
-                if (target.infeasible) return CommitOutcome(changed = true, earliestUncommitted = -1)
+                if (target.infeasible) return true
             }
         }
         for (v in 0 until numInts) {
             if (!loOpen[v]) {
                 if (target.tightenIntLower(v, lo[v], control)) changed = true
-                if (target.infeasible) return CommitOutcome(changed = true, earliestUncommitted = -1)
+                if (target.infeasible) return true
             }
             if (!hiOpen[v]) {
                 if (target.tightenIntUpper(v, hi[v], control)) changed = true
-                if (target.infeasible) return CommitOutcome(changed = true, earliestUncommitted = -1)
+                if (target.infeasible) return true
             }
         }
         // Real intervals stay private to the probe workspace for refutation and Boolean/integer
         // tightening: outward-rounded binary64 endpoints inject 53-bit denominators into exact
         // models and disrupt LP scaling on epigraph real columns without shrinking the relaxation.
-        val lifted = implications.commit(target, control, startVar, numDiscrete)
-        return CommitOutcome(changed || lifted.changed, lifted.earliestUncommitted)
+        return implications.commit(target, control) || changed
     }
 
     private companion object {
@@ -1614,7 +1536,7 @@ private class MatrixIntervalProbe(
 }
 
 // Single-branch implication lifter for finite BakedProblem probing (`sweepBooleanProbes`), funded by the pass budget
-// and bounded per invocation by a resumable slice.
+// and bounded per invocation by a lift slice.
 @Suppress("LongParameterList")
 private class FiniteProbeLifter private constructor(
     private val numInts: Int,
@@ -1622,10 +1544,10 @@ private class FiniteProbeLifter private constructor(
     private val singleTermGuardedPairs: LongHashSet,
     private val implications: ProbeImplications,
 ) {
-    val firstInterruptedVar: Int get() = implications.firstSkipped
+    val sliceReached: Boolean get() = implications.sliceReached
 
-    fun commit(matrix: PresolveMatrix, control: ExecutionControl, startVar: Int, numBools: Int): CommitOutcome =
-        implications.commit(matrix, control, startVar, numBools)
+    fun commit(matrix: PresolveMatrix, control: ExecutionControl): Boolean =
+        implications.commit(matrix, control)
 
     fun liftCandidate(
         v: Int,
@@ -1635,11 +1557,11 @@ private class FiniteProbeLifter private constructor(
         matrix: PresolveMatrix,
         control: ExecutionControl,
     ) {
-        if (firstInterruptedVar >= 0 || matrix.columns.isBoolPinned(v)) return
+        if (sliceReached || matrix.columns.isBoolPinned(v)) return
         if (!liftBranch(v, branchVal = 1, whenTrue, domains, matrix, control) ||
             !liftBranch(v, branchVal = 0, whenFalse, domains, matrix, control)
         ) {
-            implications.skipFrom(v)
+            implications.markSliceReached()
         }
     }
 
@@ -1662,7 +1584,7 @@ private class FiniteProbeLifter private constructor(
                 val oCol = numInts + z
                 if (implications.relates(pCol, oCol)) continue
                 val zVal = if (implied.boolValues[i]) 1 else 0
-                if (!implications.liftBinary(v, pCol, branchVal, oCol, zVal)) return false
+                if (!implications.liftBinary(pCol, branchVal, oCol, zVal)) return false
             }
         }
         fun lift(y: Int, newMin: Long?, newMax: Long?): Boolean =
@@ -1699,15 +1621,15 @@ private class FiniteProbeLifter private constructor(
         if (matrix.occurrences.intDegree(y) == 1 && isDominatedSingleGuardedInt(y, implied)) return true
         val isBinary = domain.min == 0L && domain.max == 1L
         if (isBinary && newMin != null && newMin == newMax && (newMin == 0L || newMin == 1L)) {
-            return implications.liftBinary(v, pCol, branchVal, y, newMin.toInt())
+            return implications.liftBinary(pCol, branchVal, y, newMin.toInt())
         }
         if (newMax != null && newMax < domain.max &&
-            !implications.liftIntBound(v, pCol, branchVal, y, isUpper = true, domain.max, newMax)
+            !implications.liftIntBound(pCol, branchVal, y, isUpper = true, domain.max, newMax)
         ) {
             return false
         }
         return newMin == null || newMin <= domain.min ||
-            implications.liftIntBound(v, pCol, branchVal, y, isUpper = false, domain.min, newMin)
+            implications.liftIntBound(pCol, branchVal, y, isUpper = false, domain.min, newMin)
     }
 
     private fun isDominatedSingleGuardedInt(y: Int, implied: PropagationResult.Implied): Boolean {
@@ -1882,17 +1804,4 @@ private fun isUnitAmoSide(coeffs: LongArray, rhs: Long, sign: Long): Boolean {
     }
     val signedRhs = if (sign > 0L) rhs else if (rhs == Long.MIN_VALUE) return false else -rhs
     return signedRhs == minAct + 1L
-}
-
-private fun earliestResumeCandidate(
-    nextVar: Int,
-    firstSkipped: Int,
-    earliestUncommitted: Int,
-    start: Int,
-    total: Int,
-): Int {
-    var best = nextVar
-    if (firstSkipped >= 0) best = earlierInSweep(best, firstSkipped, start, total)
-    if (earliestUncommitted >= 0) best = earlierInSweep(best, earliestUncommitted, start, total)
-    return best
 }

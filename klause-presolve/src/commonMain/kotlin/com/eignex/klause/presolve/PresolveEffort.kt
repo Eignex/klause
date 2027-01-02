@@ -20,6 +20,5 @@ fun PresolveConfig.effortStats(budget: PresolveBudget?, elapsed: Duration): Pres
         rootConstructionEntries = budget?.rootConstructionEntries,
         rootPropagationWork = budget?.rootPropagationWork,
         invocations = budget?.invocations.orEmpty(),
-        entrySizeVisits = budget?.entrySizeVisits,
         preparationStages = budget?.preparationStages.orEmpty(),
     )

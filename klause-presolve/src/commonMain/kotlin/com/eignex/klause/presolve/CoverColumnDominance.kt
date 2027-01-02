@@ -114,30 +114,22 @@ object CoverColumnDominance {
         matrix: PresolveMatrix,
         costs: Map<Int, Long>,
         control: ExecutionControl = ExecutionControl.Never,
-        resume: PassResume = PassResume(),
     ): MatrixPassResult {
-        if (costs.isEmpty() || matrix.numBoolVars == 0) {
-            resume.clear()
-            return MatrixPassResult.UNCHANGED
-        }
+        if (costs.isEmpty() || matrix.numBoolVars == 0) return MatrixPassResult.UNCHANGED
         if (control()) return MatrixPassResult.INTERRUPTED
-        return Work(control).use { work -> pinOnMatrixWithin(matrix, costs, work, control, resume) }
+        return Work(control).use { work -> pinOnMatrixWithin(matrix, costs, work) }
     }
 
     private fun pinOnMatrixWithin(
         matrix: PresolveMatrix,
         costs: Map<Int, Long>,
         work: Work,
-        control: ExecutionControl,
-        resume: PassResume,
     ): MatrixPassResult {
         if (!work.admitCosts(costs)) {
-            if (!work.stopped) resume.clear()
             return MatrixPassResult(changed = false, interrupted = work.stopped)
         }
         work.flush()
         val numBools = matrix.numBoolVars
-        if (!control.fitsPresolveEntry(numBools.toLong() + matrix.slotCount)) return MatrixPassResult.INTERRUPTED
 
         val state = scanMatrix(matrix, work) ?: return MatrixPassResult.INTERRUPTED
         val mirrors = if (state.binaryMixSlots != null) {
@@ -146,63 +138,42 @@ object CoverColumnDominance {
             null
         }
 
-        val startVar = resume.nextIndex.coerceIn(0, numBools)
-        val wrap = startVar > 0 && !resume.unchangedSinceStop(matrix, bools = true)
         val slotMarks = GenerationMarks(matrix.slotCount)
         var changed = false
-
-        fun scanRange(from: Int, to: Int): Int {
-            for (x in from until to) {
-                if (!work.visit()) return x
-                val column = state.colMeta[x] ?: continue
-                val cost = mirrors?.costOf(x, costs) ?: (costs[x] ?: 0L)
-                if (!state.eligible[x] || cost <= 0L) continue
-                val anchor = matrix.factorOrNull(column.anchor) as? Clause ?: continue
-                val xSlots = matrix.liveBoolSlots(x, ExecutionControl.Never)
-                for (lit in anchor.literals) {
-                    if (!work.visit()) return x
-                    val y = Lit.variable(lit)
-                    val otherCost = mirrors?.costOf(y, costs) ?: (costs[y] ?: 0L)
-                    if (!state.eligible[y] || otherCost < 0L || cost <= otherCost) continue
-                    val other = state.colMeta[y] ?: continue
-                    if (column.clauseCount > other.clauseCount ||
-                        (column.signature and other.signature) != column.signature
-                    ) {
-                        continue
-                    }
-                    val ySlots = matrix.liveBoolSlots(y, ExecutionControl.Never)
-                    slotMarks.clear()
-                    val contained = containsAllSlots(ySlots, xSlots, slotMarks, work, mirrors)
-                    when (contained) {
-                        null -> return x
-                        false -> continue
-                        true -> {
-                            if (matrix.pinBool(x, false, ExecutionControl.Never)) changed = true
-                            if (mirrors != null && !matrix.infeasible && mirrors.pinMirrorsFalse(matrix, x)) {
-                                changed = true
-                            }
-                            if (matrix.infeasible) return to
-                            break
+        for (x in 0 until numBools) {
+            if (!work.visit()) return MatrixPassResult(changed = changed, interrupted = true)
+            val column = state.colMeta[x] ?: continue
+            val cost = mirrors?.costOf(x, costs) ?: (costs[x] ?: 0L)
+            if (!state.eligible[x] || cost <= 0L) continue
+            val anchor = matrix.factorOrNull(column.anchor) as? Clause ?: continue
+            val xSlots = matrix.liveBoolSlots(x, ExecutionControl.Never)
+            for (lit in anchor.literals) {
+                if (!work.visit()) return MatrixPassResult(changed = changed, interrupted = true)
+                val y = Lit.variable(lit)
+                val otherCost = mirrors?.costOf(y, costs) ?: (costs[y] ?: 0L)
+                if (!state.eligible[y] || otherCost < 0L || cost <= otherCost) continue
+                val other = state.colMeta[y] ?: continue
+                if (column.clauseCount > other.clauseCount ||
+                    (column.signature and other.signature) != column.signature
+                ) {
+                    continue
+                }
+                val ySlots = matrix.liveBoolSlots(y, ExecutionControl.Never)
+                slotMarks.clear()
+                when (containsAllSlots(ySlots, xSlots, slotMarks, work, mirrors)) {
+                    null -> return MatrixPassResult(changed = changed, interrupted = true)
+                    false -> continue
+                    true -> {
+                        if (matrix.pinBool(x, false, ExecutionControl.Never)) changed = true
+                        if (mirrors != null && !matrix.infeasible && mirrors.pinMirrorsFalse(matrix, x)) {
+                            changed = true
                         }
+                        if (matrix.infeasible) return MatrixPassResult(changed = changed, infeasible = true)
+                        break
                     }
                 }
             }
-            return to
         }
-
-        val firstStop = scanRange(startVar, numBools)
-        if (firstStop < numBools) {
-            resume.recordStop(matrix, firstStop, numBools)
-            return MatrixPassResult(changed = changed, interrupted = true)
-        }
-        if (wrap && !matrix.infeasible) {
-            val wrapStop = scanRange(0, startVar)
-            if (wrapStop < startVar) {
-                resume.recordStop(matrix, wrapStop, numBools)
-                return MatrixPassResult(changed = changed, interrupted = true)
-            }
-        }
-        resume.clear()
         return MatrixPassResult(changed = changed)
     }
 

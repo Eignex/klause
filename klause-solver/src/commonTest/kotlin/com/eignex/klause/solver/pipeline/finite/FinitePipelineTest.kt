@@ -245,21 +245,6 @@ class FinitePipelineTest {
     }
 
     @Test
-    fun `an auxiliary engine bake should decline when root construction cannot fit`() {
-        val problem = Problem(1, 0, emptyArray(), emptyList())
-        val budget = PresolveBudget(50L)
-        val token = budget.orSpent(ExecutionControl.Never)
-
-        val prepared = FinitePipeline.prepare(
-            problem, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE,
-            solveCancellation = token, presolveBudget = budget,
-            optionalEngineBake = true,
-        )
-
-        assertNull(prepared.executionPlan)
-    }
-
-    @Test
     fun `prebake LP reasoning should use the selected relaxation rows`() {
         val span = 1L shl 40
         val source = intProblem(

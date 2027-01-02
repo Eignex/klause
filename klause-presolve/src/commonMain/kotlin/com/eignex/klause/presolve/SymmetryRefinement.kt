@@ -184,18 +184,27 @@ private fun abstractDomainSeed(d: AbstractIntDomain, cancellation: PresolveScan)
         is SurvivorsDomain -> d.size.toLong()
         else -> 1L
     }
-    if (!cancellation.fitsOrStop(work)) return null
+    if (cancellation()) return null
     val runs = LongArrayList(if (d is RunsDomain) d.storedEndpointCount else 0)
     var runIndex = 0
+    var charged = 0L
     val completed = d.forEachRunWhile { lo, hi ->
-        if ((runIndex and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) return@forEachRunWhile false
+        if ((runIndex and SYMMETRY_SCAN_POLL_MASK) == 0) {
+            val due = minOf(work, (runIndex shl 1).toLong()) - charged
+            if (due > 0L) {
+                cancellation.charge(due)
+                charged += due
+            }
+            if (cancellation()) return@forEachRunWhile false
+        }
         runs.add(lo)
         runs.add(hi)
         runIndex++
         true
     }
-    cancellation.charge(if (completed) work else minOf(work, (runIndex shl 1).toLong()))
-    return if (completed) runsRefineKey(runs) else null
+    val remaining = (if (completed) work else minOf(work, (runIndex shl 1).toLong())) - charged
+    if (remaining > 0L) cancellation.charge(remaining)
+    return if (completed && !cancellation()) runsRefineKey(runs) else null
 }
 
 private fun fallbackDomainSeed(d: IntDomain, cancellation: PresolveScan): RefineKey? {
@@ -209,15 +218,19 @@ private fun fallbackDomainSeed(d: IntDomain, cancellation: PresolveScan): Refine
 
 private fun survivorFallbackSeed(survivors: IntSpan, cancellation: PresolveScan): RefineKey? {
     val work = survivors.size.toLong()
-    if (!cancellation.fitsOrStop(work)) return null
+    if (cancellation()) return null
     val runs = LongArrayList()
     var runLo = survivors.valueAt(0)
     var runHi = runLo
-    var stoppedAt = -1
+    var charged = 0L
     for (i in 1 until survivors.size) {
-        if ((i and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) {
-            stoppedAt = i
-            break
+        if ((i and SYMMETRY_SCAN_POLL_MASK) == 0) {
+            val due = i.toLong() - charged
+            if (due > 0L) {
+                cancellation.charge(due)
+                charged += due
+            }
+            if (cancellation()) return null
         }
         val value = survivors.valueAt(i)
         if (value == runHi + 1L) {
@@ -229,29 +242,32 @@ private fun survivorFallbackSeed(survivors: IntSpan, cancellation: PresolveScan)
             runHi = value
         }
     }
-    return if (stoppedAt >= 0) {
-        cancellation.charge(stoppedAt.toLong())
-        null
-    } else {
-        runs.add(runLo)
-        runs.add(runHi)
-        cancellation.charge(work)
-        runsRefineKey(runs)
-    }
+    if (work > charged) cancellation.charge(work - charged)
+    if (cancellation()) return null
+    runs.add(runLo)
+    runs.add(runHi)
+    return runsRefineKey(runs)
 }
 
 private fun holeFallbackSeed(d: IntDomain, cancellation: PresolveScan): RefineKey? {
-    val holeWork = d.holeCount
-    if (!cancellation.fitsOrStop(holeWork)) return null
+    if (cancellation()) return null
     val runs = LongArrayList()
     var runLo = d.min
     var visited = 0L
+    var charged = 0L
     var stopped = false
     d.forEachHole { hole ->
         if (stopped) return@forEachHole
-        if ((visited and SYMMETRY_SCAN_POLL_MASK.toLong()) == 0L && cancellation()) {
-            stopped = true
-            return@forEachHole
+        if ((visited and SYMMETRY_SCAN_POLL_MASK.toLong()) == 0L) {
+            val due = visited - charged
+            if (due > 0L) {
+                cancellation.charge(due)
+                charged += due
+            }
+            if (cancellation()) {
+                stopped = true
+                return@forEachHole
+            }
         }
         if (hole > runLo) {
             runs.add(runLo)
@@ -260,8 +276,8 @@ private fun holeFallbackSeed(d: IntDomain, cancellation: PresolveScan): RefineKe
         runLo = hole + 1L
         visited++
     }
-    cancellation.charge(visited)
-    return if (stopped) {
+    if (visited > charged) cancellation.charge(visited - charged)
+    return if (stopped || cancellation()) {
         null
     } else {
         runs.add(runLo)

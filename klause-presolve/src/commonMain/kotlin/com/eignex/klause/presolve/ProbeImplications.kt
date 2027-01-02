@@ -13,9 +13,8 @@ import kotlin.math.nextDown
 import kotlin.math.nextUp
 
 // The implications of single probe branches, lifted into binary conflicts and variable-bound rows unless the matrix
-// states them already. Columns are numbered integers first, then Booleans, then reals, and `candidate` is a probe's
-// place in its sweep. A lift is admitted within `slice` and while `funded` pays for it, so a sweep that is refused one
-// resumes at that candidate.
+// states them already. Columns are numbered integers first, then Booleans, then reals. A lift is admitted within
+// `slice` and while `funded` pays for it.
 internal class ProbeImplications(
     private val numInts: Int,
     private val numBools: Int,
@@ -26,19 +25,16 @@ internal class ProbeImplications(
     private val directPairs = LongHashSet()
     private val variableBounds = LongHashSet()
     private val clauses = ArrayList<Clause>()
-    private val clauseCandidates = IntArrayList()
     private val rows = ArrayList<MatrixRow>()
     private val rowColumns = IntArrayList()
     private val rowOthers = IntArrayList()
-    private val rowCandidates = IntArrayList()
     private var lifted = 0
 
-    // The first candidate whose lifts are incomplete, or -1.
-    var firstSkipped: Int = -1
+    var sliceReached: Boolean = false
         private set
 
-    fun skipFrom(candidate: Int) {
-        if (firstSkipped < 0) firstSkipped = candidate
+    fun markSliceReached() {
+        sliceReached = true
     }
 
     fun recordPair(a: Int, b: Int) {
@@ -171,17 +167,16 @@ internal class ProbeImplications(
     // The lifts return false when refused, and true when lifted or already stated.
 
     // `col = branchVal` implies `other = otherVal`.
-    fun liftBinary(candidate: Int, col: Int, branchVal: Int, other: Int, otherVal: Int): Boolean {
+    fun liftBinary(col: Int, branchVal: Int, other: Int, otherVal: Int): Boolean {
         val key = binaryImplicationKey(col, branchVal, other, otherVal)
         if (binaries.contains(key)) return true
-        if (!admit(candidate, binaries, key)) return false
+        if (!admit(binaries, key)) return false
         if (col >= numInts && other >= numInts) {
             clauses.add(
                 Clause(intArrayOf(Lit.make(col - numInts, branchVal == 0), Lit.make(other - numInts, otherVal == 1))),
             )
-            clauseCandidates.add(candidate)
         } else {
-            addRow(candidate, col, other, binaryImplicationRow(refOf(col), branchVal, refOf(other), otherVal))
+            addRow(col, other, binaryImplicationRow(refOf(col), branchVal, refOf(other), otherVal))
         }
         return true
     }
@@ -189,7 +184,6 @@ internal class ProbeImplications(
     // `col = branchVal` moves one bound of integer `y` from `rootBound` to `branchBound`.
     @Suppress("LongParameterList")
     fun liftIntBound(
-        candidate: Int,
         col: Int,
         branchVal: Int,
         y: Int,
@@ -201,15 +195,14 @@ internal class ProbeImplications(
         if (d == null || d <= 0L) return true
         val key = vBoundKey(col, branchVal, y, isUpper)
         if (variableBounds.contains(key)) return true
-        if (!admit(candidate, variableBounds, key)) return false
-        addRow(candidate, col, y, intVBoundRow(refOf(col), branchVal, y, isUpper, rootBound, branchBound, d))
+        if (!admit(variableBounds, key)) return false
+        addRow(col, y, intVBoundRow(refOf(col), branchVal, y, isUpper, rootBound, branchBound, d))
         return true
     }
 
     // `col = branchVal` moves one bound of real `r` by at least `d`, from `rootBound` rounded outward to `branchBound`.
     @Suppress("LongParameterList")
     fun liftRealBound(
-        candidate: Int,
         col: Int,
         branchVal: Int,
         r: Int,
@@ -223,14 +216,14 @@ internal class ProbeImplications(
         val key = vBoundKey(col, branchVal, realCol, isUpper)
         if (variableBounds.contains(key)) return true
         val row = buildRealVBoundRow(refOf(col), branchVal, r, isUpper, rootBound, branchBound, d) ?: return true
-        if (!admit(candidate, variableBounds, key)) return false
-        addRow(candidate, col, realCol, row)
+        if (!admit(variableBounds, key)) return false
+        addRow(col, realCol, row)
         return true
     }
 
-    private fun admit(candidate: Int, stated: LongHashSet, key: Long): Boolean {
+    private fun admit(stated: LongHashSet, key: Long): Boolean {
         if (lifted >= slice) {
-            skipFrom(candidate)
+            sliceReached = true
             return false
         }
         if (!funded()) return false
@@ -239,49 +232,36 @@ internal class ProbeImplications(
         return true
     }
 
-    private fun addRow(candidate: Int, col: Int, other: Int, row: MatrixRow) {
+    private fun addRow(col: Int, other: Int, row: MatrixRow) {
         rowColumns.add(col)
         rowOthers.add(other)
-        rowCandidates.add(candidate)
         rows.add(row)
     }
 
     private fun refOf(col: Int): Int =
         if (col >= numInts) Term.ofLit(Lit.make(col - numInts, true)) else Term.ofIntVar(col)
 
-    // Adds the lifts to the matrix as implied factors, for a sweep of `total` candidates that began at `startVar`.
+    // Adds the lifts to the matrix as implied factors. Returns true if any factor or row was added.
     @Suppress("ReturnCount")
-    fun commit(matrix: PresolveMatrix, control: ExecutionControl, startVar: Int, total: Int): CommitOutcome {
+    fun commit(matrix: PresolveMatrix, control: ExecutionControl): Boolean {
         var changed = false
         val cols = matrix.columns
-        var earliestUncommitted = -1
         for (i in clauses.indices) {
-            if (matrix.infeasible) return CommitOutcome(changed = true, earliestUncommitted = -1)
-            if (control()) {
-                earliestUncommitted = clauseCandidates[i]
-                break
-            }
+            if (matrix.infeasible) return true
+            if (control()) return changed
             val clause = clauses[i]
             if (clause.literals.any { isFixedOrEliminated(cols, numInts + Lit.variable(it)) }) continue
             matrix.addFactor(clause, implied = true, control = control)
             changed = true
         }
         for (i in rows.indices) {
-            if (matrix.infeasible) return CommitOutcome(changed = true, earliestUncommitted = -1)
-            if (control()) {
-                val candidate = rowCandidates[i]
-                earliestUncommitted = if (earliestUncommitted < 0) {
-                    candidate
-                } else {
-                    earlierInSweep(earliestUncommitted, candidate, startVar, total)
-                }
-                break
-            }
+            if (matrix.infeasible) return true
+            if (control()) return changed
             if (isFixedOrEliminated(cols, rowColumns[i]) || isFixedOrEliminated(cols, rowOthers[i])) continue
             matrix.addRow(rows[i], implied = true, foldSingleVar = false, control = control)
             changed = true
         }
-        return CommitOutcome(changed, earliestUncommitted)
+        return changed
     }
 
     private fun isFixedOrEliminated(cols: MatrixColumns, col: Int): Boolean = when {
@@ -289,18 +269,6 @@ internal class ProbeImplications(
         col < numInts + numBools -> cols.isBoolPinned(col - numInts) || cols.isBoolEliminated(col - numInts)
         else -> cols.isRealEliminated(col - numInts - numBools)
     }
-}
-
-internal class CommitOutcome(
-    val changed: Boolean,
-    val earliestUncommitted: Int,
-)
-
-internal fun earlierInSweep(a: Int, b: Int, start: Int, total: Int): Int {
-    if (total <= 0) return minOf(a, b)
-    val offA = if (a >= total) total else (a - start + total) % total
-    val offB = if (b >= total) total else (b - start + total) % total
-    return if (offA <= offB) a else b
 }
 
 internal fun packOrderedPair(a: Int, b: Int): Long =

@@ -20,16 +20,6 @@ import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.graph.StrongComponentScratch
 import com.eignex.util.graph.resumeStrongComponents
 
-// The resume point of the implication harvest, with the edges found so far for as long as the matrix stays unchanged.
-internal class ImplicationResume : PassResume() {
-    var pendingAdj: ImplicationGraph.Adjacency? = null
-
-    override fun clear() {
-        super.clear()
-        pendingAdj = null
-    }
-}
-
 // Harvests `lit -> lit` implications by pinning free Booleans as `Probing` does, then collapses each
 // mutual-implication cycle to one representative by renaming (rebuilt by `asRebuilds`), and drops each
 // binary clause whose implication is already reachable through other binary clauses.
@@ -45,14 +35,10 @@ internal object ImplicationGraph {
         objectiveBoolVars: Set<Int> = emptySet(),
         finiteProblem: BakedProblem? = null,
         control: ExecutionControl = ExecutionControl.Never,
-        resume: ImplicationResume = ImplicationResume(),
     ): MatrixPassResult {
-        if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
-        if (resume.nextIndex == 0 && resume.pendingAdj == null &&
-            matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true, ints = isFinite)
-        ) {
-            return MatrixPassResult.UNCHANGED
-        }
+        matrix.resultWithoutPass(
+            cursor, control, empty = matrix.numBoolVars == 0, bools = true, ints = isFinite,
+        )?.let { return it }
         val work = GraphWork(control, DEFAULT_PASS_WORK_WEIGHT)
         if (!work.check()) return MatrixPassResult.INTERRUPTED
 
@@ -62,41 +48,21 @@ internal object ImplicationGraph {
             val probeProblem = when (val view = buildLocalProbeProblem(finiteProblem, matrix, control)) {
                 is LocalProbeView.Ready -> view.problem
                 LocalProbeView.Refuted -> {
-                    resume.clear()
                     matrix.syncCursor(cursor)
                     return MatrixPassResult.REFUTED
                 }
-                LocalProbeView.Interrupted -> {
-                    return MatrixPassResult.INTERRUPTED
-                }
+                LocalProbeView.Interrupted -> return MatrixPassResult.INTERRUPTED
             }
-            val budget = control.presolveBudget()
-            if (budget != null && !budget.admitsRootConstruction(probeProblem, control)) {
-                budget.activeInvocation?.interrupted = true
-                return MatrixPassResult.INTERRUPTED
-            }
-            val reusePending = resume.pendingAdj != null &&
-                resume.pendingAdj!!.nodeCount == 2 * probeProblem.numBoolVars &&
-                resume.unchangedSinceStop(matrix, bools = true, ints = isFinite)
-            val adj = if (reusePending) checkNotNull(resume.pendingAdj) else Adjacency(2 * probeProblem.numBoolVars)
-            val startVar = resume.nextIndex.coerceIn(0, probeProblem.numBoolVars)
-            val wrap = !reusePending && startVar > 0
+            val adj = Adjacency(2 * probeProblem.numBoolVars)
             val stoppedVar = probeProblem.forEachPropagatedImplication(
                 cancellation = control,
-                startVar = startVar,
-                wrap = wrap,
+                startVar = 0,
+                wrap = false,
                 addEdge = adj::addEdge,
             )
-            if (stoppedVar >= 0) {
-                val next = if (stoppedVar >= probeProblem.numBoolVars) 0 else stoppedVar
-                resume.recordStop(matrix, next, matrix.numBoolVars)
-                resume.pendingAdj = adj
-                return MatrixPassResult.INTERRUPTED
-            }
-            resume.pendingAdj = null
+            if (stoppedVar >= 0) return MatrixPassResult.INTERRUPTED
             adj
         } else {
-            resume.pendingAdj = null
             binaryMatrixImplications(matrix, work)
                 ?: return MatrixPassResult.INTERRUPTED
         }
@@ -106,7 +72,6 @@ internal object ImplicationGraph {
             ?: return MatrixPassResult.INTERRUPTED
         if (discovery.infeasible) {
             matrix.markInfeasible()
-            resume.clear()
             matrix.syncCursor(cursor)
             return MatrixPassResult.REFUTED
         }
@@ -121,7 +86,6 @@ internal object ImplicationGraph {
             }
             changed = applied
             if (matrix.infeasible) {
-                resume.clear()
                 matrix.syncCursor(cursor)
                 return MatrixPassResult.REFUTED
             }
@@ -130,10 +94,7 @@ internal object ImplicationGraph {
         val droppedTransitive = dropTransitivelyRedundantMatrixBinaries(matrix, work, control)
         if (droppedTransitive) changed = true
         val interrupted = !work.check()
-        if (!interrupted) {
-            resume.clear()
-            matrix.syncCursor(cursor)
-        }
+        if (!interrupted) matrix.syncCursor(cursor)
         return MatrixPassResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
     }
 

@@ -31,19 +31,6 @@ import kotlin.test.assertTrue
 
 class PresolvePipelineTest {
     @Test
-    fun `root bake should defer when native watches exceed its remaining allowance`() {
-        val problem = Problem(2, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))))
-        val budget = PresolveBudget(300L)
-
-        PresolvePipeline.run(problem, null, PresolveConfig.NONE, false, presolveBudget = budget)
-
-        val stage = budget.preparationStages.single { it.stage == PresolvePreparationStage.ROOT_BAKE }
-        assertEquals(PresolveInvocationOutcome.INTERRUPTED, stage.outcome)
-        assertEquals(0L, budget.rootPropagationWork)
-        assertTrue(budget.spent() <= budget.allowance)
-    }
-
-    @Test
     fun `funded native watch startup should preserve root refutation`() {
         val problem = boolProblem(
             2,
@@ -56,23 +43,6 @@ class PresolvePipelineTest {
         val outcome = PresolvePipeline.run(problem, null, PresolveConfig.NONE, false, presolveBudget = budget)
 
         assertTrue(outcome.stats.infeasible)
-    }
-
-    @Test
-    fun `unfunded native repair should retain a proved literal`() {
-        val problem = boolProblem(
-            2,
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-        )
-        val config = PresolveConfig(PresolveEmphasis.OFF, mapOf(PresolvePass.PROBE_FAILED_LITERALS to true))
-        val budget = PresolveBudget(2_000L)
-
-        val outcome = PresolvePipeline.run(problem, null, config, false, presolveBudget = budget)
-
-        assertEquals(false, assertIs<PropagationResult.Implied>(outcome.problem.baked).boolValueOrNull(0))
-        assertEquals(PresolveInvocationOutcome.INTERRUPTED, budget.invocations.single().outcome)
-        assertTrue(budget.spent() <= budget.allowance)
     }
 
     @Test

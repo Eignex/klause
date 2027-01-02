@@ -3,11 +3,8 @@ package com.eignex.klause.propagation
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.presolve.PresolveBudget
-import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class BooleanProbeCandidatesTest {
@@ -42,29 +39,5 @@ class BooleanProbeCandidatesTest {
             assertTrue(graph[Lit.make(5, true)].isEmpty())
             assertTrue(Lit.make(7, true) in graph[Lit.make(6, true)])
         }
-    }
-
-    @Test
-    fun `sweep stops at first candidate when native root admission is declined`() {
-        val count = 128
-        val clauses = Array(count) { i ->
-            Clause(intArrayOf(Lit.make(i, false), Lit.make((i + 1) % count, true)))
-        }
-        val problem = boolProblem(count, *clauses)
-        val candidates = IntArray(count) { it }
-        var callbacks = 0
-
-        val finished = problem.sweepBooleanProbes(
-            candidates = candidates,
-            cancellation = PresolveBudget(1).orSpent(ExecutionControl.Never),
-            afterPositive = { _, _ ->
-                callbacks++
-                true
-            },
-            afterNegative = { _, _, _ -> callbacks++ },
-        )
-
-        assertEquals(0, finished)
-        assertEquals(0, callbacks)
     }
 }

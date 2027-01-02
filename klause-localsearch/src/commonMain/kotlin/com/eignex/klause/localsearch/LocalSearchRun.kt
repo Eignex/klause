@@ -3,7 +3,6 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.engine.InstructionSliced
 import com.eignex.klause.engine.SliceAllowance
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.resources.PROPAGATION_WORK_PER_NODE
@@ -88,11 +87,6 @@ internal class LocalSearchRunControl(
 
     val pinsControl: ExecutionControl = object : ExecutionControl() {
         private val meter = object : RootWorkMeter {
-            override fun admitsNativeConstruction(problem: Problem, token: ExecutionControl): Boolean {
-                val outer = outerAccounting() as? RootWorkMeter ?: return true
-                return outer.admitsNativeConstruction(problem, token)
-            }
-
             override fun construction(entries: Long) = forward(entries) { it.construction(entries) }
             override fun propagation(units: Long) = forward(units) { it.propagation(units) }
             override fun charge(units: Long) = forward(units) { it.charge(units) }

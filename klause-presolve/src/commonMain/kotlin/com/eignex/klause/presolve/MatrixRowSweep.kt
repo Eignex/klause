@@ -154,11 +154,11 @@ internal object MatrixRowSweep {
                         val clause = matrix.factorOrNull(slot) as? Clause ?: return@forEachBoolSlot true
                         val lits = clause.literals
                         val work = 1L + lits.size
-                        if (!scan.fitsPresolveWork(work)) {
+                        scan.charge(work)
+                        if (scan.poll()) {
                             stopped = true
                             return@forEachBoolSlot false
                         }
-                        scan.charge(work)
                         var satisfied = false
                         var unpinned = 0
                         var unitLit = 0
@@ -1228,9 +1228,7 @@ internal object MatrixRowSweep {
             val loChanged = curLo != null && (nextLo == null || nextLo > curLo)
             val hiChanged = curHi != null && (nextHi == null || nextHi < curHi)
             if (dom != null && live == null && (loChanged || hiChanged)) {
-                val work = dom.boundRestrictionWork()
-                if (!scan.fitsPresolveWork(work)) return false
-                scan.charge(work)
+                if (!scan.spend(dom.boundRestrictionWork())) return false
             }
             if (curLo != null) {
                 if (nextLo == null) {

@@ -5,8 +5,6 @@ import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolveScan
 import com.eignex.klause.presolve.SourceRebuilds
-import com.eignex.klause.presolve.fitsPresolveWork
-import com.eignex.util.numbers.saturatedAdd
 
 internal enum class ExpansionOutcome { EXPANDED, SKIPPED, INTERRUPTED }
 
@@ -35,17 +33,9 @@ internal class FactorExpansion(
         emitted.add(factor)
     }
 
-    // Swaps the emitted factors in for `original` once their commit work, `workOf` each, fits the scan.
-    inline fun commit(original: Factor, workOf: (Factor) -> Long): ExpansionOutcome =
-        commit(PresolveMatrixCodec.replacementWork(emitted, baseCommitWork(original), workOf))
-
-    private fun baseCommitWork(original: Factor): Long = saturatedAdd(
-        addedBools.toLong(),
-        maxOf(2L + original.boolVars.size + original.intVars.size, PresolveMatrixCodec.tombstoneWork(matrix, slot)),
-    )
-
-    private fun commit(work: Long): ExpansionOutcome {
-        if (!scan.fitsPresolveWork(work) || scan.isCancelled()) return ExpansionOutcome.INTERRUPTED
+    // Swaps the emitted factors in for `original` unless the scan has already stopped.
+    fun commit(): ExpansionOutcome {
+        if (scan.isCancelled()) return ExpansionOutcome.INTERRUPTED
         val wasImplied = matrix.isImplied(slot)
         if (addedBools > 0) matrix.appendBoolColumns(addedBools, scan)
         matrix.tombstone(slot, scan)

@@ -65,7 +65,6 @@ private fun StatPairs.addLedger(effort: PresolveEffortStats) {
     add("presolveInvocationWork" to "${effort.invocations.sumOf { it.work }}")
     add("presolveStageWork" to "${effort.preparationStages.sumOf { it.work }}")
     effort.unattributedWork?.let { add("presolveUnattributedWork" to "$it") }
-    effort.entrySizeVisits?.let { add("presolveEntrySizeVisits" to "$it") }
     add("presolveInvocationNativeWork" to "${effort.invocations.sumOf { it.nativeWork }}")
     add("presolveStageNativeWork" to "${effort.preparationStages.sumOf { it.nativeWork }}")
     val invocations = effort.invocations.groupBy { "${it.lane}_${it.pass}_${it.outcome}" }.entries.sortedBy { it.key }
