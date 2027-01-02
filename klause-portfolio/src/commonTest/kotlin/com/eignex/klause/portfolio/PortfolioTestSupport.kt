@@ -24,6 +24,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.plan.SourcePlanView
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
@@ -428,3 +429,8 @@ internal fun lsWorker(label: String, armId: Int, handle: ResumableSearch): Portf
     PortfolioWorker.ofMinimize(label, armId, countsInstructions = true, resumable = { handle }) { _, _, _, _ ->
         error("the retained handle must resume")
     }
+
+internal fun Problem.testPlanView(objective: LinearObjective? = null): SourcePlanView = SourcePlanView(
+    Any(), this, this, objective,
+    sourceBoolCount = numBoolVars, sourceIntCount = numIntVars, sourceRealCount = numRealVars,
+)

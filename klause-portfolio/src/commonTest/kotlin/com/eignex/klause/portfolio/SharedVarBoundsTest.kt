@@ -7,7 +7,6 @@ import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.plan.prepareExecutionPlan
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -17,7 +16,7 @@ class SharedVarBoundsTest {
     fun `runtime integer sharing should bind its coordinate and endpoints`() {
         val source = Problem(0, 2, Array(2) { IntDomain(0, 9) }, emptyArray())
         val model = ModelIdentity.of(source)
-        val invocation = EngineInvocation(source.prepareExecutionPlan(), model)
+        val invocation = EngineInvocation(source.testPlanView(), model)
         val bounds = SharedVarBounds(2, identity = model)
         bounds.bindInvocation(invocation)
         val publication = CompletedEnginePublication.IntegerWindow(invocation, 0, 2, 7)
@@ -37,7 +36,7 @@ class SharedVarBoundsTest {
     fun `runtime integer sharing should refuse a stronger source invocation`() {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 9)), emptyArray())
         val model = ModelIdentity.of(source)
-        val plan = source.prepareExecutionPlan()
+        val plan = source.testPlanView()
         val invocation = EngineInvocation(plan, model)
         val stronger = EngineInvocation(plan, model, sourceAssumptions = Assumptions(ints = mapOf(0 to 9L)))
         val bounds = SharedVarBounds(1, identity = model)
@@ -73,8 +72,8 @@ class SharedVarBoundsTest {
         val foreignSource = Problem(0, 1, arrayOf(IntDomain(8, 8)), emptyArray())
         val model = ModelIdentity.of(source)
         val other = ModelIdentity.of(foreignSource)
-        val invocation = EngineInvocation(source.prepareExecutionPlan(), model)
-        val foreign = EngineInvocation(foreignSource.prepareExecutionPlan(), other)
+        val invocation = EngineInvocation(source.testPlanView(), model)
+        val foreign = EngineInvocation(foreignSource.testPlanView(), other)
         val bounds = SharedVarBounds(1, identity = model)
         bounds.bindInvocation(invocation)
         val certificate = EvidenceCertificate.published(CompletedEnginePublication.IntegerWindow(foreign, 0, 8, 8))

@@ -16,6 +16,8 @@ import com.eignex.klause.portfolio.LINEAR_MIP_LP_SHARE
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.ProblemFacts
+import com.eignex.klause.portfolio.clausalProofShares
+import com.eignex.klause.portfolio.customArms
 import com.eignex.klause.portfolio.withLp
 import com.eignex.klause.portfolio.withOverrides
 import com.eignex.klause.propagation.bake

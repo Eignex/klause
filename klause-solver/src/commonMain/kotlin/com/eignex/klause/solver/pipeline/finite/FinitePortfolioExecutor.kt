@@ -3,7 +3,6 @@ package com.eignex.klause.solver.pipeline.finite
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.WeightedClauseSource
-import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.portfolio.BacktrackArm
 import com.eignex.klause.portfolio.DEFAULT_MAX_SLICE_WORK
@@ -11,7 +10,6 @@ import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LINEAR_MIP_LP_SHARE
 import com.eignex.klause.portfolio.LpPortfolioSupport
-import com.eignex.klause.portfolio.MAXSAT_CORE_SHARE
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioBuilder
 import com.eignex.klause.portfolio.PortfolioDiagnostics
@@ -20,17 +18,18 @@ import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioInvocationPolicy
-import com.eignex.klause.portfolio.PortfolioRelaxationSupport
 import com.eignex.klause.portfolio.PortfolioScenario
-import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PreparedSourceHints
 import com.eignex.klause.portfolio.ProblemFacts
 import com.eignex.klause.portfolio.automaticLocalSearch
 import com.eignex.klause.portfolio.binaryIntegers
+import com.eignex.klause.portfolio.booleanIncumbentShares
+import com.eignex.klause.portfolio.clausalProofShares
 import com.eignex.klause.portfolio.continuousMajority
+import com.eignex.klause.portfolio.finiteProblemProfile
 import com.eignex.klause.portfolio.isLinearBnbModel
+import com.eignex.klause.portfolio.maxSatCoreShares
 import com.eignex.klause.portfolio.of
-import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.routePortfolio
 import com.eignex.klause.portfolio.scoreVerifier
 import com.eignex.klause.portfolio.withLp
@@ -92,7 +91,6 @@ internal fun FinitePipeline.portfolioExecutor(
         PortfolioIncumbents.exact { sample -> cost.evaluateExact(sample, cancellation) }
     }
     val resolvedScenario = when (val support = scenario.relaxation) {
-        PortfolioRelaxationSupport.None -> scenario.withLp(lpTuning = tuning.lp)
         is LpPortfolioSupport ->
             if (support.lpTuning == tuning.lp) scenario else scenario.withLp(support.lpCeiling, tuning.lp)
         else -> scenario
@@ -180,48 +178,8 @@ private fun List<PortfolioArmFactory>.singleLpRecipe(): Boolean {
     }
 }
 
-internal fun finiteProblemProfile(
-    problem: BakedProblem,
-    optimizing: Boolean,
-    weighted: WeightedClauseSource?,
-): ProblemProfile {
-    val profile = problemProfileOf(problem, optimizing)
-    // A soft-only WCNF has clausal structure even though its hard model is empty.
-    val softOnly = problem.numFactors == 0 && (weighted?.numSoftClauses ?: 0) > 0
-    return if (softOnly) profile.copy(problemClass = ProblemClass.Sat) else profile
-}
-
-internal val PortfolioScenario.customArms: Boolean
-    get() = btPool != null || lsPool != null || btEdit != null || annotationArm != null
-
 private fun soloShare(size: Int, arm: Int, share: Double): DoubleArray =
     if (arm < 0) DoubleArray(0) else DoubleArray(size).also { it[arm] = share }
-
-internal fun booleanIncumbentShares(workers: List<PortfolioWorker>): DoubleArray {
-    if (workers.none { it.auxiliaryProof }) return DoubleArray(0)
-    val complete = workers.indices.filter {
-        workers[it].family == ArmFamily.Backtrack && !workers[it].auxiliaryProof &&
-            !workers[it].improvementOnly && !workers[it].standbyForLp
-    }
-    if (complete.isEmpty()) return DoubleArray(0)
-    val families = workers.map { it.family }.distinct().size
-    val share = 1.0 / families / complete.size
-    return DoubleArray(workers.size).also { shares -> complete.forEach { shares[it] = share } }
-}
-
-internal fun clausalProofShares(
-    scenario: PortfolioScenario,
-    profile: ProblemProfile,
-    arms: List<BacktrackArm?>,
-): DoubleArray {
-    if (scenario.kind != Kind.CSP || scenario.engine != EngineMix.MIXED ||
-        profile.problemClass != ProblemClass.Sat || scenario.customArms
-    ) {
-        return DoubleArray(0)
-    }
-    // A refutation supplies no incumbent progress, so family rewards cannot identify its approaching proof.
-    return soloShare(arms.size, arms.indexOf(BacktrackArm.ClausalBalanced), 0.98)
-}
 
 internal fun continuousLpShares(
     scenario: PortfolioScenario,
@@ -242,22 +200,6 @@ internal fun continuousLpShares(
     // LP is the complete arm that optimizes continuous objective columns. Its expensive first solves can
     // outweigh several cheap slices before it reaches a witness, so reserve time for that descent.
     return soloShare(arms.size, arms.indexOf(BacktrackArm.LpDefault), 0.5)
-}
-
-internal fun maxSatCoreShares(
-    scenario: PortfolioScenario,
-    profile: ProblemProfile,
-    workers: List<PortfolioWorker>,
-): DoubleArray {
-    if (scenario.cores != 1 || scenario.kind != Kind.COP || scenario.engine != EngineMix.MIXED ||
-        profile.problemClass != ProblemClass.Sat || scenario.customArms
-    ) {
-        return DoubleArray(0)
-    }
-    val core = workers.indexOfFirst {
-        it.label == "bt/core-guided" && !it.auxiliaryProof && !it.improvementOnly
-    }
-    return soloShare(workers.size, core, MAXSAT_CORE_SHARE)
 }
 
 @Suppress("LongParameterList")

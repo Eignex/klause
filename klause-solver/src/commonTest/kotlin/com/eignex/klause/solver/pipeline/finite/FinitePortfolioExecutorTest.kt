@@ -13,6 +13,7 @@ import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioScenario
+import com.eignex.klause.portfolio.withLp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -49,7 +50,7 @@ class FinitePortfolioExecutorTest {
             realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val scenario = PortfolioScenario(cores = 4, arms = 4, kind = Kind.COP, engine = EngineMix.BACKTRACK,
-            btPool = labels.map { label -> { BacktrackCatalog.byLabel(label) } })
+            btPool = labels.map { label -> { BacktrackCatalog.byLabel(label) } }).withLp()
         return FinitePipeline.portfolioExecutor(source.bake(), scenario, objective, null, null,
             source.prepareExecutionPlan(objective, preferFinite = true), ExecutionControl.Never)
     }
@@ -130,5 +131,21 @@ class FinitePortfolioExecutorTest {
 
         val witness = assertIs<SolveResult.Sat>(result).assignment
         assertTrue(witness.boolValue(0))
+    }
+
+    @Test
+    fun `none relaxation should not be silently upgraded to LP in portfolio executor`() {
+        val source = Problem(0, 0, emptyArray(), emptyArray(), numRealVars = 1,
+            realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+        val scenario = PortfolioScenario(cores = 1, arms = 1, kind = Kind.COP, engine = EngineMix.BACKTRACK,
+            btPool = listOf { BacktrackCatalog.byLabel("lp-default") })
+
+        val result = FinitePipeline.portfolioExecutor(
+            source.bake(), scenario, objective, null, null,
+            source.prepareExecutionPlan(objective, preferFinite = true), ExecutionControl.Never,
+        ).use { it.minimize(ExecutionControl.Never, null) }
+
+        assertFalse(result is MinimizeResult.Optimal)
     }
 }

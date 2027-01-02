@@ -36,6 +36,8 @@ import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.ProblemFacts
 import com.eignex.klause.portfolio.ResumableBlock
 import com.eignex.klause.portfolio.arm
+import com.eignex.klause.portfolio.customArms
+import com.eignex.klause.portfolio.finiteProblemProfile
 import com.eignex.klause.portfolio.lpCeiling
 import com.eignex.klause.portfolio.of
 import com.eignex.klause.portfolio.withOverrides

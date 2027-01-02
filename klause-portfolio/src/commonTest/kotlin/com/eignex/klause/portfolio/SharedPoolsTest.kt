@@ -15,7 +15,6 @@ import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -28,7 +27,7 @@ class SharedPoolsTest {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 5)), emptyArray())
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
         val model = ModelIdentity.of(source, objective)
-        val plan = source.prepareExecutionPlan(objective)
+        val plan = source.testPlanView(objective)
         val consumer = EngineInvocation(plan, model, objective)
         val producer = EngineInvocation(
             plan,
@@ -52,7 +51,7 @@ class SharedPoolsTest {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 5)), emptyArray())
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
         val model = ModelIdentity.of(source, objective)
-        val plan = source.prepareExecutionPlan(objective)
+        val plan = source.testPlanView(objective)
         val producer = EngineInvocation(plan, model, objective)
         val consumer = EngineInvocation(
             plan,
@@ -94,8 +93,8 @@ class SharedPoolsTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
         val model = ModelIdentity.of(source, objective)
         val other = ModelIdentity.of(foreignSource, objective)
-        val invocation = EngineInvocation(source.prepareExecutionPlan(objective), model, objective)
-        val foreign = EngineInvocation(foreignSource.prepareExecutionPlan(objective), other, objective)
+        val invocation = EngineInvocation(source.testPlanView(objective), model, objective)
+        val foreign = EngineInvocation(foreignSource.testPlanView(objective), other, objective)
         val exchange = IncumbentExchange.minimizing<Sample>()
         val pools = SharedPools(null, null, solutions = exchange, identity = model)
         val sample = Sample(BooleanArray(0), longArrayOf(7))

@@ -9,7 +9,6 @@ import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.plan.prepareExecutionPlan
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -20,7 +19,7 @@ class SharedObjectiveBoundTest {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 9)), emptyArray())
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
         val model = ModelIdentity.of(source, objective)
-        val invocation = EngineInvocation(source.prepareExecutionPlan(objective), model, objective)
+        val invocation = EngineInvocation(source.testPlanView(objective), model, objective)
         val bounds = SharedObjectiveBound(identity = model)
         bounds.bindInvocation(invocation)
         val publication = CompletedEnginePublication.ObjectiveBound(invocation, 7.0)
@@ -36,7 +35,7 @@ class SharedObjectiveBoundTest {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 9)), emptyArray())
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
         val model = ModelIdentity.of(source, objective)
-        val plan = source.prepareExecutionPlan(objective)
+        val plan = source.testPlanView(objective)
         val invocation = EngineInvocation(plan, model, objective)
         val stronger = EngineInvocation(plan, model, objective, sourceAssumptions = Assumptions(ints = mapOf(0 to 9L)))
         val bounds = SharedObjectiveBound(identity = model)
@@ -75,8 +74,8 @@ class SharedObjectiveBoundTest {
         val otherObjective = LinearObjective(intCoefficients = longArrayOf(1))
         val model = ModelIdentity.of(source, objective)
         val other = ModelIdentity.of(source, otherObjective)
-        val invocation = EngineInvocation(source.prepareExecutionPlan(objective), model, objective)
-        val foreign = EngineInvocation(source.prepareExecutionPlan(otherObjective), other, otherObjective)
+        val invocation = EngineInvocation(source.testPlanView(objective), model, objective)
+        val foreign = EngineInvocation(source.testPlanView(otherObjective), other, otherObjective)
         val bounds = SharedObjectiveBound(identity = model)
         bounds.bindInvocation(invocation)
         val wrongObjective = EvidenceCertificate.published(CompletedEnginePublication.ObjectiveBound(foreign, 7.0))
