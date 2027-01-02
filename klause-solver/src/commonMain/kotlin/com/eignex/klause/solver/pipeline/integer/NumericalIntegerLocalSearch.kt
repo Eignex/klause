@@ -17,9 +17,10 @@ import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.PolynomialTheoryExecution
 import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.open.SourceIncumbentPublication
+import com.eignex.klause.solver.open.numericalBudget
+import com.eignex.klause.solver.open.numericalStopReason
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.pipeline.linear.NumericalOpenLocalSearch
-import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.solver.plan.FactorPolynomialProjection
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.search.CandidateCompletion
@@ -42,14 +43,14 @@ internal class NumericalIntegerLocalSearch(
     private val source = projection.original
     private val tolerance = checkNotNull(source.semantics.effective.feasibilityTolerance)
     private val realScope = RealToleranceScope.of(source)
-    private val scope = QuadraticNativeScope(params.polynomial, concurrent = false)
+    private val workBudget = params.polynomial.numericalBudget(concurrent = false)
     private val strategy = params.polynomial.strategy
     private val base = strategy.localSearch
     private val controls = base.copy(
         assumptions = strategy.assumptions(FiniteEngine.LOCAL_SEARCH),
         randomSeed = base.randomSeed ?: 1L,
         maxFlips = minOf(params.maximumMoves, base.maxFlips),
-        cancellation = scope.numerical or base.cancellation,
+        cancellation = workBudget or base.cancellation,
         nodeBudget = params.nodeBudget ?: strategy.nodeBudget(FiniteEngine.LOCAL_SEARCH),
     )
     private val discreteIds = source.factors.indices.filter { source.factors[it].variables.reals.isEmpty() }
@@ -58,7 +59,7 @@ internal class NumericalIntegerLocalSearch(
     private val walk = NumericalOpenLocalSearch(
         LocalSearchModel.open(projection.model, projection.projections), controls,
         CandidateCompletion(::complete), tuning.localSearch, ::original,
-        stopped = { if (base.cancellation()) TerminationReason.Cancelled else scope.reason() },
+        stopped = { if (base.cancellation()) TerminationReason.Cancelled else params.polynomial.numericalStopReason() },
         nonlinear = true,
     )
 
@@ -81,7 +82,7 @@ internal class NumericalIntegerLocalSearch(
         }
         val fixed = discrete.withDeclaredIntDomains(SourceIntDomains.ofDomains(domains))
         val checker = FinitePointCheck(fixed.bake(selection.forEngineView(fixed), stop))
-        val before = scope.work
+        val before = workBudget.spent
         val checked = checker.check(Candidate(point, Unit), stop, controls.assumptions, onWork = { stop.charge(it) })
         val verdict = if (checked is Verification.Accepted) {
             realScope.verify(source, point, tolerance, stop, integerRows = false)
@@ -89,7 +90,7 @@ internal class NumericalIntegerLocalSearch(
         val published = if (verdict is Verification.Accepted) {
             realScope.publishableSample(source, point, tolerance, stop)
         } else null
-        val work = (scope.work - before).coerceAtLeast(1L)
+        val work = (workBudget.spent - before).coerceAtLeast(1L)
         return when (verdict) {
             is Verification.Accepted -> if (published == null) {
                 Completion.Refuted(work = work)
@@ -105,7 +106,7 @@ internal class NumericalIntegerLocalSearch(
     }
 
     fun satisfy(): PolynomialTheoryExecution = PolynomialTheoryExecution(
-        walk.satisfy(), PolynomialTheoryStats(workSpent = scope.work), scope.resource,
+        walk.satisfy(), PolynomialTheoryStats(workSpent = workBudget.spent),
         nativeWorkScope = "numerical-nonlinear-integer",
     )
 

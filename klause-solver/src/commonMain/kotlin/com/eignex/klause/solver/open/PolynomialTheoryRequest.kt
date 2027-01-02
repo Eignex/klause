@@ -6,6 +6,7 @@ import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.presolve.PreparedSource
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.plan.IndependentLayout
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.SharedPolynomialModel
@@ -13,6 +14,8 @@ import com.eignex.klause.solver.plan.polynomial
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.ArithmeticBudget
+import com.eignex.kumulant.core.Concurrency
 
 // A polynomial request composing exact continuous constraints with finite factors.
 internal class PolynomialTheoryRequest(
@@ -80,6 +83,18 @@ data class PolynomialTheoryParams(
 
     internal val polynomialLimits: PolynomialLimits
         get() = PolynomialLimits(maximumDenseCoefficients, maximumMatrixCells)
+}
+
+internal fun PolynomialTheoryParams.numericalBudget(concurrent: Boolean): ArithmeticBudget = ArithmeticBudget(
+    timeout.withAccounting(cancellation) or cancellation,
+    maximumWork,
+    if (concurrent) Concurrency.Relaxed else Concurrency.None,
+)
+
+internal fun PolynomialTheoryParams.numericalStopReason(): TerminationReason = when {
+    timeout() -> TerminationReason.Timeout
+    cancellation() -> TerminationReason.Cancelled
+    else -> TerminationReason.BudgetExhausted
 }
 
 /** Native arithmetic counters; these units are separate from open-theory work. */
