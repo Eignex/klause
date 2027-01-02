@@ -79,22 +79,28 @@ internal const val CLAUSE_SUBSUMPTION_WIDTH_BUCKETS: Int = 4
 @Suppress("LongParameterList")
 @InternalKlauseApi
 data class PresolveTuning(
-    // Round schedule. The fixpoint is almost always reached well before; reaching this cap exits the round loop and
-    // hands the partially reduced model to search. abortFraction stops rounds once relative reduction drops below it.
-    val maxPresolveRounds: Int = 16,
+    // Round schedule: major tier cycles (FAST fixpoint -> MEDIUM -> EXHAUSTIVE). Reaching this cap exits
+    // the round loop and hands the partially reduced model to search. abortFraction stops rounds once
+    // relative complexity reduction drops below it.
+    val maxPresolveRounds: Int = 4,
     val abortFraction: Double = 0.001,
-    // Share of the model that other passes must change before a pass above `PresolveTiming.FAST` runs again,
-    // in addition to its observed cost/yield threshold.
+    // Maximum consecutive FAST-tier sweeps inside one major cycle before escalating to MEDIUM/EXHAUSTIVE
+    // or exiting; prevents long chains of tiny FAST edits from spinning before higher tiers run.
+    val maxFastRoundsPerCycle: Int = 4,
+    // Share of the model that other passes must change before a pass above `PresolveTiming.FAST` runs again.
     val rerunChangeFraction: Double = 0.01,
-    // Caps any single elective pass to at most 1/N of remaining phase budget while N+ passes remain due; exceeding
-    // interrupts that pass slice and leaves unspent budget in the pool.
-    val maxPassSliceDivisor: Int = 4,
     // Consecutive rounds without complexity reduction before exiting the round loop under a positive
     // abortFraction; allows one follow-up round after a rewrite before handing the reduced model to search.
     val maxNonShrinkingRounds: Int = 2,
-    // A non-improving `PresolveTiming.FAST` pass enters `changeForCost` cooldown when it spends at least
-    // 1/N of its round slice, preventing heavy uncooled passes from repeating after minor model edits.
-    val fastPassCooldownDivisor: Int = 2,
+    // Deterministic per-invocation work limits by timing tier, calibrated from sweep-v9 so 95%+ of
+    // productive invocations finish completely while pathological dense models interrupt cleanly and
+    // keep completed edits instead of scaling presolve behavior with wall-clock time limits.
+    val fastPassWorkLimit: Long = 20_000_000L,
+    val mediumPassWorkLimit: Long = 15_000_000L,
+    val exhaustivePassWorkLimit: Long = 20_000_000L,
+    // Deterministic work cap for pre-bake wide-domain LP feasibility and OBBT in PresolvePipeline;
+    // exceeding stops pre-bake LP and falls through to root baking.
+    val preBakeLpWorkLimit: Long = 100_000_000L,
     // Outer presolve + LP-harvest loop: exits after maxPresolveHarvestRounds even if harvest still tightens;
     // maxFruitlessPreBakeColumns stops pre-bake OBBT after that many fruitless columns.
     val maxPresolveHarvestRounds: Int = 4,
@@ -112,13 +118,11 @@ data class PresolveTuning(
     // Optional overrides on bake-time SAC `propagate` call caps; null follows the selected `PresolveEmphasis`.
     val probeBudgetPerVar: Int? = null,
     val probeTotalBudget: Int? = null,
-    // Bounded integer probing and bake-time SAC: depleting credit without refutations or exhausting a 1/N
-    // slice of remaining presolve budget stops probing and keeps partial deductions; each refuted value
-    // restores integerProbeCreditPerRefutation credits. Matches maxPassSliceDivisor (1/4 of remaining
-    // presolve work) so metered DivMod and global probing finish refutations within the sweep allowance.
+    // Bounded integer probing and bake-time SAC: depleting credit without refutations or hitting
+    // exhaustivePassWorkLimit stops probing and keeps partial deductions; each refuted value
+    // restores integerProbeCreditPerRefutation credits.
     val integerProbeInitialCredit: Int = 128,
     val integerProbeCreditPerRefutation: Int = 32,
-    val integerProbeBudgetDivisor: Long = 4L,
     // Row visits one interval probe fixpoint may spend, per row of the model; exceeding stops that fixpoint early
     // and keeps partial tightenings.
     val probeSourceVisitsPerRow: Long = 8L,
@@ -144,10 +148,13 @@ data class PresolveTuning(
     init {
         TuningBounds.nonNegative(maxPresolveRounds, "maxPresolveRounds")
         TuningBounds.fraction(abortFraction, "abortFraction")
+        TuningBounds.positive(maxFastRoundsPerCycle, "maxFastRoundsPerCycle")
         TuningBounds.fraction(rerunChangeFraction, "rerunChangeFraction")
-        TuningBounds.positive(maxPassSliceDivisor, "maxPassSliceDivisor")
         TuningBounds.positive(maxNonShrinkingRounds, "maxNonShrinkingRounds")
-        TuningBounds.positive(fastPassCooldownDivisor, "fastPassCooldownDivisor")
+        TuningBounds.positive(fastPassWorkLimit, "fastPassWorkLimit")
+        TuningBounds.positive(mediumPassWorkLimit, "mediumPassWorkLimit")
+        TuningBounds.positive(exhaustivePassWorkLimit, "exhaustivePassWorkLimit")
+        TuningBounds.positive(preBakeLpWorkLimit, "preBakeLpWorkLimit")
         TuningBounds.nonNegative(maxPresolveHarvestRounds, "maxPresolveHarvestRounds")
         TuningBounds.positive(maxFruitlessPreBakeColumns, "maxFruitlessPreBakeColumns")
         TuningBounds.positive(underdeterminedRatio, "underdeterminedRatio")
@@ -158,7 +165,6 @@ data class PresolveTuning(
         require(probeTotalBudget == null || probeTotalBudget >= 0) { "probeTotalBudget must be non-negative" }
         TuningBounds.nonNegative(integerProbeInitialCredit, "integerProbeInitialCredit")
         TuningBounds.nonNegative(integerProbeCreditPerRefutation, "integerProbeCreditPerRefutation")
-        TuningBounds.positive(integerProbeBudgetDivisor, "integerProbeBudgetDivisor")
         TuningBounds.positive(probeSourceVisitsPerRow, "probeSourceVisitsPerRow")
         TuningBounds.nonNegative(probeMaxAmoPairSize, "probeMaxAmoPairSize")
         TuningBounds.positive(probeLiftSliceFloor, "probeLiftSliceFloor")
@@ -173,6 +179,12 @@ data class PresolveTuning(
     // Derived 1/4 share of [domainCarveSpanCap] (1024 at default) for affine residue partner carving, preserving
     // the tighter bound because partner restriction enumerates values against the pivot domain.
     val residueDomainSpanCap: Long get() = domainCarveSpanCap / 4L
+
+    fun passWorkLimit(timing: PresolveTiming): Long = when (timing) {
+        PresolveTiming.FAST -> fastPassWorkLimit
+        PresolveTiming.MEDIUM -> mediumPassWorkLimit
+        PresolveTiming.EXHAUSTIVE -> exhaustivePassWorkLimit
+    }
 
     fun probeLiftSlice(liveSlotCount: Int): Int {
         val scaled = (liveSlotCount.toDouble() * probeLiftSliceRatio)

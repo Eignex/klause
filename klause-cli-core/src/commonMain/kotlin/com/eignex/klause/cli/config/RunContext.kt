@@ -23,9 +23,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.withBoundedPolling
 import com.eignex.util.process.printErrorLine
-import com.eignex.util.process.processProperty
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TimeSource
 
 @InternalKlauseApi
 class RoutingPreparationScope(containing: ExecutionControl, private var meter: WorkMeter?) : AutoCloseable {
@@ -39,17 +36,6 @@ class RoutingPreparationScope(containing: ExecutionControl, private var meter: W
     }
 }
 
-// Routing receives half of the remaining shared allowance; source preparation keeps the rest.
-internal fun routingSlice(budget: PresolveBudget, solveStop: ExecutionControl): ExecutionControl =
-    budget.slice((budget.remaining() / 2).coerceAtLeast(1L)) or solveStop
-
-@InternalKlauseApi
-fun presolveWorkFor(budgetMs: Long): Long = if (budgetMs > Long.MAX_VALUE / PRESOLVE_WORK_PER_MS) {
-    Long.MAX_VALUE
-} else {
-    budgetMs * PRESOLVE_WORK_PER_MS
-}
-
 // A script query inherits the invocation's clock deadline but owns its polling countdown.
 private class ClockDeadline(clock: RunClock, limitMs: Long) : Cancellation by clock.deadline(limitMs)
 
@@ -61,13 +47,11 @@ class RunContext(
     val config: KlauseConfig = KlauseConfig.DEFAULT,
     val clock: RunClock = RunClock(),
     deadline: Cancellation? = null,
-    private val presolveTimeCancellationOverride: ExecutionControl? = null,
     diagnostic: (String) -> Unit = ::printErrorLine,
     val commentPrefix: String = "%",
     debugEnabledByEnv: Boolean = false,
     debugStatsFactory: () -> CliDebugStats = ::platformDebugStats,
     nodeBudgetOverride: NodeBudget? = null,
-    private val phaseTimeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
     val identity: CliIdentity = CliIdentity.DEFAULT,
 ) {
     val params: CliEngineParams = options.resolveParams()
@@ -112,46 +96,24 @@ class RunContext(
         if (params.reproducible) ExecutionControl.workScheduled(raw) else raw
     }
 
-    // Both phases draw from the same work allowance, even when required admission outlasts optional routing.
+    // Tracks presolve and routing work; bounded only when `-P presolve-work-limit` is explicit.
     private val presolveAllowanceLazy = lazy {
-        val explicit = processProperty(CliKnobs.presolveBudgetMs)?.toLongOrNull()
-        val fraction = processProperty(CliKnobs.presolveBudgetFraction)?.toDoubleOrNull()
-            ?: DEFAULT_PRESOLVE_BUDGET_FRACTION
-        val budgetMs = explicit ?: if (params.reproducible) {
-            DEFAULT_PRESOLVE_BUDGET_MS
-        } else {
-            derivedPresolveBudgetMs(options.timeLimitMs, fraction)
-        }
-        val budget = when (val setting = params.presolveWorkLimit) {
-            AllowanceSetting.Automatic -> if (budgetMs <= 0L) null else PresolveBudget(presolveWorkFor(budgetMs))
-            AllowanceSetting.Unlimited -> null
+        when (val setting = params.presolveWorkLimit) {
+            AllowanceSetting.Automatic, AllowanceSetting.Unlimited -> PresolveBudget()
             is AllowanceSetting.Remaining -> PresolveBudget(setting.units)
         }
-        budget to budgetMs
     }
 
     @InternalKlauseApi
     val presolveAllowanceInitialized: Boolean get() = presolveAllowanceLazy.isInitialized()
 
-    val presolveBudget: PresolveBudget? get() = presolveAllowanceLazy.value.first
-
-    // The elapsed ceiling protects search from underpriced work in each phase. Routing and lowering
-    // can use the entire routing window before presolve gets its first chance to run.
-    private fun phaseTimeCancellation(): ExecutionControl {
-        presolveTimeCancellationOverride?.let { return it }
-        val budgetMs = presolveAllowanceLazy.value.second
-        if (params.reproducible || budgetMs <= 0L) return ExecutionControl.Never
-        return ExecutionControl.phaseUntil(phaseTimeSource.markNow() + budgetMs.milliseconds)
-    }
-
-    val presolveTimeCancellation: ExecutionControl by lazy { phaseTimeCancellation() }
+    val presolveBudget: PresolveBudget get() = presolveAllowanceLazy.value
 
     val routingToken: ExecutionControl by lazy {
         if (!params.openBoundProof) {
             ExecutionControl { true }
         } else {
-            val phaseStop = phaseTimeCancellation() or invocationStop
-            presolveBudget?.let { routingSlice(it, phaseStop) } ?: phaseStop
+            presolveBudget.slice(ROUTING_WORK_LIMIT) or invocationStop
         }
     }
 
@@ -192,7 +154,8 @@ class RunContext(
         }
         frontendRouting = CliRoutingStats(lane, elapsedMs)
         cliLogger(options.verbose, diagnostic, commentPrefix).v {
-            "route: $lane in ${elapsedMs}ms" + presolveBudget?.let { ", routing work ${it.spent()}" }.orEmpty()
+            "route: $lane in ${elapsedMs}ms" +
+                if (presolveAllowanceInitialized) ", routing work ${presolveBudget.spent()}" else ""
         }
     }
 

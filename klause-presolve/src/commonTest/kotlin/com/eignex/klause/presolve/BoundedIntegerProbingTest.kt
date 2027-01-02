@@ -55,9 +55,9 @@ class BoundedIntegerProbingTest {
     }
 
     @Test
-    fun `integer probe work slice should scale with presolve budget instead of a fixed work ceiling`() {
-        val budget = PresolveBudget(8_000_000L)
-        budget.tuning = PresolveTuning.DEFAULT.copy(integerProbeBudgetDivisor = 2L)
+    fun `integer probe work slice should enforce exhaustivePassWorkLimit`() {
+        val budget = PresolveBudget(Long.MAX_VALUE)
+        budget.tuning = PresolveTuning.DEFAULT.copy(exhaustivePassWorkLimit = 4_000_000L)
         val source = intProblem(
             Array(2) { IntDomain(0, 2) },
             Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),

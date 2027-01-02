@@ -338,14 +338,6 @@ internal class ParamsCommand(private val onAction: (CliAction) -> Unit) : CliktC
                 add("KLAUSE_LP" to "Default LP ceiling (${CliKnobs.lp})")
                 add("KLAUSE_PORTFOLIO_ARMS" to "Default portfolio arm count (${CliKnobs.portfolioArms})")
                 add("KLAUSE_DEBUG" to "Enable runtime debug statistics (${CliKnobs.debug})")
-                add(
-                    "KLAUSE_PRESOLVE_BUDGET_MS" to
-                        "Explicit presolve time ceiling in ms (${CliKnobs.presolveBudgetMs})",
-                )
-                add(
-                    "KLAUSE_PRESOLVE_BUDGET_FRACTION" to
-                        "Presolve share of -t (${CliKnobs.presolveBudgetFraction})",
-                )
                 for (propertyKey in KlauseConfig.propertyKeys) {
                     val env = propertyKey.uppercase().replace('.', '_')
                     add(env to "Core config property ($propertyKey)")
@@ -496,6 +488,5 @@ private fun buildCliOptions(
 }
 
 private const val ENVIRONMENT_HELP_EPILOG =
-    "Environment variables (overridden by flags): KLAUSE_ENGINE, KLAUSE_LP, KLAUSE_PORTFOLIO_ARMS, " +
-        "KLAUSE_DEBUG, KLAUSE_PRESOLVE_BUDGET_MS, KLAUSE_PRESOLVE_BUDGET_FRACTION.\n" +
+    "Environment variables (overridden by flags): KLAUSE_ENGINE, KLAUSE_LP, KLAUSE_PORTFOLIO_ARMS, KLAUSE_DEBUG.\n" +
         "Run `$CLI_NAME params` for the full solver parameter and environment knob reference."

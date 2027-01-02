@@ -7,8 +7,8 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -50,19 +50,20 @@ class AllowanceSettingTest {
         val (stop, budget) = SolveCore.presolveAllowance(context, ExecutionControl.Never)
 
         assertTrue(stop())
-        assertNotNull(budget)
+        assertTrue(budget.isBounded)
         assertEquals(0L, budget.remaining())
         assertSame(context.presolveBudget, budget)
         assertTrue(context.params.solverParams.isEmpty())
     }
 
     @Test
-    fun `unlimited preparation work should retain its separate phase deadline`() {
+    fun `unlimited preparation work should leave the outer ceiling unbounded without adding a phase deadline`() {
         val context = RunContext(CliOptions(engineParams = listOf("presolve-work-limit=unlimited")))
 
         val (stop, budget) = SolveCore.presolveAllowance(context, ExecutionControl.Never)
 
-        assertNull(budget)
-        assertNotNull(stop.deadline())
+        assertFalse(budget.isBounded)
+        assertFalse(stop())
+        assertNull(stop.deadline())
     }
 }

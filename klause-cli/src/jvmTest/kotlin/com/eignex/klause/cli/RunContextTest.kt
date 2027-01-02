@@ -1,8 +1,6 @@
 package com.eignex.klause.cli
-import com.eignex.klause.cli.config.CliKnobs
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
-import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.cli.stats.RunClock
 import com.eignex.klause.formats.smtlib.SmtLib
@@ -70,30 +68,6 @@ class RunContextTest {
             assertFalse(scope.control())
             time += 1.milliseconds
             assertTrue(scope.control())
-        }
-    }
-
-    @Test
-    fun `presolve should get its full time after optional routing expires`() {
-        withSystemProperties(CliKnobs.presolveBudgetMs to "100") {
-            val time = TestTimeSource()
-            val context = RunContext(
-                CliOptions(timeLimitMs = 1_000L), clock = RunClock(time), phaseTimeSource = time,
-            )
-            context.routingPreparationCancellation().use { scope ->
-                scope.control.charge(1L)
-                time += 120.milliseconds
-                assertTrue(context.routingCancellation()())
-                assertFalse(scope.control())
-            }
-
-            val (stop, _) = SolveCore.presolveAllowance(context, context.invocationStop)
-
-            time += 99.milliseconds
-            assertFalse(stop())
-            time += 1.milliseconds
-            assertTrue(stop())
-            assertFalse(context.invocationStop())
         }
     }
 

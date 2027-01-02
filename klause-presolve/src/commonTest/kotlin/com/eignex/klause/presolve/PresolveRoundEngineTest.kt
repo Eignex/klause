@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 
 class PresolveRoundEngineTest {
     @Test
-    fun `a skipped clause pass should run in the next round once eligible`() {
+    fun `fast passes should run before medium passes and a skipped pass should retry once eligible`() {
         val problem = Problem(3, 0, emptyArray(), listOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 2, 4))))
         val outcomes = ArrayList<PassOutcome>()
         val host = object : PresolveRoundEngine.RoundHost {
@@ -20,7 +20,7 @@ class PresolveRoundEngineTest {
             var changed = 0L
 
             override fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome {
-                if (pass == PresolvePass.REMOVE_REDUNDANT) {
+                if (pass == PresolvePass.DUAL_FIX) {
                     if (eligible) return PassOutcome.UNCHANGED
                     eligible = true
                     changed += 1
@@ -38,7 +38,9 @@ class PresolveRoundEngineTest {
                     } else {
                         PassOutcome.UNCHANGED
                     }
-                } else PassOutcome.SKIPPED
+                } else {
+                    PassOutcome.SKIPPED
+                }
                 outcomes.add(outcome)
                 return outcome
             }
@@ -48,8 +50,10 @@ class PresolveRoundEngineTest {
             override fun changedUnits(): Long = changed
         }
 
-        PresolveRoundEngine.run(listOf(PresolvePass.SUBSUME_CLAUSES, PresolvePass.REMOVE_REDUNDANT),
-            2, ExecutionControl.Never, null, host)
+        PresolveRoundEngine.run(
+            listOf(PresolvePass.SUBSUME_CLAUSES, PresolvePass.DUAL_FIX),
+            2, ExecutionControl.Never, null, host,
+        )
 
         assertEquals(listOf(PassOutcome.SKIPPED, PassOutcome.CHANGED), outcomes)
         assertEquals(1, host.liveFactors)
@@ -62,8 +66,6 @@ class PresolveRoundEngineTest {
         val budget: PresolveBudget? = null,
         private val work: Map<PresolvePass, Long> = emptyMap(),
         private val interrupted: Set<PresolvePass> = emptySet(),
-        private val narrowed: Boolean = false,
-        private val fixed: Boolean = false,
     ) : PresolveRoundEngine.RoundHost {
         val runs = ArrayList<PresolvePass>()
         private var units = 0L
@@ -75,14 +77,7 @@ class PresolveRoundEngineTest {
             runs.add(pass)
             budget?.charge(work[pass] ?: 0L)
             invocation?.let {
-                when {
-                    fixed -> {
-                        it.fixedColumns = change.toInt()
-                        it.outputOccurrences = size + change
-                    }
-                    narrowed -> it.narrowedColumns = change.toInt()
-                    else -> it.outputOccurrences = size - change
-                }
+                it.outputOccurrences = size - change
                 it.interrupted = pass in interrupted
             }
             units += change
@@ -127,28 +122,33 @@ class PresolveRoundEngineTest {
     }
 
     @Test
-    fun `retained row reductions and narrowed columns should both credit an expensive rerun`() {
-        val expensive = PresolvePass.AGGREGATE_SUB_SUMS
-        val cheap = PresolvePass.STRENGTHEN_COEFFICIENTS
-        for (narrowed in listOf(false, true)) {
-            for ((yield, expected) in listOf(1L to 1, 50L to 2)) {
-                val host = ScriptedHost(
-                    1_000, mapOf(expensive to listOf(yield), cheap to listOf(10L)),
-                    budget = PresolveBudget(Long.MAX_VALUE), work = mapOf(expensive to 100L), narrowed = narrowed,
-                )
+    fun `fast passes should loop to fixpoint before escalating to medium and exhaustive tiers`() {
+        val fast = PresolvePass.REMOVE_REDUNDANT
+        val medium = PresolvePass.SUBSUME_CLAUSES
+        val exhaustive = PresolvePass.PROBE
+        val host = ScriptedHost(
+            1_000,
+            mapOf(
+                fast to listOf(50L, 50L, 0L, 20L, 0L),
+                medium to listOf(50L, 0L, 0L),
+                exhaustive to listOf(30L, 0L),
+            ),
+            decreasingComplexity = true,
+        )
 
-                val runs = runs(listOf(expensive, cheap), host)
+        val ran = runs(listOf(exhaustive, medium, fast), host)
 
-                assertEquals(expected, runs.count { it == expensive })
-            }
-        }
+        assertEquals(
+            listOf(fast, fast, fast, medium, fast, fast, medium, exhaustive, fast, medium),
+            ran,
+        )
     }
 
     @Test
     fun `a completed parked analysis without a premise revision should ignore later changes`() {
         val parked = PresolvePass.BREAK_SYMMETRIES
         val cheap = PresolvePass.STRENGTHEN_COEFFICIENTS
-        val host = ScriptedHost(1_000, mapOf(cheap to listOf(100L)))
+        val host = ScriptedHost(1_000, mapOf(cheap to listOf(100L, 100L)))
 
         val runs = runs(listOf(parked, cheap), host)
 
@@ -172,20 +172,23 @@ class PresolveRoundEngineTest {
     @Test
     fun `an expensive interrupted analysis should retry after sufficient accumulated change`() {
         val expensive = PresolvePass.BREAK_SYMMETRIES
+        val mediumHelper = PresolvePass.SUBSUME_CLAUSES
         val cheap = PresolvePass.STRENGTHEN_COEFFICIENTS
         val host = ScriptedHost(
-            1_000, mapOf(cheap to listOf(50L, 50L)), decreasingComplexity = true,
+            1_000,
+            mapOf(mediumHelper to listOf(50L), cheap to listOf(0L, 50L)),
+            decreasingComplexity = true,
             budget = PresolveBudget(Long.MAX_VALUE),
-            work = mapOf(expensive to 100L), interrupted = setOf(expensive),
+            interrupted = setOf(expensive),
         )
 
-        val runs = runs(listOf(expensive, cheap), host)
+        val runs = runs(listOf(expensive, mediumHelper, cheap), host)
 
-        assertEquals(listOf(expensive, cheap, cheap, expensive, cheap), runs)
+        assertEquals(2, runs.count { it == expensive })
     }
 
     @Test
-    fun `a heavy early pass in a multi-pass round should leave later passes and rounds funded`() {
+    fun `a heavy pass capped by its tier work limit should leave later passes and rounds funded`() {
         val budget = PresolveBudget(16_000L)
         val passes = listOf(
             PresolvePass.STRENGTHEN_COEFFICIENTS,
@@ -220,13 +223,21 @@ class PresolveRoundEngineTest {
                 }
                 return PassOutcome.UNCHANGED
             }
+
             override fun complexity(): Long = remainingFactors
             override fun modelSize(): Long = remainingFactors
             override fun changedUnits(): Long = changedUnits
             override fun inputRevision(pass: PresolvePass): Long = changedUnits
         }
 
-        val result = PresolveRoundEngine.run(passes, 4, budget.orSpent(ExecutionControl.Never), budget, host)
+        val result = PresolveRoundEngine.run(
+            passes,
+            4,
+            budget.orSpent(ExecutionControl.Never),
+            budget,
+            host,
+            tuning = PresolveTuning.DEFAULT.copy(mediumPassWorkLimit = 4_000L),
+        )
 
         assertEquals(80L, remainingFactors)
         assertEquals(listOf(PresolvePass.SUBSUME_CLAUSES, PresolvePass.STRENGTHEN_COEFFICIENTS), result.fired)

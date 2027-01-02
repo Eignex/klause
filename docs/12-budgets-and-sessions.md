@@ -54,10 +54,10 @@ as a debt that later turns pay off. With several cores, all workers draw from th
 work limit. What one worker does not use is left for the others, and a limit means the same
 amount of work on any number of cores.
 
-Presolve has its own share of the budget. It could otherwise spend everything on making
-the problem smaller and leave nothing for solving it. Work that is *required*, such as
-building the constraints that enforce the model, is not optional just because the presolve
-share ran out. It continues under the overall limit.
+Each presolve technique carries its own deterministic work cap, and callers can also place
+an overall work limit on presolve so preparation cannot starve search. Work that is
+*required*, such as building the constraints that enforce the model, is not optional even if
+an explicit presolve limit runs out: it continues under the overall solve deadline.
 
 ## Stopping is not concluding
 
@@ -77,11 +77,10 @@ does not hold up the others.
 ## Reproducible runs
 
 By default the solver uses the clock in a few places, for instance to make sure every kind
-of worker gets a fair chance early on, and to stop presolve from taking too long.
-Reproducible mode replaces those with work counts. The deadline then remains only as an
-emergency stop. Two completed runs with the same model, settings and seed on the same
-platform follow the same path. This applies to a single core, since the interleaving of
-parallel workers is up to the operating system.
+of worker gets a fair chance early on. Reproducible mode replaces those with work counts.
+The deadline then remains only as an emergency stop. Two completed runs with the same model,
+settings and seed on the same platform follow the same path. This applies to a single core,
+since the interleaving of parallel workers is up to the operating system.
 
 ## Sessions
 

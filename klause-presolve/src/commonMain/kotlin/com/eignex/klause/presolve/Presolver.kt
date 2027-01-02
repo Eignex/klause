@@ -37,13 +37,6 @@ enum class PresolveTiming {
     EXHAUSTIVE,
 }
 
-// Per entry unit, relative to one simplex operation, for non-matrix external transforms.
-// Matrix-native passes charge operations directly and use unit weight.
-internal fun PresolvePass.baseWorkWeight(): Long = when {
-    stage == PresolvePass.Stage.PROBLEM || this == PresolvePass.SUBSTITUTE_BINARY_COLUMNS -> 1L
-    else -> DEFAULT_PASS_WORK_WEIGHT
-}
-
 private fun modelSizeOf(liveFactors: Int, numBoolVars: Int, numIntVars: Int): Long =
     liveFactors.toLong() + numBoolVars + numIntVars
 
@@ -369,11 +362,6 @@ private class MatrixRoundHost(
     private fun hasDependentEqualitiesWork(): Boolean =
         state.exactEqualityEchelon != null || problem.semantics.relaxesRows(problem.numRealVars)
 
-    override fun isEligible(pass: PresolvePass): Boolean =
-        pass.namespaceEligible(problem) && (isFinite || pass.sourceEligible(problem)) &&
-            (pass != PresolvePass.MERGE_AMO_CLIQUES || !skipsClausalAmoMerge()) &&
-            (pass != PresolvePass.DROP_DEPENDENT_EQUALITIES || hasDependentEqualitiesWork())
-
     override fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome {
         val token = (slice ?: ctx.cancellation).let { ctx.presolveBudget?.observeStops(it) ?: it }
         return ctx.presolveBudget.observeRoundPass(
@@ -544,17 +532,7 @@ object Presolver {
             .withPresolveBudget(presolveBudget)
             .withKeepBinaryComparisons(config.keepsBinaryComparisons(finiteLane))
         val phaseControl = presolveBudget?.orSpent(cancellation) ?: cancellation
-        val hasDiscrete = problem.numBoolVars > 0 || problem.numIntVars > 0
-        val sourceControl = if (finiteLane && hasDiscrete && presolveBudget != null) {
-            val remaining = presolveBudget.remaining()
-            // Reserve at least half the presolve budget for the finite root bake and finite rounds so a
-            // heavy source pass cannot starve root propagation; unspent source allowance remains available.
-            val sourceAllowance = if (remaining <= 0L) 0L else maxOf(1L, remaining / 2)
-            presolveBudget.sliceWithoutStopObservation(sourceAllowance) or phaseControl
-        } else {
-            phaseControl
-        }
-        val presolved = runSource(problem, config, context, sourceControl, exactEqualityEchelon)
+        val presolved = runSource(problem, config, context, phaseControl, exactEqualityEchelon)
         val objective = presolved.objective ?: linearObjective
         val refitObjective = if (
             objective == null || objective.boolWeightValues.size >= presolved.problem.numBoolVars

@@ -16,23 +16,20 @@ import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedMul
 
 /**
- * The presolve phase's remaining work allowance, and the means to hand each pass a slice of it.
+ * Tracks presolve work, invocation statistics, and an optional outer work ceiling.
  *
- * The round engine uses [remaining] to select a per-pass allowance. [slice] binds
- * that allowance's stop, work sink and serial admission to an [ExecutionControl].
- *
- * The allowance is counted in deterministic work units that each pass [charge]s where it polls its
- * cancellation. Elapsed cancellation supplied by callers can stop a pass before its work allowance
- * is spent. The tokens [slice] and [orSpent] hand out carry this budget's native-work adapter as their
- * [ExecutionControl.accounting], so work charged through them lands here without the budget being threaded
- * beside the token.
+ * The round engine uses [slice] to enforce per-pass deterministic work limits bounded by [remaining].
+ * Work charged through tokens handed out by [slice] and [orSpent] lands here via [ExecutionControl.accounting].
+ * Elapsed cancellation supplied by callers can stop a pass before its work limit is reached.
  *
  * Presolve runs on one thread, and so does every charge.
  */
 class PresolveBudget(
-    /** Work units the phase may spend in all. */
-    val allowance: Long,
+    /** Outer work ceiling for the phase; [Long.MAX_VALUE] leaves the outer ceiling unbounded. */
+    val allowance: Long = Long.MAX_VALUE,
 ) : WorkMeter {
+    /** Whether an explicit finite outer ceiling is active on this budget. */
+    val isBounded: Boolean get() = allowance < Long.MAX_VALUE
     private var spent = 0L
     private var reserved = 0L
 
@@ -167,16 +164,11 @@ class PresolveBudget(
 
     /**
      * A cancellation that fires once [share] units of the currently-remaining budget have been charged, or
-     * the whole budget runs out — whichever comes first. A pass that finishes early simply leaves the
-     * unspent remainder in the pool, so the next slice is taken from a larger base rather than a fixed
-     * quantum.
+     * the whole budget runs out — whichever comes first. Unspent work remains in the budget.
      */
-    fun slice(share: Long): ExecutionControl = observeStops(sliceWithoutStopObservation(share))
-
-    // An optional child can report its own stop while its containing preparation continues.
-    @InternalKlauseApi
-    fun sliceWithoutStopObservation(share: Long): ExecutionControl =
-        Metered((remaining() - share.coerceAtLeast(0L)).coerceAtLeast(0L))
+    fun slice(share: Long): ExecutionControl = observeStops(
+        Metered((remaining() - share.coerceAtLeast(0L)).coerceAtLeast(0L)),
+    )
 
     /**
      * A cancellation that fires when [outer] does or the whole budget is spent. Work charged through it

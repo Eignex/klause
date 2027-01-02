@@ -51,7 +51,6 @@ class CliInvocationStatsTest {
         val context = RunContext(
             CliOptions(engine = "cp"),
             deadline = stop,
-            presolveTimeCancellationOverride = ExecutionControl.Never,
         )
         val solvable = attachedSourceSolvable(
             SourceAttachment(SmtLib.parse(script), ProblemSettings()),
