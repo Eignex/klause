@@ -15,8 +15,12 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntDoubleMap
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.Int128
+import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.mulExact
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.subExact
 import com.eignex.util.numbers.subExactOrNull
 import kotlin.math.ceil
@@ -881,3 +885,32 @@ private fun LpDoubleView.copyObjective(roundedCost: Boolean): LpDoubleView = LpD
     colPtr, rowIdx, colVal, rhs, DoubleArray(cost.size), upper, hasUpper, 0.0,
     inexactCoefficients || roundedCost, shifts, rowMajor, lower, hasLower,
 )
+
+@InternalKlauseApi
+fun LpModel.integerRayColumnCombination(column: Int, ray: LongArray, accumulator: Int128): BigFraction {
+    if (column >= n) return BigFraction.ofLong(ray[column - n])
+    val source = exactState?.model
+    if (source != null) {
+        val entries = source.columnEntries(column)
+        accumulator.clear()
+        for (index in entries.indices) {
+            val entry = entries[index]
+            val weight = ray[entry.row]
+            if (weight == 0L) continue
+            val value = entry.number.exactLong() ?: return rationalRayColumnCombination(column, ray)
+            accumulator.addProduct(weight, value)
+            if (accumulator.overflow) return rationalRayColumnCombination(column, ray)
+        }
+        if (accumulator.fitsLong()) return BigFraction.ofLong(accumulator.toLong())
+        return BigFraction.ofInteger((bigIntOf(accumulator.hi) shl 64) + bigIntOf(accumulator.lo.toULong()))
+    }
+    return rationalRayColumnCombination(column, ray)
+}
+
+private fun LpModel.rationalRayColumnCombination(column: Int, ray: LongArray): BigFraction {
+    var result = BigFraction.ZERO
+    forEachRationalColumn(column) { row, coefficient ->
+        if (ray[row] != 0L) result += BigFraction.ofLong(ray[row]) * coefficient
+    }
+    return result
+}

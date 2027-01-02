@@ -55,11 +55,9 @@ class LpBacktrackRelaxationProvider(
     private val lpTuning: LpTuning = LpTuning.DEFAULT,
     private val exact: LpBacktrackExactSupport? = null,
 ) : BacktrackRelaxationProvider {
-    override fun openCompletion(request: BacktrackCompletionRequest): BacktrackCompletion = when {
-        request.problem.numRealVars == 0 -> BacktrackCompletion.Discrete
-        exact != null -> exact.openCompletion(request, lpTuning)
-        else -> FloatResidualRealCompletion(request, solveContext)
-    }
+    override fun openCompletion(request: BacktrackCompletionRequest): BacktrackCompletion =
+        if (request.problem.numRealVars == 0) BacktrackCompletion.Discrete
+        else ResidualRealCompletion(request, solveContext, exact?.openResidual(request, lpTuning))
 
     override fun openFeasibility(request: BacktrackFeasibilityRequest): BacktrackFeasibilityRelaxation? {
         val params = request.params
@@ -71,7 +69,7 @@ class LpBacktrackRelaxationProvider(
     }
 
     override fun openRealLeaf(request: BacktrackLeafRequest): BacktrackRealLeaf =
-        exact?.openRealLeaf(request) ?: FloatRealLeafCompletion(request, solveContext)
+        exact?.openRealLeaf(request) ?: RealLeafCompletion(request, solveContext)
 
     override fun openOptimization(request: BacktrackOptimizationRequest): BacktrackOptimizationRelaxation =
         LpOptimizationRelaxation(request, solveContext, lpTuning, exact?.createCertifier())

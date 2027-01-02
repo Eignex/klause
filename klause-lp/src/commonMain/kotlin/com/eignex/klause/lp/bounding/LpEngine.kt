@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.backtrack.BacktrackCompletion
 import com.eignex.klause.backtrack.BacktrackCompletionRequest
 import com.eignex.klause.backtrack.BacktrackLeafRequest
 import com.eignex.klause.backtrack.BacktrackRealLeaf
@@ -15,6 +14,7 @@ import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.backtrack.ExactResidualCompletion
 import com.eignex.klause.lp.builtInRelaxation
 import com.eignex.klause.lp.cut.AggregationMirSeparator
 import com.eignex.klause.lp.cut.AllDifferentSeparator
@@ -84,8 +84,6 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.RootLpPoint
 import com.eignex.klause.solver.search.SharedRootLpPoint
-import com.eignex.klause.solver.validation.FiniteSourceAcceptance
-import com.eignex.klause.solver.validation.floatingOptimumAcceptance
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -1653,7 +1651,7 @@ interface LpExactCertifier {
 @InternalKlauseApi
 interface LpBacktrackExactSupport {
     fun createCertifier(): LpExactCertifier
-    fun openCompletion(request: BacktrackCompletionRequest, lpTuning: LpTuning): BacktrackCompletion
+    fun openResidual(request: BacktrackCompletionRequest, lpTuning: LpTuning): ExactResidualCompletion
     fun openRealLeaf(request: BacktrackLeafRequest): BacktrackRealLeaf
 }
 

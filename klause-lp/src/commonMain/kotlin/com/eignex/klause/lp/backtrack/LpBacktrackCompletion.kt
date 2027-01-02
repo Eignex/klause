@@ -22,16 +22,13 @@ import com.eignex.klause.lp.bounding.harvestRootRelaxation
 import com.eignex.klause.lp.bounding.lpConfig
 import com.eignex.klause.lp.bounding.lpPlan
 import com.eignex.klause.lp.bounding.shaveVariableBounds
-import com.eignex.klause.lp.engine.ComponentLpSolverCapability
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatSolveContext
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpPricingOptions
-import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolveObserver
-import com.eignex.klause.lp.engine.ResumableLpSolver
-import com.eignex.klause.lp.engine.RetainedLpSolver
 import com.eignex.klause.lp.engine.newLpSolver
+import com.eignex.klause.lp.engine.solveFloating
 import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.primal.snapshotDiscreteAssignment
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
@@ -55,7 +52,6 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.runAll
-import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.work.WorkCursor
 import com.eignex.klause.util.work.WorkStep
 import com.eignex.util.numbers.BigFraction
@@ -211,23 +207,10 @@ private fun openFloatLeafSolve(
         pricing = pricing, workLimit = workLimit, numericalDeductions = solveContext.numericalDeductions,
         feasibilityTolerance = solveContext.feasibilityTolerance, tuning = solveContext.tuning,
     ).use { solver ->
-        val component = solver is ComponentLpSolverCapability
-        var reported = LpSolveMetrics()
-        val res = runFinally({ observer?.observeSolveProgress(solver.lastMetrics - reported, component, true) }) {
-            if (solver !is ResumableLpSolver) {
-                if (allowance == null) solver.solve() else (solver as RetainedLpSolver).resolveBounds(allowance)
-            } else solver.openSolve(allowance).use { numerical ->
-                var step = numerical.advance(shouldPause = { shouldPause(solver.currentWork) })
-                while (step is WorkStep.Paused) {
-                    val emitted = solver.lastMetrics.copy(warmHits = 0)
-                    observer?.observeSolveProgress(emitted - reported, component, false)
-                    reported = emitted
-                    checkpoint(solver.currentWork)
-                    if (cancellation()) return@runFinally null
-                    step = numerical.advance(shouldPause = { shouldPause(solver.currentWork) })
-                }
-                (step as WorkStep.Completed).value
-            }
+        val res = solveFloating(solver, observer, allowance) { work ->
+            if (cancellation()) return@solveFloating false
+            checkpoint(work)
+            !cancellation()
         }
         when {
             cancellation() -> BacktrackLeafOutcome.Indeterminate()
@@ -249,9 +232,23 @@ private fun openFloatLeafSolve(
     }
 }
 
-internal class FloatResidualRealCompletion(
+@InternalKlauseApi
+interface ExactResidualCompletion {
+    suspend fun WorkCursor<ComponentCheck>.checkLeaf(
+        discrete: Sample,
+        context: SearchContext,
+        onSample: (Sample) -> Unit,
+    ): ComponentCheck
+    fun updateSink(sink: SolveStatsSink?)
+    fun releasePersistentSolvers()
+    fun totalSolveWork(): Long
+    fun close()
+}
+
+internal class ResidualRealCompletion(
     request: BacktrackCompletionRequest,
     private val solveContext: LpFloatSolveContext,
+    private val exact: ExactResidualCompletion? = null,
 ) : BacktrackCompletion, SearchComponent, BacktrackSearchResource {
     private val problem = request.problem
     private val cp = request.cp
@@ -271,10 +268,11 @@ internal class FloatResidualRealCompletion(
     override fun sample(model: AssembledSearchModel, cp: CpSearchComponent): Sample = requireNotNull(completed)
     override fun updateSink(sink: SolveStatsSink?) {
         this.sink = sink
+        exact?.updateSink(sink)
     }
-    override fun releasePersistentSolvers() = retract(0)
-    override fun totalSolveWork(): Long = 0L
-    override fun close() = retract(0)
+    override fun releasePersistentSolvers() = runAll({ retract(0) }, { exact?.releasePersistentSolvers() })
+    override fun totalSolveWork(): Long = exact?.totalSolveWork() ?: 0L
+    override fun close() = runAll({ retract(0) }, { exact?.close() })
 
     override fun retract(decisionLevel: Int) {
         pending?.also { pending = null }?.close()
@@ -283,7 +281,7 @@ internal class FloatResidualRealCompletion(
 
     override fun check(context: SearchContext): ComponentCheck {
         if (context.cancelled()) return ComponentCheck.Indeterminate
-        val cursor = pending ?: WorkCursor { checkLeaf() }.also { pending = it }
+        val cursor = pending ?: WorkCursor { checkLeaf(context) }.also { pending = it }
         val allowance = slice?.remainingLpWork?.invoke()
         if (allowance == 0L) return ComponentCheck.Paused
         return when (val step = cursor.advance(allowance ?: 0L) { allowance == null && context.cancelled() }) {
@@ -296,9 +294,11 @@ internal class FloatResidualRealCompletion(
         }
     }
 
-    private suspend fun WorkCursor<ComponentCheck>.checkLeaf(): ComponentCheck {
+    private suspend fun WorkCursor<ComponentCheck>.checkLeaf(context: SearchContext): ComponentCheck {
         completed = null
+        if (context.cancelled()) return ComponentCheck.Indeterminate
         val discrete = snapshotDiscreteAssignment(cp.session, problem)
+        if (exact != null) return with(exact) { checkLeaf(discrete, context) { completed = it } }
         return when (
             val outcome = await(
                 openFloatLeafSolve(
@@ -317,11 +317,14 @@ internal class FloatResidualRealCompletion(
     }
 }
 
-internal class FloatRealLeafCompletion(
-    private val request: BacktrackLeafRequest,
+@InternalKlauseApi
+open class RealLeafCompletion(
+    protected val request: BacktrackLeafRequest,
     private val solveContext: LpFloatSolveContext,
 ) : BacktrackRealLeaf {
-    private val pricing = LpPricingOptions(request.params.randomSeed ?: 0L)
+    protected val problem = request.problem
+    protected val objective = request.objective
+    protected val pricing = LpPricingOptions(request.params.randomSeed ?: 0L)
     private var pendingSolve: WorkCursor<BacktrackLeafOutcome>? = null
     private var pendingResult: BacktrackLeafOutcome? = null
 
@@ -334,20 +337,23 @@ internal class FloatRealLeafCompletion(
     override val pending: Boolean get() = pendingSolve != null || pendingResult != null
     override val optimizationPending: Boolean get() = false
 
-    private fun openSolve(sample: Sample, cancellation: ExecutionControl, workLimit: Long = 0L) = openFloatLeafSolve(
-        request.problem, request.objective, sample, solveContext, pricing, cancellation,
+    protected open fun openLeafCursor(
+        sample: Sample,
+        cancellation: ExecutionControl,
+        workLimit: Long = 0L,
+    ): WorkCursor<BacktrackLeafOutcome> = openFloatLeafSolve(
+        problem, objective, sample, solveContext, pricing, cancellation,
         request.toleranceCheck(), request.sink.lp.solveObserver(LpRoute.STANDALONE), workLimit,
     )
 
     override fun complete(sample: Sample, cancellation: ExecutionControl, workLimit: Long): BacktrackLeafOutcome =
-        openSolve(sample, cancellation, workLimit).use { cursor ->
+        openLeafCursor(sample, cancellation, workLimit).use { cursor ->
             (cursor.advance(workLimit) as? WorkStep.Completed)?.value ?: BacktrackLeafOutcome.Indeterminate()
         }
 
-    override fun search(sample: Sample): BacktrackLeafOutcome? {
-        if (!request.pausable) return complete(sample, request.runEndToken())
+    protected fun advanceLeaf(sample: Sample): BacktrackLeafOutcome? {
         pendingResult?.let { return it }
-        val cursor = pendingSolve ?: openSolve(sample, request.runEndToken()).also { pendingSolve = it }
+        val cursor = pendingSolve ?: openLeafCursor(sample, request.runEndToken()).also { pendingSolve = it }
         val allowance = request.slice.remainingLpWork()
         if (allowance == 0L) return null
         return when (
@@ -361,6 +367,9 @@ internal class FloatRealLeafCompletion(
             }
         }
     }
+
+    override fun search(sample: Sample): BacktrackLeafOutcome? =
+        if (request.pausable) advanceLeaf(sample) else complete(sample, request.runEndToken())
 
     override fun stoppedAt(outcome: BacktrackLeafOutcome): Boolean = false
     override fun finishLeaf() {

@@ -5,9 +5,7 @@ import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cleanupOnFailure
 import com.eignex.klause.util.orFailureOf
-import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.work.WorkCursor
-import com.eignex.klause.util.work.WorkStep
 
 @InternalKlauseApi
 class LpSolveSession(
@@ -136,35 +134,5 @@ class LpSolveSession(
         if (closed) return
         closed = true
         releaseSolvers()
-    }
-}
-
-// Warm hits count only on completion. A paused solve reports the work since its last suspension.
-@InternalKlauseApi
-suspend inline fun WorkCursor<*>.solveFloating(
-    solver: LpSolver,
-    observer: LpCertificationObserver?,
-    allowance: LpFloatAllowance? = null,
-    crossinline cumulative: (Long) -> Long = { it },
-    resume: (Long) -> Boolean,
-): FloatLpResult? {
-    var reported = LpSolveMetrics()
-    val component = solver is ComponentLpSolverCapability
-    return runFinally({ observer?.observeSolveProgress(solver.lastMetrics - reported, component, true) }) {
-        if (solver !is ResumableLpSolver) {
-            return if (allowance == null) solver.solve() else (solver as RetainedLpSolver).resolveBounds(allowance)
-        }
-        solver.openSolve(allowance).use { numerical ->
-            var step = numerical.advance(shouldPause = { shouldPause(cumulative(solver.currentWork)) })
-            while (step is WorkStep.Paused) {
-                val emitted = solver.lastMetrics.copy(warmHits = 0)
-                val delta = emitted - reported
-                reported = emitted
-                observer?.observeSolveProgress(delta, component, false)
-                if (!resume(cumulative(solver.currentWork))) return null
-                step = numerical.advance(shouldPause = { shouldPause(cumulative(solver.currentWork)) })
-            }
-            (step as WorkStep.Completed).value
-        }
     }
 }

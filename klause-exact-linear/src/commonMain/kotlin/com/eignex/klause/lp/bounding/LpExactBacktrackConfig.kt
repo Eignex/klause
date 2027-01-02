@@ -2,17 +2,18 @@ package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
-import com.eignex.klause.backtrack.BacktrackCompletion
 import com.eignex.klause.backtrack.BacktrackCompletionRequest
+import com.eignex.klause.backtrack.BacktrackLeafOutcome
 import com.eignex.klause.backtrack.BacktrackLeafRequest
 import com.eignex.klause.backtrack.BacktrackRealLeaf
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.ClausePrimalEliminator
 import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.RealLeafCompletion
-import com.eignex.klause.lp.ResidualRealCompletion
+import com.eignex.klause.lp.backtrack.ExactResidualCompletion
 import com.eignex.klause.lp.backtrack.LpBacktrackRelaxationProvider
+import com.eignex.klause.lp.backtrack.RealLeafCompletion
+import com.eignex.klause.lp.backtrack.satisfactionEngine
 import com.eignex.klause.lp.certificationObserver
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.FarkasRoute
@@ -40,6 +41,7 @@ import com.eignex.klause.lp.engine.solvePartialConflict
 import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.primal.snapshotDiscreteAssignment
 import com.eignex.klause.lp.relaxation.LeafRealResult
+import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.LpExplanation
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.floatReals
@@ -47,22 +49,38 @@ import com.eignex.klause.lp.relaxation.leafPoint
 import com.eignex.klause.lp.relaxation.observeConsumption
 import com.eignex.klause.lp.relaxation.openLeafInteriorPoint
 import com.eignex.klause.lp.relaxation.solvePreparedLeaf
+import com.eignex.klause.lp.requiresRealSourceCheck
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
+import com.eignex.klause.solver.validation.RealOptimizationResult
+import com.eignex.klause.solver.validation.RealOptimizationStop
+import com.eignex.klause.solver.validation.exactRealCosts
 import com.eignex.klause.solver.validation.floatingOptimumAcceptance
+import com.eignex.klause.solver.validation.permitsToleranceOptimum
+import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
+import com.eignex.klause.theory.AbsRealCompletion
+import com.eignex.klause.theory.RealLeafOptimization
+import com.eignex.klause.theory.leafLinearEncodingProvider
+import com.eignex.klause.theory.requiresRealCompletionSearch
+import com.eignex.klause.theory.selectedEncoderProjections
+import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.numeric.floorDouble
 import com.eignex.klause.util.work.WorkCursor
+import com.eignex.klause.util.work.WorkStep
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -99,21 +117,14 @@ fun exactLpBacktrackRelaxationProvider(
 ): LpBacktrackRelaxationProvider = LpBacktrackRelaxationProvider(
     solveContext = solveContext,
     lpTuning = lpTuning,
-    exact = ExactLpBacktrackSupport(solveContext, realArithmetic),
+    exact = object : LpBacktrackExactSupport {
+        override fun createCertifier(): LpExactCertifier = ExactLpCertifier(solveContext)
+        override fun openResidual(request: BacktrackCompletionRequest, lpTuning: LpTuning): ExactResidualCompletion =
+            ExactResidualLeaf(request, solveContext, lpTuning, realArithmetic)
+        override fun openRealLeaf(request: BacktrackLeafRequest): BacktrackRealLeaf =
+            ExactRealLeafCompletion(request, solveContext, realArithmetic)
+    },
 )
-
-private class ExactLpBacktrackSupport(
-    private val solveContext: LpSolveContext,
-    private val realArithmetic: (ExecutionControl) -> ExactRationalArithmetic,
-) : LpBacktrackExactSupport {
-    override fun createCertifier(): LpExactCertifier = ExactLpCertifier(solveContext)
-
-    override fun openCompletion(request: BacktrackCompletionRequest, lpTuning: LpTuning): BacktrackCompletion =
-        ResidualRealCompletion(request, solveContext, lpTuning, realArithmetic)
-
-    override fun openRealLeaf(request: BacktrackLeafRequest): BacktrackRealLeaf =
-        RealLeafCompletion(request, solveContext, realArithmetic)
-}
 
 @InternalKlauseApi
 class ExactLpCertifier(val solveContext: LpSolveContext) : LpExactCertifier {
@@ -151,11 +162,7 @@ class ExactLpCertifier(val solveContext: LpSolveContext) : LpExactCertifier {
         if (cancellation.pollStop()) return LpNodeOutcome(false, null)
         result.witness?.let { witness ->
             checkedLpWitness(model, witness.primal)?.let {
-                lpCounterResults.remember(
-                    model,
-                    CertifiedLpResult(null, null, it),
-                    solveContext.certificationPolicy,
-                )
+                lpCounterResults.remember(model, CertifiedLpResult(null, null, it), solveContext.certificationPolicy)
             }
         }
         if (result.verdict == LpVerdict.INFEASIBLE) {
@@ -164,16 +171,9 @@ class ExactLpCertifier(val solveContext: LpSolveContext) : LpExactCertifier {
             engine.recordPruneBound(Double.POSITIVE_INFINITY)
             sink.lp.observeInfeasiblePrune()
             LpClaim.CONTRADICTION.consumed(sink.lp.certificationObserver(LpRoute.NODE))
-            return LpNodeOutcome(
-                true,
-                null,
-                if (learn) {
-                    LpExplanation.premiseClauseForRows(relaxation, IntArray(model.m) { it }, session)
-                } else {
-                    null
-                },
-                kind = LpPruneKind.STRICT,
-            )
+            val clause = if (learn) LpExplanation.premiseClauseForRows(relaxation, IntArray(model.m) { it }, session)
+            else null
+            return LpNodeOutcome(true, null, clause, kind = LpPruneKind.STRICT)
         }
         val lower = result.lowerBound
         val cutoff = if (engine.sourceObjectiveRange(relaxation) != null) enclosingCutoff(bound) else null
@@ -234,37 +234,28 @@ class ExactLpCertifier(val solveContext: LpSolveContext) : LpExactCertifier {
         model: LpModel,
         floatRay: DoubleArray,
         sink: SolveStatsSink,
-    ): LongArray? = solveContext.certificationPolicy.acceptNullable(
-        LpCertifier.EXACT_FARKAS,
-        certifyLpFarkas(
-            model.alsoCharged(engine),
-            floatRay,
-            onRoute = {
-                sink.lp.observeFarkasRoute(
-                    it == FarkasRoute.RECONSTRUCTED,
-                    it == FarkasRoute.ROUNDED,
-                    it == FarkasRoute.NONE,
-                )
-            },
-            observer = sink.lp.certificationObserver(LpRoute.NODE),
-            tuning = solveContext.tuning,
-        ),
-    )
+    ): LongArray? =
+        solveContext.certificationPolicy.acceptNullable(
+            LpCertifier.EXACT_FARKAS,
+            certifyLpFarkas(
+                model.alsoCharged(engine), floatRay,
+                onRoute = {
+                    sink.lp.observeFarkasRoute(
+                        it == FarkasRoute.RECONSTRUCTED, it == FarkasRoute.ROUNDED, it == FarkasRoute.NONE,
+                    )
+                },
+                observer = sink.lp.certificationObserver(LpRoute.NODE), tuning = solveContext.tuning,
+            ),
+        )
 
-    override fun certifyRootFarkas(
-        model: LpModel,
-        floatRay: DoubleArray,
-        sink: SolveStatsSink,
-    ): Boolean = solveContext.certificationPolicy.acceptNullable(
-        LpCertifier.EXACT_FARKAS,
-        integerFarkasRay(
-            model,
-            floatRay,
-            scaleBits = solveContext.tuning.defaultDualScaleBits,
-            observer = sink.lp.certificationObserver(LpRoute.ROOT),
-            tuning = solveContext.tuning,
-        ),
-    ) != null
+    override fun certifyRootFarkas(model: LpModel, floatRay: DoubleArray, sink: SolveStatsSink): Boolean =
+        solveContext.certificationPolicy.acceptNullable(
+            LpCertifier.EXACT_FARKAS,
+            integerFarkasRay(
+                model, floatRay, scaleBits = solveContext.tuning.defaultDualScaleBits,
+                observer = sink.lp.certificationObserver(LpRoute.ROOT), tuning = solveContext.tuning,
+            ),
+        ) != null
 
     override fun releasePersistentSolvers() {
         leafSolver?.releaseSolvers()
@@ -280,13 +271,10 @@ class ExactLpCertifier(val solveContext: LpSolveContext) : LpExactCertifier {
 // activating literals. FEASIBLE and ATTAINED_OPTIMUM reals complete the assignment exactly;
 // TOLERANCE_OPTIMUM reals are the float optimum toleranceCheck accepted.
 @InternalKlauseApi
-fun LpEngine.leafCertify(
-    session: PropagationSession,
-    toleranceCheck: ((Sample) -> Boolean)? = null,
-): LeafRealResult =
+fun LpEngine.leafCertify(session: PropagationSession, toleranceCheck: ((Sample) -> Boolean)? = null): LeafRealResult =
     openLeafCertify(session, toleranceCheck, snapshotDiscreteAssignment(session, problem)).complete()
 
-internal fun LpEngine.openLeafCertify(
+private fun LpEngine.openLeafCertify(
     session: PropagationSession,
     toleranceCheck: ((Sample) -> Boolean)?,
     discrete: Sample,
@@ -313,11 +301,9 @@ internal fun LpEngine.openLeafCertify(
                     floatInfeasibility.takeIf { it.isNotEmpty() }
                         ?.let { LpExplanation.infeasibilityClause(relaxation, it, session, numericalMode = true) }
                 } else {
-                    certified.farkasRay
-                        ?.let { LpExplanation.infeasibilityClause(relaxation, it, session) }
-                        ?: certified.infeasibleRows?.let {
-                            LpExplanation.premiseClauseForRows(relaxation, it, session)
-                        } ?: activePremiseClause(relaxation, session)
+                    certified.farkasRay?.let { LpExplanation.infeasibilityClause(relaxation, it, session) }
+                        ?: certified.infeasibleRows?.let { LpExplanation.premiseClauseForRows(relaxation, it, session) }
+                        ?: activePremiseClause(relaxation, session)
                 }
                 if (clause != null) addNogood(clause)
                 LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray())
@@ -329,9 +315,8 @@ internal fun LpEngine.openLeafCertify(
                     !params.cancellation()
                 ) {
                     await(openLeafInteriorPoint(
-                        interior, baseSample, toleranceCheck,
-                        params.cancellation, certifier.solveContext, pricingOptions, sink.lp,
-                        onSetupWork = ::noteNodeOverhead,
+                        interior, baseSample, toleranceCheck, params.cancellation, certifier.solveContext,
+                        pricingOptions, sink.lp, onSetupWork = ::noteNodeOverhead,
                     ))
                 } else null
                 if (point == null) LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
@@ -342,7 +327,7 @@ internal fun LpEngine.openLeafCertify(
 }
 
 // A refusal starts no exact work.
-internal fun LpEngine.openLeafFloatCompletion(
+private fun LpEngine.openLeafFloatCompletion(
     session: PropagationSession,
     toleranceCheck: (Sample) -> Boolean,
     discrete: Sample,
@@ -352,9 +337,7 @@ internal fun LpEngine.openLeafFloatCompletion(
     val check = toleranceCheck.floatingOptimumAcceptance() ?: return@WorkCursor null
     val relaxation = leafRelaxation(session) ?: return@WorkCursor null
     val float = await(certifier.leafSession(pricingOptions).openSolveFloat(
-        relaxation.model,
-        params.cancellation,
-        sink.lp.certificationObserver(LpRoute.STANDALONE),
+        relaxation.model, params.cancellation, sink.lp.certificationObserver(LpRoute.STANDALONE),
         { result -> check(discrete.copy(reals = relaxation.floatReals(result.primal, problem))) },
     )) ?: return@WorkCursor null
     sink.lp.observeComponentSplit(float.blocks)
@@ -368,6 +351,198 @@ private fun activePremiseClause(relaxation: LpRelaxation, session: PropagationSe
     return if (LpExplanation.addRowPremiseLits(lits, seen, relaxation, rows, session) && lits.size > 0) {
         lits.toIntArray()
     } else null
+}
+
+private class ExactRealLeafCompletion(
+    request: BacktrackLeafRequest,
+    private val context: LpSolveContext,
+    private val realArithmetic: (ExecutionControl) -> ExactRationalArithmetic,
+) : RealLeafCompletion(request, context) {
+    override var work = 0L
+        private set
+    override var resourceStop: TerminationReason? = null
+        private set
+    private var solver: LeafRealSolver? = null
+    private val integralObjective = objective.realCoefficientValues.all { it == 0.0 }
+    private val realCosts =
+        if (integralObjective) null else exactRealCosts(objective.realCoefficientValues, problem.numRealVars)
+    private val choices = when {
+        integralObjective && problem.requiresRealCompletionSearch() -> AbsRealCompletion(problem)
+        realCosts != null && problem.statesRealChoices() -> AbsRealCompletion(problem)
+        else -> null
+    }
+    private var pendingOptimization: RealLeafOptimization? = null
+    private var searchedOutcome: BacktrackLeafOutcome? = null
+    private var stoppedOutcome: BacktrackLeafOutcome? = null
+
+    override val pending: Boolean get() = super.pending || pendingOptimization != null
+    override val optimizationPending: Boolean get() = pendingOptimization != null
+
+    override fun openLeafCursor(
+        sample: Sample,
+        cancellation: ExecutionControl,
+        workLimit: Long,
+    ): WorkCursor<BacktrackLeafOutcome> = WorkCursor {
+        toOutcome(checked(sample, await(leafSolver().openSolve(sample, cancellation, request.toleranceCheck(),
+            workLimit = workLimit))))
+    }
+
+    override fun search(sample: Sample): BacktrackLeafOutcome? {
+        searchedOutcome?.let { return it }
+        val base = super.search(sample) ?: return null
+        val search = choices
+        val undecided = base is BacktrackLeafOutcome.Indeterminate ||
+            (base is BacktrackLeafOutcome.Completed && !base.optimal && realCosts != null)
+        if (!undecided || search == null || context.numericalDeductions ||
+            request.toleranceCheck().permitsToleranceOptimum()
+        ) return base
+        val stop = request.runEndToken()
+        var reason: RealOptimizationStop? = null
+        val checked = if (realCosts == null) {
+            search.checkedLeaf(sample, stop, context, realArithmetic) { work += it }
+        } else {
+            val optimization = pendingOptimization
+                ?: search.optimize(sample, realCosts, context).also { pendingOptimization = it }
+            val allowance = if (request.pausable) request.slice.remainingLpWork() else null
+            if (allowance == 0L) return null
+            val before = optimization.work
+            val step = optimization.advance(stop, allowance ?: 0L) {
+                request.pausable && !request.slice.workBounded && request.sliceExpired()
+            }
+            work += optimization.work - before
+            if (step is WorkStep.Paused) return null
+            pendingOptimization = null
+            optimization.close()
+            val result = (step as WorkStep.Completed).value
+            reason = (result as? RealOptimizationResult.Undecided)?.stop
+            search.checkedOptimum(sample, result, realArithmetic, objective)
+        }
+        val outcome = checked?.let(::toOutcome) ?: base
+        if (!stop()) {
+            if (request.pausable) searchedOutcome = outcome
+            if (reason != null && reason != RealOptimizationStop.CANCELLED) {
+                resourceStop = when (reason) {
+                    RealOptimizationStop.WORK, RealOptimizationStop.PIVOTS -> TerminationReason.BudgetExhausted
+                    RealOptimizationStop.TIME -> TerminationReason.Timeout
+                    else -> TerminationReason.RepresentationDeclined
+                }
+                stoppedOutcome = outcome
+            }
+        }
+        return outcome
+    }
+
+    override fun stoppedAt(outcome: BacktrackLeafOutcome): Boolean = outcome === stoppedOutcome
+
+    override fun finishLeaf() {
+        super.finishLeaf()
+        searchedOutcome = null
+        stoppedOutcome = null
+        pendingOptimization?.also { pendingOptimization = null }?.close()
+    }
+
+    override fun forgetStops() {
+        resourceStop = null
+        stoppedOutcome = null
+    }
+
+    override fun releaseSolvers() {
+        solver?.releaseSolvers()
+    }
+
+    private fun leafSolver(): LeafRealSolver = solver ?: LeafRealSolver(
+        problem, objective, request.sink.lp, context, pricing,
+        encodingProvider = problem.selectedEncoderProjections().leafLinearEncodingProvider(),
+    ).also {
+        request.resources.own(it)
+        solver = it
+    }
+
+    private fun checked(sample: Sample, result: LeafRealResult): LeafRealResult {
+        if (!result.hasPoint || problem.factorProjections?.requiresRealSourceCheck != true) return result
+        val completed = sample.copy(reals = result.reals, exactReals = result.exactReals)
+        val tolerated = result.toleranceCompletion && request.toleranceCheck()?.invoke(completed) == true
+        val exactAccepted =
+            verifyRealCoordinates(problem, completed, realArithmetic = realArithmetic) is Verification.Accepted
+        return if (tolerated || exactAccepted) result else LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+    }
+
+    private fun toOutcome(result: LeafRealResult): BacktrackLeafOutcome = when (result.verdict) {
+        LpVerdict.INFEASIBLE -> BacktrackLeafOutcome.Infeasible
+        LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND -> BacktrackLeafOutcome.Indeterminate(
+            result.uncertifiedReals, result.unattainedInfimum, result.verdict.name,
+        )
+        LpVerdict.UNBOUNDED -> BacktrackLeafOutcome.Unbounded(
+            result.reals, result.exactReals, checkNotNull(result.direction),
+        )
+        LpVerdict.FEASIBLE, LpVerdict.ATTAINED_OPTIMUM, LpVerdict.TOLERANCE_OPTIMUM -> BacktrackLeafOutcome.Completed(
+            result.reals, result.exactReals,
+            optimal = result.verdict == LpVerdict.ATTAINED_OPTIMUM || result.verdict == LpVerdict.TOLERANCE_OPTIMUM,
+            result.uncertifiedReals, result.unattainedInfimum,
+        )
+    }
+}
+
+private class ExactResidualLeaf(
+    request: BacktrackCompletionRequest,
+    private val solveContext: LpSolveContext,
+    lpTuning: LpTuning,
+    private val realArithmetic: (ExecutionControl) -> ExactRationalArithmetic,
+) : ExactResidualCompletion {
+    private val problem = request.problem
+    private val cp = request.cp
+    private val toleranceCheck = request.params.toleranceCheck
+    private val choiceLeaf = problem.requiresRealCompletionSearch()
+    private val absCompletion = if (choiceLeaf && !toleranceCheck.permitsToleranceOptimum() &&
+        !solveContext.numericalDeductions
+    ) AbsRealCompletion(problem) else null
+    private var absWork = 0L
+    private val engine = satisfactionEngine(
+        problem, request.params, request.sink, solveContext, lpTuning,
+        request.cancellation, residual = true, exactCertifier = ExactLpCertifier(solveContext),
+    )
+
+    override suspend fun WorkCursor<ComponentCheck>.checkLeaf(
+        discrete: Sample,
+        context: SearchContext,
+        onSample: (Sample) -> Unit,
+    ): ComponentCheck {
+        val floatChoice = choiceLeaf && toleranceCheck != null
+        val result = if (absCompletion != null) {
+            absCompletion.checkedLeaf(discrete, context.executionControls.cancellation, solveContext, realArithmetic,
+                context.executionControls) { absWork += it } ?: return ComponentCheck.Indeterminate
+        } else {
+            if (floatChoice) {
+                await(engine.openLeafFloatCompletion(cp.session, toleranceCheck, discrete))?.let {
+                    onSample(it)
+                    return ComponentCheck.Feasible
+                }
+                if (context.cancelled()) return ComponentCheck.Indeterminate
+            }
+            await(engine.openLeafCertify(cp.session, toleranceCheck, discrete))
+        }
+        if (result.verdict == LpVerdict.INFEASIBLE) return ComponentCheck.Infeasible()
+        if (absCompletion == null && floatChoice &&
+            (result.verdict != LpVerdict.FEASIBLE || !result.toleranceCompletion)
+        ) return ComponentCheck.Indeterminate
+        if (!result.hasPoint) return ComponentCheck.Indeterminate
+        val sample = discrete.copy(reals = result.reals, exactReals = result.exactReals)
+        if (absCompletion == null && !floatChoice) {
+            val tolerated = result.toleranceCompletion && toleranceCheck?.invoke(sample) == true
+            if ((problem as? BakedProblem)?.factorProjections?.requiresRealSourceCheck == true && !tolerated &&
+                verifyRealCoordinates(problem, sample, realArithmetic = realArithmetic) !is Verification.Accepted
+            ) return ComponentCheck.Indeterminate
+        }
+        onSample(sample)
+        return ComponentCheck.Feasible
+    }
+
+    override fun updateSink(sink: SolveStatsSink?) {
+        if (sink != null) engine.sink = sink
+    }
+    override fun releasePersistentSolvers() = engine.releasePersistentSolvers()
+    override fun totalSolveWork(): Long = engine.totalSolveWork() + absWork
+    override fun close() = engine.close()
 }
 
 @InternalKlauseApi
@@ -403,11 +578,8 @@ fun LpPropagator.solve(
 ): CertifiedLpResult? = solveOwnedExact {
     it.solve(
         token = if (token === cancellation) cancellation else cancellation or token,
-        continuationLimits = continuationLimits,
-        observer = certificationObserver as? LpCertificationObserver,
-        claim = claim,
-        boundTarget = boundTarget,
-        strictMarginColumn = strictMarginColumn,
+        continuationLimits = continuationLimits, observer = certificationObserver as? LpCertificationObserver,
+        claim = claim, boundTarget = boundTarget, strictMarginColumn = strictMarginColumn,
         allowBoundReconstruction = allowBoundReconstruction,
     )
 }
@@ -420,8 +592,7 @@ fun LpPropagator.solvePartialConflict(
 ): CertifiedLpResult? = solveOwnedExact {
     it.solvePartialConflict(
         token = if (token === cancellation) cancellation else cancellation or token,
-        strictMarginColumn = strictMarginColumn,
-        observer = certificationObserver as? LpCertificationObserver,
+        strictMarginColumn = strictMarginColumn, observer = certificationObserver as? LpCertificationObserver,
         allowBoundReconstruction = allowBoundReconstruction,
     )
 }

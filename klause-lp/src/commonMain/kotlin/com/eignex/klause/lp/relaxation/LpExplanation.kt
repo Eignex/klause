@@ -12,7 +12,7 @@ import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpSolveObserver
 import com.eignex.klause.lp.engine.exactBounds
-import com.eignex.klause.lp.engine.forEachRationalColumn
+import com.eignex.klause.lp.engine.integerRayColumnCombination
 import com.eignex.klause.lp.engine.toCutPremises
 import com.eignex.klause.solver.search.DomainPremiseView
 import com.eignex.klause.solver.search.PremiseSink
@@ -229,47 +229,19 @@ object LpExplanation {
                 }
                 continue
             }
-            val sign = rayColumnSign(model, ray, col, dot) ?: return null
-            if (sign == 0) continue
-            if (!citeBound(lits, seen, relaxation, session, col, lowerSide = sign < 0)) return null
+            if (model.exactState != null || model.doubleView != null) {
+                val sum = model.integerRayColumnCombination(col, ray, dot)
+                if (sum.isZero) continue
+                if (!citeBound(lits, seen, relaxation, session, col, lowerSide = sum.signum() < 0)) return null
+                continue
+            }
+            dot.clear()
+            model.forEachInColumn(col) { row, value -> dot.addProduct(ray[row], value) }
+            if (dot.overflow) return null
+            if (dot.hi == 0L && dot.lo == 0L) continue
+            if (!citeBound(lits, seen, relaxation, session, col, lowerSide = !dot.isNonNegative())) return null
         }
         return lits.toIntArray()
-    }
-
-    private fun rayColumnSign(model: LpModel, ray: LongArray, column: Int, dot: Int128): Int? {
-        if (model.exactState != null || model.doubleView != null) {
-            if (column >= model.n) return ray[column - model.n].compareTo(0L)
-            val source = model.exactState?.model
-            if (source != null) {
-                val entries = source.columnEntries(column)
-                dot.clear()
-                var overflow = false
-                for (index in entries.indices) {
-                    val entry = entries[index]
-                    val weight = ray[entry.row]
-                    if (weight == 0L) continue
-                    val value = entry.number.exactLong() ?: run {
-                        overflow = true
-                        break
-                    }
-                    dot.addProduct(weight, value)
-                    if (dot.overflow) {
-                        overflow = true
-                        break
-                    }
-                }
-                if (!overflow) return if (dot.hi == 0L && dot.lo == 0L) 0 else if (dot.isNonNegative()) 1 else -1
-            }
-            var sum = BigFraction.ZERO
-            model.forEachRationalColumn(column) { row, coefficient ->
-                if (ray[row] != 0L) sum += BigFraction.ofLong(ray[row]) * coefficient
-            }
-            return sum.signum()
-        }
-        dot.clear()
-        model.forEachInColumn(column) { row, value -> dot.addProduct(ray[row], value) }
-        if (dot.overflow) return null
-        return if (dot.hi == 0L && dot.lo == 0L) 0 else if (dot.isNonNegative()) 1 else -1
     }
 
     // Theory lemma for an exact rational infeasibility over rows: their validity premises plus both bound

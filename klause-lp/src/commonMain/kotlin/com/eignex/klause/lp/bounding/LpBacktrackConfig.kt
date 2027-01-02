@@ -1,19 +1,14 @@
 package com.eignex.klause.lp.bounding
 
-import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRelaxationConfig
 import com.eignex.klause.backtrack.BacktrackRelaxationHandle
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.backtrack.ClausePrimalEliminator
-import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.backtrack.LpBacktrackRelaxationProvider
 import com.eignex.klause.lp.cut.CutExchange
 import com.eignex.klause.lp.engine.LpFloatSolveContext
-import com.eignex.klause.lp.relaxation.forProblem
+import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.PropagationProblem
 
 /**
  * LP-relaxation and cut-exchange configuration carried on [BacktrackParams.relaxation].
@@ -97,21 +92,7 @@ fun BacktrackParams.lpParams(): LpParams {
 /** Construct a [BacktrackSolver] equipped with float LP relaxation and continuous leaf completion. */
 fun BacktrackSolver.Companion.withLp(problem: BakedProblem): BacktrackSolver = BacktrackSolver(
     problem,
-    relaxation = LpBacktrackRelaxationProvider(LpFloatSolveContext.forProblem(problem)),
-)
-
-@InternalKlauseApi
-fun BacktrackSolver.Companion.withLp(
-    problem: BakedProblem,
-    solveContext: LpFloatSolveContext,
-    nativeProjection: PropagationProblem? = null,
-    tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
-    clauseEliminator: ClausePrimalEliminator? = null,
-): BacktrackSolver = BacktrackSolver(
-    problem,
-    nativeProjection = nativeProjection,
-    tuning = tuning,
-    relaxation = LpBacktrackRelaxationProvider(solveContext, lpTuning),
-    clauseEliminator = clauseEliminator,
+    relaxation = LpBacktrackRelaxationProvider(
+        LpFloatSolveContext.numerical(problem.semantics.effective.feasibilityTolerance.simplexFeasibilityTolerance()),
+    ),
 )
