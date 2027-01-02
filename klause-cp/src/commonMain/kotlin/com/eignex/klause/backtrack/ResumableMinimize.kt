@@ -337,10 +337,10 @@ class ResumableMinimize(
     override var initialWork: Long = 0L
         private set
 
+    // The session outlives each slice. It polls the run stop directly, independently of traversal's polling cursor.
+    private var sessionStop = params0.cancellation
     private var opening = if (slicedOpening) {
-        // The session keeps this token across slices. Sharing traversal's polling cursor shifts propagation stops.
-        val end = control.runEnd
-        val stop = cancelledWhen({ end.deadline() }, { end.workScheduled }) { end() }
+        val stop = cancelledWhen({ sessionStop.deadline() }, { sessionStop.workScheduled }) { sessionStop() }
         params.propagationPreparation(problem, stop, sharedIndexes = solver.sharedPropagationIndexes)
     } else null
 
@@ -610,6 +610,7 @@ class ResumableMinimize(
         control.resetRepaidWork()
         done?.let { return it }
         check(!closed) { "search is closed" }
+        if (slicedOpening) sessionStop = control.lifetime or allowance.global
         if (slicedOpening && installation != null) {
             val rest = try {
                 prepareSlice(allowance)
@@ -630,7 +631,7 @@ class ResumableMinimize(
 
     // Installation may stop between any two steps. The same budget carries fractional work and debt into traversal.
     private fun prepareSlice(allowance: SliceAllowance): SliceAllowance? {
-        val global = control.lifetime or allowance.global
+        val global = sessionStop
         control.setGlobal(global)
         val admitted = slice.begin(allowance.millis, allowance.nodes,
             carryDebt = allowance.millis == Long.MAX_VALUE || global.workScheduled)
