@@ -110,7 +110,7 @@ internal fun FinitePipeline.portfolioExecutor(
         backtrackTuning = tuning.backtrack,
         lpTuning = tuning.lp,
     ).map { factory ->
-        PortfolioArmFactory(preparedPlan, factory.armId, factory.family, binding = { worker ->
+        PortfolioArmFactory(preparedPlan.planView, factory.armId, factory.family, binding = { worker ->
             SourceWorkerBinding(
                 EngineInvocation(
                     preparedPlan,
@@ -135,7 +135,7 @@ internal fun FinitePipeline.portfolioExecutor(
     val singleLane = rootOnly || (scenario.automaticLocalSearch && profile.problemClass == ProblemClass.Continuous &&
         engines.size == 1)
     return PortfolioInvocation(
-        preparedPlan,
+        preparedPlan.planView,
         engines + sourceFactories,
         PortfolioInvocationControls(
             parallelism = if (singleLane) 1 else scenario.cores, workerSeed = scenario.seed,

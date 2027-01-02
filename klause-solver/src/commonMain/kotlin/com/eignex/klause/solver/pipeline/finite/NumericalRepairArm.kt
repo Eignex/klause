@@ -60,7 +60,7 @@ internal class NumericalRepairArm private constructor(
     fun factory(plan: PreparedSourcePlan, arm: Int): PortfolioArmFactory {
         val identity = ModelIdentity.of(model, objective)
         val binding = EngineInvocation(plan, identity, objective)
-        return PortfolioArmFactory(plan, arm, ArmFamily.Lns,
+        return PortfolioArmFactory(plan.planView, arm, ArmFamily.Lns,
             binding = { SourceWorkerBinding(binding, sharingInvocation = binding, provesResults = false) }) { slot ->
             val limits = options.params.withinCost(cost, slot, cancellation)
             val repair = NumericalJointRepair(model, objective, limits, options.accept,

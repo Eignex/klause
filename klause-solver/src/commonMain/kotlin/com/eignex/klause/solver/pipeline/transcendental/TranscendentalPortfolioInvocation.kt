@@ -85,11 +85,7 @@ internal class TranscendentalPortfolioInvocation(
             }
         }
         val budget = params.nodeBudget ?: params.strategy.nodeBudget
-        val seed = if (engine == FiniteEngine.BACKTRACK) {
-            params.strategy.backtrack.randomSeed
-        } else {
-            params.strategy.localSearch.randomSeed
-        }
+        val seed = params.strategy.portfolioSeed(engine)
         val invocation = binding.polynomialPortfolio(
             factories,
             PortfolioInvocationControls(

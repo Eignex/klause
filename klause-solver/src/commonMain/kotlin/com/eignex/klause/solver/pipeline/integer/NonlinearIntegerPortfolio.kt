@@ -16,6 +16,7 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialTheoryExecution
 import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.stopReason
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.solver.pipeline.polynomial.forSlot
 import com.eignex.klause.solver.pipeline.polynomial.polynomialPortfolio
@@ -88,8 +89,7 @@ internal class NonlinearIntegerPortfolio(
         }) { slot, _ -> opened(slot, FiniteEngine.BACKTRACK, lanes = null).pointCompletion() }
         val factories = engines + sources
         val strategy = polynomial.strategy
-        val seed = if (engine == FiniteEngine.BACKTRACK) strategy.backtrack.randomSeed
-        else strategy.localSearch.randomSeed
+        val seed = strategy.portfolioSeed(engine)
         val budget = params.nodeBudget ?: strategy.nodeBudget(engine)
         val invocation = binding.polynomialPortfolio(factories,
             // The complete arm splits its own frontier. Extra seats would repeat its root.
@@ -100,10 +100,7 @@ internal class NonlinearIntegerPortfolio(
                 nodeBudget = budget, reseedStaleThreshold = 0),
         )
         val result = invocation.use { it.solve(scope.polynomial) }
-        val published = result.openResult(::nonlinearIntegerAssignment) { reason ->
-            if (polynomial.timeout()) TerminationReason.Timeout
-            else if (polynomial.cancellation()) TerminationReason.Cancelled else reason
-        }
+        val published = result.openResult(::nonlinearIntegerAssignment) { reason -> polynomial.stopReason(reason) }
         return PolynomialTheoryExecution(published, scope.polynomialStats, workers.firstNotNullOfOrNull { it.resource })
     }
 }

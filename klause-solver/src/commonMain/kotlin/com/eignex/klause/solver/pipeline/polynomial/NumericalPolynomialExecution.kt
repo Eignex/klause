@@ -97,8 +97,8 @@ import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.numericalBudget
-import com.eignex.klause.solver.open.numericalStopReason
 import com.eignex.klause.solver.open.resolvedModel
+import com.eignex.klause.solver.open.stopReason
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
@@ -685,7 +685,7 @@ private class NumericalPolynomialExecution(
             else SourceWorkerBinding(
                 model = identity,
                 provesResults = provesResults,
-                preparedPlan = preparedPlan,
+                preparedPlan = preparedPlan.planView,
                 quadraticInvocation = preparedPlan.quadraticEngineInvocation(
                     checkNotNull(quadObjective), quadSense, assumptions,
                 ),
@@ -712,7 +712,7 @@ private class NumericalPolynomialExecution(
                 label, arm, family, withInstructions = !proves, permitsSourceProofs = proves,
                 evidenceModel = identity, executionAssumptions = assumptions,
             )
-            factories += PortfolioArmFactory(preparedPlan, arm, family, { binding }, descriptor) { slot ->
+            factories += PortfolioArmFactory(preparedPlan.planView, arm, family, { binding }, descriptor) { slot ->
                 val open = create(slot)
                 if (objective != null) {
                     PortfolioWorker.ofMinimize(label, arm, countsInstructions = !proves, resumable = { _ -> open() },
@@ -786,7 +786,7 @@ private class NumericalPolynomialExecution(
                     evidenceModel = identity, executionAssumptions = lsAssumptions,
                 )
                 factories += PortfolioArmFactory(
-                    preparedPlan, armIndex, ArmFamily.LocalSearch, { lsBinding }, descriptor,
+                    preparedPlan.planView, armIndex, ArmFamily.LocalSearch, { lsBinding }, descriptor,
                 ) { slot ->
                     val recipe = LocalSearchCatalog.recipe(arm)
                     val (armProblem, boundHandle) = if (lsObjective != null &&
@@ -875,7 +875,7 @@ private class NumericalPolynomialExecution(
                     executionAssumptions = lsAssumptions,
                 )
                 factories += PortfolioArmFactory(
-                    preparedPlan, armIndex, ArmFamily.Lns, { lsBinding }, descriptor,
+                    preparedPlan.planView, armIndex, ArmFamily.Lns, { lsBinding }, descriptor,
                 ) { slot ->
                     val alnsBudget = if (bnbBuild != null && budget != null) {
                         budget.trackedChild(slot.nativeAllowance(budget.limit))
@@ -951,7 +951,7 @@ private class NumericalPolynomialExecution(
             if (bnbInvocation != null) ev.bindInvocation(bnbInvocation, stop)
         }
         val profile = problemProfileOf(lsProblem, optimizing = lsObjective != null)
-        val portfolio = PortfolioInvocation(preparedPlan, factories, controls, evidence) { workers ->
+        val portfolio = PortfolioInvocation(preparedPlan.planView, factories, controls, evidence) { workers ->
             routePortfolioPolicy(workers, profile)
         }
         return portfolio.use { exec ->
@@ -1305,7 +1305,7 @@ private class NumericalPolynomialExecution(
         val point = incumbent?.let { OpenTheoryAssignment.Sampled(it.withSourceSemantics(semantics)) }
         val reason = when {
             sink.timedOut -> TerminationReason.Timeout
-            workBudget() -> params.numericalStopReason()
+            workBudget() -> params.stopReason()
             stop() -> TerminationReason.Cancelled
             budget?.exhausted() == true -> TerminationReason.BudgetExhausted
             engine == FiniteEngine.LOCAL_SEARCH -> TerminationReason.BudgetExhausted

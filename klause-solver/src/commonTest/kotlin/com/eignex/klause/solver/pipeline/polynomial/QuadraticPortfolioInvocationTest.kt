@@ -222,7 +222,7 @@ class QuadraticPortfolioInvocationTest {
                     SourceWorkerBinding(
                         identity,
                         provesResults = provesResults,
-                        preparedPlan = plan,
+                        preparedPlan = plan.planView,
                         quadraticInvocation = invocation(),
                     ),
                 )

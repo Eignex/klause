@@ -18,7 +18,7 @@ import com.eignex.klause.solver.open.PolynomialTheoryExecution
 import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.numericalBudget
-import com.eignex.klause.solver.open.numericalStopReason
+import com.eignex.klause.solver.open.stopReason
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.pipeline.linear.NumericalOpenLocalSearch
 import com.eignex.klause.solver.plan.FactorPolynomialProjection
@@ -59,7 +59,7 @@ internal class NumericalIntegerLocalSearch(
     private val walk = NumericalOpenLocalSearch(
         LocalSearchModel.open(projection.model, projection.projections), controls,
         CandidateCompletion(::complete), tuning.localSearch, ::original,
-        stopped = { if (base.cancellation()) TerminationReason.Cancelled else params.polynomial.numericalStopReason() },
+        stopped = { if (base.cancellation()) TerminationReason.Cancelled else params.polynomial.stopReason() },
         nonlinear = true,
     )
 

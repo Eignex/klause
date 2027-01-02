@@ -91,10 +91,12 @@ internal fun PolynomialTheoryParams.numericalBudget(concurrent: Boolean): Arithm
     if (concurrent) Concurrency.Relaxed else Concurrency.None,
 )
 
-internal fun PolynomialTheoryParams.numericalStopReason(): TerminationReason = when {
+internal fun PolynomialTheoryParams.stopReason(
+    fallback: TerminationReason = TerminationReason.BudgetExhausted,
+): TerminationReason = when {
     timeout() -> TerminationReason.Timeout
     cancellation() -> TerminationReason.Cancelled
-    else -> TerminationReason.BudgetExhausted
+    else -> fallback
 }
 
 /** Native arithmetic counters; these units are separate from open-theory work. */

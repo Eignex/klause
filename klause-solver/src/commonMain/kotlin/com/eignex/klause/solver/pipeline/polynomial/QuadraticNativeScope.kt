@@ -5,6 +5,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.PolynomialTheoryResource
 import com.eignex.klause.solver.open.PolynomialTheoryStats
+import com.eignex.klause.solver.open.stopReason
 import com.eignex.klause.theory.qfnra.QfNraStats
 import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
@@ -68,11 +69,7 @@ internal class QuadraticNativeScope private constructor(
         representationDecline.store(resource.theoryResource)
     }
 
-    fun reason(): TerminationReason = when {
-        params.timeout() -> TerminationReason.Timeout
-        stop() -> TerminationReason.Cancelled
-        else -> TerminationReason.BudgetExhausted
-    }
+    fun reason(): TerminationReason = params.stopReason()
 
     private inner class Token(private val quadratic: Boolean) : ExecutionControl() {
         override fun isCancelled(): Boolean = stopped
