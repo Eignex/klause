@@ -1,6 +1,8 @@
 package com.eignex.klause.projection
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RetainedFactors
 import com.eignex.klause.ir.VarRemap
@@ -11,32 +13,18 @@ import com.eignex.klause.ir.VarRemap
  * can retain descriptors through their explicit factor mapping. Compatible views inherit role-owned
  * preparation state carried by this selection.
  */
-class PreparedFactorProjections @InternalKlauseApi constructor(
+class PreparedFactorProjections private constructor(
     /** Canonical model whose factor indices these selections describe. */
     val problem: Problem,
     /** Selectors retained for a later source rewrite. */
     val providers: FactorProjectionProviders,
-    private val roleTables: Map<ProjectionRoleKey<*>, ProjectionTable<Any?>> =
-        providers.roles.mapValues { (_, binding) ->
-            ProjectionTable.capture(problem.numFactors, compact = binding.isBuiltIn) {
-                binding.selectValue(problem.factors[it], providers)
-            }
-        },
-    private val keyedRoleTables: Map<ProjectionKeyedRoleKey<*, *>, Map<Any, ProjectionTable<Any?>>> =
-        providers.keyedRoles.mapValues { (_, binding) ->
-            binding.keys.associateWith { subKey ->
-                ProjectionTable.capture(problem.numFactors, compact = binding.isBuiltIn) {
-                    binding.selectValue(problem.factors[it], subKey)
-                }
-            }
-        },
+    private val roleTables: Map<ProjectionRoleKey<*>, ProjectionTable<Any?>>,
+    private val keyedRoleTables: Map<ProjectionKeyedRoleKey<*, *>, Map<Any, ProjectionTable<Any?>>>,
     private val roleStates: Map<ProjectionRoleKey<*>, RolePreparationState> = freshRoleStates(providers),
-    private val uniformFastPath: UniformFactorFastPath? = null,
+    @InternalKlauseApi
+    val uniformClauses: Boolean = false,
 ) {
     private val localSlots = ProjectionSlotMap()
-
-    @InternalKlauseApi
-    val uniformFastPathToken: Any? get() = uniformFastPath?.token
 
     private val declarations = run {
         val prefix = roleTables.values.minOfOrNull { it.uniformSpan } ?: problem.numFactors
@@ -150,7 +138,7 @@ class PreparedFactorProjections @InternalKlauseApi constructor(
         view: Problem,
         inherited: Map<ProjectionRoleKey<*>, RolePreparationState>,
     ): PreparedFactorProjections =
-        PreparedFactorProjections(view, providers, roleTables, keyedRoleTables, inherited, uniformFastPath)
+        PreparedFactorProjections(view, providers, roleTables, keyedRoleTables, inherited, uniformClauses)
 
     private fun inheritRoleStates(identicalFactors: Boolean): Map<ProjectionRoleKey<*>, RolePreparationState> =
         if (roleStates.isEmpty()) {
@@ -185,7 +173,7 @@ class PreparedFactorProjections @InternalKlauseApi constructor(
                 }
             },
             roleStates = if (remap == null) inheritRoleStates(identicalFactors = false) else freshRoleStates(providers),
-            uniformFastPath = uniformFastPath.takeIf { view.numFactors > 0 },
+            uniformClauses = uniformClauses && view.numFactors > 0,
         )
     }
 
@@ -211,12 +199,8 @@ class PreparedFactorProjections @InternalKlauseApi constructor(
     }
 
     private fun appendSelections(view: Problem): PreparedFactorProjections {
-        val fastPath = uniformFastPath
-        if (fastPath != null &&
-            problem.numFactors > 0 &&
-            (problem.numFactors until view.numFactors).all { fastPath.matches(view.factors[it]) }
-        ) {
-            return uniformFactors(view, providers, freshRoleStates(providers), fastPath)
+        if (uniformClauses && (problem.numFactors until view.numFactors).all { view.factors[it] is Clause }) {
+            return capture(view, providers, freshRoleStates(providers), uniformClauses = true)
         }
         return keepingFirst(problem.numFactors, view)
     }
@@ -253,19 +237,15 @@ class PreparedFactorProjections @InternalKlauseApi constructor(
 
     @InternalKlauseApi
     companion object {
-        // Built-in providers select identical descriptors for uniform factor models; scanning once avoids
-        // repeated full factor passes across large SAT/MaxSAT models.
         fun create(
             problem: Problem,
             providers: FactorProjectionProviders,
             roleStates: Map<ProjectionRoleKey<*>, RolePreparationState> = freshRoleStates(providers),
-        ): PreparedFactorProjections {
-            val fastPath = providers.uniformFastPath
-            if (fastPath != null && problem.numFactors > 0 && problem.factors.all(fastPath.matches)) {
-                return uniformFactors(problem, providers, roleStates, fastPath)
-            }
-            return PreparedFactorProjections(problem, providers, roleStates = roleStates)
-        }
+        ): PreparedFactorProjections = capture(
+            problem, providers, roleStates,
+            uniformClauses = providers.canShareClauseDescriptors && problem.numFactors > 0 &&
+                problem.factors.all { it is Clause },
+        )
 
         private fun freshRoleStates(
             providers: FactorProjectionProviders,
@@ -279,28 +259,33 @@ class PreparedFactorProjections @InternalKlauseApi constructor(
             return states ?: emptyMap()
         }
 
-        private fun uniformFactors(
+        private fun capture(
             problem: Problem,
             providers: FactorProjectionProviders,
             roleStates: Map<ProjectionRoleKey<*>, RolePreparationState>,
-            fastPath: UniformFactorFastPath,
-        ): PreparedFactorProjections {
-            val sample = problem.factors[0]
-            val count = problem.numFactors
-            return PreparedFactorProjections(
-                problem = problem,
-                providers = providers,
-                roleTables = providers.roles.mapValues { (_, binding) ->
-                    ProjectionTable.uniform(count, compact = true, binding.selectValue(sample, providers))
-                },
-                keyedRoleTables = providers.keyedRoles.mapValues { (_, binding) ->
-                    binding.keys.associateWith { subKey ->
-                        ProjectionTable.uniform(count, compact = true, binding.selectValue(sample, subKey))
-                    }
-                },
-                roleStates = roleStates,
-                uniformFastPath = fastPath,
-            )
+            uniformClauses: Boolean,
+        ): PreparedFactorProjections = PreparedFactorProjections(
+            problem = problem,
+            providers = providers,
+            roleTables = providers.roles.mapValues { (_, binding) ->
+                problem.captureTable(uniformClauses, binding.isBuiltIn) { binding.selectValue(it, providers) }
+            },
+            keyedRoleTables = providers.keyedRoles.mapValues { (_, binding) ->
+                binding.keys.associateWith { subKey ->
+                    problem.captureTable(uniformClauses, binding.isBuiltIn) { binding.selectValue(it, subKey) }
+                }
+            },
+            roleStates = roleStates,
+            uniformClauses = uniformClauses,
+        )
+
+        // On large clausal models a single scan replaces a full pass per role and encoder target.
+        private inline fun Problem.captureTable(
+            uniformClauses: Boolean, compact: Boolean, select: (Factor) -> Any?,
+        ): ProjectionTable<Any?> = if (uniformClauses) {
+            ProjectionTable.uniform(numFactors, compact, select(factors[0]))
+        } else {
+            ProjectionTable.capture(numFactors, compact) { select(factors[it]) }
         }
     }
 }

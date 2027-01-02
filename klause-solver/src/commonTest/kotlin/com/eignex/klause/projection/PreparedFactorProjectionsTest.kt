@@ -136,22 +136,26 @@ class PreparedFactorProjectionsTest {
     @Test
     fun `inert scoring should stay distinct from unsupported scoring`() {
         val source = Problem(1, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(0))))
-        val inert = FactorProjectionProviders(
-            scoring = ScoringProjectionProvider {
+        val other = Clause(intArrayOf(1))
+        val providers = FactorProjectionProviders(
+            scoring = ScoringProjectionProvider { factor ->
+                if (factor === other) return@ScoringProjectionProvider null
                 ScoringProjection(
                     ScoringCapability.INERT,
                     AssignmentCheckCapability.UNSUPPORTED,
                     "Checked by pinned source propagation.",
                 ) { _, _ -> NoInvariant }
             },
-        ).prepare(source)
-        val unsupported = FactorProjectionProviders(scoring = ScoringProjectionProvider { null }).prepare(source)
+        )
+        val inert = providers.prepare(source)
+        val mixed = source.withFactors(arrayOf<Factor>(source.factors[0], other))
+        val unsupported = providers.prepare(mixed)
 
         assertSame(NoInvariant, LocalSearchProblem(source, inert).invariants[0])
         assertEquals(ScoringCapability.INERT, inert.capabilities(0).scoring)
         assertEquals(AssignmentCheckCapability.UNSUPPORTED, inert.capabilities(0).assignmentCheck)
-        assertEquals(ScoringCapability.UNSUPPORTED, unsupported.capabilities(0).scoring)
-        assertFailsWith<IllegalStateException> { LocalSearchProblem(source, unsupported) }
+        assertEquals(ScoringCapability.UNSUPPORTED, unsupported.capabilities(1).scoring)
+        assertFailsWith<IllegalStateException> { LocalSearchProblem(mixed, unsupported) }
     }
 
     @Test

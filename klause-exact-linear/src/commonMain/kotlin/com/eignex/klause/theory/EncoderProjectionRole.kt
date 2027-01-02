@@ -1,20 +1,15 @@
 package com.eignex.klause.theory
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.projection.CLAUSE_FAST_PATH_TOKEN
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.projection.ProjectionKeyedRoleBinding
 import com.eignex.klause.projection.ProjectionKeyedRoleKey
-import com.eignex.klause.projection.UniformFactorFastPath
 import com.eignex.klause.propagation.attachedFactorProjections
 
 @InternalKlauseApi
 val EncoderProjectionRole = ProjectionKeyedRoleKey<EncodingTarget, Encoder>("encoder")
-
-private val clauseFastPath = UniformFactorFastPath(CLAUSE_FAST_PATH_TOKEN) { it is Clause }
 
 @InternalKlauseApi
 fun encoderRoleBinding(
@@ -22,15 +17,14 @@ fun encoderRoleBinding(
     encodingTargets: Set<EncodingTarget> = emptySet(),
 ): ProjectionKeyedRoleBinding<EncodingTarget, Encoder> {
     val builtIn = provider === BuiltInEncoderProvider
-    val selectedTargets = EncodingTarget.entries.toSet() + encodingTargets
     return ProjectionKeyedRoleBinding(
         key = EncoderProjectionRole,
         provider = provider,
-        keys = selectedTargets,
+        keys = EncodingTarget.entries.toSet() + encodingTargets,
         isBuiltIn = builtIn,
         select = provider::select,
         remap = { encoder, mapping -> encoder.remapped(mapping) },
-        uniformFastPath = if (builtIn) clauseFastPath else null,
+        uniformOnClauses = builtIn,
         hasRequirements = { it.requiredBooleans.isNotEmpty() || it.requiredIntegers.isNotEmpty() },
     )
 }
