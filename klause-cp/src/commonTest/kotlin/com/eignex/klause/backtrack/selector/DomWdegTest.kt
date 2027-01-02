@@ -1,11 +1,14 @@
 package com.eignex.klause.backtrack.selector
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.intColumns
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -16,6 +19,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DomWdegTest {
@@ -65,5 +69,72 @@ class DomWdegTest {
         assertEquals(VarRef.IntVar(1), selector.pick(session, Random(1)))
         assertEquals(VarRef.IntVar(1), selector.pick(session, Random(1)))
         assertEquals(VarRef.IntVar(0), selector.fresh().pick(session, Random(1)))
+    }
+
+    @Test
+    fun `cached integer frontier should track raises over a top Boolean and unassign restores`() {
+        val problem = Problem(
+            numBoolVars = 2,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 9), IntDomain(0, 1)),
+            factors = listOf(
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
+                Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 0),
+            ),
+        )
+        val session = PropagationSession(PropagationProblem(problem))
+        val selector = DomWdeg()
+        val rng = Random(1)
+
+        // Initial keys: bool 0/1 = 2 (score 1.0), int 0 = 3 (dom 10, score 0.3), int 1 = 1 (dom 2, score 0.5).
+        // Scanning pulls int 0 into the frontier while bool 0 wins.
+        assertEquals(VarRef.Bool(0), selector.pick(session, rng))
+
+        // Raising bool 0 lets the fast path return it directly while int 0 stays in the frontier.
+        selector.onConflict(VarRef.Bool(0), PropagationResult.Unsat(conflictFactors = intArrayOf(0, 1)))
+        assertEquals(VarRef.Bool(0), selector.pick(session, rng))
+
+        // Raising frontiered int 0 enough to beat bool 0 must invalidate the Boolean fast path.
+        repeat(20) { selector.onConflict(VarRef.IntVar(0), PropagationResult.Unsat(conflictFactors = intArrayOf(2))) }
+        assertEquals(VarRef.IntVar(0), selector.pick(session, rng))
+
+        // Fixing and unassigning frontiered int 0 must drop and restore it cleanly.
+        session.seed(Assumptions(bools = mapOf(0 to true, 1 to true), ints = mapOf(0 to 0L)))
+        assertEquals(VarRef.IntVar(1), selector.pick(session, rng))
+        session.seed(Assumptions(bools = mapOf(0 to true, 1 to true)))
+        selector.onUnassignInt(0)
+        assertEquals(VarRef.IntVar(0), selector.pick(session, rng))
+    }
+
+    @Test
+    fun `evicted cold frontier integers should still be picked once hotter integers close`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3)),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 0),
+            Linear(intArrayOf(1), intArrayOf(2), LinearOp.GE, 0),
+        )
+        val session = PropagationSession(PropagationProblem(problem))
+        val selector = DomWdeg()
+        val rng = Random(1)
+
+        // All three integers enter the frontier at key 1, dom 4 (score 0.25).
+        assertEquals(VarRef.IntVar(0), selector.pick(session, rng))
+
+        // Raise int 0 and int 1 to key 5 (score 1.25), pushing cold int 2 (key 1, key/2 = 0.5 <= 1.25) back to heap.
+        repeat(4) {
+            selector.onConflict(VarRef.IntVar(0), PropagationResult.Unsat(conflictFactors = intArrayOf(0, 1)))
+        }
+        assertEquals(VarRef.IntVar(0), selector.pick(session, rng))
+
+        session.seed(Assumptions(ints = mapOf(0 to 0L, 1 to 0L)))
+        assertEquals(VarRef.IntVar(2), selector.pick(session, rng))
+
+        session.seed(Assumptions(ints = mapOf(0 to 0L, 1 to 0L, 2 to 0L)))
+        assertNull(selector.pick(session, rng))
     }
 }

@@ -20,6 +20,12 @@ class DecisionHeap(
     // next pick without rescanning every slot.
     private var lastPickedBool: Int = -1
 
+    var restoreEpoch: Int = 0
+        private set
+
+    // Upper bound on keys raised for absent integer slots since the last frontier scan cleared it.
+    var maxRaisedIntKey: Double = Double.NEGATIVE_INFINITY
+
     fun holds(bools: Int, ints: Int): Boolean = boolCount == bools && intCount == ints
 
     fun slotOfBool(id: Int): Int = if (id in firstBool until firstBool + boolCount) id - firstBool else -1
@@ -40,6 +46,8 @@ class DecisionHeap(
 
     fun restoreAll() {
         lastPickedBool = -1
+        restoreEpoch++
+        maxRaisedIntKey = Double.NEGATIVE_INFINITY
         for (slot in 0 until boolCount + intCount) heap.restore(slot)
     }
 
@@ -60,7 +68,13 @@ class DecisionHeap(
 
     fun raiseBool(id: Int, amount: Double) = raise(slotOfBool(id), amount)
 
-    fun raiseInt(id: Int, amount: Double) = raise(slotOfInt(id), amount)
+    fun raiseInt(id: Int, amount: Double) {
+        val slot = slotOfInt(id)
+        if (slot < 0) return
+        val updated = heap.keyOf(slot) + amount
+        if (!heap.contains(slot) && updated > maxRaisedIntKey) maxRaisedIntKey = updated
+        heap.updateKey(slot, updated)
+    }
 
     fun scoreOfBool(id: Int): Double {
         val slot = slotOfBool(id)
@@ -76,14 +90,11 @@ class DecisionHeap(
         if (slot >= 0) heap.updateKey(slot, heap.keyOf(slot) + amount)
     }
 
-    private fun isOpen(slot: Int, state: BranchingState): Boolean =
+    fun isOpen(slot: Int, state: BranchingState): Boolean =
         if (slot < boolCount) state.needsBoolDecision(firstBool + slot) else state.needsIntDecision(slot - boolCount)
 
-    private fun variableAt(slot: Int): VarRef =
+    fun variableAt(slot: Int): VarRef =
         if (slot < boolCount) VarRef.Bool(firstBool + slot) else VarRef.IntVar(slot - boolCount)
-
-    fun openVariable(slot: Int, state: BranchingState): VarRef? =
-        if (isOpen(slot, state)) variableAt(slot) else null
 
     // The open variable with the highest score, or null when nothing in this tier needs a decision. A picked integer
     // stays in the heap, because its branch may only narrow the domain and no backtrack would offer it again.
