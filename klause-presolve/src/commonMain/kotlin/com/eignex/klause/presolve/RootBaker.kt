@@ -13,10 +13,6 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
-import com.eignex.klause.propagation.propagate
-import com.eignex.klause.propagation.runRootPropagation
-import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.util.ExecutionControl
@@ -160,7 +156,7 @@ object RootBaker {
         var result: PropagationResult = base
         if (config.probeFailedLiterals) {
             result = observeTier(problem, PresolvePass.PROBE_FAILED_LITERALS, result, cancellation) { initial, token ->
-                probeFreeBools(problem, initial, token)
+                BoundedIntegerProbing.bakeBools(problem, initial, token)
             }
             if (result is PropagationResult.Unsat) return result
         }
@@ -169,12 +165,22 @@ object RootBaker {
             val factorWeights by lazy { DoubleArray(problem.numFactors) { 1.0 } }
             val rng by lazy { Random(config.probeSeed) }
             result = observeTier(problem, PresolvePass.PROBE_INT_BOUNDS, result, cancellation) { initial, token ->
-                probeBoundSac(problem, initial, config, factorWeights, rng, sacBudgetSlice(token, tuning))
+                val mode = IntProbeMode(
+                    includeBounds = true, includeHoles = false, factorWeights = factorWeights, rng = rng,
+                )
+                BoundedIntegerProbing.bakeIntWithStatus(
+                    problem, initial, config, sacBudgetSlice(token, tuning), mode,
+                ).result
             }
             if (result is PropagationResult.Unsat) return result
             if (config.probeIntHoles) {
                 result = observeTier(problem, PresolvePass.PROBE_INT_HOLES, result, cancellation) { initial, token ->
-                    probeIntHoles(problem, initial, config, factorWeights, rng, sacBudgetSlice(token, tuning))
+                    val mode = IntProbeMode(
+                        includeBounds = false, includeHoles = true, factorWeights = factorWeights, rng = rng,
+                    )
+                    BoundedIntegerProbing.bakeIntWithStatus(
+                        problem, initial, config, sacBudgetSlice(token, tuning), mode,
+                    ).result
                 }
             }
         }
@@ -258,43 +264,6 @@ object RootBaker {
         narrowedColumns = result.numInts - base.numInts + narrowed.size
     }
 
-    private fun probeIntHoles(
-        problem: BakedProblem,
-        base: PropagationResult.Implied,
-        config: BakeConfig,
-        factorWeights: DoubleArray,
-        rng: Random,
-        cancellation: ExecutionControl,
-    ): PropagationResult {
-        var acc: PropagationResult.Implied = base
-        val prober = SacProber(problem, config, factorWeights, cancellation)
-        prober.forEachOpenVariable(rng, { acc }) { v, curMin, curMax ->
-            val orig = problem.rootIntDomain(v)
-            val accAsAssumptions = acc.toAssumptions()
-            var changed = false
-            var candidate = orig.higher(curMin)
-            // Committing a refutation can narrow or pin any variable, this one included, so membership is read from the
-            // deductions as they stand.
-            while (candidate < curMax && acc.intValueOrNull(v) == null) {
-                if (cancellation()) return acc
-                if (prober.spentOn(v)) break
-                if (prober.spent()) return acc
-                val k = candidate
-                candidate = orig.higher(k)
-                if (!acc.deductions.admitsInt(v, k)) continue
-                val pin = prober.probe(v, accAsAssumptions.withInt(v, k))
-                if (pin is PropagationResult.Unsat) {
-                    val next = prober.commit(v, pin, acc.withHole(v, k), accAsAssumptions.withIntHole(v, k))
-                    if (next !is PropagationResult.Implied) return next
-                    acc = next
-                    changed = true
-                }
-            }
-            changed
-        }
-        return acc
-    }
-
     // Descending `Σ factorWeights(f) / dom(v)`, spending the budget first on heavily constrained variables;
     // conflict weights steer later passes toward related variables (Boussemart, Hemery, Lecoutre and Sais,
     // "Boosting Systematic Search by Weighting Constraints", ECAI 2004). Seeded random ties avoid id bias.
@@ -337,89 +306,6 @@ object RootBaker {
         return order
     }
 
-    private fun probeBoundSac(
-        problem: BakedProblem,
-        base: PropagationResult.Implied,
-        config: BakeConfig,
-        factorWeights: DoubleArray,
-        rng: Random,
-        cancellation: ExecutionControl,
-    ): PropagationResult {
-        var acc: PropagationResult.Implied = base
-        val prober = SacProber(problem, config, factorWeights, cancellation)
-        prober.forEachOpenVariable(rng, { acc }) { v, curMin, curMax ->
-            val accAsAssumptions = acc.toAssumptions()
-            val pinMin = prober.probe(v, accAsAssumptions.withInt(v, curMin))
-            if (pinMin is PropagationResult.Unsat) {
-                val tightened = accAsAssumptions.withTightenedMin(v, curMin + 1)
-                val next = prober.commit(v, pinMin, acc.withMin(v, curMin + 1), tightened)
-                if (next !is PropagationResult.Implied) return next
-                acc = next
-                return@forEachOpenVariable true
-            }
-            if (cancellation()) return acc
-            if (prober.spentOn(v)) return@forEachOpenVariable false
-            if (prober.spent()) return acc
-            val pinMax = prober.probe(v, accAsAssumptions.withInt(v, curMax))
-            if (pinMax !is PropagationResult.Unsat) return@forEachOpenVariable false
-            val tightened = accAsAssumptions.withTightenedMax(v, curMax - 1)
-            val next = prober.commit(v, pinMax, acc.withMax(v, curMax - 1), tightened)
-            if (next !is PropagationResult.Implied) return next
-            acc = next
-            true
-        }
-        return acc
-    }
-
-    private fun probeFreeBools(
-        problem: BakedProblem,
-        initial: PropagationResult.Implied,
-        cancellation: ExecutionControl,
-    ): PropagationResult {
-        fun probe(assumptions: Assumptions): PropagationResult? {
-            val result = runRootPropagation(problem, assumptions, cancellation, skipExpensiveBake = false)
-            if (result != null) cancellation.recordPresolveProbe()
-            return result
-        }
-
-        var acc = initial
-        fun applyFixing(v: Int, value: Boolean): PropagationResult? {
-            val pinned = acc.merge(PropagationResult.Implied(mapOf(v to value), emptyMap()))
-            if (pinned !is PropagationResult.Implied) return pinned
-            acc = pinned
-            if (cancellation()) return acc
-            val repair = probe(acc.toAssumptions())
-            if (repair !is PropagationResult.Implied) return repair ?: acc
-            val merged = acc.merge(repair)
-            if (merged !is PropagationResult.Implied) return merged
-            acc = merged
-            return null
-        }
-        var changed = true
-        while (changed) {
-            if (cancellation()) return acc
-            changed = false
-            for (v in 0 until problem.numBoolVars) {
-                if (cancellation()) return acc
-                if (acc.boolValueOrNull(v) != null) continue
-                val assumptions = acc.toAssumptions()
-                val tryTrue = probe(assumptions.withBool(v, true)) ?: return acc
-                if (tryTrue is PropagationResult.Unsat) {
-                    applyFixing(v, false)?.let { return it }
-                    changed = true
-                    continue
-                }
-                if (cancellation()) return acc
-                val tryFalse = probe(assumptions.withBool(v, false)) ?: return acc
-                if (tryFalse is PropagationResult.Unsat) {
-                    applyFixing(v, true)?.let { return it }
-                    changed = true
-                }
-            }
-        }
-        return acc
-    }
-
     /**
      * [problem] with an explicit contradiction appended, for a caller whose oracle certified infeasibility
      * but needs a concrete infeasible model. Two equalities pinning one variable to consecutive values, a
@@ -459,85 +345,4 @@ object RootBaker {
             hasSymmetryBreaking = problem.hasSymmetryBreaking,
         )
     }
-}
-
-// Propagates singleton probes of integer variables within the configured per-variable and total call budgets.
-private class SacProber(
-    private val problem: BakedProblem,
-    private val config: BakeConfig,
-    private val factorWeights: DoubleArray,
-    private val cancellation: ExecutionControl,
-) {
-    private val perVarCalls = IntArray(problem.numIntVars)
-    private var totalCalls = 0
-
-    fun spentOn(v: Int): Boolean = interruptWhen(perVarCalls[v] >= config.probeBudgetPerVar)
-
-    fun spent(): Boolean = interruptWhen(totalCalls >= config.probeTotalBudget)
-
-    private fun interruptWhen(exhausted: Boolean): Boolean {
-        if (exhausted) cancellation.interruptPresolveInvocation()
-        return exhausted
-    }
-
-    // Passes over the unfixed variables of [current] until a pass deduces nothing or the budget is spent.
-    // [probeVariable] receives a variable with its current bounds and returns whether it deduced something.
-    inline fun forEachOpenVariable(
-        rng: Random,
-        current: () -> PropagationResult.Implied,
-        probeVariable: (v: Int, curMin: Long, curMax: Long) -> Boolean,
-    ) {
-        var changed = true
-        while (changed) {
-            if (cancellation()) return
-            changed = false
-            for (v in RootBaker.sacProbeOrder(problem, current(), factorWeights, rng, cancellation)) {
-                if (cancellation()) return
-                val acc = current()
-                if (acc.intValueOrNull(v) != null) continue
-                if (spentOn(v)) continue
-                if (spent()) return
-                val orig = problem.rootIntDomain(v)
-                val curMin = effectiveMin(acc.deductions, v, orig.min)
-                val curMax = effectiveMax(acc.deductions, v, orig.max)
-                if (curMin < curMax && probeVariable(v, curMin, curMax)) changed = true
-            }
-        }
-    }
-
-    fun probe(v: Int, assumptions: Assumptions): PropagationResult {
-        perVarCalls[v]++
-        totalCalls++
-        cancellation.recordPresolveProbe()
-        return problem.propagate(assumptions, cancellation)
-    }
-
-    // Extends [restricted], which excludes the value [refuted] ruled out, with what [assumptions] then imply.
-    fun commit(
-        v: Int,
-        refuted: PropagationResult.Unsat,
-        restricted: PropagationResult.Implied,
-        assumptions: Assumptions,
-    ): PropagationResult {
-        for (f in refuted.conflictFactors) {
-            if (f in factorWeights.indices) factorWeights[f] += 1.0
-        }
-        if (cancellation()) return restricted
-        val implied = probe(v, assumptions)
-        return if (implied is PropagationResult.Implied) restricted.merge(implied) else implied
-    }
-}
-
-private fun effectiveMin(deductions: DeducedRestrictions, v: Int, origMin: Long): Long =
-    maxOf(deductions.intMinOrNull(v) ?: origMin, listedBoundOrNull(deductions, v, last = false) ?: Long.MIN_VALUE)
-
-private fun effectiveMax(deductions: DeducedRestrictions, v: Int, origMax: Long): Long =
-    minOf(deductions.intMaxOrNull(v) ?: origMax, listedBoundOrNull(deductions, v, last = true) ?: Long.MAX_VALUE)
-
-private fun listedBoundOrNull(deductions: DeducedRestrictions, v: Int, last: Boolean): Long? {
-    val setIdx = deductions.intSetKeys.binarySearchInt(v)
-    if (setIdx < 0) return null
-    val start = deductions.intSetOffsets[setIdx]
-    val end = deductions.intSetOffsets[setIdx + 1]
-    return if (start < end) deductions.intSetValues[if (last) end - 1 else start] else null
 }
