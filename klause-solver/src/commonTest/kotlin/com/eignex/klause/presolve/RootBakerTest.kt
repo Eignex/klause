@@ -549,7 +549,12 @@ class RootBakerTest {
         val token = budget.orSpent(ExecutionControl.Never)
         val root = problem.bake(token)
 
-        val reseeded = RootBaker.reseed(root, BakeConfig(probeIntBounds = true), token, PresolveTuning.DEFAULT)
+        val reseeded = RootBaker.reseed(
+            root,
+            BakeConfig(probeIntBounds = true),
+            token,
+            PresolveTuning.DEFAULT.copy(exhaustivePassWorkLimit = 4_000L),
+        )
 
         assertTrue(reseeded.rootIntDomain(0).min >= 1L)
         assertTrue(budget.remaining() > 0L)
