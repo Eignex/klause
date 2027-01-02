@@ -28,7 +28,6 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.model.PbOp
-import com.eignex.klause.realRow
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
@@ -43,6 +42,14 @@ import kotlin.test.assertTrue
 
 class CapturedRealToleranceTest {
     private val tenth = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10)))
+
+    private fun realRow(
+        vars: IntArray,
+        coeffs: DoubleArray,
+        op: LinearOp,
+        bound: Double,
+        strict: Boolean = false,
+    ) = Linear(intArrayOf(), doubleArrayOf(), vars, coeffs, op, bound, strict)
 
     private fun source(
         vararg factors: Factor,
