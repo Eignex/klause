@@ -180,7 +180,6 @@ private class LpScopedExactState(tuning: LpEngineTuning) : LpScopedExactAttachme
     )
     val checkedResults = LpCounterResults()
     val refinementCache = LpRefinementCache()
-    val pointRecoveryCache = LpRefinementCache()
     var lastPartial: ScopedPartialResult? = null
     var partialBoundDimensionDeclinedRevision: Long = -1L
     var partialBoundDimensionDeclinedCoords: Int = -1
@@ -234,9 +233,6 @@ val LpScopedSolver.continuationLimits: ExactContinuationLimits get() = exactCont
 val LpScopedSolver.refinementCache: LpRefinementCache get() = exactState().refinementCache
 
 @InternalKlauseApi
-val LpScopedSolver.pointRecoveryCache: LpRefinementCache get() = exactState().pointRecoveryCache
-
-@InternalKlauseApi
 val LpScopedSolver.lastResult: CertifiedLpResult?
     get() = (exactAttachment as? LpScopedExactState)?.lastResult
 
@@ -254,7 +250,6 @@ fun LpScopedSolver.solve(
     fullContinuation: Boolean = true,
     observer: LpCertificationObserver? = null,
     refinementLimits: LpRefinementLimits? = null,
-    sparsePointRecovery: Boolean = false,
     claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
     completeUnbounded: Boolean = true,
     boundTarget: BigFraction? = null,
@@ -341,7 +336,6 @@ fun LpScopedSolver.solve(
         continuationLimits = continuationLimits.fundedFor(certWork, cache = exact.continuationCache),
         fullContinuation = fullContinuation,
         observer = proofObserver,
-        sparsePointRecovery = sparsePointRecovery,
         claim = effectiveClaim,
         refinement = refinementRequest(exact, refinementLimits ?: ctx.refinementLimits(certWork)),
         reconstructionLimits = ctx.reconstructionLimits(working, certWork),
@@ -422,7 +416,6 @@ fun LpScopedSolver.solvePartialConflict(
         counterResults = exact.checkedResults,
         continuationCache = exact.continuationCache,
         observer = observer,
-        sparsePointRecovery = false,
         claim = claim,
         refinement = null,
         reconstructionLimits = limits,

@@ -44,7 +44,6 @@ class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) : LpStatsColle
     private val directionalOutcomes = LinkedHashMap<String, Long>()
     private var directionalCalls = 0L
     private var variableCommits = 0L
-    private var standalonePointWork = 0L
     private var componentDeferredBeforePreparation = 0L
     private var componentDeferredAfterPreparation = 0L
     private var componentQueryFundingRestored = 0L
@@ -374,9 +373,6 @@ class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) : LpStatsColle
             val route = LpRoute.entries[index]
             object : LpSolveObserver {
                 override fun observePhase(metrics: LpPhaseMetrics) {
-                    if (route == LpRoute.STANDALONE && metrics.phase == LpSolvePhase.EXACT_POINT_RECOVERY) {
-                        standalonePointWork += metrics.work
-                    }
                     val key = "${metrics.phase.name}_${route.name}"
                     val delta = LpPhaseStats(
                         1L,
@@ -606,8 +602,8 @@ class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) : LpStatsColle
         exactInputAttempts = SumResult(exactInputAttempts.toDouble()),
         exactInputRejections = SumResult(exactInputRejections.toDouble()),
     ).also {
-        if (variableCommits != 0L || standalonePointWork != 0L) {
-            it.recordScheduling(LpSchedulingStats(variableCommits, standalonePointWork))
+        if (variableCommits != 0L) {
+            it.recordScheduling(LpSchedulingStats(variableCommits))
         }
     }
 

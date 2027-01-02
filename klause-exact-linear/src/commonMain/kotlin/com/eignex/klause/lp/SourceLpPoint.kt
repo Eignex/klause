@@ -53,7 +53,7 @@ internal fun sourceLpPoint(
             iterationLimit = 0, workLimit = 0L)
         try {
             val margin = prepared.pointMarginColumn
-            val result = owner.solve(token = active, observer = observer, sparsePointRecovery = true,
+            val result = owner.solve(token = active, observer = observer,
                 claim = if (margin == null) LpClaim.FEASIBLE_COMPLETION else LpClaim.ATTAINED_OPTIMUM)
             val primal = result?.exactPrimal ?: return@runSparse null
             if (margin != null && primal.getOrNull(margin)?.signum() != 1) return@runSparse null

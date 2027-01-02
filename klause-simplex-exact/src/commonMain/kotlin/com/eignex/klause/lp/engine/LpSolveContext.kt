@@ -9,7 +9,6 @@ import kotlin.jvm.JvmOverloads
 data class LpSolveContext(
     override val engineFactory: LpEngineFactory = ProductionLpEngineFactory,
     val certificationPolicy: LpCertificationPolicy = ProductionLpCertificationPolicy,
-    val sparsePointRecovery: Boolean = false,
     override val onQuery: ((LpQueryObservation) -> Unit)? = null,
     // Deductions consume float results within tolerances. The finite pipeline selects this mode from source semantics.
     override val numericalDeductions: Boolean = false,

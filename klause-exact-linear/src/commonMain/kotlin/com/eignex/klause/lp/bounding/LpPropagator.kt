@@ -491,7 +491,6 @@ class LpPropagator(
 
     fun solve(
         token: ExecutionControl = cancellation,
-        sparsePointRecovery: Boolean = false,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
         boundTarget: BigFraction? = null,
         strictMarginColumn: Int = -1,
@@ -503,7 +502,6 @@ class LpPropagator(
                 token = if (token === cancellation) cancellation else cancellation or token,
                 continuationLimits = profile.continuation,
                 observer = certificationObserver,
-                sparsePointRecovery = sparsePointRecovery,
                 claim = claim,
                 boundTarget = boundTarget,
                 strictMarginColumn = strictMarginColumn,

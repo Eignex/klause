@@ -756,7 +756,6 @@ fun refineLp(
     reconstructInitial: Boolean = true,
     preferBasis: Boolean = false,
     preferredBasisCache: ExactBasisCache? = null,
-    additionalSourceWork: Long = 0L,
     claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
     grant: LpCertificationGrant? = null,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
@@ -764,7 +763,7 @@ fun refineLp(
 ): LpRefinementResult {
     val state = model.exactState
     val cache = request.cache
-    val allowed = request.effectiveLimits(additionalSourceWork)
+    val allowed = request.effectiveLimits()
     val limits = grant?.let {
         allowed.copy(
             maxWork = minOf(allowed.maxWork, saturatedAdd(saturatedAdd(cache.work, directWork), it.work)),

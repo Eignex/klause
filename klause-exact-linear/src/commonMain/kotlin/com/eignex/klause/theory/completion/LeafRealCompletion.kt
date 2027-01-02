@@ -45,8 +45,7 @@ class LeafRealCompletion(
     private val toleranceCheck: ((Sample) -> Boolean)?,
     numericalLp: Boolean = problem.semantics.relaxesFeasibility,
     lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
-    private val context: LpSolveContext = LpSolveContext.forProblem(problem, numericalLp, tuning = lpEngineTuning)
-        .copy(sparsePointRecovery = !toleranceCheck.permitsToleranceOptimum()),
+    private val context: LpSolveContext = LpSolveContext.forProblem(problem, numericalLp, tuning = lpEngineTuning),
     private val encoders: PreparedFactorProjections = problem.selectedEncoderProjections(),
     private val realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::ExactRationalArithmetic,
 ) : ResumableCandidateCompletion, AutoCloseable {
@@ -163,8 +162,7 @@ class LeafRealCompletion(
         sink: LpStatsSink,
     ): Completion {
         val stats = sink.snapshot()
-        val pointWork = stats.scheduling.standalonePointWork.toDouble()
-        val work = lpWorkToMoves(stats.standaloneWorkOps.sum + stats.componentWorkOps.sum + pointWork)
+        val work = lpWorkToMoves(stats.standaloneWorkOps.sum + stats.componentWorkOps.sum)
         observeLp?.invoke(real.verdict, stats)
         if (cancellation()) return Completion.Undecided(work)
         if (real.toleranceCompletion) {

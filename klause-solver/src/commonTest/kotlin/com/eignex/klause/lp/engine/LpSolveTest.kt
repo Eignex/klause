@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.simplex.basis.RationalBasisLimits
 import com.eignex.klause.simplex.exact.BigRationalConflict
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactSimplexBound
@@ -18,35 +17,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class LpSolveTest {
-
-    @Test
-    fun `requested sparse recovery should certify independent denominators beyond the basis ceiling`() {
-        val builder = LpBuilder()
-        val x = builder.addRealVar(0.0, 1.0)
-        val y = builder.addRealVar(0.0, 1.0)
-        builder.addRealRow(intArrayOf(x), doubleArrayOf(2_000_003.0), Relation.EQ, 1.0)
-        builder.addRealRow(intArrayOf(y), doubleArrayOf(2_000_029.0), Relation.EQ, 1.0)
-        repeat(256) {
-            builder.addRealRow(intArrayOf(x, y), doubleArrayOf(1.0, 1.0), Relation.LE, 1.0)
-        }
-        val model = builder.build(Sense.MINIMIZE)
-        val limits = LpRefinementLimits(maxRounds = 0, maxAuxiliaries = 0, maxBasisDimension = 128)
-        val ceiling = LpSolveContext(
-            basisLimits = ExactBasisLimits(factor = RationalBasisLimits(dimension = 128)),
-            exactContinuationLimits = ExactContinuationLimits(maxRows = 128),
-        )
-
-        val ordinary = solveAndCertify(model, componentSplit = false, refinementLimits = limits, context = ceiling)
-        val recovered = solveAndCertify(model, componentSplit = false, refinementLimits = limits,
-            context = ceiling.copy(sparsePointRecovery = true))
-
-        assertNull(ordinary.witness)
-        val point = assertNotNull(recovered.witness)
-        assertEquals(listOf(BigFraction.of(BIG_ONE, bigIntOf(2_000_003)),
-            BigFraction.of(BIG_ONE, bigIntOf(2_000_029))), point.primal)
-        assertNotNull(checkedLpWitness(model, point.primal))
-        assertTrue(assertNotNull(recovered.exactPoint).work > 0L)
-    }
 
     @Test
     fun `default exact certification should verify models with more than 128 rows`() {

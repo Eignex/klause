@@ -171,18 +171,11 @@ class LpRefinementRequest(
     private val preparationWork: Long = 0L,
     private val sourceSolve: LpSolveMetrics = LpSolveMetrics(),
 ) {
-    val pointCache: LpRefinementCache get() = source.pointRecoveryCache
-
-    private fun remainingSourceWork(additionalSourceWork: Long): Long =
+    private fun remainingSourceWork(): Long =
         ((sourceWorkLimit - preparationWork).coerceAtLeast(0L) - sourceSolve.workOps).coerceAtLeast(0L)
-            .let { (it - additionalSourceWork).coerceAtLeast(0L) }
 
-    fun effectiveLimits(additionalSourceWork: Long = 0L): LpRefinementLimits = limits.copy(
-        maxWork = if (sourceWorkLimit > 0L) {
-            minOf(limits.maxWork, remainingSourceWork(additionalSourceWork))
-        } else {
-            limits.maxWork
-        },
+    fun effectiveLimits(): LpRefinementLimits = limits.copy(
+        maxWork = if (sourceWorkLimit > 0L) minOf(limits.maxWork, remainingSourceWork()) else limits.maxWork,
         maxPivots = if (sourceIterationLimit > 0) {
             minOf(limits.maxPivots, (sourceIterationLimit - sourceSolve.pivots).coerceAtLeast(0))
         } else {
@@ -217,7 +210,6 @@ class RefinementMeter(
     val limits: LpRefinementLimits,
     private val cache: LpRefinementCache,
     private val cancellation: ExecutionControl,
-    private val perAttempt: Boolean = false,
 ) {
     private val started = TimeSource.Monotonic.markNow()
     private val initialWork = cache.work
@@ -239,14 +231,9 @@ class RefinementMeter(
         cancellation or ExecutionControl.until(started + (limits.time - elapsedForLimit()))
     }
     val spentWork: Long get() = cache.work
-    val remainingWork: Long get() = minOf(
-        limits.maxWork - if (perAttempt) cache.work - initialWork else cache.work,
-        Long.MAX_VALUE - cache.work,
-    ).coerceAtLeast(0L)
-    val remainingAllocation: Long get() = minOf(
-        limits.maxAllocation - if (perAttempt) cache.allocation - initialAllocation else cache.allocation,
-        Long.MAX_VALUE - cache.allocation,
-    ).coerceAtLeast(0L)
+    val remainingWork: Long get() = minOf(limits.maxWork - cache.work, Long.MAX_VALUE - cache.work).coerceAtLeast(0L)
+    val remainingAllocation: Long
+        get() = minOf(limits.maxAllocation - cache.allocation, Long.MAX_VALUE - cache.allocation).coerceAtLeast(0L)
     val remainingPivots: Int get() = (limits.maxPivots - cache.pivots).coerceAtLeast(0)
 
     fun poll() {
@@ -254,8 +241,7 @@ class RefinementMeter(
         if (!unboundedTime && elapsedForLimit() >= limits.time) stop(LpRefinementDecline.TIME)
     }
 
-    private fun elapsedForLimit(): Duration = started.elapsedNow() +
-        if (perAttempt) Duration.ZERO else cache.elapsed
+    private fun elapsedForLimit(): Duration = started.elapsedNow() + cache.elapsed
 
     fun charge(work: Long = 1L, bytes: Long = 0L) {
         if ( stride.due(work)) poll()
