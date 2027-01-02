@@ -168,8 +168,8 @@ internal class SliceLadder(
             else -> work
         }
         val worker = roster.workers[arm]
-        val ordinary = if (!continuingCore && hasPeerLearningProof(arm, worker)) {
-            (rawOrdinary * PEER_LEARNING_SLICE_WORK_SHARE).toLong().coerceAtLeast(1L)
+        val ordinary = if (!continuingCore && hasClausalLearningPeer(arm, worker)) {
+            (rawOrdinary * CLAUSAL_PEER_SLICE_WORK_SHARE).toLong().coerceAtLeast(1L)
         } else {
             rawOrdinary
         }
@@ -211,11 +211,15 @@ internal class SliceLadder(
         work = resumptionWork
     }
 
-    private fun hasPeerLearningProof(arm: Int, worker: SchedulingArm): Boolean {
-        if (worker.backtrackArm?.role != ArmRole.LearningProof) return false
+    private fun hasClausalLearningPeer(arm: Int, worker: SchedulingArm): Boolean {
+        val peer = when (worker.backtrackArm) {
+            BacktrackArm.SatOptimized -> BacktrackArm.ClausalBalanced
+            BacktrackArm.ClausalBalanced -> BacktrackArm.SatOptimized
+            else -> return false
+        }
         return roster.workers.indices.any { other ->
             other != arm && !roster.retired(other) && !isStandbyInactive(other) &&
-                roster.workers[other].backtrackArm?.role == ArmRole.LearningProof
+                roster.workers[other].backtrackArm == peer
         }
     }
 
