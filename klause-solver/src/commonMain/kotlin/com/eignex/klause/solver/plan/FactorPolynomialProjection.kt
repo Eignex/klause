@@ -5,6 +5,7 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lowering.PolynomialRealLowering
@@ -12,8 +13,6 @@ import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.hasCompleteFiniteCheck
 import com.eignex.klause.solver.validation.readsRealSlack
-import com.eignex.klause.solver.validation.statesStrictMargin
-import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncoderSupport
@@ -30,11 +29,13 @@ import com.eignex.util.numbers.bigIntOf
 internal class FactorPolynomialProjection(
     val original: Problem,
     val model: Problem,
-    val formula: NonlinearIntegerProblem,
+    val formulaOrNull: NonlinearIntegerProblem?,
     val projections: PreparedFactorProjections,
     attributions: List<EncodingAttribution>,
     val finiteOwnership: ComponentPlan?,
 ) {
+    val formula: NonlinearIntegerProblem
+        get() = checkNotNull(formulaOrNull) { "numerical nonlinear integer projection has no exact polynomial formula" }
     val attributions = attributions.toList()
     val finiteFactors: List<Int> = if (finiteOwnership == null) emptyList() else model.factors.indices.filter {
         finiteOwnership.factorOwner(it) == FactorOwner.CP
@@ -49,9 +50,11 @@ internal class FactorPolynomialProjection(
             (0 until original.numFactors).all { original.factors[it] === model.factors[it] })
         require(this.attributions.map { it.sourceFactorIndex } ==
             model.factors.indices.filter { finiteOwnership?.factorOwner(it) != FactorOwner.CP })
-        require(formula.integerCoordinates == (0 until model.numIntVars).toList())
-        require(formula.realCoordinates == (model.numIntVars until model.numIntVars + model.numRealVars).toList())
-        require(formula.boolCount == model.numBoolVars && formula.semantics == original.semantics)
+        formulaOrNull?.let { exact ->
+            require(exact.integerCoordinates == (0 until model.numIntVars).toList())
+            require(exact.realCoordinates == (model.numIntVars until model.numIntVars + model.numRealVars).toList())
+            require(exact.boolCount == model.numBoolVars && exact.semantics == original.semantics)
+        }
     }
 }
 
@@ -110,11 +113,7 @@ internal fun Problem.integerPolynomialProjection(
             fixedIntegers = fixedIntegers, cancellation = stop, onFailure = onFailure, onDecline = onDecline)
             ?: return null
         val numerical = original.semantics.relaxesFeasibility
-        val lowering = PolynomialRealLowering(numIntVars + numRealVars)
-        val margin = if (ownership != null || numerical) {
-            original.semantics.effective.feasibilityTolerance.strictMargin()
-        } else BigFraction.ZERO
-        val strictScale by lazy(LazyThreadSafetyMode.NONE) { original.toleranceRowScale(request.cancellation) }
+        val lowering = if (numerical) null else PolynomialRealLowering(numIntVars + numRealVars)
         val formulas = ArrayList<PolynomialRealFormula>()
         val attributions = ArrayList<EncodingAttribution>()
         val conditions = EncodingConditions.of(request.fixedIntegers, request.fixedBooleans)
@@ -124,12 +123,18 @@ internal fun Problem.integerPolynomialProjection(
             activeFactor = index
             checkpoint()
             val factor = factors[index]
+            if (lowering == null) {
+                attributions += EncodingAttribution(
+                    index, factor.boolVars.map(::SourceBoolId), factor.intVars.map(::SourceIntId),
+                    factor.variables.reals.map(::SourceRealId), conditions = conditions,
+                )
+                continue
+            }
             val encoding = PolynomialEncodingContext(index, factor, lowering, request.cancellation,
                 integerCoordinate = { it }, realCoordinate = { numIntVars + it },
                 fixedIntegers = request.fixedIntegers, fixedBooleans = request.fixedBooleans,
                 conditions = conditions)
-            val decline = if (factor.statesStrictMargin(margin)) encoding.strictRow(margin, strictScale)
-            else request.encoders[position].install(factor, encoding)
+            val decline = request.encoders[position].install(factor, encoding)
             if (decline != null || encoding.formulas.isEmpty()) {
                 request.reportFailure(decline ?: EncoderDecline.UNSUPPORTED, index)
                 onDecline(decline ?: EncoderDecline.UNSUPPORTED)
@@ -139,6 +144,17 @@ internal fun Problem.integerPolynomialProjection(
             attributions += encoding.attribution()
         }
         activeFactor = null
+        if (lowering == null) {
+            for (id in 0 until numRealVars) {
+                checkpoint()
+                if (realLower[id].isNaN() || realUpper[id].isNaN()) {
+                    onDecline(EncoderDecline.UNSUPPORTED)
+                    return null
+                }
+            }
+            checkpoint()
+            return FactorPolynomialProjection(original, this, null, projections, attributions, ownership)
+        }
         fun bound(expression: PolynomialExpression, relation: PolynomialRelation, value: Long) {
             checkpoint()
             formulas += PolynomialRealFormula.Atom(expression, relation,
@@ -214,12 +230,16 @@ internal fun Problem.integerPolynomialProjection(
 
 internal fun FactorPolynomialProjection.prepareExecutionPlan(): PreparedSourcePlan {
     val ownership = finiteOwnership
+    val numericCount = formulaOrNull?.numericCount ?: (model.numIntVars + model.numRealVars)
+    val integerCoords = formulaOrNull?.integerCoordinates ?: (0 until model.numIntVars).toList()
+    val realCoords = formulaOrNull?.realCoordinates?.take(original.numRealVars)
+        ?: (model.numIntVars until model.numIntVars + original.numRealVars).toList()
     val arithmetic = ExecutionComponentDescriptor(
         "polynomial-integer",
         ComponentResponsibility.COMPLETION,
         attributions.map { it.sourceFactorIndex },
         ownership?.theoryIntVars?.toList() ?: (0 until model.numIntVars).toList(),
-        (model.numIntVars until formula.numericCount).toList(),
+        (model.numIntVars until numericCount).toList(),
         (0 until model.numBoolVars).toList(),
         if (ownership == null) nonlinearIntegerExecutionContract()
         else finiteNonlinearIntegerExecutionContract(refutesSource),
@@ -240,10 +260,10 @@ internal fun FactorPolynomialProjection.prepareExecutionPlan(): PreparedSourcePl
         listOf(finite, arithmetic)
     }
     return PreparedSourcePlan(
-        original, PreparedExecution.NonlinearInteger(formula, this), components,
+        original, PreparedExecution.NonlinearInteger(formulaOrNull, this), components,
         original.numBoolVars, original.numIntVars, original.numRealVars,
-        integerCoordinates = formula.integerCoordinates,
-        realCoordinates = formula.realCoordinates.take(original.numRealVars),
+        integerCoordinates = integerCoords,
+        realCoordinates = realCoords,
         operations = if (ownership != null && !original.semantics.relaxesFeasibility) setOf(ExecutionOperation.SATISFY)
         else sourceOperations,
         factorProjections = projections,

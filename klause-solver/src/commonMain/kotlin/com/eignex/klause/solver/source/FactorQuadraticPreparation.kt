@@ -54,7 +54,7 @@ private fun PreparedSourcePlan.sourceRoute(
         SourceProblemRoute.Polynomial(polynomialRequest(), form, objective, request.maximize)
 
     is PreparedExecution.NonlinearInteger -> SourceProblemRoute.IntegerPolynomial(
-        NonlinearIntegerTheoryRequest(execution.source, this),
+        NonlinearIntegerTheoryRequest(execution.sourceOrNull, this),
     )
 
     else -> request.declined(

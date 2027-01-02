@@ -280,7 +280,7 @@ internal fun Problem.pipelineRoute(
         is PreparedExecution.FiniteLinear -> execution
 
         is PreparedExecution.NonlinearInteger -> return SourceProblemRoute.IntegerPolynomial(
-            NonlinearIntegerTheoryRequest(execution.source, arithmetic),
+            NonlinearIntegerTheoryRequest(execution.sourceOrNull, arithmetic),
         )
 
         is PreparedExecution.Transcendental -> error("factor source requires polynomial execution")

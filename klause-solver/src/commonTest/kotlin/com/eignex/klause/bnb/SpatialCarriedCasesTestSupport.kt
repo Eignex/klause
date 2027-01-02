@@ -29,9 +29,7 @@ import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.util.io.StringCharSource
-import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 
 internal fun execute(
     source: SourceAttachment,
@@ -101,13 +99,9 @@ internal fun SourceExecutionResult.optimal(): OpenTheoryOptimum.Optimal =
     assertIs<OpenTheoryOptimum.Optimal>(optimization().result)
 
 // The assignment, null when a bounded result holds none, and the objective of a solve that closed its gap.
-internal fun OpenTheoryExecution.Optimize.closedGap(): Pair<OpenTheoryAssignment?, Double> = when (val r = result) {
-    is OpenTheoryOptimum.Optimal -> r.assignment to r.value.toDouble()
-    is OpenTheoryOptimum.Bounded -> {
-        assertEquals(com.eignex.klause.result.TerminationReason.SearchExhausted, r.reason)
-        r.incumbent to assertNotNull(evidence.nonrationalGapBound).toDouble()
-    }
-    else -> error("unexpected optimum result: $r")
+internal fun OpenTheoryExecution.Optimize.closedGap(): Pair<OpenTheoryAssignment?, Double> {
+    val optimal = assertIs<OpenTheoryOptimum.Optimal>(result)
+    return optimal.assignment to optimal.value.toDouble()
 }
 
 internal fun parseRealDouble(text: String): Double {

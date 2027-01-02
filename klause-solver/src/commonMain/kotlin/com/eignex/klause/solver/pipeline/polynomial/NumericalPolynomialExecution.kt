@@ -117,7 +117,6 @@ import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.solver.validation.NumericalLogisticRecession
 import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.solver.validation.checkPointRestrictions
-import com.eignex.klause.solver.validation.compareSourceWitnessObjectives
 import com.eignex.klause.solver.validation.publishableSample
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStats
@@ -988,7 +987,7 @@ private class NumericalPolynomialExecution(
             fun settle(candidate: Sample?): ConsiderResult? {
                 if (candidate == null) return null
                 val checked = source.check(candidate, activeStop) as? LinearSourceCheck.Accepted ?: return null
-                return acceptSource(candidate, checked, source, activeStop)
+                return acceptSource(candidate, checked, source)
             }
             return settle(sample)
                 ?: settle(analyticCandidate(sample, source, inverse = true)
@@ -1159,22 +1158,17 @@ private class NumericalPolynomialExecution(
         sample: Sample,
         checked: LinearSourceCheck.Accepted,
         source: PreparedLinearSource,
-        checkStop: ExecutionControl,
     ): ConsiderResult {
         val witness = checked.witness
-        val interval = witness.nonrationalObjectiveBounds
         val rational = witness.objective ?: BigFraction.ZERO
-        val sourceValue = if (invocation.maximizeSourceObjective) {
-            (interval?.lower ?: rational).negated()
-        } else interval?.upper ?: rational
+        val sourceValue = if (invocation.maximizeSourceObjective) rational.negated() else rational
         val actual = sourceValue * source.view.objectiveScale
         val upper = actual.toOutwardUpperDouble()
         if (!upper.isFinite()) return ConsiderResult(ConsiderOutcome.REJECTED, false, feasible = true)
         val originalSample = source.originalNumericalSample(sample)
         return incumbentLock.withLock {
             checkedSourcePoint?.let { previous ->
-                val comparison = compareSourceWitnessObjectives(witness, previous, checkStop)
-                    ?: return@withLock ConsiderResult(ConsiderOutcome.REJECTED, false, feasible = true)
+                val comparison = rational.compareTo(previous.objective ?: BigFraction.ZERO)
                 if (if (invocation.maximizeSourceObjective) comparison <= 0 else comparison >= 0) {
                     return@withLock ConsiderResult(ConsiderOutcome.REJECTED, false, feasible = true)
                 }
@@ -1220,10 +1214,8 @@ private class NumericalPolynomialExecution(
                     nativeWorkScope = "numerical-polynomial"))
         }
         val goal = exactValue
-        val nonrational = checkedSourcePoint?.nonrationalObjectiveBounds != null
         val gapBound = closedBound.takeIf { it.isFinite() }?.let { BigFraction.ofDouble(it) }
             ?.takeIf { goal != null && it < goal }
-        val nonrationalBound = if (complete && nonrational) BigFraction.ofDouble(closedBound) else null
         val recession = unbounded?.takeUnless { stop() }
         val sourceRay = unboundedSource?.takeUnless { stop() }
         val factorRay = unboundedFactor?.takeUnless { stop() }
@@ -1234,18 +1226,15 @@ private class NumericalPolynomialExecution(
                 OpenTheoryAssignment.Sampled(descent.first.withSourceSemantics(semantics)),
                 descent.second, stats, semantics = semantics,
             )
-            complete && point != null && goal != null && !nonrational ->
+            complete && point != null && goal != null ->
                 OpenTheoryOptimum.Optimal(point, goal, stats, semantics = semantics, gapBound = gapBound)
             complete && point == null -> OpenTheoryOptimum.Infeasible(stats, semantics = semantics)
-            else -> OpenTheoryOptimum.Bounded(point, goal.takeUnless { nonrational },
-                if (nonrationalBound == null) reason else TerminationReason.SearchExhausted, stats,
-                semantics = semantics)
+            else -> OpenTheoryOptimum.Bounded(point, goal, reason, stats, semantics = semantics)
         }
         return NumericalPolynomialResult.Optimization(OpenTheoryExecution.Optimize(result, OpenEvidence(
             publication = publication.latest,
             logisticRay = recession?.second,
             recessionDirection = sourceRay?.direction,
-            nonrationalGapBound = nonrationalBound,
         )))
     }
 }

@@ -99,19 +99,7 @@ class SpatialCarriedCasesNlTest {
             0 1
         """.trimIndent()
         val execCos = executeNl(nlCosHuge, ExecutionOperation.OPTIMIZE).optimization()
-        val cosVal = when (val r = execCos.result) {
-            is OpenTheoryOptimum.Optimal -> r.value.toDouble()
-            is OpenTheoryOptimum.Bounded -> {
-                assertEquals(
-                    com.eignex.klause.result.TerminationReason.SearchExhausted,
-                    r.reason,
-                    "cos(1e100) r=$r nonrat=${execCos.evidence.nonrationalGapBound}",
-                )
-                assertTrue(execCos.evidence.nonrationalGapBound != null)
-                execCos.evidence.nonrationalGapBound!!.toDouble()
-            }
-            else -> error("unexpected cos(1e100) result: $r")
-        }
+        val cosVal = assertIs<OpenTheoryOptimum.Optimal>(execCos.result).value.toDouble()
         assertEquals(cos(1e100), cosVal, 1e-5)
 
         // Tangent near a pole: x in [1.56, 1.57], minimize tan(x).

@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
-import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.CpSatisfactionTraversal
 import com.eignex.klause.backtrack.SearchOutcome
@@ -50,10 +49,7 @@ internal class QuadraticTraversalCursor(
         problem,
         params.copy(cancellation = control.sliceEnd),
         sink,
-        exactLpBacktrackRelaxationProvider(
-            LpSolveContext.Production.copy(tuning = tuning.lpEngine),
-            realArithmetic = ::TranscendentalArithmetic,
-        ),
+        exactLpBacktrackRelaxationProvider(LpSolveContext.Production.copy(tuning = tuning.lpEngine)),
         propagationCancellation = control.runEnd,
         slice = TraversalSlice(pauses = { !control.solveCancelled() }, beforeBranch = {
             slice.charge()

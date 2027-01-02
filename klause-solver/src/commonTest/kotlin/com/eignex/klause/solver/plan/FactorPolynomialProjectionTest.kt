@@ -466,6 +466,26 @@ class FactorPolynomialProjectionTest {
         }
     }
 
+    @Test
+    fun `positive feasibility tolerance should skip exact lowering on open integer polynomial projection`() {
+        val source = squaresSummingTo(5)
+        var installed = 0
+        val providers = polynomialEncoders {
+            Encoder(EncoderSupport.EQUIVALENT) { _, encoding ->
+                installed++
+                encoding.polynomial(PolynomialRealFormula.Constant(true))
+                null
+            }
+        }
+
+        val plan = source.preparePolynomialExecutionPlan(providers = providers)
+        val execution = assertIs<PreparedExecution.NonlinearInteger>(plan.execution)
+
+        assertEquals(0, installed)
+        assertNull(execution.sourceOrNull)
+        assertNull(assertNotNull(execution.projection).formulaOrNull)
+    }
+
     // Two integers from zero up whose squares sum to `total`, stated over their real copies.
     private fun squaresSummingTo(total: Long) = Problem(
         0, 2, arrayOf(IntDomain(0, 0), IntDomain(0, 0)),
