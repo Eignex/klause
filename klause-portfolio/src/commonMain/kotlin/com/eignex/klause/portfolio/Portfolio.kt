@@ -160,7 +160,10 @@ class Portfolio(
     internal var reproducible: Boolean = false
     internal var workerExitReporting: Boolean = onProgress != null
     internal var invocationStarted: TimeMark? = null
-    internal var nodeBudget: NodeBudget? = null
+
+    @InternalKlauseApi
+    var nodeBudget: NodeBudget? = null
+
     internal var execution: PortfolioExecution? = null
     internal var reserveBeforeIncumbentOnly: Boolean = false
     internal var preIncumbentShares: DoubleArray = DoubleArray(0)

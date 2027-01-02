@@ -329,6 +329,136 @@ class SatMainTest {
         assertTrue("s SATISFIABLE" in accepted.stdout, accepted.stdout)
     }
 
+    @Test
+    fun `portfolio engine solves satisfiable dimacs instance`() = withTempDir { dir ->
+        val sat = dir.resolve("sat.cnf").apply {
+            writeText(
+                """
+                p cnf 3 3
+                1 2 0
+                -1 2 0
+                -2 3 0
+                """.trimIndent(),
+            )
+        }
+
+        val satResult = capture { runSatCli(arrayOf("-e", "portfolio", "--presolve", "off", sat.absolutePath)) }
+
+        assertEquals(0, satResult.code)
+        assertTrue("s SATISFIABLE" in satResult.stdout, satResult.stdout)
+        assertTrue(" 2 " in satResult.stdout && " 3 0" in satResult.stdout, satResult.stdout)
+    }
+
+    @Test
+    fun `portfolio engine proves unsatisfiable dimacs instance`() = withTempDir { dir ->
+        val unsat = dir.resolve("unsat.cnf").apply {
+            writeText(
+                """
+                p cnf 2 4
+                1 2 0
+                -1 2 0
+                1 -2 0
+                -1 -2 0
+                """.trimIndent(),
+            )
+        }
+
+        val unsatResult = capture { runSatCli(arrayOf("-e", "portfolio", "--presolve", "off", unsat.absolutePath)) }
+
+        assertEquals(0, unsatResult.code)
+        assertTrue("s UNSATISFIABLE" in unsatResult.stdout, unsatResult.stdout)
+    }
+
+    @Test
+    fun `multi-core portfolio optimizes wcnf maxsat instance`() = withTempDir { dir ->
+        val wcnf = dir.resolve("opt.wcnf").apply {
+            writeText(
+                """
+                p wcnf 4 5 20
+                20 1 2 0
+                20 3 4 0
+                5 -1 0
+                2 -2 0
+                3 -3 0
+                """.trimIndent(),
+            )
+        }
+
+        val wcnfResult = capture { runSatCli(arrayOf("-p", "2", "--presolve", "off", wcnf.absolutePath)) }
+
+        assertEquals(0, wcnfResult.code)
+        assertTrue("o 2" in wcnfResult.stdout, wcnfResult.stdout)
+        assertTrue("s OPTIMUM FOUND" in wcnfResult.stdout, wcnfResult.stdout)
+    }
+
+    @Test
+    fun `multi-core portfolio optimizes xcsp3 maximization instance`() = withTempDir { dir ->
+        val xcsp = dir.resolve("max.xml").apply {
+            writeText(
+                """
+                <instance format="XCSP3" type="COP">
+                  <variables>
+                    <var id="x"> 1..4 </var>
+                    <var id="y"> 1..4 </var>
+                  </variables>
+                  <constraints>
+                    <intension> le(add(x,y),5) </intension>
+                  </constraints>
+                  <objectives>
+                    <maximize type="sum"> x y </maximize>
+                  </objectives>
+                </instance>
+                """.trimIndent(),
+            )
+        }
+
+        val xcspResult = capture { runSatCli(arrayOf("-e", "portfolio", "-p", "2", xcsp.absolutePath)) }
+
+        assertEquals(0, xcspResult.code)
+        assertTrue("o 5" in xcspResult.stdout, xcspResult.stdout)
+        assertTrue("s OPTIMUM FOUND" in xcspResult.stdout, xcspResult.stdout)
+    }
+
+    @Test
+    fun `parallelism flag rejects non-portfolio engine`() = withTempDir { dir ->
+        val sat = dir.resolve("sat.cnf").apply {
+            writeText(
+                """
+                p cnf 1 1
+                1 0
+                """.trimIndent(),
+            )
+        }
+
+        val badEngine = capture { runSatCli(arrayOf("-e", "cp", "-p", "2", sat.absolutePath)) }
+        val accepted = capture { runSatCli(arrayOf("-e", "portfolio", "-p", "2", sat.absolutePath)) }
+
+        assertEquals(2, badEngine.code)
+        assertTrue("--parallelism" in badEngine.stderr, badEngine.stderr)
+        assertEquals(0, accepted.code)
+        assertTrue("s SATISFIABLE" in accepted.stdout, accepted.stdout)
+    }
+
+    @Test
+    fun `parallelism flag rejects non-positive core count`() = withTempDir { dir ->
+        val sat = dir.resolve("sat.cnf").apply {
+            writeText(
+                """
+                p cnf 1 1
+                1 0
+                """.trimIndent(),
+            )
+        }
+
+        val badCount = capture { runSatCli(arrayOf("-p", "0", sat.absolutePath)) }
+        val accepted = capture { runSatCli(arrayOf("-p", "1", sat.absolutePath)) }
+
+        assertEquals(2, badCount.code)
+        assertTrue("-p" in badCount.stderr, badCount.stderr)
+        assertEquals(0, accepted.code)
+        assertTrue("s SATISFIABLE" in accepted.stdout, accepted.stdout)
+    }
+
     private data class RunOutput(val code: Int, val stdout: String, val stderr: String)
 
     private fun withTempDir(block: (File) -> Unit) {
