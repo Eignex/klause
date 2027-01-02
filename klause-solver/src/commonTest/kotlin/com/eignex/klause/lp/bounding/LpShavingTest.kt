@@ -5,7 +5,6 @@ import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.intProblem
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -289,7 +288,7 @@ class LpShavingTest {
             }
         }
         val params = LpParams(lpPlan = LpPlan(bounding = true))
-            .withTuning(LpTuning(bounding = LpBoundingTuning(initialNodeWorkOps = 1L)))
+            .withTuning(LpTuning(bounding = LpBoundingTuning(minNodeWorkOps = 1L, initialNodeWorkOps = 1L)))
         val bounds = LpEngine(
             problem,
             LinearObjective(),
@@ -304,15 +303,9 @@ class LpShavingTest {
 
     @Test
     fun `prebake bounds should keep probing after an unbounded side`() {
-        val domains = SourceIntDomains.ofBounds(
-            IntBounds.fromFiniteBounds(
-                longArrayOf(-1000L, 0L),
-                longArrayOf(1000L, 1000L),
-                openLo = booleanArrayOf(true, false),
-                openHi = booleanArrayOf(false, false),
-                packedOpenLo = null,
-                packedOpenHi = null,
-            ),
+        val domains = SourceIntDomains.ofDomains(
+            arrayOf(IntDomain(-1000, 1000), IntDomain(0, 1000)),
+            openLo = booleanArrayOf(true, false),
         )
         val problem = Problem(
             numBoolVars = 0,
