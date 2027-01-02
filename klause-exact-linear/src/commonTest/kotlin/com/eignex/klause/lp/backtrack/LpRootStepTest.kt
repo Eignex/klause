@@ -176,6 +176,7 @@ class LpRootStepTest {
         )
         try {
             LpOptimizationRelaxation(request, LpSolveContext(numericalDeductions = true), tuning).use { relaxation ->
+                relaxation.preparation().forEach { }
                 val result = relaxation.root.runPrimal(host)
                 assertEquals(1L, assertNotNull(result.incumbent).sample.intValue(0))
             }

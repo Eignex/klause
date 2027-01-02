@@ -339,6 +339,7 @@ internal class RootFeasibilityPump(
             pendingDistance?.let { distance ->
                 iterate = solveStep(distance, cancellation, initial = false) ?: return null
                 pendingDistance = null
+                if (cancellation()) return null
             }
             val (relaxation, primal) = checkNotNull(iterate)
             val targets = pendingTargets ?: nextTargets(relaxation, primal) ?: return null.also { pending = false }
@@ -699,14 +700,13 @@ private fun LpEngine.solvePrimalRelaxation(
     ) {
         rootRoundingUnproductiveWorkLimit()
     } else 0L
-    val simplex = newRootPrimalSolver(model, cancellation, maxWork = unproductiveCap)
-    val sliceCapped = offered != null && rootAvailable && (rootRemaining == null || offered <= rootRemaining)
+    val simplex = newRootPrimalSolver(model, cancellation, maxWork = unproductiveCap, sliceBound = retainCursor)
     val observe = onSliceStop?.let { mark ->
         { iterate: FloatLpResult?, term: LpFloatTermination? ->
             observeResult?.invoke(iterate, term)
-            if (iterate?.optimal != true && sliceCapped &&
-                (term == LpFloatTermination.WORK || term == LpFloatTermination.CANCELLED)
-            ) mark()
+            if (iterate?.optimal != true && offered != null && rootAvailable && term == LpFloatTermination.CANCELLED) {
+                mark()
+            }
         }
     } ?: observeResult
     return finishRootSolve(relaxation, simplex, simplex, simplex::lastMetrics, started, primal, sameRootScope,
@@ -719,8 +719,10 @@ private fun LpEngine.newRootPrimalSolver(
     model: LpModel,
     cancellation: ExecutionControl,
     maxWork: Long = 0L,
+    sliceBound: Boolean = true,
 ): TableauCutSolver {
-    val baseLimit = rootPrimalQueryWorkBudget()?.coerceAtLeast(1L) ?: 0L
+    val budget = if (sliceBound) rootPrimalQueryWorkBudget() else rootPrimalRemainingWork()
+    val baseLimit = budget?.coerceAtLeast(1L) ?: 0L
     val workLimit = when {
         maxWork <= 0L -> baseLimit
         baseLimit <= 0L -> maxWork

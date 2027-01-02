@@ -259,7 +259,8 @@ internal class LpOptimizationRelaxation(
 
     private inner class RootPhase : BacktrackRootRelaxation {
         override val effectiveWorkLimit: Long get() = lpEngine.effectiveRootWorkLimit()
-        override val roundingQueryPaused: Boolean get() = lpEngine.rootRoundingQueryPaused
+        override val roundingQueryPaused: Boolean
+            get() = lpEngine.rootRoundingQueryPaused || step?.pending == true || pump?.pending == true
 
         override fun prepareLayout(stop: ExecutionControl, pause: ExecutionControl): Boolean =
             if (lpEngine.isLpTree) true else lpEngine.prepareRootLayout(stop, pause)
