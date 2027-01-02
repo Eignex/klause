@@ -8,12 +8,14 @@ import com.eignex.klause.theory.smt.SmtCheckCounts
 import com.eignex.klause.theory.smt.SmtDescentEnd
 import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
 import com.eignex.klause.theory.smt.SmtObjectiveDescent
+import com.eignex.klause.theory.smt.SmtProbeLimits
 import com.eignex.klause.theory.smt.SmtSessionChecks
 import com.eignex.klause.theory.smt.SmtTermCheckResult
 import com.eignex.klause.theory.smt.SmtTermModel
 import com.eignex.klause.theory.smt.SmtTermSession
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MutableExecutionControl
+import com.eignex.klause.util.followStopControl
 import com.eignex.klause.util.withBoundedPolling
 import com.eignex.klause.util.work.counting
 import com.eignex.util.numbers.BigFraction
@@ -41,11 +43,12 @@ internal class SmtLiveSession(
     private val nodeBudget: NodeBudget? = null,
     // Stops what is asked of a model while no turn runs.
     private val idle: ExecutionControl = ExecutionControl.Never,
+    private val meterWork: Boolean = true,
 ) : AutoCloseable {
     private val turn = MutableExecutionControl(idle)
     private var pausing: () -> Boolean = { false }
     private var cutting = ExecutionControl.Never
-    private val cut = ExecutionControl { cutting() }
+    private val cut = followStopControl { cutting }.withBoundedPolling()
 
     // Counts the search of the session as well as its lowering.
     var work = 0L
@@ -54,13 +57,15 @@ internal class SmtLiveSession(
     // What the session spent in the units of a portfolio, where a decision is one and other steps have the rate of
     // propagation.
     val nodeWork: Long get() = saturatedAdd(decisions, work / PROPAGATION_WORK_PER_NODE)
-    private val sessionStop = turn.counting { work = saturatedAdd(work, it) }.withBoundedPolling()
+    private val sessionStop = (if (meterWork) turn.counting { work = saturatedAdd(work, it) } else turn)
+        .withBoundedPolling()
 
     private var state = SmtLiveState.Paused
     private var remaining: Iterator<SExpr>? = null
     private val asserted = ArrayList<SExpr>()
     private val context = ArrayList<SExpr.SList>()
     private var session: SmtTermSession? = null
+    private var probe: SmtProbeLimits = SmtProbeLimits.None
     private var admission: SmtModelAdmission? = null
     private var query: SmtSessionChecks.SmtTermCheck? = null
     private var checked: SmtTermCheckResult? = null
@@ -136,7 +141,7 @@ internal class SmtLiveSession(
         }
         descent?.let { return if (it.advance()) SmtLiveState.Over else SmtLiveState.Paused }
         val running = query ?: live.openCheck(
-            controls = controls(), minimizeCore = false, pauseBeforeDecision = { pausing() }, cut = cut,
+            controls = controls(), minimizeCore = false, probe = probe, pauseBeforeDecision = { pausing() }, cut = cut,
         ).also { query = it }
         val verdict = running.next() ?: return SmtLiveState.Paused
         checked = verdict
@@ -164,10 +169,16 @@ internal class SmtLiveSession(
         }
         remaining = null
         val live = checkNotNull(held.activeSession)
+        // Product-free nonlinear-logic scripts keep full relaxation and comparison branching.
+        probe = if (held.isNonlinearLogic && !live.hasNonlinearProducts()) {
+            SmtProbeLimits(maxRefinements = 0)
+        } else {
+            SmtProbeLimits.None
+        }
         admission = SmtModelAdmission(held, { asserted }, emptyList(), { context }, ExecutionControl.Never)
         descent = held.objective?.let {
             SmtObjectiveDescent(
-                live, it.cost, controls = controls(), pauseBeforeDecision = { pausing() }, cut = cut,
+                live, it.cost, controls = controls(), probe = probe, pauseBeforeDecision = { pausing() }, cut = cut,
                 standing = { standing() }, admits = ::admit,
             )
         }

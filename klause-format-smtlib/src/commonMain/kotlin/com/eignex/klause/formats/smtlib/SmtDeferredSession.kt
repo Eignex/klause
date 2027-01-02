@@ -210,15 +210,18 @@ internal class SmtDeferredSession(
     override fun solve(params: TheoryParams, optimize: Boolean, maximize: Boolean): OpenTheoryExecution {
         val stop = params.cancellation or params.timeout
         val nodeBudget = params.nodeBudget
+        val hasWorkLimit = params.openWorkLimit != Long.MAX_VALUE
         val script = SmtSessionScript { commands }
-        return SmtLiveSession(script, nodeBudget, idle = stop).use { live ->
-            val cut = ExecutionControl {
-                stop() ||
-                    (params.openWorkLimit != Long.MAX_VALUE && live.nodeWork >= params.openWorkLimit) ||
-                    nodeBudget?.exhausted() == true
+        return SmtLiveSession(script, nodeBudget, idle = stop, meterWork = hasWorkLimit).use { live ->
+            val cut = if (!hasWorkLimit && nodeBudget == null) {
+                ExecutionControl.Never
+            } else {
+                ExecutionControl {
+                    (hasWorkLimit && live.nodeWork >= params.openWorkLimit) || nodeBudget?.exhausted() == true
+                }
             }
             // Enforce maxDecisions only after lowering so root propagation and refutation still run at 0 decisions.
-            val pause = { cut() || (live.isLowered && live.decisions >= params.maxDecisions) }
+            val pause = { stop() || cut() || (live.isLowered && live.decisions >= params.maxDecisions) }
             var state = SmtLiveState.Paused
             var lastCaptured: SmtCapturedModel? = null
             var lastAssignment: OpenTheoryAssignment? = null
@@ -238,7 +241,7 @@ internal class SmtDeferredSession(
                     WitnessBuild.Interrupted -> Unit
                 }
             }
-            if (!cut()) {
+            if (!stop() && !cut()) {
                 do {
                     state = live.advance(stop, cut = cut, pause = pause)
                     captureLatest()
