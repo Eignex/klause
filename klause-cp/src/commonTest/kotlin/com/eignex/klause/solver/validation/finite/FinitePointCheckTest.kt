@@ -8,18 +8,19 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.PropagationCapability
+import com.eignex.klause.projection.FactorProjectionProviders
+import com.eignex.klause.propagation.NoPropagator
 import com.eignex.klause.propagation.PropagationProjection
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.conditionedRoot
-import com.eignex.klause.propagation.inertPropagation
+import com.eignex.klause.propagation.withPropagation
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -102,9 +103,13 @@ class FinitePointCheckTest {
     @Test
     fun `selected inert propagation should retain required original checks`() {
         val source = Problem(2, 0, emptyArray(), arrayOf(Clause(intArrayOf(0, 2))))
-        val providers = FactorProjectionProviders(
-            propagation = PropagationProjectionProvider {
-                inertPropagation("Original source certification enforces the clause.")
+        val providers = FactorProjectionProviders.Empty.withPropagation(
+            PropagationProjectionProvider {
+                PropagationProjection(
+                    PropagationCapability.INERT,
+                    AssignmentCheckCapability.SOURCE_CERTIFICATION,
+                    "Original source certification enforces the clause.",
+                ) { NoPropagator }
             },
         )
         val model = source.bake(providers)
@@ -119,8 +124,8 @@ class FinitePointCheckTest {
     fun `cancellation during propagation should leave the point indeterminate`() {
         var cancelled = false
         val source = Problem(1, 0, emptyArray(), arrayOf(Clause(intArrayOf(0))))
-        val providers = FactorProjectionProviders(
-            propagation = PropagationProjectionProvider {
+        val providers = FactorProjectionProviders.Empty.withPropagation(
+            PropagationProjectionProvider {
                 PropagationProjection(
                     PropagationCapability.SOUND_FILTERING,
                     AssignmentCheckCapability.EXACT,

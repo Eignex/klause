@@ -13,9 +13,10 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.ScoringProjectionProvider
 import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.localsearch.factor.compressViolation
+import com.eignex.klause.localsearch.withScoring
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
-import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
@@ -134,8 +135,8 @@ class ProductInvariantTest {
     fun `selected scoring projections should preserve aliases introduced by remapping`() {
         val original = Product(2, 3, 4)
         val source = Problem(0, 5, Array(5) { IntDomain(-10, 10) }, arrayOf<Factor>(original))
-        val selected = FactorProjectionProviders(
-            scoring = ScoringProjectionProvider { factor ->
+        val selected = FactorProjectionProviders.Empty.withScoring(
+            ScoringProjectionProvider { factor ->
                 if (factor !== original) null else BuiltInScoringProjectionProvider.select(factor)
             },
         ).prepare(source)
