@@ -179,11 +179,14 @@ class SourceSetupRequest private constructor(
         )
     }
 
-    internal fun withCertifiedProblem(problem: Problem): SourceSetupRequest = SourceSetupRequest(
-        source.withFactorProblem(problem), operation, engine, objective, maximize, providers,
+    internal fun withSource(updated: SourceAttachment): SourceSetupRequest = SourceSetupRequest(
+        updated, operation, engine, objective, maximize, providers,
         cancellation, boundCancellation, quadraticObjective, requiresQuadraticCompletion, linearToleranceEnvelope,
         callerObjective, scoreFrame,
     )
+
+    internal fun withCertifiedProblem(problem: Problem): SourceSetupRequest =
+        withSource(source.withFactorProblem(problem))
 
     internal fun finiteObjective(workingObjective: LinearObjective? = objective): LinearObjective? {
         val selected = workingObjective?.compactObjective ?: return null
@@ -203,6 +206,9 @@ class SourceSetupRequest private constructor(
 object SourceSetup {
     /** Prepare from neutral source data without allocating heuristic worker state. */
     fun prepare(request: SourceSetupRequest): PreparedSourceInvocation = selectPreparedRoute(request)
+
+    /** Open an incremental assumption session over [request] executed through [SourceSetup]. */
+    fun openSession(request: SourceSetupRequest): SourceSession = SourceSession(request)
 
     /** Prepare the same source binding while observing bound-probing LP work. */
     fun prepare(request: SourceSetupRequest, onLpStats: (LpStats) -> Unit): PreparedSourceInvocation =

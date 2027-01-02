@@ -1225,8 +1225,22 @@ public final class com/eignex/klause/solver/source/SourceInvocationObjectiveKt {
 	public static final fun getSourceObjective (Lcom/eignex/klause/solver/source/PreparedSourceInvocation;)Lcom/eignex/klause/solver/objective/LinearObjective;
 }
 
+public final class com/eignex/klause/solver/source/SourceSession : java/lang/AutoCloseable {
+	public fun close ()V
+	public final fun getAssumptions ()Lcom/eignex/klause/solution/Assumptions;
+	public final fun getBase ()Lcom/eignex/klause/solver/source/PreparedSourceInvocation;
+	public final fun getDepth ()I
+	public final fun getRequest ()Lcom/eignex/klause/solver/source/SourceSetupRequest;
+	public final fun pop ()V
+	public final fun push (Lcom/eignex/klause/solution/Assumptions;)V
+	public static synthetic fun push$default (Lcom/eignex/klause/solver/source/SourceSession;Lcom/eignex/klause/solution/Assumptions;ILjava/lang/Object;)V
+	public final fun solve (Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/solver/execution/SourceExecutionCallbacks;Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/solver/execution/SourceExecutionResult;
+	public static synthetic fun solve$default (Lcom/eignex/klause/solver/source/SourceSession;Lcom/eignex/klause/solution/Assumptions;Lcom/eignex/klause/solver/execution/SourceExecutionCallbacks;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lcom/eignex/klause/solver/execution/SourceExecutionResult;
+}
+
 public final class com/eignex/klause/solver/source/SourceSetup {
 	public static final field INSTANCE Lcom/eignex/klause/solver/source/SourceSetup;
+	public final fun openSession (Lcom/eignex/klause/solver/source/SourceSetupRequest;)Lcom/eignex/klause/solver/source/SourceSession;
 	public final fun prepare (Lcom/eignex/klause/solver/source/SourceSetupRequest;)Lcom/eignex/klause/solver/source/PreparedSourceInvocation;
 	public final fun prepare (Lcom/eignex/klause/solver/source/SourceSetupRequest;Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/solver/source/PreparedSourceInvocation;
 }

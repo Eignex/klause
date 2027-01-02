@@ -142,9 +142,29 @@ class SourceAttachment private constructor(
     fun withFactorProblem(
         certified: Problem,
         references: SourceDefinitionReferences? = definitionReferences,
+        keepSolveArms: Boolean = true,
     ): SourceAttachment = SourceAttachment(
-        certified, formula, definitions, search, settings, references, witnessValidators,
-        weightedClauses, deferredSource, solveArms,
+        certified,
+        formula,
+        definitions,
+        search,
+        settings,
+        references,
+        witnessValidators,
+        weightedClauses?.let {
+            if (it.problem === certified) it else WeightedClauseSource(
+                certified, it.numOriginalBoolVars, it.softLiterals, it.softWeights, it.fixedCost,
+                coalesced = it.coalesced,
+            )
+        },
+        deferredSource,
+        if (keepSolveArms) solveArms else emptyList(),
+    )
+
+    @InternalKlauseApi
+    fun withFormula(updated: AttachedSourceFormula): SourceAttachment = SourceAttachment(
+        factorSource, updated, definitions, search, settings, definitionReferences, witnessValidators,
+        weightedClauses, deferredSource, emptyList(),
     )
 }
 

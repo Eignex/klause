@@ -4,6 +4,7 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.TheoryParams
@@ -49,6 +50,30 @@ class SourceExecutionRequest private constructor(
     // Whether the search the source brings itself runs beside the engines.
     internal val sourceArm: Boolean = true,
 ) {
+    internal fun withAssumptions(assumptions: Assumptions): SourceExecutionRequest {
+        if (assumptions.isEmpty && assumptions.deductions.isEmpty) return this
+        val nextTheory = theory.copy(assumptions = theory.assumptions.mergedWith(assumptions))
+        val nextPoly = polynomial.copy(
+            strategy = polynomial.strategy.copy(assumptions = polynomial.strategy.assumptions.mergedWith(assumptions)),
+        )
+        val nextInt = nonlinearInteger?.let {
+            it.copy(
+                polynomial = it.polynomial.copy(
+                    strategy = it.polynomial.strategy.copy(
+                        assumptions = it.polynomial.strategy.assumptions.mergedWith(assumptions),
+                    ),
+                ),
+            )
+        }
+        val nextTrans = transcendental?.let {
+            it.copy(strategy = it.strategy.copy(assumptions = it.strategy.assumptions.mergedWith(assumptions)))
+        }
+        return SourceExecutionRequest(
+            invocation, finiteRequest, nextTheory, nextPoly, cores, presolveConfig, presolveCancellation,
+            presolveBudget, nextInt, nextTrans, nodeBudget, policy, prepareOnly, tuning, sourceArm,
+        )
+    }
+
     internal fun withValidationCancellation(stop: ExecutionControl): SourceExecutionRequest {
         val boundedPolynomial = polynomial.copy(cancellation = polynomial.cancellation or stop)
         return SourceExecutionRequest(invocation, finiteRequest,
