@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.pipeline.finite
-
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.smtlib.SmtLibProblem
@@ -17,6 +16,7 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.DerivedSourceArm
+import com.eignex.klause.solver.execution.EngineInvocation
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.SourceExecutionRequest
@@ -28,7 +28,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.prepareExecutionPlan
@@ -39,6 +38,7 @@ import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.ExecutionSetting
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource
+import com.eignex.klause.source.ExecutionOperation
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

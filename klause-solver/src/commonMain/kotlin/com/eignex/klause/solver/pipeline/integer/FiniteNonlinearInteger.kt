@@ -10,11 +10,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
-import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.open.PolynomialTheoryExecution
-import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.solver.pipeline.polynomial.solveDeepening
 import com.eignex.klause.solver.plan.CpProblemProjection
@@ -30,6 +26,10 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.solver.search.completedSearchSample
 import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.theory.NonlinearIntegerTheoryParams
+import com.eignex.klause.solver.theory.NonlinearIntegerTheoryRequest
+import com.eignex.klause.solver.theory.PolynomialTheoryExecution
+import com.eignex.klause.solver.theory.PolynomialTheoryStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.qfnia.NonlinearIntegerCursor
 import com.eignex.klause.theory.qfnia.NonlinearIntegerParams

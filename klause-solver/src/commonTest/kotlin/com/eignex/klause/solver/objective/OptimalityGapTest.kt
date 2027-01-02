@@ -1,9 +1,9 @@
 package com.eignex.klause.solver.objective
-
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.solver.pipeline.polynomial.closesDeclaredGap
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test

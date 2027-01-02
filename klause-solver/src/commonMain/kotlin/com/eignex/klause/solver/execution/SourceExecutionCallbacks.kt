@@ -1,8 +1,8 @@
 package com.eignex.klause.solver.execution
 
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.open.QuadraticIncumbentPublication
 import com.eignex.klause.solver.open.SourceIncumbentPublication
+import com.eignex.klause.solver.theory.QuadraticIncumbentPublication
 
 /** Streaming publications retain their native source-coordinate and exact-value contracts. */
 class SourceExecutionCallbacks(

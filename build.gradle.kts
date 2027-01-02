@@ -118,7 +118,7 @@ subprojects {
 }
 
 // Internal support modules and the benchmark harness ship neither public API nor documentation.
-configure(listOf(project(":klause-cli-core"), project(":klause-test-fixtures"), project(":klause-bench"))) {
+configure(listOf(project(":klause-cli-core"), project(":klause-cli-solver"), project(":klause-test-fixtures"), project(":klause-bench"))) {
     pluginManager.withPlugin("com.eignex.publish") {
         extensions.configure<EignexPublishExtension> { publish.set(false) }
         tasks.withType<DokkaGenerateTask>().configureEach { enabled = false }

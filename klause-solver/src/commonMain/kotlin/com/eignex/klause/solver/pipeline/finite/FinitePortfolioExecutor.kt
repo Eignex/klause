@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.pipeline.finite
-
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.WeightedClauseSource
@@ -10,7 +9,6 @@ import com.eignex.klause.portfolio.DEFAULT_MAX_SLICE_WORK
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LINEAR_MIP_LP_SHARE
-import com.eignex.klause.portfolio.LpPortfolioSupport
 import com.eignex.klause.portfolio.MAXSAT_CORE_SHARE
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioBuilder
@@ -33,19 +31,21 @@ import com.eignex.klause.portfolio.of
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.routePortfolio
 import com.eignex.klause.portfolio.scoreVerifier
-import com.eignex.klause.portfolio.withLp
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.solver.execution.EngineInvocation
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.WeightedClauseObjective
-import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.portfolio.LpPortfolioSupport
+import com.eignex.klause.solver.portfolio.withLp
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.validation.finite.finiteWitnessVerifier
+import com.eignex.klause.source.ExecutionStrategy
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.theory.statesRealChoices

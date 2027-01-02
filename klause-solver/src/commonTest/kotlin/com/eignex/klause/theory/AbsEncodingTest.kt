@@ -1,5 +1,4 @@
 package com.eignex.klause.theory
-
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.evidence.SourceEvidenceCheck
@@ -21,6 +20,7 @@ import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solver.evidence.absSourceWitnessContext
+import com.eignex.klause.solver.execution.EngineInvocation
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity

@@ -1,16 +1,16 @@
 package com.eignex.klause.solver.source
-
-import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.presolveBudget
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
-import com.eignex.klause.solver.open.polynomialRequest
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.observedPolynomialPlan
+import com.eignex.klause.solver.presolve.OpenPresolveResult
+import com.eignex.klause.solver.theory.NonlinearIntegerTheoryRequest
+import com.eignex.klause.solver.theory.polynomialRequest
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
 

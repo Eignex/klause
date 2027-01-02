@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.plan
-
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
@@ -19,6 +18,7 @@ import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.hasCompleteFiniteCheck
 import com.eignex.klause.propagation.supportsPropagation
+import com.eignex.klause.source.ExecutionOperation
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncoderSupport
 import com.eignex.klause.theory.EncodingTarget

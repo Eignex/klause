@@ -23,8 +23,8 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
-import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.theory.PolynomialTheoryParams
 import com.eignex.klause.theory.qfnra.PolynomialAtom
 import com.eignex.klause.theory.qfnra.PolynomialBooleanCondition
 import com.eignex.klause.theory.qfnra.PolynomialCondition

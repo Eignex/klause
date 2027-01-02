@@ -7,12 +7,12 @@ import com.eignex.klause.factor.scheduling.SCHEDULE_RELOCATION_BLOCK_CAP
 import com.eignex.klause.factor.scheduling.SCHEDULE_RELOCATION_CHOICE_CAP
 import com.eignex.klause.factor.scheduling.SCHEDULE_RELOCATION_CHOICE_SPAN
 import com.eignex.klause.factor.scheduling.SCHEDULE_RELOCATION_READ_CAP
-import com.eignex.klause.factor.scheduling.internals.CumulativeLsState
-import com.eignex.klause.factor.scheduling.internals.applyCumulativeFootprintMove
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.factor.scheduling.internals.CumulativeLsState
+import com.eignex.klause.localsearch.factor.scheduling.internals.applyCumulativeFootprintMove
 import com.eignex.klause.localsearch.positiveScaledBinaryDefinition
 import com.eignex.klause.solution.Move
 import com.eignex.util.arrays.argsortBy

@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.source
-
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.Problem
@@ -8,11 +7,12 @@ import com.eignex.klause.portfolio.hasFiniteIntegerRanges
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.plan.default
+import com.eignex.klause.source.ExecutionOperation
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
 

@@ -15,8 +15,9 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.execution.SourceAnswer
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.source.ExecutionOperation
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals

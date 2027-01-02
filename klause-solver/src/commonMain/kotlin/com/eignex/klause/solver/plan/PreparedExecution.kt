@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.plan
-
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
@@ -10,6 +9,7 @@ import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.source.ExecutionOperation
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.CompactIntList
 

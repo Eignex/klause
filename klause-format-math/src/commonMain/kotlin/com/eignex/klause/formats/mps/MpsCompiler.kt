@@ -72,7 +72,7 @@ class MpsCompiled(
 
 /**
  * Compile one captured MPS source through the shared working view under its effective policy.
- * Positive-tolerance quadratics use [com.eignex.klause.solver.source.SourceAttachment] to retain
+ * Positive-tolerance quadratics use [com.eignex.klause.source.SourceAttachment] to retain
  * original residual checks.
  */
 fun MpsModel.toProblem(

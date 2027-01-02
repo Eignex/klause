@@ -3,10 +3,8 @@ package com.eignex.klause.cli.output
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.cli.stats.RunTimes
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.execution.SourceBound
-import com.eignex.klause.solver.execution.SourceExecutionResult
-import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
 
@@ -96,10 +94,12 @@ interface OutputProtocol {
         return true
     }
 
-    fun onQuadraticResult(result: QuadraticOptimizationResult) {}
-
     // The bound that the objective approaches and no point attains.
-    fun onUnattainedLimit(bound: SourceBound) {}
+    fun onUnattainedLimit(value: SourceValue, strict: Boolean) {}
 
-    fun onLinearSourceResult(result: SourceExecutionResult) {}
+    // Certified dual gap bound on an optimal linear/MIP solve.
+    fun onObjectiveGapBound(sense: ObjectiveSense, bound: BigFraction) {}
+
+    // Returns the underlying protocol beneath formatting decorators.
+    fun unwrap(): OutputProtocol = this
 }

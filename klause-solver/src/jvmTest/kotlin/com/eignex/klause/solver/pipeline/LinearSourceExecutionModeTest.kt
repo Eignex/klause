@@ -9,10 +9,10 @@ import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.LinearSourceConclusion
 import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.pipeline.finite.finiteRequest
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.prepareSource
+import com.eignex.klause.source.ExecutionOperation
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized

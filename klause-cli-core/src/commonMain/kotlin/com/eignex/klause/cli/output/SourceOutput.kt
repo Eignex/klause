@@ -18,6 +18,8 @@ fun OutputProtocol.sourceQualified(
             emit("$comment klause-source-semantics: ${sourcePolicyText(sourcePolicyFields(semantics))}")
             this@sourceQualified.begin(optimize, maximize)
         }
+
+        override fun unwrap(): OutputProtocol = this@sourceQualified.unwrap()
     }
 }
 

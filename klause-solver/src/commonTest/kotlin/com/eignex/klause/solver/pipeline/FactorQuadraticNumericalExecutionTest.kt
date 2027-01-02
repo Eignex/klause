@@ -33,10 +33,10 @@ import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.SourceArithmetic
-import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
-import com.eignex.klause.solver.source.SourceWitnessValidator
+import com.eignex.klause.source.SourceAttachment
+import com.eignex.klause.source.SourceWitnessValidator
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf

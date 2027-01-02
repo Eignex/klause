@@ -17,9 +17,9 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.solveSource
 import com.eignex.klause.solver.pipeline.solveSourceSample
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.prepareSource
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.tolerantAcceptance
 import kotlin.random.Random
 import kotlin.test.Test

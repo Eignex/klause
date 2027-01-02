@@ -1,5 +1,4 @@
 package com.eignex.klause.presolve
-
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
@@ -17,13 +16,14 @@ import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioBuilder
 import com.eignex.klause.portfolio.PortfolioScenario
-import com.eignex.klause.portfolio.withLp
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.portfolio.withLp
+import com.eignex.klause.solver.presolve.PresolvePipeline
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

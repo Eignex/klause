@@ -16,8 +16,6 @@ import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.open.PolynomialStrategyParams
-import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
@@ -29,6 +27,8 @@ import com.eignex.klause.solver.pipeline.polynomial.execute
 import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.pipelineRoute
+import com.eignex.klause.solver.theory.PolynomialStrategyParams
+import com.eignex.klause.solver.theory.PolynomialTheoryParams
 import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.times

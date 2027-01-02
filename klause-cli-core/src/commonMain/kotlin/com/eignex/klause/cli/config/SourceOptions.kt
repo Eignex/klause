@@ -48,57 +48,57 @@ internal fun resolveSourceOverrides(
         "linear tolerance envelopes require an MPS source"
     }
     if (fields.absoluteTolerance != null || fields.relativeTolerance != null) {
-        val tolerance = resolved.feasibilityTolerance ?: if (exact && declared.feasibilityTolerance != null) {
-            SourceTolerance()
-        } else declared.feasibilityTolerance
-        require(tolerance != null) { "source feasibility tolerance does not apply to ${declared.format}" }
-        resolved = resolved.copy(feasibilityTolerance = SourceTolerance(
-            fields.absoluteTolerance ?: tolerance.absolute,
-            fields.relativeTolerance ?: tolerance.relative,
-        ))
+        val tol = resolved.feasibilityTolerance
+            ?: if (exact && declared.feasibilityTolerance != null) SourceTolerance() else declared.feasibilityTolerance
+        require(tol != null) { "source feasibility tolerance does not apply to ${declared.format}" }
+        resolved = resolved.copy(
+            feasibilityTolerance = SourceTolerance(
+                fields.absoluteTolerance ?: tol.absolute, fields.relativeTolerance ?: tol.relative,
+            ),
+        )
     }
     if (fields.absoluteOptimalityTolerance != null || fields.relativeOptimalityTolerance != null) {
-        val gap = resolved.optimalityTolerance ?: if (exact && declared.optimalityTolerance != null) {
-            OptimalityTolerance()
-        } else declared.optimalityTolerance
+        val gap = resolved.optimalityTolerance
+            ?: if (exact &&
+                declared.optimalityTolerance != null) OptimalityTolerance() else declared.optimalityTolerance
         require(gap != null) { "source optimality tolerance does not apply to ${declared.format}" }
-        resolved = resolved.copy(optimalityTolerance = OptimalityTolerance(
-            fields.absoluteOptimalityTolerance ?: gap.absolute,
-            fields.relativeOptimalityTolerance ?: gap.relative,
-        ))
+        resolved = resolved.copy(
+            optimalityTolerance = OptimalityTolerance(
+                fields.absoluteOptimalityTolerance ?: gap.absolute, fields.relativeOptimalityTolerance ?: gap.relative,
+            ),
+        )
     }
     if (fields.infiniteBound != null || fields.smallCoefficient != null || fields.largeCoefficient != null ||
         fields.unlimitedCoefficients
     ) {
-        val declaredMagnitudes = resolved.magnitudes ?: declared.magnitudes
-        require(declaredMagnitudes != null) { "source magnitude thresholds do not apply to ${declared.format}" }
+        val declaredMags = resolved.magnitudes ?: declared.magnitudes
+        require(declaredMags != null) { "source magnitude thresholds do not apply to ${declared.format}" }
         // A zero tolerance starts from no coefficient thresholds, as the resolved policy does.
         val exactRows = exact || (resolved.feasibilityTolerance ?: declared.feasibilityTolerance)?.isExact == true
-        val magnitudes = if (exactRows) SourceMagnitudes(declaredMagnitudes.infiniteBound) else declaredMagnitudes
-        resolved = resolved.copy(magnitudes = SourceMagnitudes(
-            fields.infiniteBound ?: magnitudes.infiniteBound,
-            fields.smallCoefficient ?: magnitudes.smallCoefficient,
-            if (fields.unlimitedCoefficients) null else fields.largeCoefficient ?: magnitudes.largeCoefficient,
-        ))
+        val mags = if (exactRows) SourceMagnitudes(declaredMags.infiniteBound) else declaredMags
+        resolved = resolved.copy(
+            magnitudes = SourceMagnitudes(
+                fields.infiniteBound ?: mags.infiniteBound,
+                fields.smallCoefficient ?: mags.smallCoefficient,
+                if (fields.unlimitedCoefficients) null else fields.largeCoefficient ?: mags.largeCoefficient,
+            ),
+        )
     }
     if (exact) {
-        require((fields.absoluteTolerance == null || fields.absoluteTolerance == SemanticRational.ZERO) &&
-            (fields.relativeTolerance == null || fields.relativeTolerance == SemanticRational.ZERO)
-        ) {
-            "positive source feasibility tolerance conflicts with --exact"
-        }
+        require(
+            (fields.absoluteTolerance ?: SemanticRational.ZERO) == SemanticRational.ZERO &&
+                (fields.relativeTolerance ?: SemanticRational.ZERO) == SemanticRational.ZERO,
+        ) { "positive source feasibility tolerance conflicts with --exact" }
         require(
             (fields.absoluteOptimalityTolerance ?: SemanticRational.ZERO) == SemanticRational.ZERO &&
                 (fields.relativeOptimalityTolerance ?: SemanticRational.ZERO) == SemanticRational.ZERO,
-        ) {
-            "positive source optimality tolerance conflicts with --exact"
-        }
+        ) { "positive source optimality tolerance conflicts with --exact" }
         resolved = resolved.copy(
-            floats = if (declared.floats == null) resolved.floats else FloatSemantics.Continuous,
-            feasibilityTolerance = if (declared.feasibilityTolerance == null) resolved.feasibilityTolerance
-            else SourceTolerance(),
-            optimalityTolerance = if (declared.optimalityTolerance == null) resolved.optimalityTolerance
-            else OptimalityTolerance(),
+            floats = declared.floats?.let { FloatSemantics.Continuous } ?: resolved.floats,
+            feasibilityTolerance = declared.feasibilityTolerance?.let { SourceTolerance() }
+                ?: resolved.feasibilityTolerance,
+            optimalityTolerance = declared.optimalityTolerance?.let { OptimalityTolerance() }
+                ?: resolved.optimalityTolerance,
         )
     }
     return resolved to declared.resolve(resolved)

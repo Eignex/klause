@@ -1,14 +1,11 @@
 package com.eignex.klause.solver.source
-
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.portfolio.hasFiniteIntegerRanges
-import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.presolve.TransformationGuarantees
-import com.eignex.klause.presolve.closeOpenBounds
 import com.eignex.klause.presolve.linear.withAffineRealLinks
 import com.eignex.klause.presolve.linear.withFiniteFloatChoices
 import com.eignex.klause.presolve.linear.withIntegerRealImages
@@ -16,11 +13,6 @@ import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.supportsPropagation
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
-import com.eignex.klause.solver.open.OpenTheoryRequest
-import com.eignex.klause.solver.open.PolynomialTheoryRequest
-import com.eignex.klause.solver.open.TranscendentalTheoryRequest
-import com.eignex.klause.solver.open.polynomialRequest
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.PreparedPlanDecline
@@ -32,7 +24,17 @@ import com.eignex.klause.solver.plan.finiteRealFactorSupported
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.solver.plan.requiresPolynomialCompletion
+import com.eignex.klause.solver.presolve.OpenPresolveResult
+import com.eignex.klause.solver.presolve.closeOpenBounds
+import com.eignex.klause.solver.theory.NonlinearIntegerTheoryRequest
+import com.eignex.klause.solver.theory.OpenTheoryRequest
+import com.eignex.klause.solver.theory.PolynomialTheoryRequest
+import com.eignex.klause.solver.theory.TranscendentalTheoryRequest
+import com.eignex.klause.solver.theory.polynomialRequest
 import com.eignex.klause.solver.validation.readsToleranceSlack
+import com.eignex.klause.source.AttachedSourceFormula
+import com.eignex.klause.source.SourceAttachment
+import com.eignex.klause.source.SourceNativeSession
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl

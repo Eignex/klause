@@ -6,7 +6,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.source.DeferredSourceOutcome
+import com.eignex.klause.source.DeferredSourceOutcome
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -21,7 +21,6 @@ import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceFiniteControls
 import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
@@ -30,6 +29,7 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource
+import com.eignex.klause.solver.theory.TranscendentalTheoryParams
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -1,5 +1,4 @@
 package com.eignex.klause.lp.bounding
-
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.BacktrackSolver
@@ -26,7 +25,6 @@ import com.eignex.klause.portfolio.SharedPools
 import com.eignex.klause.portfolio.SharedVarBounds
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.materializeAlone
-import com.eignex.klause.presolve.lpHarvestReporting
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
@@ -34,10 +32,12 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.EngineInvocation
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.presolve.lpHarvestReporting
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.triangleCover
 import com.eignex.klause.util.ExecutionControl

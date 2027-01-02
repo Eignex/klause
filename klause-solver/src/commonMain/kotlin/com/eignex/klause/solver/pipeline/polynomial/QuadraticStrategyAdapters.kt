@@ -1,23 +1,23 @@
 package com.eignex.klause.solver.pipeline.polynomial
-
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.solver.evidence.quadraticEngineInvocation
+import com.eignex.klause.solver.execution.EngineInvocation
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.open.PolynomialTheoryParams
-import com.eignex.klause.solver.open.PolynomialTheoryRequest
-import com.eignex.klause.solver.open.QuadraticPublicationObserver
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.plan.engine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.EngineTuning
-import com.eignex.klause.solver.source.SourceCompletion
-import com.eignex.klause.solver.source.SourcePoint
-import com.eignex.klause.solver.source.SourcePointCompletion
-import com.eignex.klause.solver.source.SourceSolveArm
+import com.eignex.klause.solver.theory.PolynomialTheoryParams
+import com.eignex.klause.solver.theory.PolynomialTheoryRequest
+import com.eignex.klause.solver.theory.QuadraticPublicationObserver
+import com.eignex.klause.source.SourceCompletion
+import com.eignex.klause.source.SourcePoint
+import com.eignex.klause.source.SourcePointCompletion
+import com.eignex.klause.source.SourceSolveArm
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.util.ExecutionControl
 

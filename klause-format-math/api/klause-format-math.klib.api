@@ -57,7 +57,7 @@ final class com.eignex.klause.formats.lp/LpFormatException : com.eignex.klause.f
     constructor <init>(kotlin/String) // com.eignex.klause.formats.lp/LpFormatException.<init>|<init>(kotlin.String){}[0]
 }
 
-final class com.eignex.klause.formats.lp/LpModel : com.eignex.klause.solver.source/DeferredSource { // com.eignex.klause.formats.lp/LpModel|null[0]
+final class com.eignex.klause.formats.lp/LpModel : com.eignex.klause.source/DeferredSource { // com.eignex.klause.formats.lp/LpModel|null[0]
     final val embeddedObjectiveSense // com.eignex.klause.formats.lp/LpModel.embeddedObjectiveSense|{}embeddedObjectiveSense[0]
         final fun <get-embeddedObjectiveSense>(): com.eignex.klause.ir/ObjectiveSense? // com.eignex.klause.formats.lp/LpModel.embeddedObjectiveSense.<get-embeddedObjectiveSense>|<get-embeddedObjectiveSense>(){}[0]
     final val hasFunctionConstraints // com.eignex.klause.formats.lp/LpModel.hasFunctionConstraints|{}hasFunctionConstraints[0]
@@ -69,7 +69,7 @@ final class com.eignex.klause.formats.lp/LpModel : com.eignex.klause.solver.sour
     final val semantics // com.eignex.klause.formats.lp/LpModel.semantics|{}semantics[0]
         final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics // com.eignex.klause.formats.lp/LpModel.semantics.<get-semantics>|<get-semantics>(){}[0]
 
-    final fun prepare(com.eignex.klause.ir/ProblemSettings, com.eignex.klause.util/ExecutionControl, com.eignex.klause.util/ExecutionControl): com.eignex.klause.solver.source/DeferredSourceOutcome // com.eignex.klause.formats.lp/LpModel.prepare|prepare(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl){}[0]
+    final fun prepare(com.eignex.klause.ir/ProblemSettings, com.eignex.klause.util/ExecutionControl, com.eignex.klause.util/ExecutionControl): com.eignex.klause.source/DeferredSourceOutcome // com.eignex.klause.formats.lp/LpModel.prepare|prepare(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl){}[0]
 }
 
 final class com.eignex.klause.formats.mps/MpsColumn { // com.eignex.klause.formats.mps/MpsColumn|null[0]
@@ -169,7 +169,7 @@ final class com.eignex.klause.formats.mps/MpsLoweringException : kotlin/IllegalA
     constructor <init>(kotlin/String) // com.eignex.klause.formats.mps/MpsLoweringException.<init>|<init>(kotlin.String){}[0]
 }
 
-final class com.eignex.klause.formats.mps/MpsModel : com.eignex.klause.solver.source/DeferredSource { // com.eignex.klause.formats.mps/MpsModel|null[0]
+final class com.eignex.klause.formats.mps/MpsModel : com.eignex.klause.source/DeferredSource { // com.eignex.klause.formats.mps/MpsModel|null[0]
     constructor <init>(kotlin/String, com.eignex.klause.ir/ObjectiveSense, com.eignex.klause.formats.mps/MpsObjective, kotlin.collections/List<com.eignex.klause.formats.mps/MpsVar>, kotlin.collections/List<com.eignex.klause.formats.mps/MpsConstraint>, com.eignex.klause.ir/SourceSemantics = ...) // com.eignex.klause.formats.mps/MpsModel.<init>|<init>(kotlin.String;com.eignex.klause.ir.ObjectiveSense;com.eignex.klause.formats.mps.MpsObjective;kotlin.collections.List<com.eignex.klause.formats.mps.MpsVar>;kotlin.collections.List<com.eignex.klause.formats.mps.MpsConstraint>;com.eignex.klause.ir.SourceSemantics){}[0]
 
     final val constraints // com.eignex.klause.formats.mps/MpsModel.constraints|{}constraints[0]
@@ -198,7 +198,7 @@ final class com.eignex.klause.formats.mps/MpsModel : com.eignex.klause.solver.so
     final fun copy(kotlin/String = ..., com.eignex.klause.ir/ObjectiveSense = ..., com.eignex.klause.formats.mps/MpsObjective = ..., kotlin.collections/List<com.eignex.klause.formats.mps/MpsVar> = ..., kotlin.collections/List<com.eignex.klause.formats.mps/MpsConstraint> = ..., com.eignex.klause.ir/SourceSemantics = ...): com.eignex.klause.formats.mps/MpsModel // com.eignex.klause.formats.mps/MpsModel.copy|copy(kotlin.String;com.eignex.klause.ir.ObjectiveSense;com.eignex.klause.formats.mps.MpsObjective;kotlin.collections.List<com.eignex.klause.formats.mps.MpsVar>;kotlin.collections.List<com.eignex.klause.formats.mps.MpsConstraint>;com.eignex.klause.ir.SourceSemantics){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.formats.mps/MpsModel.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.formats.mps/MpsModel.hashCode|hashCode(){}[0]
-    final fun prepare(com.eignex.klause.ir/ProblemSettings, com.eignex.klause.util/ExecutionControl, com.eignex.klause.util/ExecutionControl): com.eignex.klause.solver.source/DeferredSourceOutcome // com.eignex.klause.formats.mps/MpsModel.prepare|prepare(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl){}[0]
+    final fun prepare(com.eignex.klause.ir/ProblemSettings, com.eignex.klause.util/ExecutionControl, com.eignex.klause.util/ExecutionControl): com.eignex.klause.source/DeferredSourceOutcome // com.eignex.klause.formats.mps/MpsModel.prepare|prepare(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.formats.mps/MpsModel.toString|toString(){}[0]
 }
 
@@ -250,7 +250,7 @@ final class com.eignex.klause.formats.nl/AmplNlFormatException : com.eignex.klau
     constructor <init>(kotlin/String) // com.eignex.klause.formats.nl/AmplNlFormatException.<init>|<init>(kotlin.String){}[0]
 }
 
-final class com.eignex.klause.formats.nl/AmplNlModel : com.eignex.klause.solver.source/DeferredSource { // com.eignex.klause.formats.nl/AmplNlModel|null[0]
+final class com.eignex.klause.formats.nl/AmplNlModel : com.eignex.klause.source/DeferredSource { // com.eignex.klause.formats.nl/AmplNlModel|null[0]
     final val embeddedObjectiveSense // com.eignex.klause.formats.nl/AmplNlModel.embeddedObjectiveSense|{}embeddedObjectiveSense[0]
         final fun <get-embeddedObjectiveSense>(): com.eignex.klause.ir/ObjectiveSense? // com.eignex.klause.formats.nl/AmplNlModel.embeddedObjectiveSense.<get-embeddedObjectiveSense>|<get-embeddedObjectiveSense>(){}[0]
     final val semantics // com.eignex.klause.formats.nl/AmplNlModel.semantics|{}semantics[0]
@@ -260,7 +260,7 @@ final class com.eignex.klause.formats.nl/AmplNlModel : com.eignex.klause.solver.
     final val variableCount // com.eignex.klause.formats.nl/AmplNlModel.variableCount|{}variableCount[0]
         final fun <get-variableCount>(): kotlin/Int // com.eignex.klause.formats.nl/AmplNlModel.variableCount.<get-variableCount>|<get-variableCount>(){}[0]
 
-    final fun prepare(com.eignex.klause.ir/ProblemSettings, com.eignex.klause.util/ExecutionControl, com.eignex.klause.util/ExecutionControl): com.eignex.klause.solver.source/DeferredSourceOutcome // com.eignex.klause.formats.nl/AmplNlModel.prepare|prepare(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl){}[0]
+    final fun prepare(com.eignex.klause.ir/ProblemSettings, com.eignex.klause.util/ExecutionControl, com.eignex.klause.util/ExecutionControl): com.eignex.klause.source/DeferredSourceOutcome // com.eignex.klause.formats.nl/AmplNlModel.prepare|prepare(com.eignex.klause.ir.ProblemSettings;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl){}[0]
 }
 
 final class com.eignex.klause.formats/MipPreparedMetadata { // com.eignex.klause.formats/MipPreparedMetadata|null[0]

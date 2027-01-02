@@ -9,12 +9,12 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.open.PolynomialTheoryParams
-import com.eignex.klause.solver.open.PolynomialTheoryResource
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.theory.PolynomialTheoryParams
+import com.eignex.klause.solver.theory.PolynomialTheoryResource
 import com.eignex.klause.util.ExecutionControl
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized

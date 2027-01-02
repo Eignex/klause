@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.source
-
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceTerm
@@ -12,8 +11,9 @@ import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.solver.pipeline.mpsSemantics
 import com.eignex.klause.solver.pipeline.oneOver
 import com.eignex.klause.solver.pipeline.solveUnpresolved
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.source.ExecutionOperation
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import org.junit.runner.RunWith

@@ -20,9 +20,6 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.portfolio.StrategyArmSpec
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
-import com.eignex.klause.solver.open.PolynomialStrategyParams
-import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
@@ -34,10 +31,13 @@ import com.eignex.klause.solver.pipeline.polynomial.integerProblem
 import com.eignex.klause.solver.pipeline.polynomial.integerVariable
 import com.eignex.klause.solver.pipeline.polynomial.realVariable
 import com.eignex.klause.solver.pipeline.polynomial.squares
-import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.theory.NonlinearIntegerTheoryParams
+import com.eignex.klause.solver.theory.PolynomialStrategyParams
+import com.eignex.klause.solver.theory.PolynomialTheoryParams
+import com.eignex.klause.source.ExecutionStrategy
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction

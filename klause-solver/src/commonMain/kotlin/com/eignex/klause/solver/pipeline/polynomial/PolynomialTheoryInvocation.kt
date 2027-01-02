@@ -5,18 +5,18 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.withStats
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.open.PolynomialTheoryExecution
-import com.eignex.klause.solver.open.PolynomialTheoryParams
-import com.eignex.klause.solver.open.PolynomialTheoryRequest
-import com.eignex.klause.solver.open.PolynomialTheoryStats
-import com.eignex.klause.solver.open.resolvedModel
-import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.source.EngineTuning
-import com.eignex.klause.solver.source.SourceSolveArm
+import com.eignex.klause.solver.theory.PolynomialTheoryExecution
+import com.eignex.klause.solver.theory.PolynomialTheoryParams
+import com.eignex.klause.solver.theory.PolynomialTheoryRequest
+import com.eignex.klause.solver.theory.PolynomialTheoryStats
+import com.eignex.klause.solver.theory.resolvedModel
+import com.eignex.klause.solver.theory.withSourceSemantics
+import com.eignex.klause.source.SourceSolveArm
 import com.eignex.klause.stats.SolveStats
 
 internal fun PolynomialTheoryRequest.capture(sample: Sample): Sample = Sample(

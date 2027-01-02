@@ -82,13 +82,14 @@ kotlin {
         commonMain {
             kotlin.srcDir(generateEmbeddedMznLib)
             dependencies {
-                api(project(":klause-cli-core"))
+                api(project(":klause-cli-solver"))
                 implementation(project(":klause-format-flatzinc"))
                 implementation("co.touchlab:kermit:2.1.0")
             }
         }
         jvmTest.dependencies {
             implementation(project(path = ":klause-cli-core", configuration = "jvmTestSupport"))
+            implementation(project(path = ":klause-cli-solver", configuration = "jvmTestSupport"))
         }
     }
 }

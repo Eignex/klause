@@ -7,15 +7,9 @@ import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveTuning
-import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
-import com.eignex.klause.solver.open.PolynomialStrategyParams
-import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.open.TranscendentalTheoryParams
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.resources.NodeBudget
-import com.eignex.klause.solver.source.AttachedSourceFormula
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptionReader
@@ -25,6 +19,12 @@ import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.requestsNumericalJointRepair
+import com.eignex.klause.solver.theory.NonlinearIntegerTheoryParams
+import com.eignex.klause.solver.theory.PolynomialStrategyParams
+import com.eignex.klause.solver.theory.PolynomialTheoryParams
+import com.eignex.klause.solver.theory.TranscendentalTheoryParams
+import com.eignex.klause.source.AttachedSourceFormula
+import com.eignex.klause.source.ExecutionOperation
 import com.eignex.klause.util.ExecutionControl
 
 internal class SourceExecutionControls(

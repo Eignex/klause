@@ -3,6 +3,7 @@ package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.driver.SolverModeSession
 import com.eignex.klause.cli.mode.MODES
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.stats.RunClock
@@ -64,7 +65,7 @@ class RunTimeLimitTest(private val extension: String) {
                 points++
             }
         }
-        val session = MODES.first { extension in it.extensions }.newSession()
+        val session = MODES.first { extension in it.extensions }.newSession() as SolverModeSession
 
         val solvable = withStdin(formatSources.getValue(extension), onRead = { time += 20.milliseconds }) {
             session.load("-", context)

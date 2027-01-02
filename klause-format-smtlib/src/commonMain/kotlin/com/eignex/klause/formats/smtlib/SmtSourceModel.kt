@@ -3,7 +3,7 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.open.NativeSessionAssignment
-import com.eignex.klause.solver.source.SourceWitnessValidator
+import com.eignex.klause.source.SourceWitnessValidator
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey

@@ -35,11 +35,11 @@ fun AlgebraicArithmetic.exactInteger(value: AlgebraicReal): BigInt? {
 }
 
 // Null when the root is irrational, or when evaluating a candidate would exceed the size allowance.
-@InternalKlauseApi
-fun AlgebraicArithmetic.exactRational(value: AlgebraicReal): BigFraction? = arithmetic.execution.operation {
-    arithmetic.step()
-    value.rational ?: rationalCandidateDenominator(value)?.let { rationalOnGrid(value, it) }
-}
+internal fun AlgebraicArithmetic.recognizeExactRational(value: AlgebraicReal): BigFraction? =
+    arithmetic.execution.operation {
+        arithmetic.step()
+        value.rational ?: rationalCandidateDenominator(value)?.let { rationalOnGrid(value, it) }
+    }
 
 // By Gauss's lemma, the common denominator of the monic coefficients is the leading coefficient of the primitive
 // integer polynomial, so it clears the denominator of every rational root.

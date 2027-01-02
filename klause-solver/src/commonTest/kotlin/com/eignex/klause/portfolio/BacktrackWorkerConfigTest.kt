@@ -1,5 +1,4 @@
 package com.eignex.klause.portfolio
-
 import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
@@ -15,6 +14,9 @@ import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.portfolio.SharedCutPool
+import com.eignex.klause.solver.portfolio.of
+import com.eignex.klause.solver.portfolio.withOverrides
 import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test

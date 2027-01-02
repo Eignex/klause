@@ -11,13 +11,13 @@ import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.open.independentShare
-import com.eignex.klause.solver.open.preparationStopReason
-import com.eignex.klause.solver.open.refutedOpenExecution
-import com.eignex.klause.solver.open.shortenDeadline
 import com.eignex.klause.solver.open.withStats
 import com.eignex.klause.solver.plan.componentSource
 import com.eignex.klause.solver.source.IndependentOpenComponent
+import com.eignex.klause.solver.theory.independentShare
+import com.eignex.klause.solver.theory.preparationStopReason
+import com.eignex.klause.solver.theory.refutedOpenExecution
+import com.eignex.klause.solver.theory.shortenDeadline
 import com.eignex.klause.stats.SolveStats
 
 internal fun checkIndependentComponents(

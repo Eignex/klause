@@ -31,8 +31,6 @@ import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TranscendentalAssignment
-import com.eignex.klause.solver.open.TranscendentalTheoryExecution
-import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.pipeline.polynomial.DeepeningSolve
 import com.eignex.klause.solver.pipeline.polynomial.SymbolicSatisfaction
 import com.eignex.klause.solver.pipeline.polynomial.buildTranscendentalLocalSearchModel
@@ -41,7 +39,6 @@ import com.eignex.klause.solver.pipeline.polynomial.searchEngine
 import com.eignex.klause.solver.pipeline.polynomial.searchParams
 import com.eignex.klause.solver.pipeline.polynomial.sourceCompletion
 import com.eignex.klause.solver.pipeline.polynomial.withinInstructions
-import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedTranscendentalModel
 import com.eignex.klause.solver.resources.lpWorkToMoves
@@ -53,6 +50,9 @@ import com.eignex.klause.solver.search.SearchNodePolicy
 import com.eignex.klause.solver.search.SearchRun
 import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.theory.TranscendentalTheoryExecution
+import com.eignex.klause.solver.theory.TranscendentalTheoryParams
+import com.eignex.klause.source.ExecutionStrategy
 import com.eignex.klause.stats.RunStats
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats

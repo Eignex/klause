@@ -1,8 +1,8 @@
 package com.eignex.klause.theory.transcendental
 
+import com.eignex.klause.arithmetic.nonlinear.RealCertificationUnavailable
+import com.eignex.klause.arithmetic.nonlinear.RealDomainInvalid
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
-import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
-import com.eignex.klause.arithmetic.real.RealDomainInvalid
 import com.eignex.klause.ir.TranscendentalDistinct
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula

@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.source
-
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.Linear
@@ -17,13 +16,14 @@ import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.execution.FinitePipelinePreparation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
-import com.eignex.klause.solver.plan.ExecutionOperation
-import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.objective
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.projectBlocks
+import com.eignex.klause.source.ExecutionOperation
+import com.eignex.klause.source.ExecutionStrategy
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test

@@ -10,11 +10,11 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.open.PolynomialTheoryParams
-import com.eignex.klause.solver.open.QuadraticIncumbentPublication
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.theory.PolynomialTheoryParams
+import com.eignex.klause.solver.theory.QuadraticIncumbentPublication
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction

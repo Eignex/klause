@@ -6,7 +6,6 @@ import com.eignex.klause.solver.execution.SourceRouteRun
 import com.eignex.klause.solver.execution.boundTo
 import com.eignex.klause.solver.execution.declined
 import com.eignex.klause.solver.open.OpenTheoryExecution
-import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.linearWorkingPlan
 import com.eignex.klause.solver.source.SourceArithmetic
@@ -15,6 +14,7 @@ import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.solveArms
 import com.eignex.klause.solver.source.workingGapTolerance
+import com.eignex.klause.solver.theory.OpenTheoryRequest
 
 internal fun SourceRouteRun.executeOpenLinearRoute(route: SourceProblemRoute.OpenTheory): SourceExecutionResult {
     val params = request.theory.boundTo(invocation)

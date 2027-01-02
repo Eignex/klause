@@ -2,10 +2,10 @@ package com.eignex.klause.formats.nl
 
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.check
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.validation.LinearSourceCheck
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter

@@ -1,0 +1,84 @@
+package com.eignex.klause.solver.theory
+import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.CompletedEnginePublication
+import com.eignex.klause.solver.incumbent.EvidenceCertificate
+import com.eignex.klause.solver.incumbent.witnessCertificate
+import com.eignex.klause.solver.open.publicationNarrowing
+import com.eignex.klause.solver.pipeline.polynomial.QuadraticWitnessPublication
+import com.eignex.klause.solver.result.QuadraticIncumbent
+import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.result.withIncumbent
+import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.numeric.approximateDouble
+import com.eignex.klause.util.numeric.narrowToNearestDouble
+import com.eignex.klause.util.numeric.narrowToNearestDoubles
+
+// This point with each algebraic real coordinate narrowed under `control` toward its nearest binary64 value, which
+// becomes its approximate coordinate; see `narrowToNearestDoubles`. The narrowed intervals are kept, so every reader
+// of the exact coordinate rounds it the same way, and a certificate naming this point names the narrowed one. A
+// coordinate the narrowing leaves unsettled publishes its narrowest interval's rounded midpoint and is listed by
+// `undeterminedReals`. The exact values, and so any verdict, are unchanged. Only consumers that publish a binary64
+// value call this; the theories publish their exact witnesses as captured.
+@InternalKlauseApi
+fun Sample.withNearestReals(): Sample = withNearestReals(publicationNarrowing())
+
+internal fun Sample.withNearestReals(
+    control: ExecutionControl,
+): Sample {
+    val original = algebraicReals ?: return this
+    val narrowed = narrowToNearestDoubles(original, control)
+    val exact = exactReals
+    val reals = DoubleArray(numRealVars) { exact?.get(it)?.toDouble() ?: narrowed[it].approximateDouble }
+    if (narrowed === original && reals.indices.all { reals[it].toBits() == approximateRealValue(it).toBits() }) {
+        return this
+    }
+    val published = withNarrowedReals(reals, narrowed)
+    val witness = witnessCertificate?.publication as? CompletedEnginePublication.Witness
+    if (witness != null && witness.sample === this) {
+        published.witnessCertificate = EvidenceCertificate.published(
+            CompletedEnginePublication.Witness(witness.invocation, published, witness.value),
+        )
+    }
+    return published
+}
+
+internal fun AlgebraicReal.publishedDouble(): Double =
+    narrowToNearestDouble(publicationNarrowing()).approximateDouble
+
+// This incumbent over its narrowed sample, whose quadratic publication names the narrowed point when it named this one.
+internal fun QuadraticIncumbent.withNearestReals(
+    control: ExecutionControl = publicationNarrowing(),
+): QuadraticIncumbent {
+    val narrowed = sample.withNearestReals(control)
+    if (narrowed === sample) return this
+    val point = copy(sample = narrowed)
+    val certificate = sample.witnessCertificate
+    val publication = certificate?.quadraticPublication as? QuadraticWitnessPublication
+    if (certificate != null && publication != null && publication.incumbent.sample === sample) {
+        narrowed.witnessCertificate = EvidenceCertificate.published(
+            certificate.model, QuadraticWitnessPublication(publication.invocation, point),
+        )
+    }
+    return point
+}
+
+// This finished execution with its result incumbent and accepted publication narrowed once, after the verdict and on a
+// private publication allowance. A publication naming the result's sample shares its narrowed point.
+@InternalKlauseApi
+fun QuadraticOptimizationExecution.withNearestReals(): QuadraticOptimizationExecution {
+    val incumbent = (result as? QuadraticOptimizationResult.WithIncumbent)?.incumbent
+    val narrowed = incumbent?.withNearestReals()
+    val accepted = acceptedIncumbent
+    val publication = when {
+        accepted == null -> null
+        narrowed != null && accepted.incumbent === incumbent -> accepted.copy(incumbent = narrowed)
+        narrowed != null && accepted.incumbent.sample === incumbent.sample ->
+            accepted.copy(incumbent = accepted.incumbent.copy(sample = narrowed.sample))
+        else -> accepted.copy(incumbent = accepted.incumbent.withNearestReals())
+    }
+    if (narrowed === incumbent && publication?.incumbent === accepted?.incumbent) return this
+    val narrowedResult = narrowed?.let(result::withIncumbent) ?: result
+    return copy(result = narrowedResult).also { it.retainPublication(publication) }
+}

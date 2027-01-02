@@ -27,7 +27,6 @@ import com.eignex.klause.solver.execution.SourceWitnessPublication
 import com.eignex.klause.solver.execution.reconstructing
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.admission
@@ -42,6 +41,7 @@ import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
+import com.eignex.klause.source.ExecutionOperation
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.withPresolve
 import com.eignex.klause.util.ExecutionControl

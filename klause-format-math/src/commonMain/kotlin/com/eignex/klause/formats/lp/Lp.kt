@@ -22,8 +22,8 @@ import com.eignex.klause.ir.numericalSourceTolerance
 import com.eignex.klause.ir.semantic
 import com.eignex.klause.lowering.QuadraticSourceTerm
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.source.DeferredSource
-import com.eignex.klause.solver.source.DeferredSourceOutcome
+import com.eignex.klause.source.DeferredSource
+import com.eignex.klause.source.DeferredSourceOutcome
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource

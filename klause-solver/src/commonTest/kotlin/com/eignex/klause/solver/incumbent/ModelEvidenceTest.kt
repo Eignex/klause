@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.incumbent
-
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
@@ -9,6 +8,7 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.EngineInvocation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.plan.prepareExecutionPlan

@@ -14,10 +14,10 @@ import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.source.SourceMinimization
-import com.eignex.klause.solver.source.SourcePointCompletion
-import com.eignex.klause.solver.source.SourcePool
-import com.eignex.klause.solver.source.SourceSolveArm
+import com.eignex.klause.source.SourceMinimization
+import com.eignex.klause.source.SourcePointCompletion
+import com.eignex.klause.source.SourcePool
+import com.eignex.klause.source.SourceSolveArm
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PhaseCeiling
 import com.eignex.util.numbers.BigFraction

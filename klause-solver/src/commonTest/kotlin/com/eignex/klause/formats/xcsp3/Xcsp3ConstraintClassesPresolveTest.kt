@@ -6,8 +6,8 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePass
-import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.presolve.Presolver
+import com.eignex.klause.solver.presolve.PresolvePipeline
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

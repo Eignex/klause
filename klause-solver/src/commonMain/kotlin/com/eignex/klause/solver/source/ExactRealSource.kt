@@ -1,17 +1,18 @@
 package com.eignex.klause.solver.source
-
+import com.eignex.klause.arithmetic.nonlinear.RealCertificationUnavailable
+import com.eignex.klause.arithmetic.nonlinear.RealDomainInvalid
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
-import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
-import com.eignex.klause.arithmetic.real.RealDomainInvalid
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.ir.*
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.source.AttachedSourceFormula
+import com.eignex.klause.source.ExecutionOperation
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.work.ArithmeticInterrupted
 

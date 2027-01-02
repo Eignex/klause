@@ -1,5 +1,4 @@
 package com.eignex.klause.count
-
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.intProblem
@@ -12,6 +11,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.EngineInvocation
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
@@ -19,7 +19,7 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.plan.prepareExecutionPlan
-import com.eignex.klause.solver.validation.finite.verifyOpenWitness
+import com.eignex.klause.solver.witness.verifyOpenWitness
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test

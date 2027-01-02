@@ -18,9 +18,9 @@ import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
-import com.eignex.klause.portfolio.LpPortfolioSupport
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.PortfolioTuning
+import com.eignex.klause.solver.portfolio.LpPortfolioSupport
 import com.eignex.klause.solver.resources.NodeBudget
 
 // Reads the overrides once into an edit applied to each arm of a pool; arms keep their own seed and diversity. Null

@@ -5,7 +5,7 @@ import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.source.AttachedSourceFormula
+import com.eignex.klause.source.AttachedSourceFormula
 import com.eignex.klause.theory.smt.SmtProbeLimits
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.assertEquals

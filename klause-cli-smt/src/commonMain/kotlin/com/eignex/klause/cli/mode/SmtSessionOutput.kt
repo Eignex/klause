@@ -1,6 +1,7 @@
 package com.eignex.klause.cli.mode
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.cli.driver.SolverOutputProtocol
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
@@ -19,7 +20,6 @@ import com.eignex.klause.formats.smtlib.smtObjectiveText
 import com.eignex.klause.formats.smtlib.smtSymbolicTerm
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.solver.execution.SourceBound
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
@@ -35,7 +35,7 @@ class SmtSessionOutput(
     private val interpretation: () -> SmtSessionModel? = { null },
     private val objective: () -> BigFraction? = { null },
     private val emitStatistics: Boolean = true,
-) : OutputProtocol {
+) : SolverOutputProtocol {
     private val observations = ArrayList<String>()
     private val statistics = ArrayList<Pair<String, String>>()
     private var witnessed = false
@@ -83,10 +83,10 @@ class SmtSessionOutput(
         bound?.let { observations += objectiveBoundFields(result.sense, smtObjectiveText(it.value), it.strict) }
     }
 
-    override fun onUnattainedLimit(bound: SourceBound) {
+    override fun onUnattainedLimit(value: SourceValue, strict: Boolean) {
         val sense = if (maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
         linearLimit = sense.unattainedStatus
-        observations += objectiveBoundFields(sense, smtObjective(bound.value), bound.strict)
+        observations += objectiveBoundFields(sense, smtObjective(value), strict)
     }
 
     override fun onVerdictContext(context: VerdictContext) {

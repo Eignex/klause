@@ -6,10 +6,10 @@ import com.eignex.klause.solver.execution.SourceRouteRun
 import com.eignex.klause.solver.execution.boundTo
 import com.eignex.klause.solver.execution.declined
 import com.eignex.klause.solver.execution.nativeDeadline
-import com.eignex.klause.solver.open.incompleteOpenExecution
-import com.eignex.klause.solver.open.preparationStopReason
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.workingLinearObjective
+import com.eignex.klause.solver.theory.incompleteOpenExecution
+import com.eignex.klause.solver.theory.preparationStopReason
 
 internal fun SourceRouteRun.executeDeclinedRoute(route: SourceProblemRoute.Declined): SourceExecutionResult {
     val independent = invocation.linearSource?.independentChecks

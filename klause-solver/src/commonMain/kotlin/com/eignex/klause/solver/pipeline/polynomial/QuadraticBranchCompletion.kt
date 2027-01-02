@@ -9,13 +9,11 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.objective.evaluateExact
-import com.eignex.klause.solver.objective.polynomialFor
-import com.eignex.klause.solver.open.PolynomialTheoryParams
-import com.eignex.klause.solver.open.PolynomialTheoryRequest
 import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.theory.PolynomialTheoryParams
+import com.eignex.klause.solver.theory.PolynomialTheoryRequest
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialObjectiveResult
 import com.eignex.klause.theory.qfnra.QfNraAssignment

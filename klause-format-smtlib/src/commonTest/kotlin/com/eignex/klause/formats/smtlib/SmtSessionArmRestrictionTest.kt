@@ -2,11 +2,11 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.source.SourceColumns
-import com.eignex.klause.solver.source.SourceCompletion
-import com.eignex.klause.solver.source.SourcePoint
-import com.eignex.klause.solver.source.SourcePointCompletion
-import com.eignex.klause.solver.source.SourceSolveArm
+import com.eignex.klause.source.SourceColumns
+import com.eignex.klause.source.SourceCompletion
+import com.eignex.klause.source.SourcePoint
+import com.eignex.klause.source.SourcePointCompletion
+import com.eignex.klause.source.SourceSolveArm
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

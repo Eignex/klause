@@ -1,8 +1,8 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
-import com.eignex.klause.solver.source.SourcePointCompletion
-import com.eignex.klause.solver.source.SourceSolveArm
+import com.eignex.klause.source.SourcePointCompletion
+import com.eignex.klause.source.SourceSolveArm
 
 // The searches the source brings to a quadratic portfolio, each limited to [decisionLimit] decisions. [completion]
 // opens what extends the points of one worker within its share of the native work.

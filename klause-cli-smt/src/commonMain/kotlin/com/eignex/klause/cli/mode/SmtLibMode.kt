@@ -1,11 +1,14 @@
 package com.eignex.klause.cli.mode
-
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.cli.cliLogger
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.config.SourceOptions
+import com.eignex.klause.cli.config.effectiveNodeBudget
+import com.eignex.klause.cli.config.presolveBudget
+import com.eignex.klause.cli.config.resolvedEngine
 import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.driver.SolveCore
+import com.eignex.klause.cli.driver.SolverModeSession
 import com.eignex.klause.cli.driver.attachedSourceSolvable
 import com.eignex.klause.cli.fileName
 import com.eignex.klause.cli.nowMillis
@@ -25,7 +28,7 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption
-import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.withBoundedPolling
 import com.eignex.util.io.CharSource
@@ -43,9 +46,9 @@ object SmtLibMode : CliMode {
     override val extensions = listOf("smt2", "smt")
     override val commentPrefix: String = ";"
     override val supportsStructuredOutput: Boolean = false
-    override fun newSession(): ModeSession = Session()
+    override fun newSession(): SolverModeSession = Session()
 
-    private class Session : ModeSession {
+    private class Session : SolverModeSession {
         private var latestSourceObjective: BigFraction? = null
         private var latestInterpretation: SmtSessionModel? = null
 
@@ -224,7 +227,7 @@ object SmtLibMode : CliMode {
                 // The containing allowance already carries the caller's limit.
                 base.options.engineParams.filterNot { it.substringBefore('=') == ExecutionOption.nodeLimit.id }
             }
-            val nodeBudget = if (limit > 0L) null else base.nodeBudget.let { snapshot?.nodeBudget(it) ?: it }
+            val nodeBudget = if (limit > 0L) null else base.effectiveNodeBudget.let { snapshot?.nodeBudget(it) ?: it }
             val queryOptions = base.options.copy(
                 randomSeed = seed,
                 verbose = verbose,

@@ -13,8 +13,8 @@ import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.lowering.WeightedClauseAccumulator
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.evaluateCost
-import com.eignex.klause.solver.source.DeferredSourceOutcome
-import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.source.DeferredSourceOutcome
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
 
 @Suppress("CyclomaticComplexMethod", "LongParameterList", "ReturnCount")

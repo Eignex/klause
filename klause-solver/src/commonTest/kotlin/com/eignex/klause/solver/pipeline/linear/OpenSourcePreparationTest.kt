@@ -15,7 +15,6 @@ import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
-import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.ComponentPlan
@@ -23,6 +22,7 @@ import com.eignex.klause.solver.plan.FactorOwner
 import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.plan.default
+import com.eignex.klause.solver.theory.OpenTheoryRequest
 import com.eignex.klause.theory.EncodedTheoryFactor
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.util.ExecutionControl

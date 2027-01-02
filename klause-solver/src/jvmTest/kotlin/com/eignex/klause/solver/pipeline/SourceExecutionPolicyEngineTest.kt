@@ -9,8 +9,8 @@ import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.finite.finite
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOptions
-import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.prepareSource
+import com.eignex.klause.source.SourceAttachment
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import kotlin.test.Test

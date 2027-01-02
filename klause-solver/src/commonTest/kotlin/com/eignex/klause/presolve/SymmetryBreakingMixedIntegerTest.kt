@@ -1,5 +1,4 @@
 package com.eignex.klause.presolve
-
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.ir.IntDomain
@@ -9,6 +8,7 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.presolve.PresolvePipeline
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

@@ -8,8 +8,8 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solver.source.SourceCompletion
-import com.eignex.klause.solver.source.SourcePoint
+import com.eignex.klause.source.SourceCompletion
+import com.eignex.klause.source.SourcePoint
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test

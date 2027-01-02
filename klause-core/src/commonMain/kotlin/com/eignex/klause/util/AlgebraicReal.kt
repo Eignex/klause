@@ -15,6 +15,7 @@ interface AlgebraicArithmeticSession {
     fun multiply(left: AlgebraicReal, right: AlgebraicReal): AlgebraicReal
     fun compare(left: AlgebraicReal, right: AlgebraicReal): Int
     fun splitAt(value: AlgebraicReal, split: BigFraction): AlgebraicReal
+    fun exactRational(value: AlgebraicReal): BigFraction?
 }
 
 @InternalKlauseApi

@@ -5,7 +5,7 @@ import com.eignex.klause.formats.dimacs.Dimacs
 import com.eignex.klause.formats.opb.Opb
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solver.source.DeferredSourceOutcome
+import com.eignex.klause.source.DeferredSourceOutcome
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs

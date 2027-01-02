@@ -9,13 +9,13 @@ import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.sourceUnits
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
-import com.eignex.klause.solver.open.QuadraticIncumbentPublication
-import com.eignex.klause.solver.open.QuadraticOptimizationExecution
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticObjectiveBound
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.PreparedSourceInvocation
+import com.eignex.klause.solver.theory.QuadraticIncumbentPublication
+import com.eignex.klause.solver.theory.QuadraticOptimizationExecution
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.util.numbers.BigFraction

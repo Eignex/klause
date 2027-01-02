@@ -1,16 +1,17 @@
 package com.eignex.klause.solver.source
-
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
-import com.eignex.klause.solver.open.PolynomialTheoryRequest
-import com.eignex.klause.solver.open.TranscendentalTheoryRequest
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.theory.NonlinearIntegerTheoryRequest
+import com.eignex.klause.solver.theory.PolynomialTheoryRequest
+import com.eignex.klause.solver.theory.TranscendentalTheoryRequest
+import com.eignex.klause.source.AttachedSourceFormula
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
 
 internal val SourceAttachment.providers: FactorProjectionProviders

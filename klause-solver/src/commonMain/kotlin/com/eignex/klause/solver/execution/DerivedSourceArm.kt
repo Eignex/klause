@@ -11,14 +11,14 @@ import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.solver.plan.extractGroupLayout
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.selectedFactorProjections
-import com.eignex.klause.solver.source.ColumnBlocks
-import com.eignex.klause.solver.source.SourceColumns
-import com.eignex.klause.solver.source.SourceCompletion
-import com.eignex.klause.solver.source.SourceMinimization
-import com.eignex.klause.solver.source.SourcePoint
-import com.eignex.klause.solver.source.SourcePointCompletion
-import com.eignex.klause.solver.source.SourcePool
-import com.eignex.klause.solver.source.SourceSolveArm
+import com.eignex.klause.source.ColumnBlocks
+import com.eignex.klause.source.SourceColumns
+import com.eignex.klause.source.SourceCompletion
+import com.eignex.klause.source.SourceMinimization
+import com.eignex.klause.source.SourcePoint
+import com.eignex.klause.source.SourcePointCompletion
+import com.eignex.klause.source.SourcePool
+import com.eignex.klause.source.SourceSolveArm
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntDisjointSet
 

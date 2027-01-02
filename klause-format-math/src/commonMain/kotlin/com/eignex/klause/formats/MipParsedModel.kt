@@ -13,8 +13,8 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.semantic
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.source.DeferredSourceOutcome
-import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.source.DeferredSourceOutcome
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 

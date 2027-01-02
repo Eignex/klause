@@ -14,6 +14,8 @@ import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.source.AttachedSourceFormula
+import com.eignex.klause.source.SourceAttachment
 
 /**
  * Incremental assumption stack over a [SourceSetupRequest] executed through [SourceSetup].

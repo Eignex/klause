@@ -8,7 +8,6 @@ import com.eignex.klause.cli.config.CliKnobs
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.OutputFormat
 import com.eignex.klause.cli.config.RunContext
-import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.CliMode
 import com.eignex.klause.cli.output.StructuredOutput
 import com.eignex.klause.cli.output.sourceQualified
@@ -18,7 +17,6 @@ import com.eignex.klause.result.UnsoundnessException
 import com.eignex.util.process.exitProcess
 import com.eignex.util.process.printErrorLine
 import com.eignex.util.process.processProperty
-import com.eignex.util.runtime.diagnostics.startHeapPeakSampler
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.CliktError
 import com.github.ajalt.clikt.core.PrintHelpMessage
@@ -26,12 +24,7 @@ import com.github.ajalt.clikt.core.PrintMessage
 import com.github.ajalt.clikt.core.UsageError
 
 @InternalKlauseApi
-data class CliIdentity(
-    val id: String,
-    val name: String,
-    val version: String,
-    val versionLine: String,
-) {
+data class CliIdentity(val id: String, val name: String, val version: String, val versionLine: String) {
     @InternalKlauseApi
     companion object {
         val DEFAULT: CliIdentity = CliIdentity("com.eignex.klause", "Klause", "0.0.1", "Klause 0.0.1")
@@ -39,10 +32,20 @@ data class CliIdentity(
 }
 
 @InternalKlauseApi
+data class CliHelpSpec(
+    val engineHelp: String = "Engine: cp | ls | portfolio (default: cp; env: KLAUSE_ENGINE)",
+    val presolveHelp: String = "Presolve strength (default: auto)",
+    val lpHelp: String = "LP ceiling (default: auto; env: KLAUSE_LP)",
+)
+
+@InternalKlauseApi
 data class CliProfile(
     val identity: CliIdentity,
     val modes: List<CliMode>,
     val extraSubcommands: ((CliAction) -> Unit) -> List<CliktCommand> = { emptyList() },
+    val help: () -> CliHelpSpec = { CliHelpSpec() },
+    val validateEnv: () -> Unit = {},
+    val beforeSolve: (RunContext) -> Unit = {},
 )
 
 // A verdict the solver itself refuted gets its own code so no harness mistakes it for a bad input.
@@ -69,12 +72,6 @@ fun runCli(args: Array<String>, profile: CliProfile): Int = try {
     finish(e.context?.command?.getFormattedHelp(e) ?: "$CLI_NAME: ${e.message.orEmpty()}")
 } catch (e: CliktError) {
     finish("$CLI_NAME: ${e.message.orEmpty()}")
-} catch (e: CliUsageException) {
-    finish("$CLI_NAME: ${e.message}")
-} catch (e: CliIoException) {
-    finish("$CLI_NAME: ${e.message}")
-} catch (e: PipelineConfigException) {
-    finish("$CLI_NAME: ${e.message}")
 } catch (e: FormatException) {
     // A user error, not a crash; the message already carries its `klause <format>:` prefix.
     finish(e.message.orEmpty())
@@ -82,8 +79,12 @@ fun runCli(args: Array<String>, profile: CliProfile): Int = try {
     printErrorLine("$CLI_NAME: UNSOUND: ${e.message}")
     printErrorLine(e.stackTraceToString())
     EXIT_UNSOUND
-} catch (e: IllegalArgumentException) {
-    finish("$CLI_NAME: ${e.message}")
+} catch (e: RuntimeException) {
+    when (e) {
+        is CliUsageException, is CliIoException, is PipelineConfigException, is IllegalArgumentException ->
+            finish("$CLI_NAME: ${e.message}")
+        else -> throw e
+    }
 }
 
 private fun finish(text: String, succeeded: Boolean = false): Int {
@@ -113,47 +114,37 @@ private fun executeSolve(options: CliOptions, profile: CliProfile) {
         usageError(error.message.orEmpty())
     }
     val context = RunContext(
-        options = options,
-        config = config,
-        commentPrefix = mode.commentPrefix,
-        debugEnabledByEnv = processProperty(CliKnobs.debug) == "true",
-        identity = profile.identity,
+        options = options, config = config, commentPrefix = mode.commentPrefix,
+        debugEnabledByEnv = processProperty(CliKnobs.debug) == "true", identity = profile.identity,
     )
     val session = mode.newSession()
-    // The sampler cannot see backwards, so it starts before the parse; only for the dry-run diagnostic.
-    if (context.params.dryRunPresolve) startHeapPeakSampler()
+    profile.beforeSolve(context)
     context.resetInvocationStatistics()
     if (session.runCommands(path, context)) return
-    val loadStart = nowMillis()
-    val solvable = session.load(path, context)
-    context.loadElapsedMs = nowMillis() - loadStart
-    val structured = if (options.outputFormat == OutputFormat.AUTO) null else StructuredOutput(
-        formatName = mode.names.first(),
-        outputFormat = options.outputFormat,
-        parseWitness = session::parseWitness,
-        enumerate = options.enumerate,
-        expectStatistics = context.statistics,
-        numerical = context.numerical,
-        sourceSemantics = context.sourceSemantics,
-    )
-    val output = structured ?: session.output(context).sourceQualified(context.sourceSemantics, mode.commentPrefix)
-    SolveCore.solve(solvable, context, output)
+    var structured: StructuredOutput? = null
+    session.solve(path, context) {
+        if (options.outputFormat == OutputFormat.AUTO) {
+            session.output(context).sourceQualified(context.sourceSemantics, mode.commentPrefix)
+        } else {
+            StructuredOutput(
+                mode.names.first(), options.outputFormat, session::parseWitness, enumerate = options.enumerate,
+                expectStatistics = context.statistics, numerical = context.numerical,
+                sourceSemantics = context.sourceSemantics,
+            ).also { structured = it }
+        }
+    }
     structured?.flushFinal()
 }
 
 @InternalKlauseApi
 fun pickMode(options: CliOptions, path: String, modes: List<CliMode>): CliMode {
     options.formatOverride?.let { fmt ->
-        val f = fmt.lowercase()
-        return modes.firstOrNull { f in it.names } ?: usageError("unknown format `$fmt`")
+        return modes.firstOrNull { fmt.lowercase() in it.names } ?: usageError("unknown format `$fmt`")
     }
     if (path == "-") usageError("reading from stdin (`-`) requires --format <name> (see `$CLI_NAME formats`)")
     val ext = fileExtension(path).lowercase()
     return modes.firstOrNull { ext in it.extensions } ?: usageError(
-        if (ext.isEmpty()) {
-            "cannot detect format for `$path`; specify --format <name> (see `$CLI_NAME formats`)"
-        } else {
-            "unrecognized file extension `.$ext`; specify --format <name> (see `$CLI_NAME formats`)"
-        },
+        if (ext.isEmpty()) "cannot detect format for `$path`; specify --format <name> (see `$CLI_NAME formats`)"
+        else "unrecognized file extension `.$ext`; specify --format <name> (see `$CLI_NAME formats`)",
     )
 }

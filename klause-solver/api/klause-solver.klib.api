@@ -36,18 +36,6 @@ final enum class com.eignex.klause.solver.execution/LinearSourceConclusion : kot
     final fun values(): kotlin/Array<com.eignex.klause.solver.execution/LinearSourceConclusion> // com.eignex.klause.solver.execution/LinearSourceConclusion.values|values#static(){}[0]
 }
 
-final enum class com.eignex.klause.solver.open/PolynomialTheoryResource : kotlin/Enum<com.eignex.klause.solver.open/PolynomialTheoryResource> { // com.eignex.klause.solver.open/PolynomialTheoryResource|null[0]
-    enum entry DegreeOverflow // com.eignex.klause.solver.open/PolynomialTheoryResource.DegreeOverflow|null[0]
-    enum entry DenseCoefficients // com.eignex.klause.solver.open/PolynomialTheoryResource.DenseCoefficients|null[0]
-    enum entry MatrixCells // com.eignex.klause.solver.open/PolynomialTheoryResource.MatrixCells|null[0]
-
-    final val entries // com.eignex.klause.solver.open/PolynomialTheoryResource.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.solver.open/PolynomialTheoryResource> // com.eignex.klause.solver.open/PolynomialTheoryResource.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.solver.open/PolynomialTheoryResource // com.eignex.klause.solver.open/PolynomialTheoryResource.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.solver.open/PolynomialTheoryResource> // com.eignex.klause.solver.open/PolynomialTheoryResource.values|values#static(){}[0]
-}
-
 final enum class com.eignex.klause.solver.plan/ComponentResponsibility : kotlin/Enum<com.eignex.klause.solver.plan/ComponentResponsibility> { // com.eignex.klause.solver.plan/ComponentResponsibility|null[0]
     enum entry BOOLEAN // com.eignex.klause.solver.plan/ComponentResponsibility.BOOLEAN|null[0]
     enum entry COMPLETION // com.eignex.klause.solver.plan/ComponentResponsibility.COMPLETION|null[0]
@@ -261,21 +249,16 @@ final enum class com.eignex.klause.solver.source/SourceExecutionKind : kotlin/En
     final fun values(): kotlin/Array<com.eignex.klause.solver.source/SourceExecutionKind> // com.eignex.klause.solver.source/SourceExecutionKind.values|values#static(){}[0]
 }
 
-sealed interface com.eignex.klause.presolve/OpenPresolveResult { // com.eignex.klause.presolve/OpenPresolveResult|null[0]
-    final class Tightened : com.eignex.klause.presolve/OpenPresolveResult { // com.eignex.klause.presolve/OpenPresolveResult.Tightened|null[0]
-        constructor <init>(com.eignex.klause.ir/Problem, kotlin/Int) // com.eignex.klause.presolve/OpenPresolveResult.Tightened.<init>|<init>(com.eignex.klause.ir.Problem;kotlin.Int){}[0]
+final enum class com.eignex.klause.solver.theory/PolynomialTheoryResource : kotlin/Enum<com.eignex.klause.solver.theory/PolynomialTheoryResource> { // com.eignex.klause.solver.theory/PolynomialTheoryResource|null[0]
+    enum entry DegreeOverflow // com.eignex.klause.solver.theory/PolynomialTheoryResource.DegreeOverflow|null[0]
+    enum entry DenseCoefficients // com.eignex.klause.solver.theory/PolynomialTheoryResource.DenseCoefficients|null[0]
+    enum entry MatrixCells // com.eignex.klause.solver.theory/PolynomialTheoryResource.MatrixCells|null[0]
 
-        final val closedSides // com.eignex.klause.presolve/OpenPresolveResult.Tightened.closedSides|{}closedSides[0]
-            final fun <get-closedSides>(): kotlin/Int // com.eignex.klause.presolve/OpenPresolveResult.Tightened.closedSides.<get-closedSides>|<get-closedSides>(){}[0]
-        final val spec // com.eignex.klause.presolve/OpenPresolveResult.Tightened.spec|{}spec[0]
-            final fun <get-spec>(): com.eignex.klause.ir/Problem // com.eignex.klause.presolve/OpenPresolveResult.Tightened.spec.<get-spec>|<get-spec>(){}[0]
-    }
+    final val entries // com.eignex.klause.solver.theory/PolynomialTheoryResource.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.solver.theory/PolynomialTheoryResource> // com.eignex.klause.solver.theory/PolynomialTheoryResource.entries.<get-entries>|<get-entries>#static(){}[0]
 
-    final object Refuted : com.eignex.klause.presolve/OpenPresolveResult { // com.eignex.klause.presolve/OpenPresolveResult.Refuted|null[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.presolve/OpenPresolveResult.Refuted.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.presolve/OpenPresolveResult.Refuted.hashCode|hashCode(){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.presolve/OpenPresolveResult.Refuted.toString|toString(){}[0]
-    }
+    final fun valueOf(kotlin/String): com.eignex.klause.solver.theory/PolynomialTheoryResource // com.eignex.klause.solver.theory/PolynomialTheoryResource.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.eignex.klause.solver.theory/PolynomialTheoryResource> // com.eignex.klause.solver.theory/PolynomialTheoryResource.values|values#static(){}[0]
 }
 
 sealed interface com.eignex.klause.solver.execution/RouteWork { // com.eignex.klause.solver.execution/RouteWork|null[0]
@@ -283,9 +266,9 @@ sealed interface com.eignex.klause.solver.execution/RouteWork { // com.eignex.kl
         final val nativeWorkScope // com.eignex.klause.solver.execution/RouteWork.Polynomial.nativeWorkScope|{}nativeWorkScope[0]
             final fun <get-nativeWorkScope>(): kotlin/String? // com.eignex.klause.solver.execution/RouteWork.Polynomial.nativeWorkScope.<get-nativeWorkScope>|<get-nativeWorkScope>(){}[0]
         final val resource // com.eignex.klause.solver.execution/RouteWork.Polynomial.resource|{}resource[0]
-            final fun <get-resource>(): com.eignex.klause.solver.open/PolynomialTheoryResource? // com.eignex.klause.solver.execution/RouteWork.Polynomial.resource.<get-resource>|<get-resource>(){}[0]
+            final fun <get-resource>(): com.eignex.klause.solver.theory/PolynomialTheoryResource? // com.eignex.klause.solver.execution/RouteWork.Polynomial.resource.<get-resource>|<get-resource>(){}[0]
         final val stats // com.eignex.klause.solver.execution/RouteWork.Polynomial.stats|{}stats[0]
-            final fun <get-stats>(): com.eignex.klause.solver.open/PolynomialTheoryStats // com.eignex.klause.solver.execution/RouteWork.Polynomial.stats.<get-stats>|<get-stats>(){}[0]
+            final fun <get-stats>(): com.eignex.klause.solver.theory/PolynomialTheoryStats // com.eignex.klause.solver.execution/RouteWork.Polynomial.stats.<get-stats>|<get-stats>(){}[0]
     }
 
     final class Transcendental : com.eignex.klause.solver.execution/RouteWork { // com.eignex.klause.solver.execution/RouteWork.Transcendental|null[0]
@@ -425,6 +408,23 @@ sealed interface com.eignex.klause.solver.execution/SourceAnswer { // com.eignex
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.execution/SourceAnswer.Prepared.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.solver.execution/SourceAnswer.Prepared.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.solver.execution/SourceAnswer.Prepared.toString|toString(){}[0]
+    }
+}
+
+sealed interface com.eignex.klause.solver.presolve/OpenPresolveResult { // com.eignex.klause.solver.presolve/OpenPresolveResult|null[0]
+    final class Tightened : com.eignex.klause.solver.presolve/OpenPresolveResult { // com.eignex.klause.solver.presolve/OpenPresolveResult.Tightened|null[0]
+        constructor <init>(com.eignex.klause.ir/Problem, kotlin/Int) // com.eignex.klause.solver.presolve/OpenPresolveResult.Tightened.<init>|<init>(com.eignex.klause.ir.Problem;kotlin.Int){}[0]
+
+        final val closedSides // com.eignex.klause.solver.presolve/OpenPresolveResult.Tightened.closedSides|{}closedSides[0]
+            final fun <get-closedSides>(): kotlin/Int // com.eignex.klause.solver.presolve/OpenPresolveResult.Tightened.closedSides.<get-closedSides>|<get-closedSides>(){}[0]
+        final val spec // com.eignex.klause.solver.presolve/OpenPresolveResult.Tightened.spec|{}spec[0]
+            final fun <get-spec>(): com.eignex.klause.ir/Problem // com.eignex.klause.solver.presolve/OpenPresolveResult.Tightened.spec.<get-spec>|<get-spec>(){}[0]
+    }
+
+    final object Refuted : com.eignex.klause.solver.presolve/OpenPresolveResult { // com.eignex.klause.solver.presolve/OpenPresolveResult.Refuted|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.presolve/OpenPresolveResult.Refuted.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.presolve/OpenPresolveResult.Refuted.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.solver.presolve/OpenPresolveResult.Refuted.toString|toString(){}[0]
     }
 }
 
@@ -666,33 +666,6 @@ final class <#A: kotlin/Any?> com.eignex.klause.solver.source/ExecutionOption { 
 
 final class <#A: kotlin/Any?> com.eignex.klause.solver.source/ExecutionSetting // com.eignex.klause.solver.source/ExecutionSetting|null[0]
 
-final class com.eignex.klause.portfolio/LpPortfolioSupport : com.eignex.klause.portfolio/PortfolioRelaxationSupport { // com.eignex.klause.portfolio/LpPortfolioSupport|null[0]
-    constructor <init>(com.eignex.klause.lp.bounding/LpConfig = ...) // com.eignex.klause.portfolio/LpPortfolioSupport.<init>|<init>(com.eignex.klause.lp.bounding.LpConfig){}[0]
-
-    final val boundingEnabled // com.eignex.klause.portfolio/LpPortfolioSupport.boundingEnabled|{}boundingEnabled[0]
-        final fun <get-boundingEnabled>(): kotlin/Boolean // com.eignex.klause.portfolio/LpPortfolioSupport.boundingEnabled.<get-boundingEnabled>|<get-boundingEnabled>(){}[0]
-    final val lpCeiling // com.eignex.klause.portfolio/LpPortfolioSupport.lpCeiling|{}lpCeiling[0]
-        final fun <get-lpCeiling>(): com.eignex.klause.lp.bounding/LpConfig // com.eignex.klause.portfolio/LpPortfolioSupport.lpCeiling.<get-lpCeiling>|<get-lpCeiling>(){}[0]
-
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.portfolio/LpPortfolioSupport.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.portfolio/LpPortfolioSupport.hashCode|hashCode(){}[0]
-}
-
-final class com.eignex.klause.presolve/PresolveOutcome { // com.eignex.klause.presolve/PresolveOutcome|null[0]
-    constructor <init>(com.eignex.klause.ir/Problem, kotlin/Function1<com.eignex.klause.solution/Sample, com.eignex.klause.solution/Sample>, com.eignex.klause.stats/PresolveStats, kotlin/Boolean, com.eignex.klause.solver.objective/LinearObjective? = ...) // com.eignex.klause.presolve/PresolveOutcome.<init>|<init>(com.eignex.klause.ir.Problem;kotlin.Function1<com.eignex.klause.solution.Sample,com.eignex.klause.solution.Sample>;com.eignex.klause.stats.PresolveStats;kotlin.Boolean;com.eignex.klause.solver.objective.LinearObjective?){}[0]
-
-    final val changed // com.eignex.klause.presolve/PresolveOutcome.changed|{}changed[0]
-        final fun <get-changed>(): kotlin/Boolean // com.eignex.klause.presolve/PresolveOutcome.changed.<get-changed>|<get-changed>(){}[0]
-    final val objective // com.eignex.klause.presolve/PresolveOutcome.objective|{}objective[0]
-        final fun <get-objective>(): com.eignex.klause.solver.objective/LinearObjective? // com.eignex.klause.presolve/PresolveOutcome.objective.<get-objective>|<get-objective>(){}[0]
-    final val problem // com.eignex.klause.presolve/PresolveOutcome.problem|{}problem[0]
-        final fun <get-problem>(): com.eignex.klause.ir/Problem // com.eignex.klause.presolve/PresolveOutcome.problem.<get-problem>|<get-problem>(){}[0]
-    final val reconstruct // com.eignex.klause.presolve/PresolveOutcome.reconstruct|{}reconstruct[0]
-        final fun <get-reconstruct>(): kotlin/Function1<com.eignex.klause.solution/Sample, com.eignex.klause.solution/Sample> // com.eignex.klause.presolve/PresolveOutcome.reconstruct.<get-reconstruct>|<get-reconstruct>(){}[0]
-    final val stats // com.eignex.klause.presolve/PresolveOutcome.stats|{}stats[0]
-        final fun <get-stats>(): com.eignex.klause.stats/PresolveStats // com.eignex.klause.presolve/PresolveOutcome.stats.<get-stats>|<get-stats>(){}[0]
-}
-
 final class com.eignex.klause.solver.execution/FinitePipelinePreparation { // com.eignex.klause.solver.execution/FinitePipelinePreparation|null[0]
     constructor <init>(com.eignex.klause.ir/Problem, com.eignex.klause.solver.objective/LinearObjective?, kotlin/Function1<com.eignex.klause.solution/Sample, com.eignex.klause.solution/Sample>, com.eignex.klause.stats/PresolveStats?, kotlin.time/Duration = ...) // com.eignex.klause.solver.execution/FinitePipelinePreparation.<init>|<init>(com.eignex.klause.ir.Problem;com.eignex.klause.solver.objective.LinearObjective?;kotlin.Function1<com.eignex.klause.solution.Sample,com.eignex.klause.solution.Sample>;com.eignex.klause.stats.PresolveStats?;kotlin.time.Duration){}[0]
 
@@ -800,8 +773,8 @@ final class com.eignex.klause.solver.execution/SourceBound { // com.eignex.klaus
 }
 
 final class com.eignex.klause.solver.execution/SourceExecutionCallbacks { // com.eignex.klause.solver.execution/SourceExecutionCallbacks|null[0]
-    constructor <init>(com.eignex.klause.solver.execution/FiniteSolveCallbacks = ..., kotlin/Function1<com.eignex.klause.solver.open/SourceIncumbentPublication, kotlin/Unit>? = ..., kotlin/Function1<com.eignex.klause.solver.open/QuadraticIncumbentPublication, kotlin/Unit>? = ...) // com.eignex.klause.solver.execution/SourceExecutionCallbacks.<init>|<init>(com.eignex.klause.solver.execution.FiniteSolveCallbacks;kotlin.Function1<com.eignex.klause.solver.open.SourceIncumbentPublication,kotlin.Unit>?;kotlin.Function1<com.eignex.klause.solver.open.QuadraticIncumbentPublication,kotlin.Unit>?){}[0]
-    constructor <init>(kotlin/Function1<com.eignex.klause.solver.validation/LinearSourceWitness, kotlin/Unit>, com.eignex.klause.solver.execution/FiniteSolveCallbacks = ..., kotlin/Function1<com.eignex.klause.solver.open/SourceIncumbentPublication, kotlin/Unit>? = ..., kotlin/Function1<com.eignex.klause.solver.open/QuadraticIncumbentPublication, kotlin/Unit>? = ...) // com.eignex.klause.solver.execution/SourceExecutionCallbacks.<init>|<init>(kotlin.Function1<com.eignex.klause.solver.validation.LinearSourceWitness,kotlin.Unit>;com.eignex.klause.solver.execution.FiniteSolveCallbacks;kotlin.Function1<com.eignex.klause.solver.open.SourceIncumbentPublication,kotlin.Unit>?;kotlin.Function1<com.eignex.klause.solver.open.QuadraticIncumbentPublication,kotlin.Unit>?){}[0]
+    constructor <init>(com.eignex.klause.solver.execution/FiniteSolveCallbacks = ..., kotlin/Function1<com.eignex.klause.solver.open/SourceIncumbentPublication, kotlin/Unit>? = ..., kotlin/Function1<com.eignex.klause.solver.theory/QuadraticIncumbentPublication, kotlin/Unit>? = ...) // com.eignex.klause.solver.execution/SourceExecutionCallbacks.<init>|<init>(com.eignex.klause.solver.execution.FiniteSolveCallbacks;kotlin.Function1<com.eignex.klause.solver.open.SourceIncumbentPublication,kotlin.Unit>?;kotlin.Function1<com.eignex.klause.solver.theory.QuadraticIncumbentPublication,kotlin.Unit>?){}[0]
+    constructor <init>(kotlin/Function1<com.eignex.klause.solver.validation/LinearSourceWitness, kotlin/Unit>, com.eignex.klause.solver.execution/FiniteSolveCallbacks = ..., kotlin/Function1<com.eignex.klause.solver.open/SourceIncumbentPublication, kotlin/Unit>? = ..., kotlin/Function1<com.eignex.klause.solver.theory/QuadraticIncumbentPublication, kotlin/Unit>? = ...) // com.eignex.klause.solver.execution/SourceExecutionCallbacks.<init>|<init>(kotlin.Function1<com.eignex.klause.solver.validation.LinearSourceWitness,kotlin.Unit>;com.eignex.klause.solver.execution.FiniteSolveCallbacks;kotlin.Function1<com.eignex.klause.solver.open.SourceIncumbentPublication,kotlin.Unit>?;kotlin.Function1<com.eignex.klause.solver.theory.QuadraticIncumbentPublication,kotlin.Unit>?){}[0]
 
     final val finite // com.eignex.klause.solver.execution/SourceExecutionCallbacks.finite|{}finite[0]
         final fun <get-finite>(): com.eignex.klause.solver.execution/FiniteSolveCallbacks // com.eignex.klause.solver.execution/SourceExecutionCallbacks.finite.<get-finite>|<get-finite>(){}[0]
@@ -810,7 +783,7 @@ final class com.eignex.klause.solver.execution/SourceExecutionCallbacks { // com
     final val onLinearSourceIncumbent // com.eignex.klause.solver.execution/SourceExecutionCallbacks.onLinearSourceIncumbent|{}onLinearSourceIncumbent[0]
         final fun <get-onLinearSourceIncumbent>(): kotlin/Function1<com.eignex.klause.solver.validation/LinearSourceWitness, kotlin/Unit>? // com.eignex.klause.solver.execution/SourceExecutionCallbacks.onLinearSourceIncumbent.<get-onLinearSourceIncumbent>|<get-onLinearSourceIncumbent>(){}[0]
     final val onQuadraticIncumbent // com.eignex.klause.solver.execution/SourceExecutionCallbacks.onQuadraticIncumbent|{}onQuadraticIncumbent[0]
-        final fun <get-onQuadraticIncumbent>(): kotlin/Function1<com.eignex.klause.solver.open/QuadraticIncumbentPublication, kotlin/Unit>? // com.eignex.klause.solver.execution/SourceExecutionCallbacks.onQuadraticIncumbent.<get-onQuadraticIncumbent>|<get-onQuadraticIncumbent>(){}[0]
+        final fun <get-onQuadraticIncumbent>(): kotlin/Function1<com.eignex.klause.solver.theory/QuadraticIncumbentPublication, kotlin/Unit>? // com.eignex.klause.solver.execution/SourceExecutionCallbacks.onQuadraticIncumbent.<get-onQuadraticIncumbent>|<get-onQuadraticIncumbent>(){}[0]
 }
 
 final class com.eignex.klause.solver.execution/SourceExecutionPolicy { // com.eignex.klause.solver.execution/SourceExecutionPolicy|null[0]
@@ -837,11 +810,11 @@ final class com.eignex.klause.solver.execution/SourceExecutionRequest { // com.e
     final val nodeBudget // com.eignex.klause.solver.execution/SourceExecutionRequest.nodeBudget|{}nodeBudget[0]
         final fun <get-nodeBudget>(): com.eignex.klause.solver.resources/NodeBudget? // com.eignex.klause.solver.execution/SourceExecutionRequest.nodeBudget.<get-nodeBudget>|<get-nodeBudget>(){}[0]
     final val nonlinearInteger // com.eignex.klause.solver.execution/SourceExecutionRequest.nonlinearInteger|{}nonlinearInteger[0]
-        final fun <get-nonlinearInteger>(): com.eignex.klause.solver.open/NonlinearIntegerTheoryParams? // com.eignex.klause.solver.execution/SourceExecutionRequest.nonlinearInteger.<get-nonlinearInteger>|<get-nonlinearInteger>(){}[0]
+        final fun <get-nonlinearInteger>(): com.eignex.klause.solver.theory/NonlinearIntegerTheoryParams? // com.eignex.klause.solver.execution/SourceExecutionRequest.nonlinearInteger.<get-nonlinearInteger>|<get-nonlinearInteger>(){}[0]
     final val policy // com.eignex.klause.solver.execution/SourceExecutionRequest.policy|{}policy[0]
         final fun <get-policy>(): com.eignex.klause.solver.execution/SourceExecutionPolicy // com.eignex.klause.solver.execution/SourceExecutionRequest.policy.<get-policy>|<get-policy>(){}[0]
     final val polynomial // com.eignex.klause.solver.execution/SourceExecutionRequest.polynomial|{}polynomial[0]
-        final fun <get-polynomial>(): com.eignex.klause.solver.open/PolynomialTheoryParams // com.eignex.klause.solver.execution/SourceExecutionRequest.polynomial.<get-polynomial>|<get-polynomial>(){}[0]
+        final fun <get-polynomial>(): com.eignex.klause.solver.theory/PolynomialTheoryParams // com.eignex.klause.solver.execution/SourceExecutionRequest.polynomial.<get-polynomial>|<get-polynomial>(){}[0]
     final val prepareOnly // com.eignex.klause.solver.execution/SourceExecutionRequest.prepareOnly|{}prepareOnly[0]
         final fun <get-prepareOnly>(): kotlin/Boolean // com.eignex.klause.solver.execution/SourceExecutionRequest.prepareOnly.<get-prepareOnly>|<get-prepareOnly>(){}[0]
     final val presolveBudget // com.eignex.klause.solver.execution/SourceExecutionRequest.presolveBudget|{}presolveBudget[0]
@@ -853,7 +826,7 @@ final class com.eignex.klause.solver.execution/SourceExecutionRequest { // com.e
     final val theory // com.eignex.klause.solver.execution/SourceExecutionRequest.theory|{}theory[0]
         final fun <get-theory>(): com.eignex.klause.solver.open/TheoryParams // com.eignex.klause.solver.execution/SourceExecutionRequest.theory.<get-theory>|<get-theory>(){}[0]
     final val transcendental // com.eignex.klause.solver.execution/SourceExecutionRequest.transcendental|{}transcendental[0]
-        final fun <get-transcendental>(): com.eignex.klause.solver.open/TranscendentalTheoryParams? // com.eignex.klause.solver.execution/SourceExecutionRequest.transcendental.<get-transcendental>|<get-transcendental>(){}[0]
+        final fun <get-transcendental>(): com.eignex.klause.solver.theory/TranscendentalTheoryParams? // com.eignex.klause.solver.execution/SourceExecutionRequest.transcendental.<get-transcendental>|<get-transcendental>(){}[0]
 }
 
 final class com.eignex.klause.solver.execution/SourceExecutionResult : com.eignex.klause.ir/SourceSemanticsOwner { // com.eignex.klause.solver.execution/SourceExecutionResult|null[0]
@@ -896,215 +869,6 @@ final class com.eignex.klause.solver.execution/SourceFiniteOptions { // com.eign
         final fun <get-solveBudgetMillis>(): kotlin/Long? // com.eignex.klause.solver.execution/SourceFiniteOptions.solveBudgetMillis.<get-solveBudgetMillis>|<get-solveBudgetMillis>(){}[0]
 }
 
-final class com.eignex.klause.solver.open/NonlinearIntegerTheoryParams { // com.eignex.klause.solver.open/NonlinearIntegerTheoryParams|null[0]
-    constructor <init>(com.eignex.klause.solver.open/PolynomialTheoryParams = ..., kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.solver.resources/NodeBudget? = ...) // com.eignex.klause.solver.open/NonlinearIntegerTheoryParams.<init>|<init>(com.eignex.klause.solver.open.PolynomialTheoryParams;kotlin.Long;kotlin.Long;com.eignex.klause.solver.resources.NodeBudget?){}[0]
-
-    final val maximumCandidates // com.eignex.klause.solver.open/NonlinearIntegerTheoryParams.maximumCandidates|{}maximumCandidates[0]
-        final fun <get-maximumCandidates>(): kotlin/Long // com.eignex.klause.solver.open/NonlinearIntegerTheoryParams.maximumCandidates.<get-maximumCandidates>|<get-maximumCandidates>(){}[0]
-    final val maximumMoves // com.eignex.klause.solver.open/NonlinearIntegerTheoryParams.maximumMoves|{}maximumMoves[0]
-        final fun <get-maximumMoves>(): kotlin/Long // com.eignex.klause.solver.open/NonlinearIntegerTheoryParams.maximumMoves.<get-maximumMoves>|<get-maximumMoves>(){}[0]
-    final val nodeBudget // com.eignex.klause.solver.open/NonlinearIntegerTheoryParams.nodeBudget|{}nodeBudget[0]
-        final fun <get-nodeBudget>(): com.eignex.klause.solver.resources/NodeBudget? // com.eignex.klause.solver.open/NonlinearIntegerTheoryParams.nodeBudget.<get-nodeBudget>|<get-nodeBudget>(){}[0]
-    final val polynomial // com.eignex.klause.solver.open/NonlinearIntegerTheoryParams.polynomial|{}polynomial[0]
-        final fun <get-polynomial>(): com.eignex.klause.solver.open/PolynomialTheoryParams // com.eignex.klause.solver.open/NonlinearIntegerTheoryParams.polynomial.<get-polynomial>|<get-polynomial>(){}[0]
-
-    final fun component1(): com.eignex.klause.solver.open/PolynomialTheoryParams // com.eignex.klause.solver.open/NonlinearIntegerTheoryParams.component1|component1(){}[0]
-    final fun component2(): kotlin/Long // com.eignex.klause.solver.open/NonlinearIntegerTheoryParams.component2|component2(){}[0]
-    final fun component3(): kotlin/Long // com.eignex.klause.solver.open/NonlinearIntegerTheoryParams.component3|component3(){}[0]
-    final fun component4(): com.eignex.klause.solver.resources/NodeBudget? // com.eignex.klause.solver.open/NonlinearIntegerTheoryParams.component4|component4(){}[0]
-    final fun copy(com.eignex.klause.solver.open/PolynomialTheoryParams = ..., kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.solver.resources/NodeBudget? = ...): com.eignex.klause.solver.open/NonlinearIntegerTheoryParams // com.eignex.klause.solver.open/NonlinearIntegerTheoryParams.copy|copy(com.eignex.klause.solver.open.PolynomialTheoryParams;kotlin.Long;kotlin.Long;com.eignex.klause.solver.resources.NodeBudget?){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.open/NonlinearIntegerTheoryParams.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.open/NonlinearIntegerTheoryParams.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.solver.open/NonlinearIntegerTheoryParams.toString|toString(){}[0]
-}
-
-final class com.eignex.klause.solver.open/OpenPreparation { // com.eignex.klause.solver.open/OpenPreparation|null[0]
-    final val closedSides // com.eignex.klause.solver.open/OpenPreparation.closedSides|{}closedSides[0]
-        final fun <get-closedSides>(): kotlin/Int // com.eignex.klause.solver.open/OpenPreparation.closedSides.<get-closedSides>|<get-closedSides>(){}[0]
-    final val infeasible // com.eignex.klause.solver.open/OpenPreparation.infeasible|{}infeasible[0]
-        final fun <get-infeasible>(): kotlin/Boolean // com.eignex.klause.solver.open/OpenPreparation.infeasible.<get-infeasible>|<get-infeasible>(){}[0]
-    final val model // com.eignex.klause.solver.open/OpenPreparation.model|{}model[0]
-        final fun <get-model>(): com.eignex.klause.ir/Problem // com.eignex.klause.solver.open/OpenPreparation.model.<get-model>|<get-model>(){}[0]
-    final val stats // com.eignex.klause.solver.open/OpenPreparation.stats|{}stats[0]
-        final fun <get-stats>(): com.eignex.klause.stats/PresolveStats? // com.eignex.klause.solver.open/OpenPreparation.stats.<get-stats>|<get-stats>(){}[0]
-}
-
-final class com.eignex.klause.solver.open/PolynomialStrategyParams { // com.eignex.klause.solver.open/PolynomialStrategyParams|null[0]
-    constructor <init>(com.eignex.klause.backtrack/BacktrackParams = ..., com.eignex.klause.localsearch/LocalSearchParams = ..., com.eignex.klause.solution/Assumptions = ..., kotlin/Int = ...) // com.eignex.klause.solver.open/PolynomialStrategyParams.<init>|<init>(com.eignex.klause.backtrack.BacktrackParams;com.eignex.klause.localsearch.LocalSearchParams;com.eignex.klause.solution.Assumptions;kotlin.Int){}[0]
-
-    final val alnsIterations // com.eignex.klause.solver.open/PolynomialStrategyParams.alnsIterations|{}alnsIterations[0]
-        final fun <get-alnsIterations>(): kotlin/Int // com.eignex.klause.solver.open/PolynomialStrategyParams.alnsIterations.<get-alnsIterations>|<get-alnsIterations>(){}[0]
-    final val assumptions // com.eignex.klause.solver.open/PolynomialStrategyParams.assumptions|{}assumptions[0]
-        final fun <get-assumptions>(): com.eignex.klause.solution/Assumptions // com.eignex.klause.solver.open/PolynomialStrategyParams.assumptions.<get-assumptions>|<get-assumptions>(){}[0]
-    final val backtrack // com.eignex.klause.solver.open/PolynomialStrategyParams.backtrack|{}backtrack[0]
-        final fun <get-backtrack>(): com.eignex.klause.backtrack/BacktrackParams // com.eignex.klause.solver.open/PolynomialStrategyParams.backtrack.<get-backtrack>|<get-backtrack>(){}[0]
-    final val localSearch // com.eignex.klause.solver.open/PolynomialStrategyParams.localSearch|{}localSearch[0]
-        final fun <get-localSearch>(): com.eignex.klause.localsearch/LocalSearchParams // com.eignex.klause.solver.open/PolynomialStrategyParams.localSearch.<get-localSearch>|<get-localSearch>(){}[0]
-
-    final fun component1(): com.eignex.klause.backtrack/BacktrackParams // com.eignex.klause.solver.open/PolynomialStrategyParams.component1|component1(){}[0]
-    final fun component2(): com.eignex.klause.localsearch/LocalSearchParams // com.eignex.klause.solver.open/PolynomialStrategyParams.component2|component2(){}[0]
-    final fun component3(): com.eignex.klause.solution/Assumptions // com.eignex.klause.solver.open/PolynomialStrategyParams.component3|component3(){}[0]
-    final fun component4(): kotlin/Int // com.eignex.klause.solver.open/PolynomialStrategyParams.component4|component4(){}[0]
-    final fun copy(com.eignex.klause.backtrack/BacktrackParams = ..., com.eignex.klause.localsearch/LocalSearchParams = ..., com.eignex.klause.solution/Assumptions = ..., kotlin/Int = ...): com.eignex.klause.solver.open/PolynomialStrategyParams // com.eignex.klause.solver.open/PolynomialStrategyParams.copy|copy(com.eignex.klause.backtrack.BacktrackParams;com.eignex.klause.localsearch.LocalSearchParams;com.eignex.klause.solution.Assumptions;kotlin.Int){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.open/PolynomialStrategyParams.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.open/PolynomialStrategyParams.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.solver.open/PolynomialStrategyParams.toString|toString(){}[0]
-}
-
-final class com.eignex.klause.solver.open/PolynomialTheoryParams { // com.eignex.klause.solver.open/PolynomialTheoryParams|null[0]
-    constructor <init>(kotlin/Long? = ..., kotlin/Int? = ..., kotlin/Long? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.solver.open/PolynomialStrategyParams = ...) // com.eignex.klause.solver.open/PolynomialTheoryParams.<init>|<init>(kotlin.Long?;kotlin.Int?;kotlin.Long?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.solver.open.PolynomialStrategyParams){}[0]
-
-    final val cancellation // com.eignex.klause.solver.open/PolynomialTheoryParams.cancellation|{}cancellation[0]
-        final fun <get-cancellation>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.open/PolynomialTheoryParams.cancellation.<get-cancellation>|<get-cancellation>(){}[0]
-    final val maximumDenseCoefficients // com.eignex.klause.solver.open/PolynomialTheoryParams.maximumDenseCoefficients|{}maximumDenseCoefficients[0]
-        final fun <get-maximumDenseCoefficients>(): kotlin/Int? // com.eignex.klause.solver.open/PolynomialTheoryParams.maximumDenseCoefficients.<get-maximumDenseCoefficients>|<get-maximumDenseCoefficients>(){}[0]
-    final val maximumMatrixCells // com.eignex.klause.solver.open/PolynomialTheoryParams.maximumMatrixCells|{}maximumMatrixCells[0]
-        final fun <get-maximumMatrixCells>(): kotlin/Long? // com.eignex.klause.solver.open/PolynomialTheoryParams.maximumMatrixCells.<get-maximumMatrixCells>|<get-maximumMatrixCells>(){}[0]
-    final val maximumWork // com.eignex.klause.solver.open/PolynomialTheoryParams.maximumWork|{}maximumWork[0]
-        final fun <get-maximumWork>(): kotlin/Long? // com.eignex.klause.solver.open/PolynomialTheoryParams.maximumWork.<get-maximumWork>|<get-maximumWork>(){}[0]
-    final val strategy // com.eignex.klause.solver.open/PolynomialTheoryParams.strategy|{}strategy[0]
-        final fun <get-strategy>(): com.eignex.klause.solver.open/PolynomialStrategyParams // com.eignex.klause.solver.open/PolynomialTheoryParams.strategy.<get-strategy>|<get-strategy>(){}[0]
-    final val timeout // com.eignex.klause.solver.open/PolynomialTheoryParams.timeout|{}timeout[0]
-        final fun <get-timeout>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.open/PolynomialTheoryParams.timeout.<get-timeout>|<get-timeout>(){}[0]
-
-    final fun component1(): kotlin/Long? // com.eignex.klause.solver.open/PolynomialTheoryParams.component1|component1(){}[0]
-    final fun component2(): kotlin/Int? // com.eignex.klause.solver.open/PolynomialTheoryParams.component2|component2(){}[0]
-    final fun component3(): kotlin/Long? // com.eignex.klause.solver.open/PolynomialTheoryParams.component3|component3(){}[0]
-    final fun component4(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.open/PolynomialTheoryParams.component4|component4(){}[0]
-    final fun component5(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.open/PolynomialTheoryParams.component5|component5(){}[0]
-    final fun component6(): com.eignex.klause.solver.open/PolynomialStrategyParams // com.eignex.klause.solver.open/PolynomialTheoryParams.component6|component6(){}[0]
-    final fun copy(kotlin/Long? = ..., kotlin/Int? = ..., kotlin/Long? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.solver.open/PolynomialStrategyParams = ...): com.eignex.klause.solver.open/PolynomialTheoryParams // com.eignex.klause.solver.open/PolynomialTheoryParams.copy|copy(kotlin.Long?;kotlin.Int?;kotlin.Long?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.solver.open.PolynomialStrategyParams){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.open/PolynomialTheoryParams.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.open/PolynomialTheoryParams.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.solver.open/PolynomialTheoryParams.toString|toString(){}[0]
-}
-
-final class com.eignex.klause.solver.open/PolynomialTheoryStats { // com.eignex.klause.solver.open/PolynomialTheoryStats|null[0]
-    constructor <init>(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin/Long? = ...) // com.eignex.klause.solver.open/PolynomialTheoryStats.<init>|<init>(kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long?;kotlin.Long?;kotlin.Long?;kotlin.Long?){}[0]
-
-    final val coupledWorkDeclines // com.eignex.klause.solver.open/PolynomialTheoryStats.coupledWorkDeclines|{}coupledWorkDeclines[0]
-        final fun <get-coupledWorkDeclines>(): kotlin/Long? // com.eignex.klause.solver.open/PolynomialTheoryStats.coupledWorkDeclines.<get-coupledWorkDeclines>|<get-coupledWorkDeclines>(){}[0]
-    final val dyadicAttempts // com.eignex.klause.solver.open/PolynomialTheoryStats.dyadicAttempts|{}dyadicAttempts[0]
-        final fun <get-dyadicAttempts>(): kotlin/Long? // com.eignex.klause.solver.open/PolynomialTheoryStats.dyadicAttempts.<get-dyadicAttempts>|<get-dyadicAttempts>(){}[0]
-    final val dyadicBases // com.eignex.klause.solver.open/PolynomialTheoryStats.dyadicBases|{}dyadicBases[0]
-        final fun <get-dyadicBases>(): kotlin/Long? // com.eignex.klause.solver.open/PolynomialTheoryStats.dyadicBases.<get-dyadicBases>|<get-dyadicBases>(){}[0]
-    final val dyadicPreExtractionDeclines // com.eignex.klause.solver.open/PolynomialTheoryStats.dyadicPreExtractionDeclines|{}dyadicPreExtractionDeclines[0]
-        final fun <get-dyadicPreExtractionDeclines>(): kotlin/Long? // com.eignex.klause.solver.open/PolynomialTheoryStats.dyadicPreExtractionDeclines.<get-dyadicPreExtractionDeclines>|<get-dyadicPreExtractionDeclines>(){}[0]
-    final val liftedCells // com.eignex.klause.solver.open/PolynomialTheoryStats.liftedCells|{}liftedCells[0]
-        final fun <get-liftedCells>(): kotlin/Long // com.eignex.klause.solver.open/PolynomialTheoryStats.liftedCells.<get-liftedCells>|<get-liftedCells>(){}[0]
-    final val projectedPolynomials // com.eignex.klause.solver.open/PolynomialTheoryStats.projectedPolynomials|{}projectedPolynomials[0]
-        final fun <get-projectedPolynomials>(): kotlin/Long // com.eignex.klause.solver.open/PolynomialTheoryStats.projectedPolynomials.<get-projectedPolynomials>|<get-projectedPolynomials>(){}[0]
-    final val workSpent // com.eignex.klause.solver.open/PolynomialTheoryStats.workSpent|{}workSpent[0]
-        final fun <get-workSpent>(): kotlin/Long // com.eignex.klause.solver.open/PolynomialTheoryStats.workSpent.<get-workSpent>|<get-workSpent>(){}[0]
-
-    final fun component1(): kotlin/Long // com.eignex.klause.solver.open/PolynomialTheoryStats.component1|component1(){}[0]
-    final fun component2(): kotlin/Long // com.eignex.klause.solver.open/PolynomialTheoryStats.component2|component2(){}[0]
-    final fun component3(): kotlin/Long // com.eignex.klause.solver.open/PolynomialTheoryStats.component3|component3(){}[0]
-    final fun component4(): kotlin/Long? // com.eignex.klause.solver.open/PolynomialTheoryStats.component4|component4(){}[0]
-    final fun component5(): kotlin/Long? // com.eignex.klause.solver.open/PolynomialTheoryStats.component5|component5(){}[0]
-    final fun component6(): kotlin/Long? // com.eignex.klause.solver.open/PolynomialTheoryStats.component6|component6(){}[0]
-    final fun component7(): kotlin/Long? // com.eignex.klause.solver.open/PolynomialTheoryStats.component7|component7(){}[0]
-    final fun copy(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin/Long? = ...): com.eignex.klause.solver.open/PolynomialTheoryStats // com.eignex.klause.solver.open/PolynomialTheoryStats.copy|copy(kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long?;kotlin.Long?;kotlin.Long?;kotlin.Long?){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.open/PolynomialTheoryStats.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.open/PolynomialTheoryStats.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.solver.open/PolynomialTheoryStats.toString|toString(){}[0]
-}
-
-final class com.eignex.klause.solver.open/QuadraticIncumbentPublication { // com.eignex.klause.solver.open/QuadraticIncumbentPublication|null[0]
-    constructor <init>(kotlin/Long, com.eignex.klause.solver.result/QuadraticIncumbent) // com.eignex.klause.solver.open/QuadraticIncumbentPublication.<init>|<init>(kotlin.Long;com.eignex.klause.solver.result.QuadraticIncumbent){}[0]
-
-    final val incumbent // com.eignex.klause.solver.open/QuadraticIncumbentPublication.incumbent|{}incumbent[0]
-        final fun <get-incumbent>(): com.eignex.klause.solver.result/QuadraticIncumbent // com.eignex.klause.solver.open/QuadraticIncumbentPublication.incumbent.<get-incumbent>|<get-incumbent>(){}[0]
-    final val version // com.eignex.klause.solver.open/QuadraticIncumbentPublication.version|{}version[0]
-        final fun <get-version>(): kotlin/Long // com.eignex.klause.solver.open/QuadraticIncumbentPublication.version.<get-version>|<get-version>(){}[0]
-
-    final fun component1(): kotlin/Long // com.eignex.klause.solver.open/QuadraticIncumbentPublication.component1|component1(){}[0]
-    final fun component2(): com.eignex.klause.solver.result/QuadraticIncumbent // com.eignex.klause.solver.open/QuadraticIncumbentPublication.component2|component2(){}[0]
-    final fun copy(kotlin/Long = ..., com.eignex.klause.solver.result/QuadraticIncumbent = ...): com.eignex.klause.solver.open/QuadraticIncumbentPublication // com.eignex.klause.solver.open/QuadraticIncumbentPublication.copy|copy(kotlin.Long;com.eignex.klause.solver.result.QuadraticIncumbent){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.open/QuadraticIncumbentPublication.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.open/QuadraticIncumbentPublication.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.solver.open/QuadraticIncumbentPublication.toString|toString(){}[0]
-}
-
-final class com.eignex.klause.solver.open/QuadraticOptimizationExecution { // com.eignex.klause.solver.open/QuadraticOptimizationExecution|null[0]
-    constructor <init>(com.eignex.klause.solver.result/QuadraticOptimizationResult, com.eignex.klause.solver.open/PolynomialTheoryStats, kotlin/Long, kotlin/Long, com.eignex.klause.solver.open/PolynomialTheoryResource? = ..., com.eignex.klause.ir/EffectiveSourceSemantics? = ...) // com.eignex.klause.solver.open/QuadraticOptimizationExecution.<init>|<init>(com.eignex.klause.solver.result.QuadraticOptimizationResult;com.eignex.klause.solver.open.PolynomialTheoryStats;kotlin.Long;kotlin.Long;com.eignex.klause.solver.open.PolynomialTheoryResource?;com.eignex.klause.ir.EffectiveSourceSemantics?){}[0]
-
-    final val acceptedIncumbent // com.eignex.klause.solver.open/QuadraticOptimizationExecution.acceptedIncumbent|{}acceptedIncumbent[0]
-        final fun <get-acceptedIncumbent>(): com.eignex.klause.solver.open/QuadraticIncumbentPublication? // com.eignex.klause.solver.open/QuadraticOptimizationExecution.acceptedIncumbent.<get-acceptedIncumbent>|<get-acceptedIncumbent>(){}[0]
-    final val nativeWork // com.eignex.klause.solver.open/QuadraticOptimizationExecution.nativeWork|{}nativeWork[0]
-        final fun <get-nativeWork>(): kotlin/Long // com.eignex.klause.solver.open/QuadraticOptimizationExecution.nativeWork.<get-nativeWork>|<get-nativeWork>(){}[0]
-    final val numericalWork // com.eignex.klause.solver.open/QuadraticOptimizationExecution.numericalWork|{}numericalWork[0]
-        final fun <get-numericalWork>(): kotlin/Long // com.eignex.klause.solver.open/QuadraticOptimizationExecution.numericalWork.<get-numericalWork>|<get-numericalWork>(){}[0]
-    final val polynomialStats // com.eignex.klause.solver.open/QuadraticOptimizationExecution.polynomialStats|{}polynomialStats[0]
-        final fun <get-polynomialStats>(): com.eignex.klause.solver.open/PolynomialTheoryStats // com.eignex.klause.solver.open/QuadraticOptimizationExecution.polynomialStats.<get-polynomialStats>|<get-polynomialStats>(){}[0]
-    final val resource // com.eignex.klause.solver.open/QuadraticOptimizationExecution.resource|{}resource[0]
-        final fun <get-resource>(): com.eignex.klause.solver.open/PolynomialTheoryResource? // com.eignex.klause.solver.open/QuadraticOptimizationExecution.resource.<get-resource>|<get-resource>(){}[0]
-    final val result // com.eignex.klause.solver.open/QuadraticOptimizationExecution.result|{}result[0]
-        final fun <get-result>(): com.eignex.klause.solver.result/QuadraticOptimizationResult // com.eignex.klause.solver.open/QuadraticOptimizationExecution.result.<get-result>|<get-result>(){}[0]
-    final val semantics // com.eignex.klause.solver.open/QuadraticOptimizationExecution.semantics|{}semantics[0]
-        final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics? // com.eignex.klause.solver.open/QuadraticOptimizationExecution.semantics.<get-semantics>|<get-semantics>(){}[0]
-
-    final fun component1(): com.eignex.klause.solver.result/QuadraticOptimizationResult // com.eignex.klause.solver.open/QuadraticOptimizationExecution.component1|component1(){}[0]
-    final fun component2(): com.eignex.klause.solver.open/PolynomialTheoryStats // com.eignex.klause.solver.open/QuadraticOptimizationExecution.component2|component2(){}[0]
-    final fun component3(): kotlin/Long // com.eignex.klause.solver.open/QuadraticOptimizationExecution.component3|component3(){}[0]
-    final fun component4(): kotlin/Long // com.eignex.klause.solver.open/QuadraticOptimizationExecution.component4|component4(){}[0]
-    final fun component5(): com.eignex.klause.solver.open/PolynomialTheoryResource? // com.eignex.klause.solver.open/QuadraticOptimizationExecution.component5|component5(){}[0]
-    final fun component6(): com.eignex.klause.ir/EffectiveSourceSemantics? // com.eignex.klause.solver.open/QuadraticOptimizationExecution.component6|component6(){}[0]
-    final fun copy(com.eignex.klause.solver.result/QuadraticOptimizationResult = ..., com.eignex.klause.solver.open/PolynomialTheoryStats = ..., kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.solver.open/PolynomialTheoryResource? = ..., com.eignex.klause.ir/EffectiveSourceSemantics? = ...): com.eignex.klause.solver.open/QuadraticOptimizationExecution // com.eignex.klause.solver.open/QuadraticOptimizationExecution.copy|copy(com.eignex.klause.solver.result.QuadraticOptimizationResult;com.eignex.klause.solver.open.PolynomialTheoryStats;kotlin.Long;kotlin.Long;com.eignex.klause.solver.open.PolynomialTheoryResource?;com.eignex.klause.ir.EffectiveSourceSemantics?){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.open/QuadraticOptimizationExecution.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.open/QuadraticOptimizationExecution.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.solver.open/QuadraticOptimizationExecution.toString|toString(){}[0]
-}
-
-final class com.eignex.klause.solver.open/TranscendentalTheoryParams { // com.eignex.klause.solver.open/TranscendentalTheoryParams|null[0]
-    constructor <init>(kotlin/Long? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Long? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.solver.open/PolynomialStrategyParams = ..., com.eignex.klause.solver.resources/NodeBudget? = ..., kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> = ..., kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> = ..., kotlin.collections/Set<kotlin/Int> = ..., kotlin.collections/Set<kotlin/Int> = ...) // com.eignex.klause.solver.open/TranscendentalTheoryParams.<init>|<init>(kotlin.Long?;kotlin.Int?;kotlin.Int?;kotlin.Int?;kotlin.Long?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.solver.open.PolynomialStrategyParams;com.eignex.klause.solver.resources.NodeBudget?;kotlin.collections.Map<kotlin.Int,com.eignex.util.numbers.BigFraction>;kotlin.collections.Map<kotlin.Int,com.eignex.util.numbers.BigFraction>;kotlin.collections.Set<kotlin.Int>;kotlin.collections.Set<kotlin.Int>){}[0]
-
-    final val cancellation // com.eignex.klause.solver.open/TranscendentalTheoryParams.cancellation|{}cancellation[0]
-        final fun <get-cancellation>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.open/TranscendentalTheoryParams.cancellation.<get-cancellation>|<get-cancellation>(){}[0]
-    final val maximumBits // com.eignex.klause.solver.open/TranscendentalTheoryParams.maximumBits|{}maximumBits[0]
-        final fun <get-maximumBits>(): kotlin/Int? // com.eignex.klause.solver.open/TranscendentalTheoryParams.maximumBits.<get-maximumBits>|<get-maximumBits>(){}[0]
-    final val maximumDenseCoefficients // com.eignex.klause.solver.open/TranscendentalTheoryParams.maximumDenseCoefficients|{}maximumDenseCoefficients[0]
-        final fun <get-maximumDenseCoefficients>(): kotlin/Int? // com.eignex.klause.solver.open/TranscendentalTheoryParams.maximumDenseCoefficients.<get-maximumDenseCoefficients>|<get-maximumDenseCoefficients>(){}[0]
-    final val maximumDepth // com.eignex.klause.solver.open/TranscendentalTheoryParams.maximumDepth|{}maximumDepth[0]
-        final fun <get-maximumDepth>(): kotlin/Int? // com.eignex.klause.solver.open/TranscendentalTheoryParams.maximumDepth.<get-maximumDepth>|<get-maximumDepth>(){}[0]
-    final val maximumMatrixCells // com.eignex.klause.solver.open/TranscendentalTheoryParams.maximumMatrixCells|{}maximumMatrixCells[0]
-        final fun <get-maximumMatrixCells>(): kotlin/Long? // com.eignex.klause.solver.open/TranscendentalTheoryParams.maximumMatrixCells.<get-maximumMatrixCells>|<get-maximumMatrixCells>(){}[0]
-    final val maximumWork // com.eignex.klause.solver.open/TranscendentalTheoryParams.maximumWork|{}maximumWork[0]
-        final fun <get-maximumWork>(): kotlin/Long? // com.eignex.klause.solver.open/TranscendentalTheoryParams.maximumWork.<get-maximumWork>|<get-maximumWork>(){}[0]
-    final val nodeBudget // com.eignex.klause.solver.open/TranscendentalTheoryParams.nodeBudget|{}nodeBudget[0]
-        final fun <get-nodeBudget>(): com.eignex.klause.solver.resources/NodeBudget? // com.eignex.klause.solver.open/TranscendentalTheoryParams.nodeBudget.<get-nodeBudget>|<get-nodeBudget>(){}[0]
-    final val realLower // com.eignex.klause.solver.open/TranscendentalTheoryParams.realLower|{}realLower[0]
-        final fun <get-realLower>(): kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> // com.eignex.klause.solver.open/TranscendentalTheoryParams.realLower.<get-realLower>|<get-realLower>(){}[0]
-    final val realUpper // com.eignex.klause.solver.open/TranscendentalTheoryParams.realUpper|{}realUpper[0]
-        final fun <get-realUpper>(): kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> // com.eignex.klause.solver.open/TranscendentalTheoryParams.realUpper.<get-realUpper>|<get-realUpper>(){}[0]
-    final val strategy // com.eignex.klause.solver.open/TranscendentalTheoryParams.strategy|{}strategy[0]
-        final fun <get-strategy>(): com.eignex.klause.solver.open/PolynomialStrategyParams // com.eignex.klause.solver.open/TranscendentalTheoryParams.strategy.<get-strategy>|<get-strategy>(){}[0]
-    final val strictRealLower // com.eignex.klause.solver.open/TranscendentalTheoryParams.strictRealLower|{}strictRealLower[0]
-        final fun <get-strictRealLower>(): kotlin.collections/Set<kotlin/Int> // com.eignex.klause.solver.open/TranscendentalTheoryParams.strictRealLower.<get-strictRealLower>|<get-strictRealLower>(){}[0]
-    final val strictRealUpper // com.eignex.klause.solver.open/TranscendentalTheoryParams.strictRealUpper|{}strictRealUpper[0]
-        final fun <get-strictRealUpper>(): kotlin.collections/Set<kotlin/Int> // com.eignex.klause.solver.open/TranscendentalTheoryParams.strictRealUpper.<get-strictRealUpper>|<get-strictRealUpper>(){}[0]
-    final val timeout // com.eignex.klause.solver.open/TranscendentalTheoryParams.timeout|{}timeout[0]
-        final fun <get-timeout>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.open/TranscendentalTheoryParams.timeout.<get-timeout>|<get-timeout>(){}[0]
-
-    final fun component1(): kotlin/Long? // com.eignex.klause.solver.open/TranscendentalTheoryParams.component1|component1(){}[0]
-    final fun component10(): kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> // com.eignex.klause.solver.open/TranscendentalTheoryParams.component10|component10(){}[0]
-    final fun component11(): kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> // com.eignex.klause.solver.open/TranscendentalTheoryParams.component11|component11(){}[0]
-    final fun component12(): kotlin.collections/Set<kotlin/Int> // com.eignex.klause.solver.open/TranscendentalTheoryParams.component12|component12(){}[0]
-    final fun component13(): kotlin.collections/Set<kotlin/Int> // com.eignex.klause.solver.open/TranscendentalTheoryParams.component13|component13(){}[0]
-    final fun component2(): kotlin/Int? // com.eignex.klause.solver.open/TranscendentalTheoryParams.component2|component2(){}[0]
-    final fun component3(): kotlin/Int? // com.eignex.klause.solver.open/TranscendentalTheoryParams.component3|component3(){}[0]
-    final fun component4(): kotlin/Int? // com.eignex.klause.solver.open/TranscendentalTheoryParams.component4|component4(){}[0]
-    final fun component5(): kotlin/Long? // com.eignex.klause.solver.open/TranscendentalTheoryParams.component5|component5(){}[0]
-    final fun component6(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.open/TranscendentalTheoryParams.component6|component6(){}[0]
-    final fun component7(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.open/TranscendentalTheoryParams.component7|component7(){}[0]
-    final fun component8(): com.eignex.klause.solver.open/PolynomialStrategyParams // com.eignex.klause.solver.open/TranscendentalTheoryParams.component8|component8(){}[0]
-    final fun component9(): com.eignex.klause.solver.resources/NodeBudget? // com.eignex.klause.solver.open/TranscendentalTheoryParams.component9|component9(){}[0]
-    final fun copy(kotlin/Long? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Long? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.solver.open/PolynomialStrategyParams = ..., com.eignex.klause.solver.resources/NodeBudget? = ..., kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> = ..., kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> = ..., kotlin.collections/Set<kotlin/Int> = ..., kotlin.collections/Set<kotlin/Int> = ...): com.eignex.klause.solver.open/TranscendentalTheoryParams // com.eignex.klause.solver.open/TranscendentalTheoryParams.copy|copy(kotlin.Long?;kotlin.Int?;kotlin.Int?;kotlin.Int?;kotlin.Long?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.solver.open.PolynomialStrategyParams;com.eignex.klause.solver.resources.NodeBudget?;kotlin.collections.Map<kotlin.Int,com.eignex.util.numbers.BigFraction>;kotlin.collections.Map<kotlin.Int,com.eignex.util.numbers.BigFraction>;kotlin.collections.Set<kotlin.Int>;kotlin.collections.Set<kotlin.Int>){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.open/TranscendentalTheoryParams.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.open/TranscendentalTheoryParams.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.solver.open/TranscendentalTheoryParams.toString|toString(){}[0]
-}
-
 final class com.eignex.klause.solver.plan/ComponentPlan { // com.eignex.klause.solver.plan/ComponentPlan|null[0]
     final val cpIntVars // com.eignex.klause.solver.plan/ComponentPlan.cpIntVars|{}cpIntVars[0]
         final fun <get-cpIntVars>(): kotlin/IntArray // com.eignex.klause.solver.plan/ComponentPlan.cpIntVars.<get-cpIntVars>|<get-cpIntVars>(){}[0]
@@ -1138,7 +902,7 @@ final class com.eignex.klause.solver.plan/CpProblemProjection { // com.eignex.kl
 }
 
 final class com.eignex.klause.solver.plan/ExecutionCapabilities { // com.eignex.klause.solver.plan/ExecutionCapabilities|null[0]
-    final fun admission(com.eignex.klause.solver.plan/ExecutionStrategy, com.eignex.klause.solver.plan/ExecutionOperation = ...): com.eignex.klause.solver.plan/StrategyAdmission // com.eignex.klause.solver.plan/ExecutionCapabilities.admission|admission(com.eignex.klause.solver.plan.ExecutionStrategy;com.eignex.klause.solver.plan.ExecutionOperation){}[0]
+    final fun admission(com.eignex.klause.source/ExecutionStrategy, com.eignex.klause.source/ExecutionOperation = ...): com.eignex.klause.solver.plan/StrategyAdmission // com.eignex.klause.solver.plan/ExecutionCapabilities.admission|admission(com.eignex.klause.source.ExecutionStrategy;com.eignex.klause.source.ExecutionOperation){}[0]
 }
 
 final class com.eignex.klause.solver.plan/ExecutionComponentDescriptor { // com.eignex.klause.solver.plan/ExecutionComponentDescriptor|null[0]
@@ -1219,7 +983,7 @@ final class com.eignex.klause.solver.plan/PreparedSourcePlan { // com.eignex.kla
 
 final class com.eignex.klause.solver.plan/StrategyAdmission { // com.eignex.klause.solver.plan/StrategyAdmission|null[0]
     final val arms // com.eignex.klause.solver.plan/StrategyAdmission.arms|{}arms[0]
-        final fun <get-arms>(): kotlin.collections/List<com.eignex.klause.solver.plan/ExecutionStrategy> // com.eignex.klause.solver.plan/StrategyAdmission.arms.<get-arms>|<get-arms>(){}[0]
+        final fun <get-arms>(): kotlin.collections/List<com.eignex.klause.source/ExecutionStrategy> // com.eignex.klause.solver.plan/StrategyAdmission.arms.<get-arms>|<get-arms>(){}[0]
     final val claimAuthorities // com.eignex.klause.solver.plan/StrategyAdmission.claimAuthorities|{}claimAuthorities[0]
         final fun <get-claimAuthorities>(): kotlin.collections/Set<com.eignex.klause.solver.plan/ExecutionClaimAuthority> // com.eignex.klause.solver.plan/StrategyAdmission.claimAuthorities.<get-claimAuthorities>|<get-claimAuthorities>(){}[0]
     final val completeness // com.eignex.klause.solver.plan/StrategyAdmission.completeness|{}completeness[0]
@@ -1227,11 +991,11 @@ final class com.eignex.klause.solver.plan/StrategyAdmission { // com.eignex.klau
     final val declines // com.eignex.klause.solver.plan/StrategyAdmission.declines|{}declines[0]
         final fun <get-declines>(): kotlin.collections/List<com.eignex.klause.solver.plan/ExecutionDecline> // com.eignex.klause.solver.plan/StrategyAdmission.declines.<get-declines>|<get-declines>(){}[0]
     final val operation // com.eignex.klause.solver.plan/StrategyAdmission.operation|{}operation[0]
-        final fun <get-operation>(): com.eignex.klause.solver.plan/ExecutionOperation // com.eignex.klause.solver.plan/StrategyAdmission.operation.<get-operation>|<get-operation>(){}[0]
+        final fun <get-operation>(): com.eignex.klause.source/ExecutionOperation // com.eignex.klause.solver.plan/StrategyAdmission.operation.<get-operation>|<get-operation>(){}[0]
     final val runnable // com.eignex.klause.solver.plan/StrategyAdmission.runnable|{}runnable[0]
         final fun <get-runnable>(): kotlin/Boolean // com.eignex.klause.solver.plan/StrategyAdmission.runnable.<get-runnable>|<get-runnable>(){}[0]
     final val strategy // com.eignex.klause.solver.plan/StrategyAdmission.strategy|{}strategy[0]
-        final fun <get-strategy>(): com.eignex.klause.solver.plan/ExecutionStrategy // com.eignex.klause.solver.plan/StrategyAdmission.strategy.<get-strategy>|<get-strategy>(){}[0]
+        final fun <get-strategy>(): com.eignex.klause.source/ExecutionStrategy // com.eignex.klause.solver.plan/StrategyAdmission.strategy.<get-strategy>|<get-strategy>(){}[0]
 }
 
 final class com.eignex.klause.solver.plan/UnplaceableColumn { // com.eignex.klause.solver.plan/UnplaceableColumn|null[0]
@@ -1254,6 +1018,33 @@ final class com.eignex.klause.solver.plan/VariablePartition { // com.eignex.klau
         final fun <get-theoryEligibleCount>(): kotlin/Int // com.eignex.klause.solver.plan/VariablePartition.theoryEligibleCount.<get-theoryEligibleCount>|<get-theoryEligibleCount>(){}[0]
 
     final fun isTheoryEligible(kotlin/Int): kotlin/Boolean // com.eignex.klause.solver.plan/VariablePartition.isTheoryEligible|isTheoryEligible(kotlin.Int){}[0]
+}
+
+final class com.eignex.klause.solver.portfolio/LpPortfolioSupport : com.eignex.klause.portfolio/PortfolioRelaxationSupport { // com.eignex.klause.solver.portfolio/LpPortfolioSupport|null[0]
+    constructor <init>(com.eignex.klause.lp.bounding/LpConfig = ...) // com.eignex.klause.solver.portfolio/LpPortfolioSupport.<init>|<init>(com.eignex.klause.lp.bounding.LpConfig){}[0]
+
+    final val boundingEnabled // com.eignex.klause.solver.portfolio/LpPortfolioSupport.boundingEnabled|{}boundingEnabled[0]
+        final fun <get-boundingEnabled>(): kotlin/Boolean // com.eignex.klause.solver.portfolio/LpPortfolioSupport.boundingEnabled.<get-boundingEnabled>|<get-boundingEnabled>(){}[0]
+    final val lpCeiling // com.eignex.klause.solver.portfolio/LpPortfolioSupport.lpCeiling|{}lpCeiling[0]
+        final fun <get-lpCeiling>(): com.eignex.klause.lp.bounding/LpConfig // com.eignex.klause.solver.portfolio/LpPortfolioSupport.lpCeiling.<get-lpCeiling>|<get-lpCeiling>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.portfolio/LpPortfolioSupport.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.portfolio/LpPortfolioSupport.hashCode|hashCode(){}[0]
+}
+
+final class com.eignex.klause.solver.presolve/PresolveOutcome { // com.eignex.klause.solver.presolve/PresolveOutcome|null[0]
+    constructor <init>(com.eignex.klause.ir/Problem, kotlin/Function1<com.eignex.klause.solution/Sample, com.eignex.klause.solution/Sample>, com.eignex.klause.stats/PresolveStats, kotlin/Boolean, com.eignex.klause.solver.objective/LinearObjective? = ...) // com.eignex.klause.solver.presolve/PresolveOutcome.<init>|<init>(com.eignex.klause.ir.Problem;kotlin.Function1<com.eignex.klause.solution.Sample,com.eignex.klause.solution.Sample>;com.eignex.klause.stats.PresolveStats;kotlin.Boolean;com.eignex.klause.solver.objective.LinearObjective?){}[0]
+
+    final val changed // com.eignex.klause.solver.presolve/PresolveOutcome.changed|{}changed[0]
+        final fun <get-changed>(): kotlin/Boolean // com.eignex.klause.solver.presolve/PresolveOutcome.changed.<get-changed>|<get-changed>(){}[0]
+    final val objective // com.eignex.klause.solver.presolve/PresolveOutcome.objective|{}objective[0]
+        final fun <get-objective>(): com.eignex.klause.solver.objective/LinearObjective? // com.eignex.klause.solver.presolve/PresolveOutcome.objective.<get-objective>|<get-objective>(){}[0]
+    final val problem // com.eignex.klause.solver.presolve/PresolveOutcome.problem|{}problem[0]
+        final fun <get-problem>(): com.eignex.klause.ir/Problem // com.eignex.klause.solver.presolve/PresolveOutcome.problem.<get-problem>|<get-problem>(){}[0]
+    final val reconstruct // com.eignex.klause.solver.presolve/PresolveOutcome.reconstruct|{}reconstruct[0]
+        final fun <get-reconstruct>(): kotlin/Function1<com.eignex.klause.solution/Sample, com.eignex.klause.solution/Sample> // com.eignex.klause.solver.presolve/PresolveOutcome.reconstruct.<get-reconstruct>|<get-reconstruct>(){}[0]
+    final val stats // com.eignex.klause.solver.presolve/PresolveOutcome.stats|{}stats[0]
+        final fun <get-stats>(): com.eignex.klause.stats/PresolveStats // com.eignex.klause.solver.presolve/PresolveOutcome.stats.<get-stats>|<get-stats>(){}[0]
 }
 
 final class com.eignex.klause.solver.result/QuadraticCertificate { // com.eignex.klause.solver.result/QuadraticCertificate|null[0]
@@ -1325,11 +1116,11 @@ final class com.eignex.klause.solver.source/PreparedSourceInvocation { // com.ei
     final val finiteProblem // com.eignex.klause.solver.source/PreparedSourceInvocation.finiteProblem|{}finiteProblem[0]
         final fun <get-finiteProblem>(): com.eignex.klause.ir/Problem // com.eignex.klause.solver.source/PreparedSourceInvocation.finiteProblem.<get-finiteProblem>|<get-finiteProblem>(){}[0]
     final val operation // com.eignex.klause.solver.source/PreparedSourceInvocation.operation|{}operation[0]
-        final fun <get-operation>(): com.eignex.klause.solver.plan/ExecutionOperation // com.eignex.klause.solver.source/PreparedSourceInvocation.operation.<get-operation>|<get-operation>(){}[0]
+        final fun <get-operation>(): com.eignex.klause.source/ExecutionOperation // com.eignex.klause.solver.source/PreparedSourceInvocation.operation.<get-operation>|<get-operation>(){}[0]
     final val routeName // com.eignex.klause.solver.source/PreparedSourceInvocation.routeName|{}routeName[0]
         final fun <get-routeName>(): kotlin/String // com.eignex.klause.solver.source/PreparedSourceInvocation.routeName.<get-routeName>|<get-routeName>(){}[0]
     final val source // com.eignex.klause.solver.source/PreparedSourceInvocation.source|{}source[0]
-        final fun <get-source>(): com.eignex.klause.solver.source/SourceAttachment // com.eignex.klause.solver.source/PreparedSourceInvocation.source.<get-source>|<get-source>(){}[0]
+        final fun <get-source>(): com.eignex.klause.source/SourceAttachment // com.eignex.klause.solver.source/PreparedSourceInvocation.source.<get-source>|<get-source>(){}[0]
     final val theoryPipeline // com.eignex.klause.solver.source/PreparedSourceInvocation.theoryPipeline|{}theoryPipeline[0]
         final fun <get-theoryPipeline>(): com.eignex.klause.solver.plan/ProblemPipeline? // com.eignex.klause.solver.source/PreparedSourceInvocation.theoryPipeline.<get-theoryPipeline>|<get-theoryPipeline>(){}[0]
 }
@@ -1351,10 +1142,10 @@ final class com.eignex.klause.solver.source/SourceSession : kotlin/AutoCloseable
 }
 
 final class com.eignex.klause.solver.source/SourceSetupRequest { // com.eignex.klause.solver.source/SourceSetupRequest|null[0]
-    constructor <init>(com.eignex.klause.solver.source/SourceAttachment, com.eignex.klause.solver.plan/ExecutionOperation, com.eignex.klause.solver.plan/FiniteEngine, com.eignex.klause.solver.objective/LinearObjective? = ..., kotlin/Boolean = ..., com.eignex.klause.projection/FactorProjectionProviders = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ...) // com.eignex.klause.solver.source/SourceSetupRequest.<init>|<init>(com.eignex.klause.solver.source.SourceAttachment;com.eignex.klause.solver.plan.ExecutionOperation;com.eignex.klause.solver.plan.FiniteEngine;com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean;com.eignex.klause.projection.FactorProjectionProviders;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl){}[0]
-    constructor <init>(com.eignex.klause.solver.source/SourceAttachment, com.eignex.klause.solver.plan/ExecutionOperation, com.eignex.klause.solver.plan/FiniteEngine, com.eignex.klause.solver.objective/LinearObjective? = ..., kotlin/Boolean = ..., com.eignex.klause.projection/FactorProjectionProviders = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., kotlin/Boolean) // com.eignex.klause.solver.source/SourceSetupRequest.<init>|<init>(com.eignex.klause.solver.source.SourceAttachment;com.eignex.klause.solver.plan.ExecutionOperation;com.eignex.klause.solver.plan.FiniteEngine;com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean;com.eignex.klause.projection.FactorProjectionProviders;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;kotlin.Boolean){}[0]
-    constructor <init>(com.eignex.klause.solver.source/SourceAttachment, com.eignex.klause.solver.plan/FiniteEngine, com.eignex.klause.ir/QuadraticObjectiveSpec, com.eignex.klause.ir/ObjectiveSense = ..., com.eignex.klause.projection/FactorProjectionProviders = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ...) // com.eignex.klause.solver.source/SourceSetupRequest.<init>|<init>(com.eignex.klause.solver.source.SourceAttachment;com.eignex.klause.solver.plan.FiniteEngine;com.eignex.klause.ir.QuadraticObjectiveSpec;com.eignex.klause.ir.ObjectiveSense;com.eignex.klause.projection.FactorProjectionProviders;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl){}[0]
-    constructor <init>(com.eignex.klause.solver.source/SourceAttachment, com.eignex.klause.solver.plan/FiniteEngine, com.eignex.klause.solver.objective/Objective, com.eignex.klause.projection/FactorProjectionProviders = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ...) // com.eignex.klause.solver.source/SourceSetupRequest.<init>|<init>(com.eignex.klause.solver.source.SourceAttachment;com.eignex.klause.solver.plan.FiniteEngine;com.eignex.klause.solver.objective.Objective;com.eignex.klause.projection.FactorProjectionProviders;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl){}[0]
+    constructor <init>(com.eignex.klause.source/SourceAttachment, com.eignex.klause.solver.plan/FiniteEngine, com.eignex.klause.ir/QuadraticObjectiveSpec, com.eignex.klause.ir/ObjectiveSense = ..., com.eignex.klause.projection/FactorProjectionProviders = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ...) // com.eignex.klause.solver.source/SourceSetupRequest.<init>|<init>(com.eignex.klause.source.SourceAttachment;com.eignex.klause.solver.plan.FiniteEngine;com.eignex.klause.ir.QuadraticObjectiveSpec;com.eignex.klause.ir.ObjectiveSense;com.eignex.klause.projection.FactorProjectionProviders;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl){}[0]
+    constructor <init>(com.eignex.klause.source/SourceAttachment, com.eignex.klause.solver.plan/FiniteEngine, com.eignex.klause.solver.objective/Objective, com.eignex.klause.projection/FactorProjectionProviders = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ...) // com.eignex.klause.solver.source/SourceSetupRequest.<init>|<init>(com.eignex.klause.source.SourceAttachment;com.eignex.klause.solver.plan.FiniteEngine;com.eignex.klause.solver.objective.Objective;com.eignex.klause.projection.FactorProjectionProviders;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl){}[0]
+    constructor <init>(com.eignex.klause.source/SourceAttachment, com.eignex.klause.source/ExecutionOperation, com.eignex.klause.solver.plan/FiniteEngine, com.eignex.klause.solver.objective/LinearObjective? = ..., kotlin/Boolean = ..., com.eignex.klause.projection/FactorProjectionProviders = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ...) // com.eignex.klause.solver.source/SourceSetupRequest.<init>|<init>(com.eignex.klause.source.SourceAttachment;com.eignex.klause.source.ExecutionOperation;com.eignex.klause.solver.plan.FiniteEngine;com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean;com.eignex.klause.projection.FactorProjectionProviders;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl){}[0]
+    constructor <init>(com.eignex.klause.source/SourceAttachment, com.eignex.klause.source/ExecutionOperation, com.eignex.klause.solver.plan/FiniteEngine, com.eignex.klause.solver.objective/LinearObjective? = ..., kotlin/Boolean = ..., com.eignex.klause.projection/FactorProjectionProviders = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., kotlin/Boolean) // com.eignex.klause.solver.source/SourceSetupRequest.<init>|<init>(com.eignex.klause.source.SourceAttachment;com.eignex.klause.source.ExecutionOperation;com.eignex.klause.solver.plan.FiniteEngine;com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean;com.eignex.klause.projection.FactorProjectionProviders;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;kotlin.Boolean){}[0]
 
     final val boundCancellation // com.eignex.klause.solver.source/SourceSetupRequest.boundCancellation|{}boundCancellation[0]
         final fun <get-boundCancellation>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.source/SourceSetupRequest.boundCancellation.<get-boundCancellation>|<get-boundCancellation>(){}[0]
@@ -1371,13 +1162,222 @@ final class com.eignex.klause.solver.source/SourceSetupRequest { // com.eignex.k
     final val objective // com.eignex.klause.solver.source/SourceSetupRequest.objective|{}objective[0]
         final fun <get-objective>(): com.eignex.klause.solver.objective/LinearObjective? // com.eignex.klause.solver.source/SourceSetupRequest.objective.<get-objective>|<get-objective>(){}[0]
     final val operation // com.eignex.klause.solver.source/SourceSetupRequest.operation|{}operation[0]
-        final fun <get-operation>(): com.eignex.klause.solver.plan/ExecutionOperation // com.eignex.klause.solver.source/SourceSetupRequest.operation.<get-operation>|<get-operation>(){}[0]
+        final fun <get-operation>(): com.eignex.klause.source/ExecutionOperation // com.eignex.klause.solver.source/SourceSetupRequest.operation.<get-operation>|<get-operation>(){}[0]
     final val providers // com.eignex.klause.solver.source/SourceSetupRequest.providers|{}providers[0]
         final fun <get-providers>(): com.eignex.klause.projection/FactorProjectionProviders // com.eignex.klause.solver.source/SourceSetupRequest.providers.<get-providers>|<get-providers>(){}[0]
     final val quadraticObjective // com.eignex.klause.solver.source/SourceSetupRequest.quadraticObjective|{}quadraticObjective[0]
         final fun <get-quadraticObjective>(): com.eignex.klause.ir/QuadraticObjectiveSpec? // com.eignex.klause.solver.source/SourceSetupRequest.quadraticObjective.<get-quadraticObjective>|<get-quadraticObjective>(){}[0]
     final val source // com.eignex.klause.solver.source/SourceSetupRequest.source|{}source[0]
-        final fun <get-source>(): com.eignex.klause.solver.source/SourceAttachment // com.eignex.klause.solver.source/SourceSetupRequest.source.<get-source>|<get-source>(){}[0]
+        final fun <get-source>(): com.eignex.klause.source/SourceAttachment // com.eignex.klause.solver.source/SourceSetupRequest.source.<get-source>|<get-source>(){}[0]
+}
+
+final class com.eignex.klause.solver.theory/NonlinearIntegerTheoryParams { // com.eignex.klause.solver.theory/NonlinearIntegerTheoryParams|null[0]
+    constructor <init>(com.eignex.klause.solver.theory/PolynomialTheoryParams = ..., kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.solver.resources/NodeBudget? = ...) // com.eignex.klause.solver.theory/NonlinearIntegerTheoryParams.<init>|<init>(com.eignex.klause.solver.theory.PolynomialTheoryParams;kotlin.Long;kotlin.Long;com.eignex.klause.solver.resources.NodeBudget?){}[0]
+
+    final val maximumCandidates // com.eignex.klause.solver.theory/NonlinearIntegerTheoryParams.maximumCandidates|{}maximumCandidates[0]
+        final fun <get-maximumCandidates>(): kotlin/Long // com.eignex.klause.solver.theory/NonlinearIntegerTheoryParams.maximumCandidates.<get-maximumCandidates>|<get-maximumCandidates>(){}[0]
+    final val maximumMoves // com.eignex.klause.solver.theory/NonlinearIntegerTheoryParams.maximumMoves|{}maximumMoves[0]
+        final fun <get-maximumMoves>(): kotlin/Long // com.eignex.klause.solver.theory/NonlinearIntegerTheoryParams.maximumMoves.<get-maximumMoves>|<get-maximumMoves>(){}[0]
+    final val nodeBudget // com.eignex.klause.solver.theory/NonlinearIntegerTheoryParams.nodeBudget|{}nodeBudget[0]
+        final fun <get-nodeBudget>(): com.eignex.klause.solver.resources/NodeBudget? // com.eignex.klause.solver.theory/NonlinearIntegerTheoryParams.nodeBudget.<get-nodeBudget>|<get-nodeBudget>(){}[0]
+    final val polynomial // com.eignex.klause.solver.theory/NonlinearIntegerTheoryParams.polynomial|{}polynomial[0]
+        final fun <get-polynomial>(): com.eignex.klause.solver.theory/PolynomialTheoryParams // com.eignex.klause.solver.theory/NonlinearIntegerTheoryParams.polynomial.<get-polynomial>|<get-polynomial>(){}[0]
+
+    final fun component1(): com.eignex.klause.solver.theory/PolynomialTheoryParams // com.eignex.klause.solver.theory/NonlinearIntegerTheoryParams.component1|component1(){}[0]
+    final fun component2(): kotlin/Long // com.eignex.klause.solver.theory/NonlinearIntegerTheoryParams.component2|component2(){}[0]
+    final fun component3(): kotlin/Long // com.eignex.klause.solver.theory/NonlinearIntegerTheoryParams.component3|component3(){}[0]
+    final fun component4(): com.eignex.klause.solver.resources/NodeBudget? // com.eignex.klause.solver.theory/NonlinearIntegerTheoryParams.component4|component4(){}[0]
+    final fun copy(com.eignex.klause.solver.theory/PolynomialTheoryParams = ..., kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.solver.resources/NodeBudget? = ...): com.eignex.klause.solver.theory/NonlinearIntegerTheoryParams // com.eignex.klause.solver.theory/NonlinearIntegerTheoryParams.copy|copy(com.eignex.klause.solver.theory.PolynomialTheoryParams;kotlin.Long;kotlin.Long;com.eignex.klause.solver.resources.NodeBudget?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.theory/NonlinearIntegerTheoryParams.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.theory/NonlinearIntegerTheoryParams.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.solver.theory/NonlinearIntegerTheoryParams.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.solver.theory/OpenPreparation { // com.eignex.klause.solver.theory/OpenPreparation|null[0]
+    final val closedSides // com.eignex.klause.solver.theory/OpenPreparation.closedSides|{}closedSides[0]
+        final fun <get-closedSides>(): kotlin/Int // com.eignex.klause.solver.theory/OpenPreparation.closedSides.<get-closedSides>|<get-closedSides>(){}[0]
+    final val infeasible // com.eignex.klause.solver.theory/OpenPreparation.infeasible|{}infeasible[0]
+        final fun <get-infeasible>(): kotlin/Boolean // com.eignex.klause.solver.theory/OpenPreparation.infeasible.<get-infeasible>|<get-infeasible>(){}[0]
+    final val model // com.eignex.klause.solver.theory/OpenPreparation.model|{}model[0]
+        final fun <get-model>(): com.eignex.klause.ir/Problem // com.eignex.klause.solver.theory/OpenPreparation.model.<get-model>|<get-model>(){}[0]
+    final val stats // com.eignex.klause.solver.theory/OpenPreparation.stats|{}stats[0]
+        final fun <get-stats>(): com.eignex.klause.stats/PresolveStats? // com.eignex.klause.solver.theory/OpenPreparation.stats.<get-stats>|<get-stats>(){}[0]
+}
+
+final class com.eignex.klause.solver.theory/PolynomialStrategyParams { // com.eignex.klause.solver.theory/PolynomialStrategyParams|null[0]
+    constructor <init>(com.eignex.klause.backtrack/BacktrackParams = ..., com.eignex.klause.localsearch/LocalSearchParams = ..., com.eignex.klause.solution/Assumptions = ..., kotlin/Int = ...) // com.eignex.klause.solver.theory/PolynomialStrategyParams.<init>|<init>(com.eignex.klause.backtrack.BacktrackParams;com.eignex.klause.localsearch.LocalSearchParams;com.eignex.klause.solution.Assumptions;kotlin.Int){}[0]
+
+    final val alnsIterations // com.eignex.klause.solver.theory/PolynomialStrategyParams.alnsIterations|{}alnsIterations[0]
+        final fun <get-alnsIterations>(): kotlin/Int // com.eignex.klause.solver.theory/PolynomialStrategyParams.alnsIterations.<get-alnsIterations>|<get-alnsIterations>(){}[0]
+    final val assumptions // com.eignex.klause.solver.theory/PolynomialStrategyParams.assumptions|{}assumptions[0]
+        final fun <get-assumptions>(): com.eignex.klause.solution/Assumptions // com.eignex.klause.solver.theory/PolynomialStrategyParams.assumptions.<get-assumptions>|<get-assumptions>(){}[0]
+    final val backtrack // com.eignex.klause.solver.theory/PolynomialStrategyParams.backtrack|{}backtrack[0]
+        final fun <get-backtrack>(): com.eignex.klause.backtrack/BacktrackParams // com.eignex.klause.solver.theory/PolynomialStrategyParams.backtrack.<get-backtrack>|<get-backtrack>(){}[0]
+    final val localSearch // com.eignex.klause.solver.theory/PolynomialStrategyParams.localSearch|{}localSearch[0]
+        final fun <get-localSearch>(): com.eignex.klause.localsearch/LocalSearchParams // com.eignex.klause.solver.theory/PolynomialStrategyParams.localSearch.<get-localSearch>|<get-localSearch>(){}[0]
+
+    final fun component1(): com.eignex.klause.backtrack/BacktrackParams // com.eignex.klause.solver.theory/PolynomialStrategyParams.component1|component1(){}[0]
+    final fun component2(): com.eignex.klause.localsearch/LocalSearchParams // com.eignex.klause.solver.theory/PolynomialStrategyParams.component2|component2(){}[0]
+    final fun component3(): com.eignex.klause.solution/Assumptions // com.eignex.klause.solver.theory/PolynomialStrategyParams.component3|component3(){}[0]
+    final fun component4(): kotlin/Int // com.eignex.klause.solver.theory/PolynomialStrategyParams.component4|component4(){}[0]
+    final fun copy(com.eignex.klause.backtrack/BacktrackParams = ..., com.eignex.klause.localsearch/LocalSearchParams = ..., com.eignex.klause.solution/Assumptions = ..., kotlin/Int = ...): com.eignex.klause.solver.theory/PolynomialStrategyParams // com.eignex.klause.solver.theory/PolynomialStrategyParams.copy|copy(com.eignex.klause.backtrack.BacktrackParams;com.eignex.klause.localsearch.LocalSearchParams;com.eignex.klause.solution.Assumptions;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.theory/PolynomialStrategyParams.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.theory/PolynomialStrategyParams.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.solver.theory/PolynomialStrategyParams.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.solver.theory/PolynomialTheoryParams { // com.eignex.klause.solver.theory/PolynomialTheoryParams|null[0]
+    constructor <init>(kotlin/Long? = ..., kotlin/Int? = ..., kotlin/Long? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.solver.theory/PolynomialStrategyParams = ...) // com.eignex.klause.solver.theory/PolynomialTheoryParams.<init>|<init>(kotlin.Long?;kotlin.Int?;kotlin.Long?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.solver.theory.PolynomialStrategyParams){}[0]
+
+    final val cancellation // com.eignex.klause.solver.theory/PolynomialTheoryParams.cancellation|{}cancellation[0]
+        final fun <get-cancellation>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.theory/PolynomialTheoryParams.cancellation.<get-cancellation>|<get-cancellation>(){}[0]
+    final val maximumDenseCoefficients // com.eignex.klause.solver.theory/PolynomialTheoryParams.maximumDenseCoefficients|{}maximumDenseCoefficients[0]
+        final fun <get-maximumDenseCoefficients>(): kotlin/Int? // com.eignex.klause.solver.theory/PolynomialTheoryParams.maximumDenseCoefficients.<get-maximumDenseCoefficients>|<get-maximumDenseCoefficients>(){}[0]
+    final val maximumMatrixCells // com.eignex.klause.solver.theory/PolynomialTheoryParams.maximumMatrixCells|{}maximumMatrixCells[0]
+        final fun <get-maximumMatrixCells>(): kotlin/Long? // com.eignex.klause.solver.theory/PolynomialTheoryParams.maximumMatrixCells.<get-maximumMatrixCells>|<get-maximumMatrixCells>(){}[0]
+    final val maximumWork // com.eignex.klause.solver.theory/PolynomialTheoryParams.maximumWork|{}maximumWork[0]
+        final fun <get-maximumWork>(): kotlin/Long? // com.eignex.klause.solver.theory/PolynomialTheoryParams.maximumWork.<get-maximumWork>|<get-maximumWork>(){}[0]
+    final val strategy // com.eignex.klause.solver.theory/PolynomialTheoryParams.strategy|{}strategy[0]
+        final fun <get-strategy>(): com.eignex.klause.solver.theory/PolynomialStrategyParams // com.eignex.klause.solver.theory/PolynomialTheoryParams.strategy.<get-strategy>|<get-strategy>(){}[0]
+    final val timeout // com.eignex.klause.solver.theory/PolynomialTheoryParams.timeout|{}timeout[0]
+        final fun <get-timeout>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.theory/PolynomialTheoryParams.timeout.<get-timeout>|<get-timeout>(){}[0]
+
+    final fun component1(): kotlin/Long? // com.eignex.klause.solver.theory/PolynomialTheoryParams.component1|component1(){}[0]
+    final fun component2(): kotlin/Int? // com.eignex.klause.solver.theory/PolynomialTheoryParams.component2|component2(){}[0]
+    final fun component3(): kotlin/Long? // com.eignex.klause.solver.theory/PolynomialTheoryParams.component3|component3(){}[0]
+    final fun component4(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.theory/PolynomialTheoryParams.component4|component4(){}[0]
+    final fun component5(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.theory/PolynomialTheoryParams.component5|component5(){}[0]
+    final fun component6(): com.eignex.klause.solver.theory/PolynomialStrategyParams // com.eignex.klause.solver.theory/PolynomialTheoryParams.component6|component6(){}[0]
+    final fun copy(kotlin/Long? = ..., kotlin/Int? = ..., kotlin/Long? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.solver.theory/PolynomialStrategyParams = ...): com.eignex.klause.solver.theory/PolynomialTheoryParams // com.eignex.klause.solver.theory/PolynomialTheoryParams.copy|copy(kotlin.Long?;kotlin.Int?;kotlin.Long?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.solver.theory.PolynomialStrategyParams){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.theory/PolynomialTheoryParams.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.theory/PolynomialTheoryParams.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.solver.theory/PolynomialTheoryParams.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.solver.theory/PolynomialTheoryStats { // com.eignex.klause.solver.theory/PolynomialTheoryStats|null[0]
+    constructor <init>(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin/Long? = ...) // com.eignex.klause.solver.theory/PolynomialTheoryStats.<init>|<init>(kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long?;kotlin.Long?;kotlin.Long?;kotlin.Long?){}[0]
+
+    final val coupledWorkDeclines // com.eignex.klause.solver.theory/PolynomialTheoryStats.coupledWorkDeclines|{}coupledWorkDeclines[0]
+        final fun <get-coupledWorkDeclines>(): kotlin/Long? // com.eignex.klause.solver.theory/PolynomialTheoryStats.coupledWorkDeclines.<get-coupledWorkDeclines>|<get-coupledWorkDeclines>(){}[0]
+    final val dyadicAttempts // com.eignex.klause.solver.theory/PolynomialTheoryStats.dyadicAttempts|{}dyadicAttempts[0]
+        final fun <get-dyadicAttempts>(): kotlin/Long? // com.eignex.klause.solver.theory/PolynomialTheoryStats.dyadicAttempts.<get-dyadicAttempts>|<get-dyadicAttempts>(){}[0]
+    final val dyadicBases // com.eignex.klause.solver.theory/PolynomialTheoryStats.dyadicBases|{}dyadicBases[0]
+        final fun <get-dyadicBases>(): kotlin/Long? // com.eignex.klause.solver.theory/PolynomialTheoryStats.dyadicBases.<get-dyadicBases>|<get-dyadicBases>(){}[0]
+    final val dyadicPreExtractionDeclines // com.eignex.klause.solver.theory/PolynomialTheoryStats.dyadicPreExtractionDeclines|{}dyadicPreExtractionDeclines[0]
+        final fun <get-dyadicPreExtractionDeclines>(): kotlin/Long? // com.eignex.klause.solver.theory/PolynomialTheoryStats.dyadicPreExtractionDeclines.<get-dyadicPreExtractionDeclines>|<get-dyadicPreExtractionDeclines>(){}[0]
+    final val liftedCells // com.eignex.klause.solver.theory/PolynomialTheoryStats.liftedCells|{}liftedCells[0]
+        final fun <get-liftedCells>(): kotlin/Long // com.eignex.klause.solver.theory/PolynomialTheoryStats.liftedCells.<get-liftedCells>|<get-liftedCells>(){}[0]
+    final val projectedPolynomials // com.eignex.klause.solver.theory/PolynomialTheoryStats.projectedPolynomials|{}projectedPolynomials[0]
+        final fun <get-projectedPolynomials>(): kotlin/Long // com.eignex.klause.solver.theory/PolynomialTheoryStats.projectedPolynomials.<get-projectedPolynomials>|<get-projectedPolynomials>(){}[0]
+    final val workSpent // com.eignex.klause.solver.theory/PolynomialTheoryStats.workSpent|{}workSpent[0]
+        final fun <get-workSpent>(): kotlin/Long // com.eignex.klause.solver.theory/PolynomialTheoryStats.workSpent.<get-workSpent>|<get-workSpent>(){}[0]
+
+    final fun component1(): kotlin/Long // com.eignex.klause.solver.theory/PolynomialTheoryStats.component1|component1(){}[0]
+    final fun component2(): kotlin/Long // com.eignex.klause.solver.theory/PolynomialTheoryStats.component2|component2(){}[0]
+    final fun component3(): kotlin/Long // com.eignex.klause.solver.theory/PolynomialTheoryStats.component3|component3(){}[0]
+    final fun component4(): kotlin/Long? // com.eignex.klause.solver.theory/PolynomialTheoryStats.component4|component4(){}[0]
+    final fun component5(): kotlin/Long? // com.eignex.klause.solver.theory/PolynomialTheoryStats.component5|component5(){}[0]
+    final fun component6(): kotlin/Long? // com.eignex.klause.solver.theory/PolynomialTheoryStats.component6|component6(){}[0]
+    final fun component7(): kotlin/Long? // com.eignex.klause.solver.theory/PolynomialTheoryStats.component7|component7(){}[0]
+    final fun copy(kotlin/Long = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin/Long? = ...): com.eignex.klause.solver.theory/PolynomialTheoryStats // com.eignex.klause.solver.theory/PolynomialTheoryStats.copy|copy(kotlin.Long;kotlin.Long;kotlin.Long;kotlin.Long?;kotlin.Long?;kotlin.Long?;kotlin.Long?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.theory/PolynomialTheoryStats.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.theory/PolynomialTheoryStats.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.solver.theory/PolynomialTheoryStats.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.solver.theory/QuadraticIncumbentPublication { // com.eignex.klause.solver.theory/QuadraticIncumbentPublication|null[0]
+    constructor <init>(kotlin/Long, com.eignex.klause.solver.result/QuadraticIncumbent) // com.eignex.klause.solver.theory/QuadraticIncumbentPublication.<init>|<init>(kotlin.Long;com.eignex.klause.solver.result.QuadraticIncumbent){}[0]
+
+    final val incumbent // com.eignex.klause.solver.theory/QuadraticIncumbentPublication.incumbent|{}incumbent[0]
+        final fun <get-incumbent>(): com.eignex.klause.solver.result/QuadraticIncumbent // com.eignex.klause.solver.theory/QuadraticIncumbentPublication.incumbent.<get-incumbent>|<get-incumbent>(){}[0]
+    final val version // com.eignex.klause.solver.theory/QuadraticIncumbentPublication.version|{}version[0]
+        final fun <get-version>(): kotlin/Long // com.eignex.klause.solver.theory/QuadraticIncumbentPublication.version.<get-version>|<get-version>(){}[0]
+
+    final fun component1(): kotlin/Long // com.eignex.klause.solver.theory/QuadraticIncumbentPublication.component1|component1(){}[0]
+    final fun component2(): com.eignex.klause.solver.result/QuadraticIncumbent // com.eignex.klause.solver.theory/QuadraticIncumbentPublication.component2|component2(){}[0]
+    final fun copy(kotlin/Long = ..., com.eignex.klause.solver.result/QuadraticIncumbent = ...): com.eignex.klause.solver.theory/QuadraticIncumbentPublication // com.eignex.klause.solver.theory/QuadraticIncumbentPublication.copy|copy(kotlin.Long;com.eignex.klause.solver.result.QuadraticIncumbent){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.theory/QuadraticIncumbentPublication.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.theory/QuadraticIncumbentPublication.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.solver.theory/QuadraticIncumbentPublication.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.solver.theory/QuadraticOptimizationExecution { // com.eignex.klause.solver.theory/QuadraticOptimizationExecution|null[0]
+    constructor <init>(com.eignex.klause.solver.result/QuadraticOptimizationResult, com.eignex.klause.solver.theory/PolynomialTheoryStats, kotlin/Long, kotlin/Long, com.eignex.klause.solver.theory/PolynomialTheoryResource? = ..., com.eignex.klause.ir/EffectiveSourceSemantics? = ...) // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.<init>|<init>(com.eignex.klause.solver.result.QuadraticOptimizationResult;com.eignex.klause.solver.theory.PolynomialTheoryStats;kotlin.Long;kotlin.Long;com.eignex.klause.solver.theory.PolynomialTheoryResource?;com.eignex.klause.ir.EffectiveSourceSemantics?){}[0]
+
+    final val acceptedIncumbent // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.acceptedIncumbent|{}acceptedIncumbent[0]
+        final fun <get-acceptedIncumbent>(): com.eignex.klause.solver.theory/QuadraticIncumbentPublication? // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.acceptedIncumbent.<get-acceptedIncumbent>|<get-acceptedIncumbent>(){}[0]
+    final val nativeWork // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.nativeWork|{}nativeWork[0]
+        final fun <get-nativeWork>(): kotlin/Long // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.nativeWork.<get-nativeWork>|<get-nativeWork>(){}[0]
+    final val numericalWork // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.numericalWork|{}numericalWork[0]
+        final fun <get-numericalWork>(): kotlin/Long // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.numericalWork.<get-numericalWork>|<get-numericalWork>(){}[0]
+    final val polynomialStats // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.polynomialStats|{}polynomialStats[0]
+        final fun <get-polynomialStats>(): com.eignex.klause.solver.theory/PolynomialTheoryStats // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.polynomialStats.<get-polynomialStats>|<get-polynomialStats>(){}[0]
+    final val resource // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.resource|{}resource[0]
+        final fun <get-resource>(): com.eignex.klause.solver.theory/PolynomialTheoryResource? // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.resource.<get-resource>|<get-resource>(){}[0]
+    final val result // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.result|{}result[0]
+        final fun <get-result>(): com.eignex.klause.solver.result/QuadraticOptimizationResult // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.result.<get-result>|<get-result>(){}[0]
+    final val semantics // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.semantics|{}semantics[0]
+        final fun <get-semantics>(): com.eignex.klause.ir/EffectiveSourceSemantics? // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.semantics.<get-semantics>|<get-semantics>(){}[0]
+
+    final fun component1(): com.eignex.klause.solver.result/QuadraticOptimizationResult // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.component1|component1(){}[0]
+    final fun component2(): com.eignex.klause.solver.theory/PolynomialTheoryStats // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.component2|component2(){}[0]
+    final fun component3(): kotlin/Long // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.component3|component3(){}[0]
+    final fun component4(): kotlin/Long // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.component4|component4(){}[0]
+    final fun component5(): com.eignex.klause.solver.theory/PolynomialTheoryResource? // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.component5|component5(){}[0]
+    final fun component6(): com.eignex.klause.ir/EffectiveSourceSemantics? // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.component6|component6(){}[0]
+    final fun copy(com.eignex.klause.solver.result/QuadraticOptimizationResult = ..., com.eignex.klause.solver.theory/PolynomialTheoryStats = ..., kotlin/Long = ..., kotlin/Long = ..., com.eignex.klause.solver.theory/PolynomialTheoryResource? = ..., com.eignex.klause.ir/EffectiveSourceSemantics? = ...): com.eignex.klause.solver.theory/QuadraticOptimizationExecution // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.copy|copy(com.eignex.klause.solver.result.QuadraticOptimizationResult;com.eignex.klause.solver.theory.PolynomialTheoryStats;kotlin.Long;kotlin.Long;com.eignex.klause.solver.theory.PolynomialTheoryResource?;com.eignex.klause.ir.EffectiveSourceSemantics?){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.solver.theory/QuadraticOptimizationExecution.toString|toString(){}[0]
+}
+
+final class com.eignex.klause.solver.theory/TranscendentalTheoryParams { // com.eignex.klause.solver.theory/TranscendentalTheoryParams|null[0]
+    constructor <init>(kotlin/Long? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Long? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.solver.theory/PolynomialStrategyParams = ..., com.eignex.klause.solver.resources/NodeBudget? = ..., kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> = ..., kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> = ..., kotlin.collections/Set<kotlin/Int> = ..., kotlin.collections/Set<kotlin/Int> = ...) // com.eignex.klause.solver.theory/TranscendentalTheoryParams.<init>|<init>(kotlin.Long?;kotlin.Int?;kotlin.Int?;kotlin.Int?;kotlin.Long?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.solver.theory.PolynomialStrategyParams;com.eignex.klause.solver.resources.NodeBudget?;kotlin.collections.Map<kotlin.Int,com.eignex.util.numbers.BigFraction>;kotlin.collections.Map<kotlin.Int,com.eignex.util.numbers.BigFraction>;kotlin.collections.Set<kotlin.Int>;kotlin.collections.Set<kotlin.Int>){}[0]
+
+    final val cancellation // com.eignex.klause.solver.theory/TranscendentalTheoryParams.cancellation|{}cancellation[0]
+        final fun <get-cancellation>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.theory/TranscendentalTheoryParams.cancellation.<get-cancellation>|<get-cancellation>(){}[0]
+    final val maximumBits // com.eignex.klause.solver.theory/TranscendentalTheoryParams.maximumBits|{}maximumBits[0]
+        final fun <get-maximumBits>(): kotlin/Int? // com.eignex.klause.solver.theory/TranscendentalTheoryParams.maximumBits.<get-maximumBits>|<get-maximumBits>(){}[0]
+    final val maximumDenseCoefficients // com.eignex.klause.solver.theory/TranscendentalTheoryParams.maximumDenseCoefficients|{}maximumDenseCoefficients[0]
+        final fun <get-maximumDenseCoefficients>(): kotlin/Int? // com.eignex.klause.solver.theory/TranscendentalTheoryParams.maximumDenseCoefficients.<get-maximumDenseCoefficients>|<get-maximumDenseCoefficients>(){}[0]
+    final val maximumDepth // com.eignex.klause.solver.theory/TranscendentalTheoryParams.maximumDepth|{}maximumDepth[0]
+        final fun <get-maximumDepth>(): kotlin/Int? // com.eignex.klause.solver.theory/TranscendentalTheoryParams.maximumDepth.<get-maximumDepth>|<get-maximumDepth>(){}[0]
+    final val maximumMatrixCells // com.eignex.klause.solver.theory/TranscendentalTheoryParams.maximumMatrixCells|{}maximumMatrixCells[0]
+        final fun <get-maximumMatrixCells>(): kotlin/Long? // com.eignex.klause.solver.theory/TranscendentalTheoryParams.maximumMatrixCells.<get-maximumMatrixCells>|<get-maximumMatrixCells>(){}[0]
+    final val maximumWork // com.eignex.klause.solver.theory/TranscendentalTheoryParams.maximumWork|{}maximumWork[0]
+        final fun <get-maximumWork>(): kotlin/Long? // com.eignex.klause.solver.theory/TranscendentalTheoryParams.maximumWork.<get-maximumWork>|<get-maximumWork>(){}[0]
+    final val nodeBudget // com.eignex.klause.solver.theory/TranscendentalTheoryParams.nodeBudget|{}nodeBudget[0]
+        final fun <get-nodeBudget>(): com.eignex.klause.solver.resources/NodeBudget? // com.eignex.klause.solver.theory/TranscendentalTheoryParams.nodeBudget.<get-nodeBudget>|<get-nodeBudget>(){}[0]
+    final val realLower // com.eignex.klause.solver.theory/TranscendentalTheoryParams.realLower|{}realLower[0]
+        final fun <get-realLower>(): kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> // com.eignex.klause.solver.theory/TranscendentalTheoryParams.realLower.<get-realLower>|<get-realLower>(){}[0]
+    final val realUpper // com.eignex.klause.solver.theory/TranscendentalTheoryParams.realUpper|{}realUpper[0]
+        final fun <get-realUpper>(): kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> // com.eignex.klause.solver.theory/TranscendentalTheoryParams.realUpper.<get-realUpper>|<get-realUpper>(){}[0]
+    final val strategy // com.eignex.klause.solver.theory/TranscendentalTheoryParams.strategy|{}strategy[0]
+        final fun <get-strategy>(): com.eignex.klause.solver.theory/PolynomialStrategyParams // com.eignex.klause.solver.theory/TranscendentalTheoryParams.strategy.<get-strategy>|<get-strategy>(){}[0]
+    final val strictRealLower // com.eignex.klause.solver.theory/TranscendentalTheoryParams.strictRealLower|{}strictRealLower[0]
+        final fun <get-strictRealLower>(): kotlin.collections/Set<kotlin/Int> // com.eignex.klause.solver.theory/TranscendentalTheoryParams.strictRealLower.<get-strictRealLower>|<get-strictRealLower>(){}[0]
+    final val strictRealUpper // com.eignex.klause.solver.theory/TranscendentalTheoryParams.strictRealUpper|{}strictRealUpper[0]
+        final fun <get-strictRealUpper>(): kotlin.collections/Set<kotlin/Int> // com.eignex.klause.solver.theory/TranscendentalTheoryParams.strictRealUpper.<get-strictRealUpper>|<get-strictRealUpper>(){}[0]
+    final val timeout // com.eignex.klause.solver.theory/TranscendentalTheoryParams.timeout|{}timeout[0]
+        final fun <get-timeout>(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.theory/TranscendentalTheoryParams.timeout.<get-timeout>|<get-timeout>(){}[0]
+
+    final fun component1(): kotlin/Long? // com.eignex.klause.solver.theory/TranscendentalTheoryParams.component1|component1(){}[0]
+    final fun component10(): kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> // com.eignex.klause.solver.theory/TranscendentalTheoryParams.component10|component10(){}[0]
+    final fun component11(): kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> // com.eignex.klause.solver.theory/TranscendentalTheoryParams.component11|component11(){}[0]
+    final fun component12(): kotlin.collections/Set<kotlin/Int> // com.eignex.klause.solver.theory/TranscendentalTheoryParams.component12|component12(){}[0]
+    final fun component13(): kotlin.collections/Set<kotlin/Int> // com.eignex.klause.solver.theory/TranscendentalTheoryParams.component13|component13(){}[0]
+    final fun component2(): kotlin/Int? // com.eignex.klause.solver.theory/TranscendentalTheoryParams.component2|component2(){}[0]
+    final fun component3(): kotlin/Int? // com.eignex.klause.solver.theory/TranscendentalTheoryParams.component3|component3(){}[0]
+    final fun component4(): kotlin/Int? // com.eignex.klause.solver.theory/TranscendentalTheoryParams.component4|component4(){}[0]
+    final fun component5(): kotlin/Long? // com.eignex.klause.solver.theory/TranscendentalTheoryParams.component5|component5(){}[0]
+    final fun component6(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.theory/TranscendentalTheoryParams.component6|component6(){}[0]
+    final fun component7(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.theory/TranscendentalTheoryParams.component7|component7(){}[0]
+    final fun component8(): com.eignex.klause.solver.theory/PolynomialStrategyParams // com.eignex.klause.solver.theory/TranscendentalTheoryParams.component8|component8(){}[0]
+    final fun component9(): com.eignex.klause.solver.resources/NodeBudget? // com.eignex.klause.solver.theory/TranscendentalTheoryParams.component9|component9(){}[0]
+    final fun copy(kotlin/Long? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Int? = ..., kotlin/Long? = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.solver.theory/PolynomialStrategyParams = ..., com.eignex.klause.solver.resources/NodeBudget? = ..., kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> = ..., kotlin.collections/Map<kotlin/Int, com.eignex.util.numbers/BigFraction> = ..., kotlin.collections/Set<kotlin/Int> = ..., kotlin.collections/Set<kotlin/Int> = ...): com.eignex.klause.solver.theory/TranscendentalTheoryParams // com.eignex.klause.solver.theory/TranscendentalTheoryParams.copy|copy(kotlin.Long?;kotlin.Int?;kotlin.Int?;kotlin.Int?;kotlin.Long?;com.eignex.klause.util.ExecutionControl;com.eignex.klause.util.ExecutionControl;com.eignex.klause.solver.theory.PolynomialStrategyParams;com.eignex.klause.solver.resources.NodeBudget?;kotlin.collections.Map<kotlin.Int,com.eignex.util.numbers.BigFraction>;kotlin.collections.Map<kotlin.Int,com.eignex.util.numbers.BigFraction>;kotlin.collections.Set<kotlin.Int>;kotlin.collections.Set<kotlin.Int>){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.theory/TranscendentalTheoryParams.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.theory/TranscendentalTheoryParams.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // com.eignex.klause.solver.theory/TranscendentalTheoryParams.toString|toString(){}[0]
 }
 
 sealed class com.eignex.klause.solver.execution/FiniteSolveOutcome { // com.eignex.klause.solver.execution/FiniteSolveOutcome|null[0]
@@ -1435,17 +1435,17 @@ sealed class com.eignex.klause.solver.execution/NativeEvidence { // com.eignex.k
         final val originalProblem // com.eignex.klause.solver.execution/NativeEvidence.Preparation.originalProblem|{}originalProblem[0]
             final fun <get-originalProblem>(): com.eignex.klause.ir/Problem // com.eignex.klause.solver.execution/NativeEvidence.Preparation.originalProblem.<get-originalProblem>|<get-originalProblem>(){}[0]
         final val result // com.eignex.klause.solver.execution/NativeEvidence.Preparation.result|{}result[0]
-            final fun <get-result>(): com.eignex.klause.solver.open/OpenPreparation // com.eignex.klause.solver.execution/NativeEvidence.Preparation.result.<get-result>|<get-result>(){}[0]
+            final fun <get-result>(): com.eignex.klause.solver.theory/OpenPreparation // com.eignex.klause.solver.execution/NativeEvidence.Preparation.result.<get-result>|<get-result>(){}[0]
     }
 
     final class Quadratic : com.eignex.klause.solver.execution/NativeEvidence { // com.eignex.klause.solver.execution/NativeEvidence.Quadratic|null[0]
         final val execution // com.eignex.klause.solver.execution/NativeEvidence.Quadratic.execution|{}execution[0]
-            final fun <get-execution>(): com.eignex.klause.solver.open/QuadraticOptimizationExecution // com.eignex.klause.solver.execution/NativeEvidence.Quadratic.execution.<get-execution>|<get-execution>(){}[0]
+            final fun <get-execution>(): com.eignex.klause.solver.theory/QuadraticOptimizationExecution // com.eignex.klause.solver.execution/NativeEvidence.Quadratic.execution.<get-execution>|<get-execution>(){}[0]
     }
 }
 
-final object com.eignex.klause.presolve/PresolvePipeline { // com.eignex.klause.presolve/PresolvePipeline|null[0]
-    final fun run(com.eignex.klause.ir/Problem, com.eignex.klause.solver.objective/LinearObjective?, com.eignex.klause.presolve/PresolveConfig, kotlin/Boolean, com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/PresolveBudget? = ..., kotlin/Long? = ..., com.eignex.klause.lp.relaxation/LpSourcePreparation = ...): com.eignex.klause.presolve/PresolveOutcome // com.eignex.klause.presolve/PresolvePipeline.run|run(com.eignex.klause.ir.Problem;com.eignex.klause.solver.objective.LinearObjective?;com.eignex.klause.presolve.PresolveConfig;kotlin.Boolean;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.PresolveBudget?;kotlin.Long?;com.eignex.klause.lp.relaxation.LpSourcePreparation){}[0]
+final object com.eignex.klause.solver.presolve/PresolvePipeline { // com.eignex.klause.solver.presolve/PresolvePipeline|null[0]
+    final fun run(com.eignex.klause.ir/Problem, com.eignex.klause.solver.objective/LinearObjective?, com.eignex.klause.presolve/PresolveConfig, kotlin/Boolean, com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/PresolveBudget? = ..., kotlin/Long? = ..., com.eignex.klause.lp.relaxation/LpSourcePreparation = ...): com.eignex.klause.solver.presolve/PresolveOutcome // com.eignex.klause.solver.presolve/PresolvePipeline.run|run(com.eignex.klause.ir.Problem;com.eignex.klause.solver.objective.LinearObjective?;com.eignex.klause.presolve.PresolveConfig;kotlin.Boolean;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.PresolveBudget?;kotlin.Long?;com.eignex.klause.lp.relaxation.LpSourcePreparation){}[0]
 }
 
 final object com.eignex.klause.solver.source/SourceSetup { // com.eignex.klause.solver.source/SourceSetup|null[0]
@@ -1470,9 +1470,9 @@ final fun (com.eignex.klause.ir/Problem).com.eignex.klause.solver.plan/prepareEx
 final fun (com.eignex.klause.ir/Problem).com.eignex.klause.solver.plan/prepareExecutionPlan(com.eignex.klause.solver.objective/LinearObjective? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.solver.plan/PreparedSourcePlan // com.eignex.klause.solver.plan/prepareExecutionPlan|prepareExecutionPlan@com.eignex.klause.ir.Problem(com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean;kotlin.Boolean;com.eignex.klause.util.ExecutionControl){}[0]
 final fun (com.eignex.klause.ir/Problem).com.eignex.klause.solver.plan/variablePartition(): com.eignex.klause.solver.plan/VariablePartition // com.eignex.klause.solver.plan/variablePartition|variablePartition@com.eignex.klause.ir.Problem(){}[0]
 final fun (com.eignex.klause.ir/TranscendentalProblem).com.eignex.klause.solver.plan/prepareExecutionPlan(com.eignex.klause.projection/FactorProjectionProviders = ..., com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.solver.plan/PreparedSourcePlan // com.eignex.klause.solver.plan/prepareExecutionPlan|prepareExecutionPlan@com.eignex.klause.ir.TranscendentalProblem(com.eignex.klause.projection.FactorProjectionProviders;com.eignex.klause.util.ExecutionControl){}[0]
-final fun (com.eignex.klause.portfolio/PortfolioScenario).com.eignex.klause.portfolio/withLp(com.eignex.klause.lp.bounding/LpConfig = ...): com.eignex.klause.portfolio/PortfolioScenario // com.eignex.klause.portfolio/withLp|withLp@com.eignex.klause.portfolio.PortfolioScenario(com.eignex.klause.lp.bounding.LpConfig){}[0]
+final fun (com.eignex.klause.portfolio/PortfolioScenario).com.eignex.klause.solver.portfolio/withLp(com.eignex.klause.lp.bounding/LpConfig = ...): com.eignex.klause.portfolio/PortfolioScenario // com.eignex.klause.solver.portfolio/withLp|withLp@com.eignex.klause.portfolio.PortfolioScenario(com.eignex.klause.lp.bounding.LpConfig){}[0]
 final fun (com.eignex.klause.projection/FactorProjectionProviders.Companion).com.eignex.klause.solver.plan/default(): com.eignex.klause.projection/FactorProjectionProviders // com.eignex.klause.solver.plan/default|default@com.eignex.klause.projection.FactorProjectionProviders.Companion(){}[0]
 final fun (com.eignex.klause.solution/Sample).com.eignex.klause.solver/exactRealValue(kotlin/Int): com.eignex.klause.util/ExactRealValue // com.eignex.klause.solver/exactRealValue|exactRealValue@com.eignex.klause.solution.Sample(kotlin.Int){}[0]
-final fun (com.eignex.klause.solver.plan/ExecutionCapabilities).com.eignex.klause.solver.plan/admission(com.eignex.klause.solver.plan/FiniteEngine, com.eignex.klause.solver.plan/ExecutionOperation = ...): com.eignex.klause.solver.plan/StrategyAdmission // com.eignex.klause.solver.plan/admission|admission@com.eignex.klause.solver.plan.ExecutionCapabilities(com.eignex.klause.solver.plan.FiniteEngine;com.eignex.klause.solver.plan.ExecutionOperation){}[0]
+final fun (com.eignex.klause.solver.plan/ExecutionCapabilities).com.eignex.klause.solver.plan/admission(com.eignex.klause.solver.plan/FiniteEngine, com.eignex.klause.source/ExecutionOperation = ...): com.eignex.klause.solver.plan/StrategyAdmission // com.eignex.klause.solver.plan/admission|admission@com.eignex.klause.solver.plan.ExecutionCapabilities(com.eignex.klause.solver.plan.FiniteEngine;com.eignex.klause.source.ExecutionOperation){}[0]
 final fun (com.eignex.klause.solver.source/SourceSetup).com.eignex.klause.solver.pipeline/execute(com.eignex.klause.solver.execution/SourceExecutionRequest, com.eignex.klause.solver.execution/SourceExecutionCallbacks = ...): com.eignex.klause.solver.execution/SourceExecutionResult // com.eignex.klause.solver.pipeline/execute|execute@com.eignex.klause.solver.source.SourceSetup(com.eignex.klause.solver.execution.SourceExecutionRequest;com.eignex.klause.solver.execution.SourceExecutionCallbacks){}[0]
 final fun com.eignex.klause.solver.plan/FactorProjectionProviders(com.eignex.klause.propagation/PropagationProjectionProvider = ..., com.eignex.klause.localsearch/ScoringProjectionProvider = ..., com.eignex.klause.lp/RelaxationProjectionProvider = ..., com.eignex.klause.theory/EncoderProvider = ..., kotlin.collections/Set<com.eignex.klause.theory/EncodingTarget> = ...): com.eignex.klause.projection/FactorProjectionProviders // com.eignex.klause.solver.plan/FactorProjectionProviders|FactorProjectionProviders(com.eignex.klause.propagation.PropagationProjectionProvider;com.eignex.klause.localsearch.ScoringProjectionProvider;com.eignex.klause.lp.RelaxationProjectionProvider;com.eignex.klause.theory.EncoderProvider;kotlin.collections.Set<com.eignex.klause.theory.EncodingTarget>){}[0]

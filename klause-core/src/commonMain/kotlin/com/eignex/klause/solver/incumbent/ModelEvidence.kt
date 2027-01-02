@@ -7,7 +7,7 @@ import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.SampleCertificate
-import com.eignex.klause.solver.evidence.QuadraticEngineInvocation
+import com.eignex.klause.solver.incumbent.QuadraticEngineInvocation
 import com.eignex.klause.util.ExecutionControl
 
 @InternalKlauseApi

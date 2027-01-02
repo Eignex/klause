@@ -1,7 +1,11 @@
 package com.eignex.klause.arithmetic.real
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
+import com.eignex.klause.arithmetic.nonlinear.ExactRealArithmeticSession
 import com.eignex.klause.arithmetic.nonlinear.RationalEnclosure
+import com.eignex.klause.arithmetic.nonlinear.RealCertificationUnavailable
+import com.eignex.klause.arithmetic.nonlinear.RealDomainInvalid
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
@@ -11,7 +15,6 @@ import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.evaluate
 import com.eignex.klause.util.inverseCircularZeroArgument
-import com.eignex.klause.util.work.ArithmeticInterrupted
 import com.eignex.klause.util.work.ArithmeticResourceLimit
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_TWO
@@ -20,32 +23,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.remainderOf
 import com.eignex.util.numbers.shr
-
-@InternalKlauseApi
-class RealCertificationUnavailable : RuntimeException()
-
-@InternalKlauseApi
-class RealDomainInvalid : RuntimeException()
-
-// Answers `withheld` when a stop, a resource limit or a missing certificate keeps `block` from its own answer.
-@InternalKlauseApi
-inline fun <T> certifiedOr(withheld: T, block: () -> T): T = try {
-    block()
-} catch (_: ArithmeticInterrupted) {
-    withheld
-} catch (_: ArithmeticResourceLimit) {
-    withheld
-} catch (_: RealCertificationUnavailable) {
-    withheld
-}
-
-// Answers `invalid` when an argument lies outside its function's domain.
-@InternalKlauseApi
-inline fun <T> certifiedOr(withheld: T, invalid: T, block: () -> T): T = try {
-    certifiedOr(withheld, block)
-} catch (_: RealDomainInvalid) {
-    invalid
-}
 
 // The value of `block`, or null when a function has none there or its domain has no certificate.
 internal inline fun <T : Any> definedOrNull(block: () -> T?): T? = try {
@@ -62,7 +39,8 @@ class ExactRealArithmetic(
     val algebraic: AlgebraicArithmetic,
     private val maximumComparisonTerms: Int? = null,
     private val compactExponentialSquaring: Boolean = false,
-) {
+) : ExactRealArithmeticSession {
+    override val rationals: ExactRationalArithmetic get() = transcendental
     private var scopedMaximumTerms: Int? = null
     private var scopedOnTruncated: (() -> Unit)? = null
 
@@ -90,9 +68,10 @@ class ExactRealArithmetic(
         }
     }
 
-    fun rational(value: BigFraction): ExactRealValue = scalar(algebraic.rational(value))
-    fun scalar(value: AlgebraicReal): ExactRealValue = ExactRealValue(ExactRealExpression.Algebraic(value))
-    fun pi(): ExactRealValue = ExactRealValue(ExactRealExpression.Pi)
+    override fun rational(value: BigFraction): ExactRealValue = scalar(algebraic.rational(value))
+    override fun scalar(value: AlgebraicReal): ExactRealValue = ExactRealValue(ExactRealExpression.Algebraic(value))
+    override fun pi(): ExactRealValue = ExactRealValue(ExactRealExpression.Pi)
+    override fun reciprocalAlgebraic(value: AlgebraicReal): ExactRealValue = scalar(algebraic.reciprocal(value))
 
     fun certify(value: ExactRealValue): ExactRealValue {
         if (value.certified) return value
@@ -115,7 +94,7 @@ class ExactRealArithmetic(
         return roots[node.rootIndex - 1]
     }
 
-    fun function(function: ExactRealFunction, argument: ExactRealValue): ExactRealValue {
+    override fun function(function: ExactRealFunction, argument: ExactRealValue): ExactRealValue {
         transcendental.step()
         val node = argument.expression
         if (function == ExactRealFunction.LOG) {
@@ -201,7 +180,7 @@ class ExactRealArithmetic(
         if (lower == null || upper == null) throw RealCertificationUnavailable()
     }
 
-    fun add(values: List<ExactRealValue>): ExactRealValue {
+    override fun add(values: List<ExactRealValue>): ExactRealValue {
         val operands = ArrayList<ExactRealExpression>()
         var constant = algebraic.rational(BigFraction.ZERO)
         for (value in values) {
@@ -274,7 +253,7 @@ class ExactRealArithmetic(
         }
     }
 
-    fun multiply(values: List<ExactRealValue>): ExactRealValue {
+    override fun multiply(values: List<ExactRealValue>): ExactRealValue {
         val operands = ArrayList<ExactRealExpression>()
         var constant = algebraic.rational(BigFraction.ONE)
         for (value in values) {
@@ -292,7 +271,7 @@ class ExactRealArithmetic(
         return ExactRealValue(if (operands.size == 1) operands.single() else ExactRealExpression.Product(operands))
     }
 
-    fun power(value: ExactRealValue, exponent: Int): ExactRealValue {
+    override fun power(value: ExactRealValue, exponent: Int): ExactRealValue {
         require(exponent >= 0)
         transcendental.step()
         if (exponent == 0) return rational(BigFraction.ONE)
@@ -301,7 +280,7 @@ class ExactRealArithmetic(
         return ExactRealValue(ExactRealExpression.Power(value.expression, exponent))
     }
 
-    fun negate(value: ExactRealValue): ExactRealValue {
+    override fun negate(value: ExactRealValue): ExactRealValue {
         if (value.expression !is ExactRealExpression.Sum) {
             return multiply(listOf(rational(BigFraction.MINUS_ONE), value))
         }
@@ -325,7 +304,7 @@ class ExactRealArithmetic(
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
-    fun compare(left: ExactRealValue, right: ExactRealValue, maximumTerms: Int? = null): Int? {
+    override fun compare(left: ExactRealValue, right: ExactRealValue, maximumTerms: Int?): Int? {
         require(maximumTerms == null || maximumTerms > 0)
         transcendental.step()
         val limit = maximumTerms ?: scopedMaximumTerms ?: maximumComparisonTerms
@@ -425,7 +404,7 @@ class ExactRealArithmetic(
         else argument to rational(preimage)
     }
 
-    fun enclose(value: ExactRealValue, terms: Int): RationalEnclosure {
+    override fun enclose(value: ExactRealValue, terms: Int): RationalEnclosure {
         val certifiedValue = if (value.certified) value else certify(value)
         return certifiedValue.expression.evaluate({ transcendental.step() }) { node, operands ->
             when (node) {

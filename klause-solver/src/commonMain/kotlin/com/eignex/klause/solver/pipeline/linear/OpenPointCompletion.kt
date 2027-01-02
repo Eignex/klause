@@ -8,9 +8,9 @@ import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.PreparedSourcePlan
-import com.eignex.klause.solver.source.SourceCompletion
-import com.eignex.klause.solver.source.SourcePoint
-import com.eignex.klause.solver.source.SourcePointCompletion
+import com.eignex.klause.source.SourceCompletion
+import com.eignex.klause.source.SourcePoint
+import com.eignex.klause.source.SourcePointCompletion
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd

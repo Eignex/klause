@@ -5,10 +5,10 @@ import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceRouteRun
 import com.eignex.klause.solver.execution.boundTo
 import com.eignex.klause.solver.execution.declined
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.maximizeSourceObjective
+import com.eignex.klause.source.ExecutionOperation
 
 internal fun SourceRouteRun.executeNativeSessionRoute(route: SourceProblemRoute.NativeSession): SourceExecutionResult {
     val optimize = invocation.operation == ExecutionOperation.OPTIMIZE

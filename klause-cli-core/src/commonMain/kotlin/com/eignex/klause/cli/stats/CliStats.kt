@@ -48,7 +48,8 @@ internal fun StatPairs.addCount(key: String, value: Double) {
     add(key to value.toLong().toString())
 }
 
-internal fun StatPairs.addPropagationStats(search: SearchStats, native: Boolean = false) {
+@InternalKlauseApi
+fun StatPairs.addPropagationStats(search: SearchStats, native: Boolean = false) {
     val prefix = if (native) "nativeCpPropagation" else "propagation"
     val root = if (native) "nativeCpRootPropagation" else "rootPropagation"
     addCount("${prefix}Work", search.propagationWork.sum)

@@ -16,13 +16,13 @@ import com.eignex.klause.portfolio.LINEAR_MIP_LP_SHARE
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.ProblemFacts
-import com.eignex.klause.portfolio.withLp
 import com.eignex.klause.portfolio.withOverrides
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.portfolio.withLp
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.buildPortfolioScenario

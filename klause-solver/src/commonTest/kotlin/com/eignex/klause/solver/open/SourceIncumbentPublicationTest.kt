@@ -1,5 +1,4 @@
 package com.eignex.klause.solver.open
-
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -9,6 +8,7 @@ import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.theory.OpenTheoryRequest
 import com.eignex.util.numbers.BigFraction
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test

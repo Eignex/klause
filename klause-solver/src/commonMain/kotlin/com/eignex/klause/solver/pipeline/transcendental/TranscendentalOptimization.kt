@@ -22,12 +22,7 @@ import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.TranscendentalAssignment
-import com.eignex.klause.solver.open.TranscendentalOptimizationExecution
-import com.eignex.klause.solver.open.TranscendentalTheoryParams
-import com.eignex.klause.solver.open.TranscendentalTheoryRequest
-import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.PreparedPlanDecline
@@ -36,6 +31,11 @@ import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.theory.TranscendentalOptimizationExecution
+import com.eignex.klause.solver.theory.TranscendentalTheoryParams
+import com.eignex.klause.solver.theory.TranscendentalTheoryRequest
+import com.eignex.klause.solver.theory.withSourceSemantics
+import com.eignex.klause.source.ExecutionOperation
 import com.eignex.klause.stats.RunStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.transcendental.TranscendentalCondition

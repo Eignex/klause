@@ -7,13 +7,13 @@ import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.assertQuadratic
 import com.eignex.klause.solver.execution.assertRefuted
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
+import com.eignex.klause.source.ExecutionOperation
 import kotlin.test.Test
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull

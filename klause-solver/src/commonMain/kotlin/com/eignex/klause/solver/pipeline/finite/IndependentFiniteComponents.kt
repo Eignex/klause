@@ -33,7 +33,6 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.open.independentShare
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.GroupCoordinates
 import com.eignex.klause.solver.plan.IndependentLayout
@@ -52,6 +51,7 @@ import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.source.ProjectedDefinitionHints
 import com.eignex.klause.solver.source.partitionBlockHints
 import com.eignex.klause.solver.source.partitionForBlocks
+import com.eignex.klause.solver.theory.independentShare
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.solver.validation.finite.FinitePointCheck

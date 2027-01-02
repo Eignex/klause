@@ -1,6 +1,8 @@
 package com.eignex.klause.cli
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.config.presolveBudget
+import com.eignex.klause.cli.config.resolveParams
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -20,6 +22,11 @@ class CliReproducibleTest {
         assertFalse(longBudget.isBounded)
         assertEquals(shortBudget.allowance, longBudget.allowance)
         assertNull(shortContext.invocationStop.deadline())
+        for (alias in listOf("true", "1", "on", "yes")) {
+            val viaParam = RunContext(CliOptions(engineParams = listOf("reproducible=$alias"), timeLimitMs = 1_000L))
+            assertTrue(viaParam.reproducible, alias)
+            assertNull(viaParam.invocationStop.deadline(), alias)
+        }
     }
 
     @Test

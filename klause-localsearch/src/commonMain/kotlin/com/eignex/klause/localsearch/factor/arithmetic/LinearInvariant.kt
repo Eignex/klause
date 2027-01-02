@@ -3,7 +3,6 @@ package com.eignex.klause.localsearch.factor.arithmetic
 import com.eignex.klause.factor.arithmetic.LINEAR_PAIR_SAMPLE_CAP
 import com.eignex.klause.factor.arithmetic.LINEAR_REPAIR_SAMPLE_CAP
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.internals.LinearCoeffIndex
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.ChannelingSink
@@ -11,6 +10,7 @@ import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.VariableJumpInvariant
+import com.eignex.klause.localsearch.factor.arithmetic.internals.LinearCoeffIndex
 import com.eignex.klause.localsearch.factor.bool.internals.linearDegree
 import com.eignex.klause.localsearch.factor.bool.internals.reifiedDegree
 import com.eignex.klause.localsearch.factor.bool.internals.snapLinearTarget

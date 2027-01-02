@@ -2,12 +2,12 @@ package com.eignex.klause.solver.execution
 
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.open.OpenPreparation
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.open.QuadraticOptimizationExecution
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.theory.OpenPreparation
+import com.eignex.klause.solver.theory.QuadraticOptimizationExecution
 import com.eignex.klause.stats.SolveStats
 import kotlin.time.Duration
 

@@ -5,11 +5,11 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.source.SourceCompletion
-import com.eignex.klause.solver.source.SourceMinimization
-import com.eignex.klause.solver.source.SourcePoint
-import com.eignex.klause.solver.source.SourcePointCompletion
-import com.eignex.klause.solver.source.SourcePool
+import com.eignex.klause.source.SourceCompletion
+import com.eignex.klause.source.SourceMinimization
+import com.eignex.klause.source.SourcePoint
+import com.eignex.klause.source.SourcePointCompletion
+import com.eignex.klause.source.SourcePool
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.smt.SmtDescentEnd
 import com.eignex.klause.theory.smt.SmtObjectiveDescent

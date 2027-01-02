@@ -1,8 +1,8 @@
 package com.eignex.klause.portfolio
-
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.portfolio.LpPortfolioSupport
 
 internal fun WorkerConfig.materializeAlone(
     problem: BakedProblem,

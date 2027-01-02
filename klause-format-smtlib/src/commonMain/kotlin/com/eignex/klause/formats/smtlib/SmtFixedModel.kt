@@ -1,7 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.arithmetic.real.ExactRealArithmetic
-import com.eignex.klause.arithmetic.real.certifiedOr
+import com.eignex.klause.arithmetic.nonlinear.ExactRealArithmeticSession
+import com.eignex.klause.arithmetic.nonlinear.certifiedOr
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.util.ExactRealFunction
@@ -792,7 +792,7 @@ internal class SmtFixedModel(
         authorities[it] = value
     }
     private fun reciprocal(value: ExactRealValue): ExactRealValue {
-        value.algebraic?.let { return arithmetic.scalar(arithmetic.algebraic.reciprocal(it)) }
+        value.algebraic?.let { return arithmetic.reciprocalAlgebraic(it) }
         val sign = arithmetic.compare(value, arithmetic.rational(BigFraction.ZERO))
             ?: unavailable("divisor sign is not certified")
         if (sign == 0) unavailable("zero divisor requires a retained interpretation")
@@ -812,7 +812,7 @@ internal class SmtFixedModel(
             if (low == high) return low
             val endpoint = arithmetic.rational(BigFraction.ofInteger(high))
             if (arithmetic.compare(value, endpoint, maximumTerms = terms) == 0) return high
-            if (terms > ExactRealArithmetic.MAX_ENCLOSURE_TERMS / 2) {
+            if (terms > ExactRealArithmeticSession.MAX_ENCLOSURE_TERMS / 2) {
                 unavailable("floor certification exceeded representable precision")
             }
             terms *= 2

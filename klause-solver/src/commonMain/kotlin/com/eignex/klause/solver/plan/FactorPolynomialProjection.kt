@@ -13,6 +13,7 @@ import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.hasCompleteFiniteCheck
 import com.eignex.klause.solver.validation.readsRealSlack
+import com.eignex.klause.source.ExecutionOperation
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncoderSupport

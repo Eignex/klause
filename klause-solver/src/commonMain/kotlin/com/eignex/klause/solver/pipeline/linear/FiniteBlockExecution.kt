@@ -13,8 +13,8 @@ import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.open.preparationStopReason
 import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.theory.preparationStopReason
 import com.eignex.klause.stats.SolveStats
 import kotlin.coroutines.cancellation.CancellationException
 

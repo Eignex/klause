@@ -4,11 +4,11 @@ import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.solver.open.OpenTheoryExecution
-import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.theory.OpenTheoryRequest
 import com.eignex.util.collections.Bits
 import kotlin.test.assertIs
 

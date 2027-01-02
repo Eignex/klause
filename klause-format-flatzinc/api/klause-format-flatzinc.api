@@ -172,7 +172,7 @@ public final class com/eignex/klause/formats/flatzinc/FlatZincProgram {
 }
 
 public final class com/eignex/klause/formats/flatzinc/FlatZincProgramKt {
-	public static final fun sourceAttachment (Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;)Lcom/eignex/klause/solver/source/SourceAttachment;
+	public static final fun sourceAttachment (Lcom/eignex/klause/formats/flatzinc/FlatZincProgram;)Lcom/eignex/klause/source/SourceAttachment;
 }
 
 public final class com/eignex/klause/formats/flatzinc/FlatZincSemanticsKt {

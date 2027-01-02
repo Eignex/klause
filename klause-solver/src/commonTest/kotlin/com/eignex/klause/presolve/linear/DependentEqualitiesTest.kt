@@ -24,7 +24,6 @@ import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lowering.lowerLinearSource
-import com.eignex.klause.presolve.BareissExactEqualityEchelon
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveMatrixCodec
@@ -32,6 +31,7 @@ import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.presolve.tolerantSemantics
 import com.eignex.klause.realRow
+import com.eignex.klause.solver.presolve.BareissExactEqualityEchelon
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf

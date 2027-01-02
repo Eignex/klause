@@ -14,7 +14,6 @@ import com.eignex.klause.solver.execution.SourceRouteRun
 import com.eignex.klause.solver.execution.SourceWitnessPublication
 import com.eignex.klause.solver.execution.declined
 import com.eignex.klause.solver.pipeline.linear.prepareSourceExecution
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceExecutionKind
@@ -22,6 +21,7 @@ import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.preparationDecline
+import com.eignex.klause.source.ExecutionOperation
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.util.ExecutionControl
 import kotlin.time.Duration

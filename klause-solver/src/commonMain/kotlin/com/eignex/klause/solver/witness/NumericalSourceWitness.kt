@@ -1,0 +1,279 @@
+package com.eignex.klause.solver.witness
+import com.eignex.klause.ir.LinearSourcePredicate
+import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.LinearSourceRow
+import com.eignex.klause.ir.LinearSourceTerm
+import com.eignex.klause.ir.QuadraticSourceDefinition
+import com.eignex.klause.ir.QuadraticSourceProblem
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceCircularFunction
+import com.eignex.klause.ir.SourceEuclideanNorm
+import com.eignex.klause.ir.SourceExponentialFunction
+import com.eignex.klause.ir.SourceLogarithmFunction
+import com.eignex.klause.ir.SourceLogisticFunction
+import com.eignex.klause.ir.SourceNumericalFunction
+import com.eignex.klause.ir.SourcePolynomialFunction
+import com.eignex.klause.ir.SourceRationalPower
+import com.eignex.klause.ir.nonlinear.NonlinearOperator
+import com.eignex.klause.ir.nonlinear.toNonlinearOperator
+import com.eignex.klause.solver.validation.LinearSourceCheck
+import com.eignex.klause.solver.validation.LinearSourceWitness
+import com.eignex.klause.solver.validation.MAX_OBJECTIVE_ERROR
+import com.eignex.klause.solver.validation.MeasuredTolerance
+import com.eignex.klause.solver.validation.ResidualPointCheck
+import com.eignex.klause.solver.validation.SHORT_EXPONENT_BITS
+import com.eignex.klause.solver.validation.bigIntPower
+import com.eignex.klause.solver.validation.measuredDistinct
+import com.eignex.klause.solver.validation.measuredExtremum
+import com.eignex.klause.solver.validation.measuredFunction
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.numeric.MeasuredReal
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.abs
+import com.eignex.util.numbers.magnitudeBitLength
+import com.eignex.util.numbers.shl
+
+// The acceptance of `checkLinearSourceWitness` for a numerical solve, with every residual measured in binary64. A
+// point is accepted when its slack covers each miss, rejected when some miss certainly exceeds its slack, and declined
+// when the error of a measurement leaves that open.
+internal fun checkNumericalSourceWitness(
+    source: LinearSourceProblem,
+    originals: List<BigFraction>,
+    stop: ExecutionControl,
+    quadratic: QuadraticSourceProblem? = null,
+): LinearSourceCheck =
+    if (stop()) LinearSourceCheck.Declined else NumericalSourcePoint(source, originals, stop, quadratic).check()
+
+@Suppress("TooManyFunctions")
+private class NumericalSourcePoint(
+    source: LinearSourceProblem,
+    private val originals: List<BigFraction>,
+    stop: ExecutionControl,
+    quadratic: QuadraticSourceProblem?,
+) : ResidualPointCheck<MeasuredReal>(
+    source, originals.mapTo(ArrayList(source.variableValues.size), MeasuredReal::of), stop, quadratic,
+) {
+    private val tolerance = MeasuredTolerance(source.semantics.effective.feasibilityTolerance)
+    override val zero: MeasuredReal get() = MeasuredReal.ZERO
+    override val absolute get() = tolerance.absolute
+    override val relative get() = tolerance.relative
+    override val readsRelative get() = tolerance.readsRelative
+    private var violation = 0.0
+
+    override fun decide(): LinearSourceCheck {
+        evaluateGraph()
+        if (coordinates.size != source.variableValues.size) reject()
+        checkDeclarations(source.variableValues)
+        val scaledRows = checkRows(source.toleranceRowScale(stop) ?: decline())
+        checkExtensions()
+        for (function in quadratic?.functions.orEmpty()) {
+            visit()
+            val result = coordinates[function.result]
+            record(residual(result, evaluate(function)) ?: reject())
+        }
+        val objective = source.objective?.let { obj ->
+            val cols = obj.doubleColumns
+            val coeffs = obj.doubleCoeffs
+            if (cols != null && coeffs != null) {
+                val sum = MeasuredReal.Sum().add(obj.constant.measured)
+                for (i in cols.indices) {
+                    visit()
+                    sum.addProduct(coeffs[i], coordinates[cols[i]])
+                }
+                sum.total()
+            } else {
+                affine(obj.termValues, obj.constant)
+            }
+        }
+        if (stop() || objective?.isReportable() == false) decline()
+        val missed = BigFraction.ofDouble(violation) ?: decline()
+        return LinearSourceCheck.Accepted(LinearSourceWitness(
+            quadratic?.affine ?: source, reportedCoordinates(), objective?.fraction(), missed.isZero, missed,
+            scaledRows, quadratic,
+        ))
+    }
+
+    // The original coordinates, followed by the lifted ones when binary64 holds them all.
+    private fun reportedCoordinates(): List<BigFraction> {
+        val lifted = coordinates.drop(originals.size).map { it.fraction() ?: return originals }
+        return originals + lifted
+    }
+
+    // A lifted value is measured, so only an original one can be read as an integer.
+    override fun isDeclaredInteger(id: Int, binary: Boolean): Boolean = id >= originals.size ||
+        (originals[id].isInteger &&
+            (!binary || matches(coordinates[id], one = false) || matches(coordinates[id], one = true)))
+
+    override fun measure(row: LinearSourceRow): Pair<MeasuredReal, MeasuredReal> {
+        val activity = MeasuredReal.Sum()
+        val magnitude = MeasuredReal.Sum()
+        val cols = row.doubleColumns
+        val coeffs = row.doubleCoeffs
+        if (cols != null && coeffs != null) {
+            for (i in cols.indices) {
+                visit()
+                val coord = coordinates[cols[i]]
+                activity.addProduct(coeffs[i], coord)
+                if (readsRelative) magnitude.addProductMagnitude(coeffs[i], coord)
+            }
+        } else {
+            for (term in row.termValues) {
+                visit()
+                val coord = coordinates[term.column]
+                activity.addProduct(term.coefficient.measured, coord)
+                if (readsRelative) magnitude.addProductMagnitude(term.coefficient.measured, coord)
+            }
+        }
+        return activity.total() to magnitude.total()
+    }
+
+    override fun rowSlack(exponent: Int): MeasuredReal = tolerance.rowSlack(exponent)
+
+    override fun exceedsAbsolute(missed: MeasuredReal): Boolean = !(missed - absolute).isAtMostZero()
+
+    override fun matches(value: MeasuredReal, one: Boolean): Boolean {
+        val difference = value - if (one) MeasuredReal.ONE else MeasuredReal.ZERO
+        return (difference.sign() ?: decline()) == 0
+    }
+
+    // Whether the error of an objective value is too small to matter to the binary64 number it is reported as.
+    private fun MeasuredReal.isReportable(): Boolean = error <= MAX_OBJECTIVE_ERROR * maxOf(1.0, magnitude().hi)
+
+    override fun covered(miss: MeasuredReal, slack: MeasuredReal): MeasuredReal? = when (miss.coveredBy(slack)) {
+        true -> larger(miss, MeasuredReal.ZERO)
+        false -> null
+        null -> decline()
+    }
+
+    override fun constant(value: BigFraction): MeasuredReal = MeasuredReal.of(value)
+    override fun constant(value: SemanticRational): MeasuredReal = value.measured
+    override fun compare(left: MeasuredReal, right: MeasuredReal): Int = left.compareTo(right)
+    override fun negate(value: MeasuredReal): MeasuredReal = -value
+    override fun magnitudeOf(value: MeasuredReal): MeasuredReal = value.magnitude()
+    override fun add(left: MeasuredReal, right: MeasuredReal): MeasuredReal = left + right
+    override fun subtract(left: MeasuredReal, right: MeasuredReal): MeasuredReal = left - right
+    override fun multiply(left: MeasuredReal, right: MeasuredReal): MeasuredReal = left * right
+    override fun product(left: MeasuredReal, right: MeasuredReal): MeasuredReal = left * right
+
+    override fun sum(values: List<MeasuredReal>): MeasuredReal {
+        val sum = MeasuredReal.Sum()
+        for (value in values) sum.add(value)
+        return sum.total()
+    }
+
+    override fun sign(value: MeasuredReal): Int? = value.sign()
+
+    // A comparison reads no slack and so takes the rounding of cancelled terms as zero.
+    override fun comparand(value: LinearSourcePredicate.Affine): MeasuredReal =
+        sum(value.terms, MeasuredReal.of(value.constant)).settled()
+
+    override fun distinct(node: LinearSourcePredicate.Distinct): Boolean? =
+        measuredDistinct(node.operands.map { comparand(it) })
+
+    override fun affine(terms: List<LinearSourceTerm>, constant: SemanticRational): MeasuredReal =
+        sum(terms, constant.measured).total()
+
+    private fun sum(terms: List<LinearSourceTerm>, constant: MeasuredReal): MeasuredReal.Sum {
+        val sum = MeasuredReal.Sum().add(constant)
+        for (term in terms) {
+            visit()
+            sum.addProduct(term.coefficient.measured, coordinates[term.column])
+        }
+        return sum
+    }
+
+    override fun reciprocal(value: MeasuredReal): MeasuredReal = if (value.isZero()) reject() else value.reciprocal()
+
+    override fun irrational(definition: QuadraticSourceDefinition.Irrational): MeasuredReal = when (definition) {
+        is QuadraticSourceDefinition.PrincipalRoot -> root(coordinates[definition.radicand])
+        is QuadraticSourceDefinition.Exponential ->
+            image(NonlinearOperator.Exp, coordinates[definition.argument])
+        is QuadraticSourceDefinition.Logarithm -> {
+            // An exponential may underflow, so its logarithm reads the exponent.
+            val argument = quadratic?.definitions?.getOrNull(definition.argument - originals.size)
+            if (argument is QuadraticSourceDefinition.Exponential) coordinates[argument.argument]
+            else logarithm(coordinates[definition.argument])
+        }
+        is QuadraticSourceDefinition.Circular ->
+            image(definition.function.toNonlinearOperator(), coordinates[definition.argument])
+        is QuadraticSourceDefinition.Elementary ->
+            image(definition.function.toNonlinearOperator(), coordinates[definition.argument])
+        is QuadraticSourceDefinition.Atan2 -> {
+            fun negativeZero(column: Int?): Boolean = column != null && coordinates[column].measuredSign() > 0
+            image(NonlinearOperator.Atan2(negativeZero(definition.negativeZeroOrdinate),
+                negativeZero(definition.negativeZeroAbscissa)),
+                coordinates[definition.ordinate], coordinates[definition.abscissa])
+        }
+    }
+
+    private fun evaluate(function: SourceNumericalFunction): MeasuredReal = when (function) {
+        is SourceEuclideanNorm -> {
+            val squares = MeasuredReal.Sum()
+            for (input in function.inputs) {
+                visit()
+                squares.addProduct(coordinates[input], coordinates[input])
+            }
+            root(squares.total())
+        }
+        is SourceRationalPower -> {
+            val base = coordinates[function.input]
+            if (base.sign() == -1 || (base.isZero() && function.exponent.signum() < 0)) reject()
+            rationalPower(base, function.exponent)
+        }
+        is SourcePolynomialFunction -> {
+            val argument = function.input?.let(coordinates::get) ?: MeasuredReal.ZERO
+            val sum = MeasuredReal.Sum()
+            for ((degree, coefficient) in function.coefficients) {
+                if (!coefficient.isZero) sum.addProduct(MeasuredReal.of(coefficient), power(argument, degree))
+            }
+            sum.total()
+        }
+        is SourceExponentialFunction -> {
+            image(function.base?.let(NonlinearOperator::ExpBase) ?: NonlinearOperator.Exp, coordinates[function.input])
+        }
+        is SourceLogarithmFunction -> logarithm(coordinates[function.input],
+            function.base?.let(NonlinearOperator::LogBase) ?: NonlinearOperator.Log)
+        is SourceLogisticFunction -> image(NonlinearOperator.Logistic, coordinates[function.input])
+        is SourceCircularFunction -> image(function.function.toNonlinearOperator(), coordinates[function.input])
+    }
+
+    private fun power(base: MeasuredReal, degree: BigInt): MeasuredReal =
+        checkNotNull(bigIntPower(base, degree, MeasuredReal.ONE, ::visited) { left, right -> left * right })
+
+    // Repeated square roots keep the pair's digits for a short dyadic exponent; others read the function table.
+    private fun rationalPower(base: MeasuredReal, exponent: BigFraction): MeasuredReal {
+        val roots = exponent.den.magnitudeBitLength() - 1
+        if (exponent.den != BIG_ONE shl roots || exponent.maxBitLength() > SHORT_EXPONENT_BITS) {
+            return image(NonlinearOperator.RationalPower(exponent), base)
+        }
+        var value = power(base, exponent.num.abs())
+        repeat(roots) { value = root(value) }
+        return if (exponent.signum() < 0) value.reciprocal() else value
+    }
+
+    private fun root(radicand: MeasuredReal): MeasuredReal {
+        if (radicand.sign() == -1) reject()
+        return radicand.squareRoot()
+    }
+
+    private fun logarithm(argument: MeasuredReal, operator: NonlinearOperator = NonlinearOperator.Log): MeasuredReal {
+        val sign = argument.sign() ?: decline()
+        if (sign <= 0) reject()
+        return image(operator, argument)
+    }
+
+    private fun image(operator: NonlinearOperator, vararg arguments: MeasuredReal): MeasuredReal {
+        if (arguments.any { !it.isDecided }) decline()
+        return measuredFunction(operator, arguments.asList()) { stop.charge(1L) } ?: reject()
+    }
+
+    override fun extremum(values: List<MeasuredReal>, maximum: Boolean): MeasuredReal =
+        measuredExtremum(values, maximum)
+
+    override fun record(missed: MeasuredReal) {
+        val upper = missed.upper
+        if (!(upper <= violation)) violation = upper
+    }
+}

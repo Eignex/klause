@@ -5,7 +5,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.CandidateCompletion
 import com.eignex.klause.solver.search.Completion
-import com.eignex.klause.solver.validation.finite.refuteOpenWitness
+import com.eignex.klause.solver.witness.refuteOpenWitness
 import com.eignex.klause.theory.completion.LeafRealCompletion
 import com.eignex.klause.util.ExecutionControl
 

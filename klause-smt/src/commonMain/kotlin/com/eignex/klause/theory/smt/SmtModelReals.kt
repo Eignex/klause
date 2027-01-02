@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.smt
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.arithmetic.nonlinear.ExactRealArithmeticSession
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
@@ -21,15 +22,19 @@ sealed interface SmtModelReal {
     class Irrational(val value: ExactRealValue) : SmtModelReal
 }
 
+@InternalKlauseApi
+fun smtExactRealArithmetic(cancellation: ExecutionControl): ExactRealArithmeticSession = ExactRealArithmetic(
+    TranscendentalArithmetic(cancellation),
+    AlgebraicArithmetic(PolynomialArithmetic(cancellation)),
+)
+
 // The real numbers at one point of a recorded problem, which has a value in every column that some term reads.
 // Numbers are compared exactly. A comparison past the limits of the arithmetic throws and leaves the point undecided.
 // Taking undecided numbers for different can only withhold a model: the check of the source compares them again
 // wherever the source does.
 @InternalKlauseApi
 class SmtModelReals(private val columns: Array<ExactRealValue?>, control: ExecutionControl) {
-    private val arithmetic = ExactRealArithmetic(
-        TranscendentalArithmetic(control), AlgebraicArithmetic(PolynomialArithmetic(control)),
-    )
+    private val arithmetic = smtExactRealArithmetic(control)
 
     // Zero is the element that a model invents, so a number that is zero has to be found equal to it.
     private val rationals = hashMapOf<BigFraction, SmtModelReal>(

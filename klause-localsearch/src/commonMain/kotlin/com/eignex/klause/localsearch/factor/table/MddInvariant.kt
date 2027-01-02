@@ -5,7 +5,6 @@ import com.eignex.klause.factor.table.AUTOMATON_STRUCTURED_MOVE_CAP
 import com.eignex.klause.factor.table.internals.PathWeightExtrema
 import com.eignex.klause.factor.table.internals.PathWeightRange
 import com.eignex.klause.factor.table.internals.WidePathWeightExtrema
-import com.eignex.klause.factor.table.internals.positionsByVariable
 import com.eignex.klause.factor.table.mddBlock
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.localsearch.LocalSearchState
@@ -14,6 +13,7 @@ import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.SteppedIntInvariant
 import com.eignex.klause.localsearch.attemptMoves
 import com.eignex.klause.localsearch.factor.compressViolation
+import com.eignex.klause.localsearch.factor.table.internals.positionsByVariable
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntObjectMap

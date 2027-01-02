@@ -9,8 +9,8 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.source.DeferredSource
-import com.eignex.klause.solver.source.DeferredSourceOutcome
+import com.eignex.klause.source.DeferredSource
+import com.eignex.klause.source.DeferredSourceOutcome
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
 

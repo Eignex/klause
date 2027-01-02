@@ -1,8 +1,8 @@
 package com.eignex.klause.cli.sat
 
-import java.io.ByteArrayOutputStream
+import com.eignex.klause.cli.captureStderr
+import com.eignex.klause.cli.captureStdout
 import java.io.File
-import java.io.PrintStream
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -471,17 +471,9 @@ class SatMainTest {
     }
 
     private fun capture(block: () -> Int): RunOutput {
-        val savedOut = System.out
-        val savedErr = System.err
-        val out = ByteArrayOutputStream()
-        val err = ByteArrayOutputStream()
-        return try {
-            System.setOut(PrintStream(out))
-            System.setErr(PrintStream(err))
-            RunOutput(block(), out.toString(), err.toString())
-        } finally {
-            System.setOut(savedOut)
-            System.setErr(savedErr)
-        }
+        var code = 0
+        var stderr = ""
+        val stdout = captureStdout { stderr = captureStderr { code = block() } }
+        return RunOutput(code, stdout, stderr)
     }
 }

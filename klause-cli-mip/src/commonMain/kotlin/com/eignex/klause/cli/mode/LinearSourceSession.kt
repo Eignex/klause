@@ -1,11 +1,13 @@
 package com.eignex.klause.cli.mode
-
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.cli.config.OutputFormat
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.Solvable
+import com.eignex.klause.cli.driver.SolverModeSession
+import com.eignex.klause.cli.driver.SolverOutputProtocol
 import com.eignex.klause.cli.driver.preparedSourceSolvable
 import com.eignex.klause.cli.driver.routeLinearSource
+import com.eignex.klause.cli.openInputBinary
 import com.eignex.klause.cli.output.BufferedBestOutput
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.ParsedWitness
@@ -21,7 +23,15 @@ import com.eignex.klause.cli.output.unattainedStatus
 import com.eignex.klause.cli.output.wholeOrDecimal
 import com.eignex.klause.cli.stats.LpBoundStat
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.formats.FormatException
 import com.eignex.klause.formats.MipPreparedMetadata
+import com.eignex.klause.formats.lp.Lp
+import com.eignex.klause.formats.lp.lpSemantics
+import com.eignex.klause.formats.mps.Mps
+import com.eignex.klause.formats.mps.MpsLoweringException
+import com.eignex.klause.formats.mps.mpsSemantics
+import com.eignex.klause.formats.nl.AmplNl
+import com.eignex.klause.formats.nl.amplNlSemantics
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.Lit
@@ -38,24 +48,24 @@ import com.eignex.klause.solver.execution.LinearSourceOutcome
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.source.DeferredSource
 import com.eignex.klause.solver.source.PreparedSourceInvocation
-import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.validation.LinearSourceWitness
+import com.eignex.klause.source.DeferredSource
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.stats.LpStats
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.isZero
 
-internal abstract class LinearSourceSession(private val format: SourceFormat) : ModeSession {
+internal abstract class LinearSourceSession(private val format: SourceFormat) : SolverModeSession {
     private var state = LinearSourceOutputState()
 
-    protected fun describeObjective(sense: ObjectiveSense?, context: RunContext) {
+    internal fun describeObjective(sense: ObjectiveSense?, context: RunContext) {
         if (context.options.outputFormat == OutputFormat.AUTO) {
             println("c sourceObjectiveSense=${sense?.name ?: "SATISFY"}")
         }
     }
 
-    protected fun solveDeferredMip(
+    internal fun solveDeferredMip(
         model: DeferredSource,
         context: RunContext,
         analyticOnDecline: Boolean = false,
@@ -223,7 +233,7 @@ class LinearSourceOutput(
     private val format: SourceFormat = SourceFormat.MPS,
     private val analytic: Boolean = false,
     enumerate: Boolean = false,
-) : BufferedBestOutput(enumerate, supportsOptimization = true) {
+) : BufferedBestOutput(enumerate, supportsOptimization = true), SolverOutputProtocol {
     private fun witnessQualification(witness: LinearSourceWitness): String =
         if (numerical || !witness.exact) "$format source tolerance witness"
         else "exact $sourceScope $format source witness"
@@ -363,4 +373,47 @@ private fun LinearSourceOutcome.byScope(restricted: String, nominal: String, wor
     !nativeClaimsUnrestricted -> restricted
     nominalSourceExact -> nominal
     else -> working
+}
+
+@InternalKlauseApi
+interface LinearCliMode : CliMode {
+    override fun newSession(): SolverModeSession
+}
+
+private fun linearMode(
+    names: List<String>,
+    extensions: List<String>,
+    format: SourceFormat,
+    loadFn: LinearSourceSession.(String, RunContext) -> Solvable,
+): LinearCliMode = object : LinearCliMode {
+    override val names = names
+    override val extensions = extensions
+    override fun newSession(): SolverModeSession = object : LinearSourceSession(format) {
+        override fun load(path: String, context: RunContext): Solvable = loadFn(path, context)
+    }
+}
+
+@InternalKlauseApi
+val MpsMode: LinearCliMode = linearMode(listOf("mps"), listOf("mps", "qps"), SourceFormat.MPS) { path, context ->
+    try {
+        val parsed = context.readSource(path, mpsSemantics) { s, o -> Mps.parse(s, o) }
+        solveDeferredMip(parsed, context, analyticOnDecline = parsed.hasFunctionConstraints)
+    } catch (e: MpsLoweringException) {
+        throw FormatException("MPS", e.message.orEmpty().removePrefix("MPS: "), e)
+    }
+}
+
+@InternalKlauseApi
+val LpMode: LinearCliMode = linearMode(listOf("lp"), listOf("lp"), SourceFormat.LP) { path, context ->
+    val model = context.readSource(path, lpSemantics) { s, o -> Lp.parse(s, o) }
+    describeObjective(model.embeddedObjectiveSense, context)
+    solveDeferredMip(model, context, analyticOnDecline = model.hasFunctionConstraints)
+}
+
+@InternalKlauseApi
+val AmplNlMode: LinearCliMode = linearMode(listOf("nl", "ampl-nl"), listOf("nl"), SourceFormat.AMPL_NL) { path, ctx ->
+    val model = openInputBinary(path).use { AmplNl.parse(it, ctx.sourceOverrides(amplNlSemantics)) }
+    ctx.clock.sourceRead()
+    describeObjective(model.embeddedObjectiveSense, ctx)
+    solveDeferredMip(model, ctx, analyticOnDecline = true)
 }

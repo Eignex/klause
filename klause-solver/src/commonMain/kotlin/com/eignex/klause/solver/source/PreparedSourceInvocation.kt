@@ -1,19 +1,20 @@
 package com.eignex.klause.solver.source
-
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.ProblemPipeline
-import com.eignex.klause.solver.plan.SourceDefinitionReferences
 import com.eignex.klause.solver.plan.StrategyAdmission
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.remapped
 import com.eignex.klause.solver.plan.sourceCoordinates
+import com.eignex.klause.source.DeferredSourceOutcome
+import com.eignex.klause.source.ExecutionOperation
+import com.eignex.klause.source.SourceAttachment
+import com.eignex.klause.source.SourceDefinitionReferences
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -25,7 +26,10 @@ class PreparedSourceInvocation internal constructor(
     val cancellation: ExecutionControl,
     internal val linearSource: PreparedLinearSource? = null,
     internal val workingDefinitionReferences: SourceDefinitionReferences? = null,
-    /** Format-specific immutable metadata produced when preparing a [DeferredSource], if any. */
+    /**
+     * Format-specific immutable metadata produced when preparing a
+     * [com.eignex.klause.source.DeferredSource], if any.
+     */
     val deferredMetadata: Any? = null,
     /** Exact original-coordinate objective evaluator supplied by deferred preparation, if any. */
     val exactObjectiveValue: ((Sample) -> BigFraction)? = null,

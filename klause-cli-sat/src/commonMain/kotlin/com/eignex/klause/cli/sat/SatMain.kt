@@ -2,12 +2,23 @@ package com.eignex.klause.cli.sat
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.config.KlauseConfig
+import com.eignex.klause.cli.CliHelpSpec
+import com.eignex.klause.cli.CliIdentity
+import com.eignex.klause.cli.CliProfile
+import com.eignex.klause.cli.config.RunContext
+import com.eignex.klause.cli.mode.CliMode
+import com.eignex.klause.cli.mode.DISCRETE_FORMATS
+import com.eignex.klause.cli.mode.DiscreteFormat
+import com.eignex.klause.cli.mode.ModeSession
+import com.eignex.klause.cli.mode.ParsedDiscrete
+import com.eignex.klause.cli.mode.readSource
+import com.eignex.klause.cli.output.OutputProtocol
+import com.eignex.klause.cli.output.ParsedWitness
+import com.eignex.klause.cli.output.Verdict
+import com.eignex.klause.cli.runCli
+import com.eignex.klause.cli.runCliMain
+import com.eignex.klause.cli.usageError
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.formats.FormatException
-import com.eignex.klause.formats.dimacs.Dimacs
-import com.eignex.klause.formats.opb.Opb
-import com.eignex.klause.formats.xcsp3.Xcsp3
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
@@ -38,7 +49,6 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.result.UnsoundnessException
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.NumberedBooleanScope
 import com.eignex.klause.solution.Sample
@@ -46,98 +56,63 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.bindNumberedObjective
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.resources.NodeBudget
-import com.eignex.klause.solver.source.DeferredSource
-import com.eignex.klause.solver.source.DeferredSourceOutcome
-import com.eignex.util.io.CharSource
-import com.eignex.util.io.openStandardInput
-import com.eignex.util.io.openTextFile
-import com.eignex.util.io.useSource
-import com.eignex.util.numbers.BIG_ONE
+import com.eignex.klause.source.DeferredSourceOutcome
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.process.exitProcess
-import com.eignex.util.process.printErrorLine
 
-private const val EXIT_OK = 0
-private const val EXIT_ERROR = 2
-private const val EXIT_UNSOUND = 3
-private val COMPRESSION_EXTS = setOf("gz", "xz", "bz2", "zst")
-
-private class SatIoException(message: String, cause: Throwable) : RuntimeException(message, cause)
+internal val SAT_PROFILE: CliProfile = CliProfile(
+    identity = CliIdentity(BuildInfo.ID, BuildInfo.NAME, BuildInfo.VERSION, BuildInfo.versionLine()),
+    modes = DISCRETE_FORMATS.map(::SatDiscreteMode),
+    help = {
+        CliHelpSpec(
+            engineHelp = "Engine: cp | ls | portfolio (default: cp)",
+            presolveHelp = "Presolve strength: ${PresolveEmphasis.ids()}; append +/-<pass> (${PresolvePass.ids()}) " +
+                "(default: ${PresolveEmphasis.DEFAULT.id})",
+        )
+    },
+)
 
 /** Runs the standalone discrete SAT/MaxSAT/PB/XCSP3 CLI without LP or continuous solver dependencies. */
-fun main(args: Array<String>) {
-    val code = runSatCli(args)
-    if (code != EXIT_OK) exitProcess(code)
-}
+fun main(args: Array<String>) = runCliMain(args, SAT_PROFILE)
 
-internal fun runSatCli(args: Array<String>): Int = try {
-    execute(args)
-    EXIT_OK
-} catch (e: FormatException) {
-    printErrorLine(e.message.orEmpty())
-    EXIT_ERROR
-} catch (e: SatIoException) {
-    printErrorLine("klause-sat: ${e.message}")
-    EXIT_ERROR
-} catch (e: UnsoundnessException) {
-    printErrorLine("klause-sat: UNSOUND: ${e.message}")
-    EXIT_UNSOUND
-} catch (e: IllegalArgumentException) {
-    printErrorLine("klause-sat: ${e.message}")
-    EXIT_ERROR
-}
+internal fun runSatCli(args: Array<String>): Int = runCli(args, SAT_PROFILE)
 
-private fun execute(args: Array<String>) {
-    if (args.isEmpty() || "-h" in args || "--help" in args) {
-        println("${BuildInfo.versionLine()} — standalone discrete CP/SAT/MaxSAT/PB/XCSP3 solver.")
-        println(
-            "Usage: klause-sat [--format dimacs|wcnf|opb|xcsp3] [-e cp|ls|portfolio] [-p CORES] " +
-                "[--presolve SPEC] [-r SEED] [--node-limit N] <file>",
-        )
-        return
-    }
-    if (args.singleOrNull() == "--version") {
-        println(BuildInfo.versionLine())
-        return
-    }
-    var format: String? = null
-    var engine: String? = null
-    var parallelism = 1
-    var presolveSpec: String? = null
-    var seed = 0L
-    var nodeLimit: Long? = null
-    var path: String? = null
-    var i = 0
-    while (i < args.size) {
-        when (val arg = args[i]) {
-            "--format" -> format = requireArg(args, ++i, arg)
-            "-e", "--engine" -> engine = requireArg(args, ++i, arg)
-            "-p", "--parallelism" -> parallelism = requireArg(args, ++i, arg).toIntOrNull()?.takeIf { it > 0 }
-                ?: badArg("$arg expects a positive integer")
-            "--presolve" -> presolveSpec = requireArg(args, ++i, arg)
-            "-r", "--random-seed" -> seed = requireArg(args, ++i, arg).toLongOrNull()
-                ?: badArg("$arg expects an integer")
-            "--node-limit" -> nodeLimit = requireArg(args, ++i, arg).toLongOrNull()?.takeIf { it > 0 }
-                ?: badArg("--node-limit expects a positive integer")
-            else -> {
-                if (arg.startsWith('-') && arg != "-") badArg("unknown option `$arg`")
-                if (path != null) badArg("unexpected extra argument `$arg`")
-                path = arg
+private class SatDiscreteMode(private val format: DiscreteFormat) : CliMode {
+    override val names: List<String> get() = format.names
+    override val extensions: List<String> get() = format.extensions
+    override fun newSession(): ModeSession = object : ModeSession {
+        override fun solve(path: String, context: RunContext, makeOutput: () -> OutputProtocol) {
+            val options = context.options
+            val parallelism = options.parallel ?: 1
+            if (parallelism <= 0) usageError("-p expects a positive integer")
+            val engine = options.engine ?: if (parallelism > 1) "portfolio" else "cp"
+            if (engine !in setOf("cp", "ls", "portfolio")) {
+                usageError("unknown engine `$engine` (expected cp, ls, or portfolio)")
             }
+            if (parallelism != 1 && engine != "portfolio") {
+                usageError("--parallelism $parallelism requires --engine portfolio")
+            }
+            val presolve = parsePresolveConfig(options.presolve, engine == "ls")
+            val settings = context.config.problemSettings()
+            val parsed = context.readSource(path, format.declared) { chars, overrides ->
+                format.parse(chars, overrides, settings)
+            }
+            val loaded = materialize(parsed, settings)
+            val output = makeOutput()
+            if (loaded == null) {
+                output.begin(optimize = false, maximize = false)
+                output.onComplete(Verdict.UNSATISFIABLE)
+                return
+            }
+            solveInstance(
+                loaded, engine, parallelism, presolve, options.randomSeed ?: 0L,
+                context.nodeBudget, context.invocationStop, output,
+            )
         }
-        i++
+
+        override fun output(context: RunContext): OutputProtocol = format.protocol(context.options.enumerate)
+        override fun parseWitness(rendered: String): ParsedWitness = format.witness(rendered)
     }
-    val input = path ?: badArg("no input file given")
-    val selectedEngine = engine ?: if (parallelism > 1) "portfolio" else "cp"
-    require(selectedEngine in setOf("cp", "ls", "portfolio")) {
-        "unknown engine `$selectedEngine` (expected cp, ls, or portfolio)"
-    }
-    require(parallelism == 1 || selectedEngine == "portfolio") {
-        "--parallelism $parallelism requires --engine portfolio"
-    }
-    val loaded = loadDiscrete(input, (format ?: detectFormat(input)).lowercase()) ?: return println("s UNSATISFIABLE")
-    val presolve = parsePresolveConfig(presolveSpec, selectedEngine == "ls")
-    solveInstance(loaded, selectedEngine, parallelism, presolve, seed, nodeLimit?.let(::NodeBudget))
 }
 
 private fun parsePresolveConfig(spec: String?, localSearch: Boolean): PresolveConfig = when {
@@ -145,16 +120,11 @@ private fun parsePresolveConfig(spec: String?, localSearch: Boolean): PresolveCo
     else -> try {
         PresolveConfig.parse(spec)
     } catch (e: IllegalStateException) {
-        badArg(e.message.orEmpty())
+        usageError(e.message.orEmpty())
     } catch (_: NoSuchElementException) {
-        badArg("invalid presolve spec `$spec`")
+        usageError("invalid presolve spec `$spec`")
     }
 }
-
-private fun badArg(message: String): Nothing = throw IllegalArgumentException(message)
-
-private fun requireArg(args: Array<String>, index: Int, flag: String): String =
-    args.getOrNull(index) ?: badArg("$flag requires a value")
 
 private class PresolvedDiscrete(
     val problem: BakedProblem,
@@ -162,8 +132,7 @@ private class PresolvedDiscrete(
     val mapping: SourceMapping,
     val scope: NumberedBooleanScope?,
 ) {
-    fun lift(sample: Sample): Sample =
-        mapping.reconstructFrom(problem, sample).let { scope?.lift(it) ?: it }
+    fun lift(sample: Sample): Sample = mapping.reconstructFrom(problem, sample).let { scope?.lift(it) ?: it }
 }
 
 private fun presolveDiscrete(problem: Problem, minObj: LinearObjective?, config: PresolveConfig): PresolvedDiscrete? {
@@ -174,8 +143,10 @@ private fun presolveDiscrete(problem: Problem, minObj: LinearObjective?, config:
         bound.problem to ((bound.objective as? LinearObjective)?.compactObjective ?: minObj)
     } else problem to minObj
     val scope = boundProblem.sourceLayout?.let { NumberedBooleanScope(it, Assumptions.None) }
-    val compactProblem = if (scope != null) boundProblem.copy(sourceLayout = null) else boundProblem
-    val prepared = Presolver.prepareSource(compactProblem, config, boundObj, finiteLane = true)
+    val prepared = Presolver.prepareSource(
+        if (scope != null) boundProblem.copy(sourceLayout = null) else boundProblem,
+        config, boundObj, finiteLane = true,
+    )
     if (prepared.infeasible) return null
     val baked = prepared.problem.bake()
     if (baked.baked is PropagationResult.Unsat) return null
@@ -191,14 +162,15 @@ private fun presolveDiscrete(problem: Problem, minObj: LinearObjective?, config:
         modelBreaksSymmetry = prepared.problem.hasSymmetryBreaking,
         transformObjective = prepared.transformObjective,
     ).withBakeConfig(bakeConfig).withKeepBinaryComparisons(config.keepsBinaryComparisons(finiteLane = true))
-    val runBinarySub = config.resolved(PresolvePass.SUBSTITUTE_BINARY_COLUMNS, context)
-    val presolved = Presolver.runInternal(seeded, config, context, runBinarySubstitution = runBinarySub)
+    val presolved = Presolver.runInternal(
+        seeded, config, context,
+        runBinarySubstitution = config.resolved(PresolvePass.SUBSTITUTE_BINARY_COLUMNS, context),
+    )
     if (presolved.infeasible || presolved.problem.baked is PropagationResult.Unsat) return null
     val mapping = prepared.mapping
         .then(SourceMapping(prepared.problem, seeded, TransformationGuarantees.IDENTITY))
         .then(presolved.mapping)
-    val rawObjective = presolved.objective ?: currentObjective
-    val targetObjective = rawObjective?.let { obj ->
+    val targetObjective = (presolved.objective ?: currentObjective)?.let { obj ->
         if (obj.boolWeightValues.size >= presolved.problem.numBoolVars) obj
         else obj.copy(boolWeights = obj.boolWeightValues.copyOf(presolved.problem.numBoolVars))
     }
@@ -207,37 +179,47 @@ private fun presolveDiscrete(problem: Problem, minObj: LinearObjective?, config:
 
 private fun solveInstance(
     loaded: DiscreteInstance, engine: String, parallelism: Int,
-    presolveConfig: PresolveConfig, seed: Long, budget: NodeBudget?,
+    presolveConfig: PresolveConfig, seed: Long, budget: NodeBudget?, stop: ExecutionControl, output: OutputProtocol,
 ) {
     val minObj = loaded.objective?.let { if (loaded.maximize) it.negated() else it }
-    val reduced = presolveDiscrete(loaded.problem, minObj, presolveConfig) ?: return println("s UNSATISFIABLE")
+    output.begin(optimize = minObj != null, maximize = loaded.maximize)
+    val reduced = presolveDiscrete(loaded.problem, minObj, presolveConfig)
+        ?: return output.onComplete(Verdict.UNSATISFIABLE)
     val target = reduced.problem
     val targetObj = reduced.objective
-    val lsParams = LocalSearchParams(randomSeed = seed, nodeBudget = budget)
-    val btParams = BacktrackParams(randomSeed = seed, nodeBudget = budget)
+    val lsParams = LocalSearchParams(randomSeed = seed, nodeBudget = budget, cancellation = stop)
+    val btParams = BacktrackParams(randomSeed = seed, nodeBudget = budget, cancellation = stop)
     if (targetObj == null) {
-        val result = when (engine) {
+        when (val result = when (engine) {
             "ls" -> LocalSearchSolver(target).solve(lsParams)
-            "portfolio" -> buildDiscretePortfolio(target, null, parallelism, seed, budget).use { it.solve() }
+            "portfolio" -> buildDiscretePortfolio(target, null, parallelism, seed, budget).use { it.solve(stop) }
             else -> BacktrackSolver(target, clauseEliminator = PresolveClauseEliminator).solve(btParams)
-        }
-        when (result) {
-            is SolveResult.Sat -> println("s SATISFIABLE\n${loaded.render(reduced.lift(result.assignment))}")
-            is SolveResult.Unsat -> println("s UNSATISFIABLE")
-            is SolveResult.Unknown -> println("s UNKNOWN")
+        }) {
+            is SolveResult.Sat -> {
+                output.onSolution(loaded.render(reduced.lift(result.assignment)), null)
+                output.onComplete(Verdict.SATISFIABLE)
+            }
+            is SolveResult.Unsat -> output.onComplete(Verdict.UNSATISFIABLE)
+            is SolveResult.Unknown -> output.onComplete(Verdict.UNKNOWN)
         }
     } else {
-        val result = when (engine) {
-            "ls" -> LocalSearchSolver(target).minimize(targetObj, lsParams)
-            "portfolio" -> buildDiscretePortfolio(target, targetObj, parallelism, seed, budget).use { it.minimize() }
-            else -> BacktrackSolver(target, clauseEliminator = PresolveClauseEliminator).minimize(targetObj, btParams)
+        fun emit(sample: Sample, verdict: Verdict) {
+            val lifted = reduced.lift(sample)
+            output.onExactSolution(loaded.render(lifted), loaded.score(lifted))
+            output.onComplete(verdict)
         }
-        when (result) {
-            is MinimizeResult.Optimal -> emitOpt(loaded, reduced.lift(result.sample), optimal = true)
-            is MinimizeResult.BestFound -> emitOpt(loaded, reduced.lift(result.sample), optimal = false)
-            is MinimizeResult.Infeasible -> println("s UNSATISFIABLE")
-            is MinimizeResult.Unbounded -> println("s UNBOUNDED")
-            is MinimizeResult.Unknown -> println("s UNKNOWN")
+        when (val result = when (engine) {
+            "ls" -> LocalSearchSolver(target).minimize(targetObj, lsParams)
+            "portfolio" -> buildDiscretePortfolio(target, targetObj, parallelism, seed, budget).use {
+                it.minimize(stop)
+            }
+            else -> BacktrackSolver(target, clauseEliminator = PresolveClauseEliminator).minimize(targetObj, btParams)
+        }) {
+            is MinimizeResult.Optimal -> emit(result.sample, Verdict.OPTIMAL)
+            is MinimizeResult.BestFound -> emit(result.sample, Verdict.BEST_FOUND)
+            is MinimizeResult.Infeasible -> output.onComplete(Verdict.UNSATISFIABLE)
+            is MinimizeResult.Unbounded -> output.onComplete(Verdict.UNBOUNDED)
+            is MinimizeResult.Unknown -> output.onComplete(Verdict.UNKNOWN)
         }
     }
 }
@@ -246,108 +228,45 @@ private fun buildDiscretePortfolio(
     target: BakedProblem, objective: LinearObjective?, parallelism: Int, seed: Long, budget: NodeBudget?,
 ): Portfolio {
     val profile = problemProfileOf(target, optimizing = objective != null)
-    val kind = if (objective != null) Kind.COP else Kind.CSP
     val scenario = PortfolioScenario(
-        cores = parallelism,
-        arms = maxOf(PortfolioScenario.DEFAULT_ARMS, parallelism + 2),
-        kind = kind,
-        engine = EngineMix.MIXED,
-        seed = seed,
-        nodeBudget = budget,
+        cores = parallelism, arms = maxOf(PortfolioScenario.DEFAULT_ARMS, parallelism + 2),
+        kind = if (objective != null) Kind.COP else Kind.CSP,
+        engine = EngineMix.MIXED, seed = seed, nodeBudget = budget,
     )
-    val workers = PortfolioBuilder.build(target, scenario, objective, profile = profile)
-    return Portfolio.thompson(workers, lanes = parallelism, seed = seed, profile = profile).also {
+    return Portfolio.thompson(
+        PortfolioBuilder.build(target, scenario, objective, profile = profile),
+        lanes = parallelism, seed = seed, profile = profile,
+    ).also {
         it.nodeBudget = budget
         it.exactLinearObjective = objective
     }
 }
 
-private fun emitOpt(loaded: DiscreteInstance, sample: Sample, optimal: Boolean) {
-    val score = loaded.score(sample)
-    println("o ${if (score.den == BIG_ONE) score.num else score}")
-    println(if (optimal) "s OPTIMUM FOUND" else "s SATISFIABLE")
-    println(loaded.render(sample))
-}
-
 private class DiscreteInstance(
-    val problem: Problem,
-    val objective: LinearObjective?,
-    val maximize: Boolean,
-    val score: (Sample) -> BigFraction,
-    val render: (Sample) -> String,
+    val problem: Problem, val objective: LinearObjective?, val maximize: Boolean,
+    val score: (Sample) -> BigFraction, val render: (Sample) -> String,
 )
 
-// Platform file I/O raises JVM IOException or Native runtime exceptions across targets.
-@Suppress("TooGenericExceptionCaught")
-private fun loadDiscrete(path: String, format: String): DiscreteInstance? {
-    val settings = KlauseConfig.DEFAULT.problemSettings()
-    return try {
-        val source = if (path == "-") openStandardInput() else openTextFile(path)
-        source.useSource { chars -> parseDiscrete(chars, format, settings) }
-    } catch (e: Exception) {
-        if (e is FormatException || e is IllegalArgumentException || e is UnsoundnessException) throw e
-        val label = if (path == "-") "standard input" else "`$path`"
-        throw SatIoException("cannot read $label: ${e.message.orEmpty()}", e)
+private fun materialize(parsed: ParsedDiscrete, settings: ProblemSettings): DiscreteInstance? = when (parsed) {
+    is ParsedDiscrete.Deferred -> when (val out = parsed.source.prepare(settings)) {
+        is DeferredSourceOutcome.Ready -> {
+            val weighted = out.attachment.weightedClauses
+            val (problem, objective) = if (weighted != null) materializeWeighted(weighted)
+            else (out.attachment.originalSource as Problem) to out.objective
+            val eval = out.exactObjectiveValue ?: objective?.let { it::evaluateExact } ?: { BigFraction.ZERO }
+            DiscreteInstance(problem, objective, out.sense == ObjectiveSense.MAXIMIZE, eval) {
+                parsed.renderBool(it::boolValue)
+            }
+        }
+        is DeferredSourceOutcome.Refuted -> null
+        is DeferredSourceOutcome.Declined -> usageError(out.detail ?: "source declined: ${out.reason}")
     }
-}
-
-private fun parseDiscrete(
-    chars: CharSource,
-    format: String,
-    settings: ProblemSettings,
-): DiscreteInstance? = when (format) {
-    "dimacs", "cnf", "sat" -> lower(Dimacs.parse(chars), settings) { d, s ->
-        buildString {
-            append("v")
-            for (v in 0 until d.numBoolVars) append(" ${if (s.boolValue(v)) v + 1 else -(v + 1)}")
-            append(" 0")
+    is ParsedDiscrete.Xcsp -> {
+        val obj = parsed.minimizedObjective?.let { if (parsed.maximize) it.negated() else it }
+        DiscreteInstance(parsed.problem, obj, parsed.maximize, { checkNotNull(obj).evaluateExact(it) }) { s ->
+            parsed.renderInt { s.intValue(it).toString() }
         }
     }
-    "wcnf", "maxsat" -> lower(Dimacs.parseWcnf(chars), settings) { d, s ->
-        buildString {
-            append("v ")
-            for (v in 0 until d.numOriginalBoolVars) append(if (s.boolValue(v)) '1' else '0')
-        }
-    }
-    "opb", "pb", "wbo" -> lower(Opb.parse(chars), settings) { d, s ->
-        buildString {
-            append("v")
-            for (v in 0 until d.numDeclaredVars) append(if (s.boolValue(v)) " x${v + 1}" else " -x${v + 1}")
-        }
-    }
-    "xcsp3", "xcsp" -> Xcsp3.parse(chars, settings).let { p ->
-        val maximize = p.sense == ObjectiveSense.MAXIMIZE
-        // Xcsp3Problem.objective is already stored in minimization direction.
-        val obj = p.objective?.toLinearObjective()?.let { if (maximize) it.negated() else it }
-        val list = p.intVarNames.keys.joinToString(" ")
-        DiscreteInstance(
-            p.problem, obj, maximize,
-            score = { s -> checkNotNull(obj).evaluateExact(s) },
-        ) { s ->
-            val vals = p.intVarNames.values.joinToString(" ") { s.intValue(it).toString() }
-            "v <instantiation> <list> $list </list> <values> $vals </values> </instantiation>"
-        }
-    }
-    else -> badArg("unknown format `$format`")
-}
-
-private fun <S : DeferredSource> lower(
-    doc: S,
-    settings: ProblemSettings,
-    render: (S, Sample) -> String,
-): DiscreteInstance? = when (val out = doc.prepare(settings)) {
-    is DeferredSourceOutcome.Ready -> {
-        val weighted = out.attachment.weightedClauses
-        val (problem, objective) = if (weighted != null) {
-            materializeWeighted(weighted)
-        } else {
-            (out.attachment.originalSource as Problem) to out.objective
-        }
-        val eval = out.exactObjectiveValue ?: objective?.let { it::evaluateExact } ?: { BigFraction.ZERO }
-        DiscreteInstance(problem, objective, out.sense == ObjectiveSense.MAXIMIZE, eval) { render(doc, it) }
-    }
-    is DeferredSourceOutcome.Refuted -> null
-    is DeferredSourceOutcome.Declined -> badArg(out.detail ?: "source declined: ${out.reason}")
 }
 
 private fun materializeWeighted(source: WeightedClauseSource): Pair<Problem, LinearObjective> {
@@ -365,25 +284,6 @@ private fun materializeWeighted(source: WeightedClauseSource): Pair<Problem, Lin
         factors = base.factors + extraFactors,
         sourceLayout = base.sourceLayout,
     )
-    val objective = LinearObjectiveSpec(boolWeights = weights, constant = source.fixedCost)
-        .toLinearObjective()
-        .inBooleanLayout(base.sourceLayout)
-    return combined to objective
-}
-
-private fun detectFormat(path: String): String {
-    val name = path.substringAfterLast('/').substringAfterLast('\\')
-    val raw = name.substringAfterLast('.', "").lowercase()
-    val ext = if (raw in COMPRESSION_EXTS) {
-        name.substringBeforeLast('.').substringAfterLast('.', "").lowercase()
-    } else {
-        raw
-    }
-    return when (ext) {
-        "cnf" -> "dimacs"
-        "wcnf" -> "wcnf"
-        "opb", "wbo" -> "opb"
-        "xml", "xcsp", "xcsp3" -> "xcsp3"
-        else -> badArg("unrecognized extension `.$ext`; pass --format")
-    }
+    return combined to LinearObjectiveSpec(boolWeights = weights, constant = source.fixedCost)
+        .toLinearObjective().inBooleanLayout(base.sourceLayout)
 }

@@ -5,8 +5,8 @@ import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
-import com.eignex.klause.solver.evidence.QuadraticEngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.incumbent.QuadraticEngineInvocation
 import kotlin.test.Test
 import kotlin.test.assertFalse
 

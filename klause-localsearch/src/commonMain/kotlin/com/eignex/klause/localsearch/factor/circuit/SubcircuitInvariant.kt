@@ -1,7 +1,5 @@
 package com.eignex.klause.localsearch.factor.circuit
 
-import com.eignex.klause.factor.circuit.SUBCIRCUIT_MOVE_ATTEMPT_STRIDE
-import com.eignex.klause.factor.circuit.SUBCIRCUIT_STRUCTURED_MOVE_CAP
 import com.eignex.klause.localsearch.CircuitScoring
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink

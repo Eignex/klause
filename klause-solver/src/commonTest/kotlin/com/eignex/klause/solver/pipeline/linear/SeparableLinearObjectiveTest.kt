@@ -25,14 +25,14 @@ import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.finite.finiteRequest
-import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.independentLayout
-import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource
-import com.eignex.klause.solver.validation.checkLinearSourceRecession
+import com.eignex.klause.solver.witness.checkLinearSourceRecession
+import com.eignex.klause.source.ExecutionOperation
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.stats.IndependentComponentStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction

@@ -1,9 +1,9 @@
 package com.eignex.klause.cli.mode
-
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.cli.cliLogger
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.Solvable
+import com.eignex.klause.cli.driver.SolverModeSession
 import com.eignex.klause.cli.driver.preparedSourceSolvable
 import com.eignex.klause.cli.driver.routeSource
 import com.eignex.klause.cli.driver.sourceRequest
@@ -33,10 +33,8 @@ import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.solver.execution.SourceBound
-import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.source.SourceAttachment
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.io.useSource
 import com.eignex.util.numbers.BigFraction
@@ -48,9 +46,9 @@ object MiniZincMode : CliMode {
     override val extensions = listOf("fzn")
     override val commentPrefix: String = "%"
     override val supportsMiniZincFlags: Boolean = true
-    override fun newSession(): ModeSession = Session()
+    override fun newSession(): SolverModeSession = Session()
 
-    private class Session : ModeSession {
+    private class Session : SolverModeSession {
         private var floatSource = false
         private var sourceSemantics: EffectiveSourceSemantics? = null
 
@@ -145,13 +143,7 @@ class MiniZincOutput(
         return true
     }
 
-    override fun onQuadraticResult(result: QuadraticOptimizationResult) {
-        if (result is QuadraticOptimizationResult.UnattainedLimit) {
-            unattainedLimit(SourceValue.Algebraic(result.bound.value), result.sense, result.bound.strict)
-        }
-    }
-
-    override fun onUnattainedLimit(bound: SourceBound) = unattainedLimit(bound.value, sense, bound.strict)
+    override fun onUnattainedLimit(value: SourceValue, strict: Boolean) = unattainedLimit(value, sense, strict)
 
     private fun unattainedLimit(value: SourceValue, sense: ObjectiveSense, strict: Boolean) {
         if (declarationScopeChanged) return

@@ -1,8 +1,8 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.solver.open.ExactNraAssignment
 import com.eignex.klause.solver.open.OpenTheoryAssignment
-import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.numeric.approximateDouble
 import com.eignex.klause.util.real.RationalPolynomial

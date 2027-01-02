@@ -1,5 +1,6 @@
 package com.eignex.klause.arithmetic.real
 
+import com.eignex.klause.arithmetic.nonlinear.certifiedOr
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic

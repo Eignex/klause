@@ -2,19 +2,19 @@ package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticObjectiveSpec
-import com.eignex.klause.solver.open.PolynomialTheoryParams
-import com.eignex.klause.solver.open.PolynomialTheoryRequest
-import com.eignex.klause.solver.open.QuadraticIncumbentPublication
-import com.eignex.klause.solver.open.QuadraticOptimizationExecution
-import com.eignex.klause.solver.open.QuadraticPublicationObserver
-import com.eignex.klause.solver.open.resolvedModel
-import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.EngineTuning
-import com.eignex.klause.solver.source.SourceSolveArm
+import com.eignex.klause.solver.theory.PolynomialTheoryParams
+import com.eignex.klause.solver.theory.PolynomialTheoryRequest
+import com.eignex.klause.solver.theory.QuadraticIncumbentPublication
+import com.eignex.klause.solver.theory.QuadraticOptimizationExecution
+import com.eignex.klause.solver.theory.QuadraticPublicationObserver
+import com.eignex.klause.solver.theory.resolvedModel
+import com.eignex.klause.solver.theory.withSourceSemantics
+import com.eignex.klause.source.SourceSolveArm
 import com.eignex.klause.stats.SolveStats
 import kotlin.coroutines.cancellation.CancellationException
 
