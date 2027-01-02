@@ -63,7 +63,7 @@ internal fun PolynomialTheoryRequest.afterSourcePreparation(
     prepared.components = layout?.stats
     prepared.elapsed += mark.elapsedNow()
     return PolynomialTheoryRequest(
-        selected.problem,
+        selected.problemOrNull,
         selected.preparedPlan,
         prepared,
         preparedPlan,

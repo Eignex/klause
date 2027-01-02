@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.validation.finite
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -41,9 +41,25 @@ fun verifyOpenWitness(
 
 internal fun verifyOpenWitness(
     model: Problem, sample: Sample, cancellation: ExecutionControl, projection: PropagationProblem,
+    realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::ExactRationalArithmetic,
 ): Verification<Sample, Unit> {
     require(projection.problem === model) { "witness projection belongs to a different source" }
     if (cancellation()) return Verification.Indeterminate("open witness check cancelled")
+    checkOpenIntegerBounds(model, sample, cancellation)?.let { return it }
+    verifyRealCoordinates(model, sample, cancellation, realArithmetic).refusal()?.let { return it }
+    val retained = ArrayList<Int>()
+    for (id in model.factors.indices) {
+        if (cancellation.stoppedAfter()) return Verification.Indeterminate("open witness check cancelled")
+        if (model.factors[id].variables.reals.isEmpty()) retained.add(id)
+    }
+    return verifyOpenDiscreteFactors(model, sample, cancellation, projection, retained)
+}
+
+internal fun checkOpenIntegerBounds(
+    model: Problem,
+    sample: Sample,
+    cancellation: ExecutionControl,
+): Verification<Sample, Unit>? {
     if (sample.exactInts?.any { !it.fitsLong() } == true) {
         return Verification.Indeterminate("wide integer coordinates require an exact theory witness check")
     }
@@ -62,18 +78,23 @@ internal fun verifyOpenWitness(
             return Verification.Rejected("int $v = $x is outside its declared values")
         }
     }
-    verifyRealCoordinates(model, sample, cancellation, ::TranscendentalArithmetic).refusal()?.let { return it }
-    val retained = ArrayList<Int>()
+    return null
+}
+
+internal fun verifyOpenDiscreteFactors(
+    model: Problem,
+    sample: Sample,
+    cancellation: ExecutionControl,
+    projection: PropagationProblem,
+    retained: List<Int>,
+): Verification<Sample, Unit> {
+    if (retained.isEmpty()) {
+        return if (cancellation()) Verification.Indeterminate("open witness check cancelled")
+        else Verification.Accepted(Candidate(sample, Unit))
+    }
     val selected = projection.selection
-    var checkClausesDirectly = model.numRealVars > 0 && model.numIntVars == 0
-    for (id in model.factors.indices) {
-        if (cancellation.stoppedAfter()) return Verification.Indeterminate("open witness check cancelled")
-        val factor = model.factors[id]
-        if (factor.variables.reals.isNotEmpty()) continue
-        retained.add(id)
-        if (checkClausesDirectly) {
-            checkClausesDirectly = factor is Clause && selected?.usesBuiltInPropagation(id) != false
-        }
+    val checkClausesDirectly = model.numRealVars > 0 && model.numIntVars == 0 && retained.all { id ->
+        model.factors[id] is Clause && selected?.usesBuiltInPropagation(id) != false
     }
     if (checkClausesDirectly) return checkOpenWitnessClauses(model, sample, retained, cancellation)
     val discrete = model.withFactors(Array(retained.size) { model.factors[retained[it]] })

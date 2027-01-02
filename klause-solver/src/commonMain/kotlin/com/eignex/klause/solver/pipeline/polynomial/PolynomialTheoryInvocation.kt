@@ -68,8 +68,10 @@ internal fun executePolynomial(
         return incomplete(TerminationReason.Unsupported, PolynomialTheoryStats(), SolveStats.EMPTY)
     }
     val shared = request.resolvedModel()
+    val service = shared.serviceOrNull
+        ?: return incomplete(TerminationReason.Unsupported, PolynomialTheoryStats(), SolveStats.EMPTY)
     val scope = PolynomialInvocationScope(
-        shared.service, params, concurrent = cores > 1 && engine != FiniteEngine.FIXED,
+        service, params, concurrent = cores > 1 && engine != FiniteEngine.FIXED,
         tuning = tuning,
     )
     val solved = PolynomialStrategyAdapters(

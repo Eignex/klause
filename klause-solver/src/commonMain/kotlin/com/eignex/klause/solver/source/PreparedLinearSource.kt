@@ -192,7 +192,7 @@ internal fun PreparedLinearSource.bind(route: SourceProblemRoute): SourceProblem
 
         is SourceProblemRoute.Polynomial -> route.copy(
             request = PolynomialTheoryRequest(
-                route.request.problem,
+                route.request.problemOrNull,
                 bound(route.preparedPlan),
             ),
         )

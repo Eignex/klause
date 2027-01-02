@@ -1,9 +1,5 @@
 package com.eignex.klause.solver.pipeline.integer
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.bnb.NumericalSpatialBnbSearch
 import com.eignex.klause.bnb.SpatialBnbConfig
@@ -14,8 +10,9 @@ import com.eignex.klause.bnb.SpatialWitnessOutcome
 import com.eignex.klause.bnb.closedBound
 import com.eignex.klause.bnb.linear.NumericalSourceRays
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.OptimalityTolerance
-import com.eignex.klause.ir.PolynomialRealFormula
+import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
@@ -32,7 +29,8 @@ import com.eignex.klause.solver.open.PolynomialTheoryExecution
 import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.SourcePublicationObserver
-import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
+import com.eignex.klause.solver.open.numericalBudget
+import com.eignex.klause.solver.open.stopReason
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.FactorOwner
 import com.eignex.klause.solver.plan.FactorPolynomialProjection
@@ -41,14 +39,15 @@ import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.PreparedFactorQuadratic
 import com.eignex.klause.solver.validation.RealToleranceScope
+import com.eignex.klause.solver.validation.checkPointRestrictions
 import com.eignex.klause.solver.validation.finite.FinitePointCheck
+import com.eignex.klause.solver.validation.finite.checkOpenIntegerBounds
+import com.eignex.klause.solver.validation.finite.verifyOpenDiscreteFactors
 import com.eignex.klause.solver.validation.publishableSample
 import com.eignex.klause.solver.validation.readsRealSlack
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
-import com.eignex.klause.theory.qfnia.checkNonlinearSource
-import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.numeric.toOutwardUpperDouble
 import com.eignex.util.numbers.BigFraction
@@ -69,8 +68,7 @@ internal fun executeNumericalNonlinearInteger(
     }
     return PolynomialTheoryExecution(
         result,
-        PolynomialTheoryStats(workSpent = search.scope.work),
-        search.scope.resource,
+        PolynomialTheoryStats(workSpent = search.work),
         nativeWorkScope = "numerical-nonlinear-integer",
     )
 }
@@ -156,7 +154,7 @@ private class NumericalIntegerSearch(
     val dualBound: Double,
     val reason: TerminationReason,
     val stats: SolveStats,
-    val scope: QuadraticNativeScope,
+    val work: Long,
     // Whether a checked ray improves the objective forever from an accepted source point.
     val unbounded: Boolean = false,
 )
@@ -173,13 +171,16 @@ private fun searchNumericalNonlinearInteger(
     val backtrack = polynomial.strategy.backtrack.withAssumptions(polynomial.strategy.assumptions)
     val budget = params.nodeBudget ?: polynomial.strategy.nodeBudget
     val maxNodes = minOf(params.maximumCandidates, backtrack.decisionLimit)
-    val scope = QuadraticNativeScope(polynomial, concurrent = false)
-    val stop = scope.numerical or backtrack.cancellation
+    val workBudget = polynomial.numericalBudget(concurrent = false)
+    val stop = workBudget or backtrack.cancellation
+    fun stopReason() = polynomial.stopReason {
+        if (backtrack.cancellation()) TerminationReason.Cancelled else TerminationReason.BudgetExhausted
+    }
     fun unsearched(reason: TerminationReason) = NumericalIntegerSearch(
-        null, false, Double.NEGATIVE_INFINITY, reason, SolveStats.EMPTY, scope,
+        null, false, Double.NEGATIVE_INFINITY, reason, SolveStats.EMPTY, workBudget.spent,
     )
     if (stop() || maxNodes <= 0L || budget?.exhausted() == true) {
-        return unsearched(if (stop()) scope.reason() else TerminationReason.BudgetExhausted)
+        return unsearched(if (stop()) stopReason() else TerminationReason.BudgetExhausted)
     }
     val source = projection.original
     val working = projection.model
@@ -190,7 +191,7 @@ private fun searchNumericalNonlinearInteger(
     )
     val cp = owner.cpProjection(working, emptyMap(), stop)
     if (cp == null || stop() || budget?.exhausted() == true) {
-        return unsearched(if (stop()) scope.reason() else TerminationReason.BudgetExhausted)
+        return unsearched(if (stop()) stopReason() else TerminationReason.BudgetExhausted)
     }
     val hasOpenRestrictions = with(backtrack.assumptions.deductions) {
         intMinKeys.any { cp.cpId(it) < 0 } || intMaxKeys.any { cp.cpId(it) < 0 } ||
@@ -225,8 +226,15 @@ private fun searchNumericalNonlinearInteger(
             val identityCp = projection.finiteOwnership != null && cp.problem.numIntVars == source.numIntVars &&
                 (0 until source.numIntVars).all { cp.sourceId(it) == it }
             val bakedFinite = if (identityCp) cp.problem.bake(stop) else null
-            val discreteFormula = (projection.discreteWitnessFormula ?: projection.formula.formula)
-                .takeUnless { it is PolynomialRealFormula.Constant && it.value }
+            val relaxesDiscreteRows = source.semantics.relaxesRows(0)
+            val discreteIndices = source.factors.indices.filter { id ->
+                owner.factorOwner(id) != FactorOwner.CP &&
+                    source.factors[id].variables.reals.isEmpty() &&
+                    !(relaxesDiscreteRows && source.factors[id] is Linear)
+            }
+            val discreteProjection = if (discreteIndices.isNotEmpty()) {
+                PropagationProblem(source, projection.projections.forEngineView(source))
+            } else null
 
             // Why the source refuses the point, or null when it is feasible.
             fun refusal(sample: Sample, checkStop: ExecutionControl): SpatialWitnessOutcome? {
@@ -239,27 +247,14 @@ private fun searchNumericalNonlinearInteger(
                     )
                     cpCheck.check(Candidate(cpSample, Unit), checkStop, cpAssumptions).failure()?.let { return it }
                 }
-                if (discreteFormula != null) {
-                    val arith = PolynomialArithmetic(
-                        scope.polynomial or checkStop,
-                        polynomial.polynomialLimits,
-                    )
-                    val alg = AlgebraicArithmetic(arith)
-                    val intCount = projection.formula.integerCoordinates.size
-                    val vals = List(projection.formula.numericCount) { col ->
-                        if (col < intCount) alg.rational(BigFraction.ofLong(sample.intValue(col)))
-                        else alg.rational(
-                            BigFraction.ofDouble(sample.approximateRealValue(col - intCount))
-                                ?: return SpatialWitnessOutcome.Rejected,
-                        )
-                    }
-                    val bools = BooleanArray(source.numBoolVars) { sample.boolValue(it) }
-                    val holds = checkNonlinearSource(discreteFormula, QfNraAssignment(bools, vals), arith)
-                    if (checkStop()) return SpatialWitnessOutcome.Rejected
-                    if (!holds) return SpatialWitnessOutcome.Refuted
+                checkPointRestrictions(sample, backtrack.assumptions, checkStop)?.failure()?.let { return it }
+                checkOpenIntegerBounds(source, sample, checkStop)?.failure()?.let { return it }
+                if (discreteProjection != null) {
+                    verifyOpenDiscreteFactors(source, sample, checkStop, discreteProjection, discreteIndices)
+                        .failure()?.let { return it }
                 }
                 val projected = factorQuadratic?.projectSample(sample) ?: sample
-                return realScope.verify(source, projected, tol, checkStop, integerRows = true).failure()
+                return realScope.verify(source, projected, tol, checkStop, integerRows = relaxesDiscreteRows).failure()
             }
             fun checkSource(sample: Sample, checkStop: ExecutionControl): SpatialWitnessOutcome {
                 refusal(sample, checkStop)?.let { return it }
@@ -274,14 +269,6 @@ private fun searchNumericalNonlinearInteger(
                 if (outcome is SpatialWitnessOutcome.Accepted) incumbent = outcome.witness as Sample
                 return outcome
             }
-            fun guarded(check: () -> SpatialWitnessOutcome): SpatialWitnessOutcome = try {
-                check()
-            } catch (_: PolynomialInterrupted) {
-                SpatialWitnessOutcome.Rejected
-            } catch (failure: PolynomialResourceLimit) {
-                scope.decline(failure.resource)
-                SpatialWitnessOutcome.Rejected
-            }
             val config = SpatialBnbConfig(
                 feasibilityTolerance = absTol,
                 operatorResidualAbsTol = absTol,
@@ -294,7 +281,7 @@ private fun searchNumericalNonlinearInteger(
             )
             val checker = SpatialWitnessChecker { point, _, checkStop ->
                 val sample = build.toSample(point, config.integralityTolerance)
-                if (sample == null) SpatialWitnessOutcome.Rejected else guarded { checkSource(sample, checkStop) }
+                if (sample == null) SpatialWitnessOutcome.Rejected else checkSource(sample, checkStop)
             }
             val rays = goal?.let {
                 NumericalSourceRays.forObjective(working, it.objective, it.maximize, tol, tuning.lp) { id ->
@@ -310,13 +297,11 @@ private fun searchNumericalNonlinearInteger(
                         factorQuadratic.completeLoweredSample(factorQuadratic.projectSample(raw), checkStop)
                     } else raw
                     if (anchor == null || !directions.admits(anchor)) null else {
-                        val outcome = guarded {
-                            refusal(anchor, checkStop) ?: if (directions.descendFrom(anchor, checkStop)) {
-                                checkSource(anchor, checkStop)
-                                val projected = factorQuadratic?.projectSample(anchor) ?: anchor
-                                SpatialWitnessOutcome.Accepted(0.0, null, projected)
-                            } else SpatialWitnessOutcome.Rejected
-                        }
+                        val outcome = refusal(anchor, checkStop) ?: if (directions.descendFrom(anchor, checkStop)) {
+                            checkSource(anchor, checkStop)
+                            val projected = factorQuadratic?.projectSample(anchor) ?: anchor
+                            SpatialWitnessOutcome.Accepted(0.0, null, projected)
+                        } else SpatialWitnessOutcome.Rejected
                         (outcome as? SpatialWitnessOutcome.Accepted)?.witness
                     }
                 }
@@ -339,8 +324,7 @@ private fun searchNumericalNonlinearInteger(
     val reason = when {
         polynomial.timeout() || stop.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
         polynomial.cancellation() || backtrack.cancellation() -> TerminationReason.Cancelled
-        scope.resource != null -> TerminationReason.RepresentationDeclined
-        scope.stopped -> scope.reason()
+        workBudget.limitReached -> TerminationReason.BudgetExhausted
         stop() -> TerminationReason.Cancelled
         budget?.exhausted() == true -> TerminationReason.BudgetExhausted
         terminal is BnbTerminal.Stopped -> terminal.reason
@@ -348,7 +332,7 @@ private fun searchNumericalNonlinearInteger(
     }
     return NumericalIntegerSearch(
         incumbent, closedBound != null && (goal != null || refutesNumerically) && !stop(),
-        closedBound ?: Double.NEGATIVE_INFINITY, reason, sink.snapshot(), scope,
+        closedBound ?: Double.NEGATIVE_INFINITY, reason, sink.snapshot(), workBudget.spent,
         unbounded = terminal is BnbTerminal.Unbounded && !stop(),
     )
 }

@@ -4,7 +4,6 @@ import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
@@ -35,7 +34,6 @@ internal class FactorPolynomialProjection(
     val projections: PreparedFactorProjections,
     attributions: List<EncodingAttribution>,
     val finiteOwnership: ComponentPlan?,
-    val discreteWitnessFormula: PolynomialRealFormula?,
 ) {
     val attributions = attributions.toList()
     val finiteFactors: List<Int> = if (finiteOwnership == null) emptyList() else model.factors.indices.filter {
@@ -112,14 +110,7 @@ internal fun Problem.integerPolynomialProjection(
             fixedIntegers = fixedIntegers, cancellation = stop, onFailure = onFailure, onDecline = onDecline)
             ?: return null
         val numerical = original.semantics.relaxesFeasibility
-        val discreteChecks = if (numerical && numRealVars > 0) ArrayList<PolynomialRealFormula>() else null
-        var discreteEncoding = false
-        val lowering = PolynomialRealLowering(numIntVars + numRealVars) { definition ->
-            if (discreteEncoding) {
-                discreteChecks?.add(PolynomialSelection(SourceRealId(definition.coordinate), definition.condition,
-                    definition.whenTrue, definition.whenFalse))
-            }
-        }
+        val lowering = PolynomialRealLowering(numIntVars + numRealVars)
         val margin = if (ownership != null || numerical) {
             original.semantics.effective.feasibilityTolerance.strictMargin()
         } else BigFraction.ZERO
@@ -133,7 +124,6 @@ internal fun Problem.integerPolynomialProjection(
             activeFactor = index
             checkpoint()
             val factor = factors[index]
-            discreteEncoding = factor.variables.reals.isEmpty()
             val encoding = PolynomialEncodingContext(index, factor, lowering, request.cancellation,
                 integerCoordinate = { it }, realCoordinate = { numIntVars + it },
                 fixedIntegers = request.fixedIntegers, fixedBooleans = request.fixedBooleans,
@@ -146,16 +136,13 @@ internal fun Problem.integerPolynomialProjection(
                 return null
             }
             formulas += encoding.formulas
-            if (discreteEncoding) discreteChecks?.addAll(encoding.formulas)
             attributions += encoding.attribution()
         }
         activeFactor = null
         fun bound(expression: PolynomialExpression, relation: PolynomialRelation, value: Long) {
             checkpoint()
-            val comparison = PolynomialRealFormula.Atom(expression, relation,
+            formulas += PolynomialRealFormula.Atom(expression, relation,
                 PolynomialRealLowering.constant(BigFraction.ofLong(value)))
-            formulas += comparison
-            discreteChecks?.add(comparison)
         }
         for (id in 0 until numIntVars) {
             checkpoint()
@@ -168,9 +155,7 @@ internal fun Problem.integerPolynomialProjection(
             }
             val domain = declaredIntDomains.boundedFiniteDomain(id)
             if (domain == null) {
-                val empty = PolynomialRealFormula.Constant(false)
-                formulas += empty
-                discreteChecks?.add(empty)
+                formulas += PolynomialRealFormula.Constant(false)
                 continue
             }
             bound(value, PolynomialRelation.GE, domain.min)
@@ -184,9 +169,7 @@ internal fun Problem.integerPolynomialProjection(
                     alternatives += PolynomialRealFormula.Atom(value, PolynomialRelation.EQ,
                         PolynomialRealLowering.constant(BigFraction.ofLong(it)))
                 }
-                val membership = PolynomialRealFormula.Or(alternatives)
-                formulas += membership
-                discreteChecks?.add(membership)
+                formulas += PolynomialRealFormula.Or(alternatives)
             } else domain.forEachHole { bound(value, PolynomialRelation.NE, it) }
         }
         for (id in 0 until numRealVars) {
@@ -221,8 +204,7 @@ internal fun Problem.integerPolynomialProjection(
         val native = NonlinearIntegerProblem(formula, lowering.realCount, numBoolVars,
             integers, reals, booleans, original.semantics)
         checkpoint()
-        return FactorPolynomialProjection(original, this, native, projections, attributions, ownership,
-            discreteChecks?.let { PolynomialRealLowering.and(it) })
+        return FactorPolynomialProjection(original, this, native, projections, attributions, ownership)
     } catch (_: PolynomialSourceInterrupted) {
         onFailure(EncoderFailure(EncodingTarget.POLYNOMIAL, EncoderDecline.RESOURCE, activeFactor))
         onDecline(EncoderDecline.RESOURCE)

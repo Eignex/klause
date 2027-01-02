@@ -8,7 +8,7 @@ internal fun PolynomialTheoryRequest.affineOperation(
     objective: LinearObjective,
     sense: ObjectiveSense,
 ): PolynomialTheoryRequest = PolynomialTheoryRequest(
-    problem, preparedPlan.withObjective(objective, sense == ObjectiveSense.MAXIMIZE),
+    problemOrNull, preparedPlan.withObjective(objective, sense == ObjectiveSense.MAXIMIZE),
     sourcePreparation, originalPlan.withObjective(objective, sense == ObjectiveSense.MAXIMIZE),
     gapTolerance,
 )

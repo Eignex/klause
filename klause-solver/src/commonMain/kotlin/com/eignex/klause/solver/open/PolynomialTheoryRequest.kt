@@ -17,15 +17,18 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.work.ArithmeticBudget
 import com.eignex.kumulant.core.Concurrency
 
-// A polynomial request composing exact continuous constraints with finite factors.
+// A polynomial request composing continuous constraints with finite factors.
 internal class PolynomialTheoryRequest(
-    val problem: PolynomialRealProblem,
-    val preparedPlan: PreparedSourcePlan = problem.prepareExecutionPlan(),
+    val problemOrNull: PolynomialRealProblem?,
+    val preparedPlan: PreparedSourcePlan = requireNotNull(problemOrNull).prepareExecutionPlan(),
     val sourcePreparation: PreparedSource? = null,
     val originalPlan: PreparedSourcePlan = preparedPlan,
     val gapTolerance: OptimalityTolerance? = preparedPlan.sourceSemantics?.effective?.optimalityTolerance,
     val independentLayout: IndependentLayout? = null,
 ) {
+    val problem: PolynomialRealProblem
+        get() = checkNotNull(problemOrNull) { "numerical polynomial request has no exact formula" }
+
     val sharedModel: SharedPolynomialModel?
         get() = preparedPlan.execution.polynomial?.completion
             .takeIf {
@@ -38,16 +41,18 @@ internal class PolynomialTheoryRequest(
 internal fun PreparedSourcePlan.polynomialRequest(): PolynomialTheoryRequest {
     val shared = requireNotNull(execution.polynomial).completion
     return PolynomialTheoryRequest(
-        PolynomialRealProblem(
-            shared.service.formula,
-            shared.service.realCount,
-            shared.source.numBoolVars,
-            sourceRealCount,
-            sourceBoolCount,
-            emptyMap(),
-            emptyMap(),
-            semantics = sourceSemantics ?: shared.source.semantics,
-        ),
+        shared.serviceOrNull?.let { service ->
+            PolynomialRealProblem(
+                service.formula,
+                service.realCount,
+                shared.source.numBoolVars,
+                sourceRealCount,
+                sourceBoolCount,
+                emptyMap(),
+                emptyMap(),
+                semantics = sourceSemantics ?: shared.source.semantics,
+            )
+        },
         this,
     )
 }

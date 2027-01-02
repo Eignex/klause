@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.linear
 
-import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.lp.bounding.withLp
@@ -51,7 +50,6 @@ internal fun solveFiniteBlock(
             return BacktrackSolver.withLp(
                 projections.problem.bake(projections, stop), solveContext, tuning = tuning.backtrack,
                 lpTuning = tuning.lp, clauseEliminator = PresolveClauseEliminator,
-                realArithmetic = ::TranscendentalArithmetic,
             ).solve(params).openResult()
         }
     } catch (_: CancellationException) {

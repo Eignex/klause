@@ -11,7 +11,11 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceBoolId
+import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.ir.SourceSemantics
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.model.FloatSpec
 import com.eignex.klause.model.NamedConstraint
@@ -23,6 +27,7 @@ import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.times
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.algebraicRealValue
+import com.eignex.klause.solver.open.polynomialRequest
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.polynomial.execute
 import com.eignex.klause.solver.source.SourceProblemRoute
@@ -40,6 +45,7 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.real.RationalPolynomial
 import com.eignex.skema.SchemaDef
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -273,6 +279,27 @@ class SharedPolynomialModelTest {
 
         assertNull(plan)
         assertTrue(polls < count)
+    }
+
+    @Test
+    fun `positive feasibility tolerance should skip exact polynomial lowering and service construction`() {
+        val semantics = SourceSemantics(
+            SourceFormat.IR,
+            feasibilityTolerance = SourceTolerance(SemanticRational.of(bigIntOf(1L), bigIntOf(1_000_000L))),
+        ).resolve()
+        val source = unitInterval(nonNegative()).withSourceSemantics(semantics)
+        var installed = 0
+        val projections = installing(source) { encoding ->
+            installed++
+            encoding.polynomial(PolynomialRealFormula.Constant(true))
+            null
+        }
+
+        val plan = source.preparePolynomialExecutionPlan(projections = projections)
+
+        assertEquals(0, installed)
+        assertNull(assertNotNull(plan.polynomialModel).serviceOrNull)
+        assertNull(plan.polynomialRequest().problemOrNull)
     }
 
     // Rows of a scope are told apart by identity, so every call makes a new one.
