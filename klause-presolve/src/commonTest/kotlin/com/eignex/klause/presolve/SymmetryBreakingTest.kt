@@ -18,6 +18,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.lowering.Automaton
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.SolveResult
@@ -592,8 +593,7 @@ class SymmetryBreakingTest {
         }
     }
 
-    @Test
-    fun `dense graphs should bail before initial refinement when a single round exceeds half the slice`() {
+    private fun denseSymmetricPairProblem(): BakedProblem {
         val n = 24
         val factors = List(n) { row ->
             Linear(
@@ -603,24 +603,35 @@ class SymmetryBreakingTest {
                 50_000,
             )
         }
-        val problem = Problem(0, n, Array(n) { IntDomain(0, 10) }, factors).bake()
+        return Problem(0, n, Array(n) { IntDomain(0, 10) }, factors).bake()
+    }
 
-        val pipelineBudget = PresolveBudget(200_000L)
-        val stopped = Presolver.run(problem, symConfig, PresolveContext(presolveBudget = pipelineBudget))
-        assertTrue(stopped.passesFired.isEmpty())
-        assertTrue(pipelineBudget.spent() < pipelineBudget.remaining())
-
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem))
-        val matrixBudget = PresolveBudget(200_000L)
-        val matrixResult = SymmetryBreaking.breakOnMatrix(
-            matrix, matrix.newCursor(), isFinite = true, control = matrixBudget.orSpent(ExecutionControl.Never),
-        )
-        assertTrue(matrixResult.interrupted)
-        assertTrue(matrixBudget.spent() < matrixBudget.remaining())
-
+    @Test
+    fun `dense graphs should bail before loading the matrix when one round exceeds half the slice`() {
+        val problem = denseSymmetricPairProblem()
+        val tightBudget = PresolveBudget(200_000L)
         val fundedBudget = PresolveBudget(2_000_000L)
+
+        val stopped = Presolver.run(problem, symConfig, PresolveContext(presolveBudget = tightBudget))
         val funded = Presolver.run(problem, symConfig, PresolveContext(presolveBudget = fundedBudget))
+
+        assertTrue(stopped.passesFired.isEmpty())
         assertTrue(funded.passesFired.isNotEmpty())
-        assertTrue(pipelineBudget.spent() < fundedBudget.spent())
+        assertTrue(tightBudget.spent() < tightBudget.remaining())
+        assertTrue(tightBudget.spent() < fundedBudget.spent())
+    }
+
+    @Test
+    fun `loaded matrix symmetry breaking should bail early when one round exceeds half the slice`() {
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(denseSymmetricPairProblem()))
+        val budget = PresolveBudget(200_000L)
+
+        val result = SymmetryBreaking.breakOnMatrix(
+            matrix, matrix.newCursor(), isFinite = true, control = budget.orSpent(ExecutionControl.Never),
+        )
+
+        assertFalse(result.changed)
+        assertTrue(result.interrupted)
+        assertTrue(budget.spent() < budget.remaining())
     }
 }
