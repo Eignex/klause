@@ -156,7 +156,7 @@ internal fun PolynomialTheoryRequest.prepareSourceReconstruction(
 }
 
 internal fun PolynomialTheoryParams.sourceVerificationReason(verification: ExecutionControl): TerminationReason =
-    stopReason(if (verification()) TerminationReason.BudgetExhausted else TerminationReason.Unsupported)
+    stopReason { if (verification()) TerminationReason.BudgetExhausted else TerminationReason.Unsupported }
 
 internal fun PolynomialTheoryRequest.preparationStats(stats: SolveStats): SolveStats {
     val preparation = sourcePreparation?.stats ?: return stats
