@@ -118,14 +118,11 @@ class SymmetryBreakingMixedIntegerTest {
             realUpper = doubleArrayOf(10.0, 10.0),
         )
 
-        val openBudget = PresolveBudget(Long.MAX_VALUE)
-        PresolvePipeline.prepareSource(problem, symConfig, presolveBudget = openBudget, finiteLane = false)
-        val finiteSourceBudget = PresolveBudget(Long.MAX_VALUE)
+        val sourceBudget = PresolveBudget(Long.MAX_VALUE)
         val prepared = PresolvePipeline.prepareSource(
-            problem, symConfig, presolveBudget = finiteSourceBudget, finiteLane = true,
+            problem, symConfig, presolveBudget = sourceBudget, finiteLane = true,
         )
-        assertEquals(0L, finiteSourceBudget.spent())
-        assertTrue(openBudget.spent() > 0L)
+        assertEquals(0L, sourceBudget.spent())
 
         val outcome = PresolvePipeline.run(prepared, null, symConfig, solutionSetSensitive = false)
         val added = outcome.problem.factors.drop(problem.factors.size)

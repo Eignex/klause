@@ -18,7 +18,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.lowering.Automaton
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.SolveResult
@@ -593,22 +592,20 @@ class SymmetryBreakingTest {
         }
     }
 
-    private fun denseSymmetricPairProblem(): BakedProblem {
-        val n = 24
-        val factors = List(n) { row ->
-            Linear(
-                IntArray(n) { col -> if (col < 2) row + 1 else row * n + col + 1 },
-                IntArray(n) { it },
-                LinearOp.LE,
-                50_000,
-            )
-        }
-        return Problem(0, n, Array(n) { IntDomain(0, 10) }, factors).bake()
-    }
-
     @Test
     fun `dense graphs should bail before loading the matrix when one round exceeds half the slice`() {
-        val problem = denseSymmetricPairProblem()
+        val n = 24
+        val problem = intProblem(
+            Array(n) { IntDomain(0, 10) },
+            *Array(n) { row ->
+                Linear(
+                    IntArray(n) { col -> if (col < 2) row + 1 else row * n + col + 1 },
+                    IntArray(n) { it },
+                    LinearOp.LE,
+                    50_000,
+                )
+            },
+        ).bake()
         val tightBudget = PresolveBudget(200_000L)
         val fundedBudget = PresolveBudget(2_000_000L)
 
@@ -623,7 +620,19 @@ class SymmetryBreakingTest {
 
     @Test
     fun `loaded matrix symmetry breaking should bail early when one round exceeds half the slice`() {
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(denseSymmetricPairProblem()))
+        val n = 24
+        val problem = intProblem(
+            Array(n) { IntDomain(0, 10) },
+            *Array(n) { row ->
+                Linear(
+                    IntArray(n) { col -> if (col < 2) row + 1 else row * n + col + 1 },
+                    IntArray(n) { it },
+                    LinearOp.LE,
+                    50_000,
+                )
+            },
+        ).bake()
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem))
         val budget = PresolveBudget(200_000L)
 
         val result = SymmetryBreaking.breakOnMatrix(
