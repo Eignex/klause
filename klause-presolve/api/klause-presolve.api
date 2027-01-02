@@ -22,7 +22,6 @@ public final class com/eignex/klause/presolve/PresolveBudget : com/eignex/klause
 	public fun <init> (J)V
 	public fun charge (J)V
 	public final fun getAllowance ()J
-	public final fun getEntrySizeVisits ()J
 	public final fun getInvocations ()Ljava/util/List;
 	public final fun getPassCalls ()Ljava/util/Map;
 	public final fun getPreparationStages ()Ljava/util/List;

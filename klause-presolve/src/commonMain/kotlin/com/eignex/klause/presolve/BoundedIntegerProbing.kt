@@ -39,7 +39,7 @@ internal object BoundedIntegerProbing {
         if (token()) return RootBakeOutcome(base, complete = true)
         return when (val projection = ComponentRootBake.projectUnfixedIntComponents(problem, base, token)) {
             ProbeComponentProjection.NoneToProbe -> RootBakeOutcome(base, complete = true)
-            ProbeComponentProjection.WholeModel -> bakeDirect(problem, base, config, budget, token, tuning)
+            ProbeComponentProjection.WholeModel -> bakeDirect(problem, base, config, token, tuning)
             is ProbeComponentProjection.Subset -> {
                 val sub = projection.projected
                 val subBase = ComponentRootBake.projectProbeSeed(
@@ -53,7 +53,7 @@ internal object BoundedIntegerProbing {
                     alreadyFolded = true,
                     cancellation = token,
                 )
-                val subOutcome = bakeDirect(subBaked, subBase, config, budget, token, tuning)
+                val subOutcome = bakeDirect(subBaked, subBase, config, token, tuning)
                 if (subOutcome.result === subBase) {
                     RootBakeOutcome(base, complete = subOutcome.complete)
                 } else {
@@ -71,11 +71,10 @@ internal object BoundedIntegerProbing {
         problem: BakedProblem,
         base: PropagationResult.Implied,
         config: BakeConfig,
-        budget: PresolveBudget,
         token: ExecutionControl,
         tuning: PresolveTuning,
     ): RootBakeOutcome {
-        if (!budget.admitsRootConstruction(problem, token)) {
+        if (token()) {
             token.interruptPresolveInvocation()
             return RootBakeOutcome(base, complete = true)
         }

@@ -24,7 +24,6 @@ internal object DominatedVariables {
         objectiveIntCoeffs: Map<Int, Long>,
         objectiveBoolCoeffs: Map<Int, Long>,
         control: ExecutionControl = ExecutionControl.Never,
-        coverResume: PassResume = PassResume(),
         objectiveRealCoeffs: DoubleArray? = null,
         allowRealReductions: Boolean = false,
     ): MatrixPassResult {
@@ -33,7 +32,6 @@ internal object DominatedVariables {
         val empty = matrix.numIntVars == 0 && matrix.numBoolVars == 0 && !fixReals
         matrix.resultWithoutPass(
             cursor, control, empty, bools = true, ints = true, reals = fixReals,
-            resuming = !empty && coverResume.nextIndex != 0,
         )?.let { return it }
 
         val safety = ScanMeter(control).use { scan -> scanSafetyOnMatrix(matrix, scan, control, fixReals) }
@@ -108,7 +106,7 @@ internal object DominatedVariables {
 
         var interrupted = false
         if (matrix.numBoolVars > 0) {
-            val coverResult = CoverColumnDominance.pinOnMatrix(matrix, objectiveBoolCoeffs, control, coverResume)
+            val coverResult = CoverColumnDominance.pinOnMatrix(matrix, objectiveBoolCoeffs, control)
             if (coverResult.changed) changed = true
             if (matrix.infeasible) return MatrixPassResult.REFUTED
             interrupted = coverResult.interrupted

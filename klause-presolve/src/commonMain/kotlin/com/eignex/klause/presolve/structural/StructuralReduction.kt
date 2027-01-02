@@ -210,8 +210,7 @@ internal object StructuralReduction {
                     reduction.tightenedBounds.isEmpty()
                 ) {
                     val card = reduction.replacement[0] as Cardinality
-                    val commitWork = 1L + card.literals.size.toLong()
-                    if (!scan.fitsOrStop(commitWork) || scan.isCancelled()) {
+                    if (scan.isCancelled()) {
                         interrupted = true
                         break@slotLoop
                     }
@@ -223,11 +222,7 @@ internal object StructuralReduction {
                         origin = card,
                     )
                 } else {
-                    var commitWork = PresolveMatrixCodec.replacementWork(
-                        reduction.replacement, PresolveMatrixCodec.tombstoneWork(matrix, slot),
-                    )
-                    commitWork = saturatedAdd(commitWork, saturatedMul(2L, reduction.tightenedBounds.size.toLong()))
-                    if (!scan.fitsOrStop(commitWork) || scan.isCancelled()) {
+                    if (scan.isCancelled()) {
                         interrupted = true
                         break@slotLoop
                     }

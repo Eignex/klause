@@ -14,7 +14,6 @@ import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
 import com.eignex.klause.presolve.REAL_ELIM_PIVOT_RATIO
-import com.eignex.klause.presolve.fitsPresolveWork
 import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.isPowerOfTwo
@@ -84,7 +83,7 @@ internal object FloatDependentEqualities {
             droppableSlot: Int,
             rowRelaxed: Boolean,
         ): Boolean {
-            if (!scan.fitsPresolveWork(saturatedMul(FLOAT_ROW_READ_WEIGHT, raw.refs.size.toLong()))) return false
+            if (!scan.spend(saturatedMul(FLOAT_ROW_READ_WEIGHT, raw.refs.size.toLong()))) return false
             val origMaxAbs = maxAbsFinite(raw.vals, rejectZero = true)
             if (!origMaxAbs.isFinite() || origMaxAbs < MIN_NORMAL_SCALE || origMaxAbs > MAX_NORMAL_SCALE) return true
             if (!raw.bound.isFinite()) return true
@@ -739,9 +738,7 @@ internal object FloatDependentEqualities {
                     continue
                 }
                 val elimWork = saturatedMul(FLOAT_ELIM_WORK_WEIGHT, qCols.size.toLong() + pCols.size)
-                if (!scan.fitsPresolveWork(elimWork)) return FloatDependentResult(interrupted = true)
-                scan.charge(elimWork)
-                if (scan.poll()) return FloatDependentResult(interrupted = true)
+                if (!scan.spend(elimWork)) return FloatDependentResult(interrupted = true)
 
                 val absMult = abs(mult)
                 val nextCombNorm = row.combNorm + absMult * pivot.combNorm
@@ -858,9 +855,7 @@ internal object FloatDependentEqualities {
                     continue
                 }
 
-                if (!scan.fitsPresolveWork(saturatedMul(FLOAT_ELIM_WORK_WEIGHT, outSize.toLong()))) {
-                    return FloatDependentResult(interrupted = true)
-                }
+                if (scan.poll()) return FloatDependentResult(interrupted = true)
 
                 var rescaleFactor = 1.0
                 if (newMaxAbs < 0.5 || newMaxAbs > 2.0) {

@@ -9,7 +9,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
-import com.eignex.klause.presolve.fitsPresolveWork
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -278,8 +277,6 @@ class AffineRealTables(
                 if (input !in channels) return null
             }
         val size = 1 shl support.size
-        val tableCost = 3L * size + support.size.toLong() * (support.size.toLong() + 2L) + 1L
-        if (!work.fits(tableCost)) throw Limit()
         work.spend(support.size.toLong() * (support.size.toLong() + 2L) + 1L)
         val inputs = support.sorted().toIntArray()
         val bitOfInput = HashMap<Int, Int>()
@@ -354,13 +351,13 @@ class AffineRealTables(
             if (cancellation.nonQuotaCancelled()) throw PolynomialSourceInterrupted()
         }
 
-        fun fits(units: Long): Boolean = cancellation.fitsPresolveWork(units)
-
         fun spend(units: Long = 1) {
             poll()
-            if (!cancellation.fitsPresolveWork(units)) throw Limit()
             cancellation.charge(units)
-            poll()
+            if (cancellation()) {
+                if (cancellation.nonQuotaCancelled()) throw PolynomialSourceInterrupted()
+                throw Limit()
+            }
         }
 
         fun add(first: BigInt, second: BigInt): BigInt {

@@ -305,11 +305,10 @@ class PresolveMatrix internal constructor(
         return true
     }
 
-    // Substitution must fund the retained columns copied by the state and occurrence arrays as well as the new tail.
+    // Substitution charges for the retained columns copied by the state and occurrence arrays plus the new tail.
     fun tryAppendBoolColumns(count: Int, control: ExecutionControl): Boolean {
         if (count == 0) return true
-        val work = numBoolVars.toLong() + count
-        if (!control.fitsPresolveWork(work) || control.presolveStoppedImmediately()) return false
+        if (control.presolveStoppedImmediately()) return false
         control.charge(numBoolVars.toLong())
         appendBoolColumns(count, control)
         return true
@@ -742,8 +741,7 @@ class PresolveMatrix internal constructor(
         return empty || changeLog.unchangedSince(cursor, bools, ints, reals)
     }
 
-    // The result of a pass that has nothing to do or no budget to do it with, null when the pass should run. A pass
-    // that is `resuming` an interrupted slice has work left even on an unchanged matrix.
+    // The result of a pass that has nothing to do or no budget to do it with, null when the pass should run.
     fun resultWithoutPass(
         cursor: MatrixChangeCursor,
         control: ExecutionControl,
@@ -751,10 +749,9 @@ class PresolveMatrix internal constructor(
         bools: Boolean = false,
         ints: Boolean = false,
         reals: Boolean = false,
-        resuming: Boolean = false,
     ): MatrixPassResult? = when {
         infeasible -> MatrixPassResult(changed = false, infeasible = true)
-        !resuming && idleSince(cursor, empty, bools, ints, reals) -> MatrixPassResult.UNCHANGED
+        idleSince(cursor, empty, bools, ints, reals) -> MatrixPassResult.UNCHANGED
         control() -> MatrixPassResult.INTERRUPTED
         else -> null
     }

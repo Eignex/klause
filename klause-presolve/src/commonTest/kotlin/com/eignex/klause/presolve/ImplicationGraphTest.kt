@@ -212,7 +212,7 @@ class ImplicationGraphTest {
     }
 
     @Test
-    fun `interrupted finite implication graph should resume across slices to merge trailing equivalence`() {
+    fun `interrupted finite implication graph should leave cursor unsynced for a funded rerun`() {
         val clauses = (0 until 16 step 2).map { v ->
             Clause(intArrayOf(Lit.make(v, true), Lit.make(v + 1, true)))
         } + listOf(
@@ -222,12 +222,11 @@ class ImplicationGraphTest {
         val baked = Problem(18, 0, emptyArray(), clauses).bake()
         val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(baked))
         val cursor = matrix.newCursor()
-        val resume = ImplicationResume()
 
         val firstBudget = PresolveBudget(600L)
         val first = ImplicationGraph.reduceOnMatrix(
             matrix, cursor, isFinite = true, finiteProblem = baked,
-            control = firstBudget.orSpent(ExecutionControl.Never), resume = resume,
+            control = firstBudget.orSpent(ExecutionControl.Never),
         )
         assertTrue(first.interrupted)
         assertFalse(first.changed)
@@ -235,7 +234,7 @@ class ImplicationGraphTest {
         val secondBudget = PresolveBudget(Long.MAX_VALUE)
         val second = ImplicationGraph.reduceOnMatrix(
             matrix, cursor, isFinite = true, finiteProblem = baked,
-            control = secondBudget.orSpent(ExecutionControl.Never), resume = resume,
+            control = secondBudget.orSpent(ExecutionControl.Never),
         )
         assertTrue(second.changed)
         assertFalse(second.interrupted)

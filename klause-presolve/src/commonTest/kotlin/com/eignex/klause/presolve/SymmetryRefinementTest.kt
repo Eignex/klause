@@ -111,7 +111,7 @@ class SymmetryRefinementTest {
         val seeds = PresolveScan(budget.orSpent(ExecutionControl.Never)).use { columns.seeds(held, it) }
 
         assertNull(seeds)
-        assertTrue(budget.spent() <= 100L)
+        assertTrue(budget.spent() < 500L)
     }
 
     @Test

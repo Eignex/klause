@@ -1,11 +1,7 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.solver.resources.RootWorkMeter
-import com.eignex.klause.solver.resources.rootConstructionEntries
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveInvocationStats
 import com.eignex.klause.stats.PresolveLane
@@ -47,32 +43,12 @@ class PresolveBudget(
     var activeInvocation: PresolveInvocation? = null
     private val observations = ArrayList<PresolveInvocationStats>()
     private val preparation = ArrayList<PresolvePreparationStats>()
-    private var entryFactors: Array<Factor>? = null
-    private var cachedFactorEntries = FactorEntries(0L, 0L)
-    private var nativeRootFactors: Array<Factor>? = null
-    private var cachedNativeRootEntries = FactorEntries(0L, 0L)
 
     /** Invocation observations in completion order, including nested construction stages. */
     val invocations: List<PresolveInvocationStats> get() = observations.toList()
 
     /** Preparation operations outside the elective pass catalogue. */
     val preparationStages: List<PresolvePreparationStats> get() = preparation.toList()
-
-    /** Factors visited solely to compute aggregate entry size, across model revisions. */
-    var entrySizeVisits: Long = 0L
-        private set
-
-    internal fun entryUnits(factors: Array<Factor>, token: ExecutionControl): Long? {
-        if (entryFactors !== factors) {
-            val available = token.admission?.takeIf { it.quotaOwner === this }?.quotaAvailable ?: remaining()
-            if (factors.size.toLong() >= available) return null
-            entrySizeVisits = saturatedSum(entrySizeVisits, factors.size.toLong())
-            cachedFactorEntries = measureFactorEntries(factors)
-            entryFactors = factors
-            charge(factors.size.toLong())
-        }
-        return cachedFactorEntries.units
-    }
 
     internal fun recordInvocation(observation: PresolveInvocationStats) {
         observations.add(observation)
@@ -143,43 +119,6 @@ class PresolveBudget(
         val units = saturatedMul(entries, ROOT_CONSTRUCTION_WEIGHT)
         activeInvocation?.let { it.rebuildWork = saturatedSum(it.rebuildWork, minOf(units, Long.MAX_VALUE - spent)) }
         charge(units)
-    }
-
-    @InternalKlauseApi
-    fun admitsRootConstruction(
-        problem: Problem,
-        token: ExecutionControl,
-        nativeWatches: Boolean = false,
-    ): Boolean {
-        val quota = token.admission?.takeIf { it.quotaOwner === this }
-        fun available(): Long = quota?.quotaAvailable ?: remaining()
-
-        val minimumEntries = problem.rootConstructionEntries(problem.numFactors.toLong())
-        if (minimumEntries > available() / ROOT_CONSTRUCTION_WEIGHT) return false
-        val mayUseNative = nativeWatches && problem.numBoolVars > 0 && problem.numIntVars == 0 &&
-            problem.numRealVars == 0
-        val factors = when {
-            entryFactors === problem.factors -> cachedFactorEntries
-            nativeRootFactors === problem.factors -> cachedNativeRootEntries
-            else -> {
-                charge(problem.numFactors.toLong())
-                if (!mayUseNative) {
-                    val units = problem.factors.size.toLong() +
-                        problem.factors.sumOf { it.structuralKeyWeight.toLong() }
-                    FactorEntries(units, 0L)
-                } else {
-                    measureFactorEntries(problem.factors).also {
-                        cachedNativeRootEntries = it
-                        nativeRootFactors = problem.factors
-                    }
-                }
-            }
-        }
-        val entries = problem.rootConstructionEntries(factors.units)
-        val credit = available()
-        if (entries > credit / ROOT_CONSTRUCTION_WEIGHT) return false
-        val propagationCredit = credit - entries * ROOT_CONSTRUCTION_WEIGHT
-        return !mayUseNative || factors.nativeWatches <= propagationCredit / ROOT_PROPAGATION_WEIGHT
     }
 
     internal fun recordPropagation(units: Long) {
@@ -298,33 +237,10 @@ class PresolveBudget(
     }
 }
 
-internal class FactorEntries(val units: Long, val nativeWatches: Long)
-
-internal fun measureFactorEntries(factors: Array<Factor>): FactorEntries {
-    var units = factors.size.toLong()
-    var watchPostings = 0L
-    var allClauses = true
-    for (factor in factors) {
-        units += factor.structuralKeyWeight
-        if (factor is Clause) {
-            if (factor.literals.size != 1) watchPostings += 2L
-        } else {
-            allClauses = false
-        }
-    }
-    // The native constructor reserves both postings for each non-unit clause before entering BCP.
-    return FactorEntries(units, if (allClauses) watchPostings else 0L)
-}
-
 private class PresolveRootWorkMeter(val budget: PresolveBudget) : RootWorkMeter {
     override fun charge(units: Long) = budget.charge(units)
     override fun construction(entries: Long) = budget.recordConstruction(entries)
     override fun propagation(units: Long) = budget.recordPropagation(units)
-
-    override fun admitsNativeConstruction(problem: Problem, token: ExecutionControl): Boolean =
-        budget.admitsRootConstruction(problem, token, nativeWatches = true).also { admitted ->
-            if (!admitted) budget.activeInvocation?.interrupted = true
-        }
 }
 
 private class PreparationWorkMeter(val budget: PresolveBudget, private val outer: WorkMeter?) : RootWorkMeter {

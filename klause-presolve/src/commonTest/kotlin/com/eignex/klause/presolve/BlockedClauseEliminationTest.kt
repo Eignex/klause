@@ -86,7 +86,7 @@ class BlockedClauseEliminationTest {
     }
 
     @Test
-    fun `interrupted blocked clause elimination should resume across slices to remove trailing blocked clauses`() {
+    fun `interrupted blocked clause elimination should leave cursor unsynced for a funded rerun`() {
         val clauses = List(20) { i -> clause(pos(2 * i), pos(2 * i + 1)) } +
             List(20) { i -> clause(neg(2 * i), neg(2 * i + 1)) } +
             listOf(clause(pos(40), pos(41)))
@@ -94,18 +94,17 @@ class BlockedClauseEliminationTest {
         val problem = Problem(42, 0, emptyArray(), clauses)
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val cursor = matrix.newCursor()
-        val resume = ClauseSweepResume()
 
         val firstBudget = PresolveBudget(200L)
         val first = BlockedClauseElimination.eliminateOnMatrix(
-            matrix, cursor, protected, firstBudget.orSpent(ExecutionControl.Never), resume,
+            matrix, cursor, protected, firstBudget.orSpent(ExecutionControl.Never),
         )
         assertTrue(first.interrupted)
         assertTrue(matrix.isLive(clauses.lastIndex))
 
         val secondBudget = PresolveBudget(Long.MAX_VALUE)
         val second = BlockedClauseElimination.eliminateOnMatrix(
-            matrix, cursor, protected, secondBudget.orSpent(ExecutionControl.Never), resume,
+            matrix, cursor, protected, secondBudget.orSpent(ExecutionControl.Never),
         )
         assertTrue(second.changed)
         assertFalse(second.interrupted)
@@ -130,15 +129,14 @@ class BlockedClauseEliminationTest {
         for (step in 1..20) {
             val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
             val cursor = matrix.newCursor()
-            val resume = ClauseSweepResume()
             val budget = PresolveBudget(full.spent() * step / 21)
             val first = BlockedClauseElimination.eliminateOnMatrix(
-                matrix, cursor, control = budget.orSpent(ExecutionControl.Never), resume = resume,
+                matrix, cursor, control = budget.orSpent(ExecutionControl.Never),
             )
             if (first.changed && first.interrupted) {
                 sawPartial = true
                 val second = BlockedClauseElimination.eliminateOnMatrix(
-                    matrix, cursor, control = ExecutionControl.Never, resume = resume,
+                    matrix, cursor, control = ExecutionControl.Never,
                 )
                 assertFalse(second.interrupted)
                 assertEquals(0, matrix.liveSlotCount)
@@ -203,47 +201,7 @@ class BlockedClauseEliminationTest {
     }
 
     @Test
-    fun `short grants should resume column eligibility and eliminate all disjoint blocked clauses`() {
-        val count = 64
-        val clauses = List(count) { i -> clause(pos(2 * i), pos(2 * i + 1)) }
-        val problem = Problem(2 * count, 0, emptyArray(), clauses)
-
-        val singleMatrix = assertNotNull(PresolveMatrixCodec.load(problem))
-        val singleRes = BlockedClauseElimination.eliminateOnMatrix(
-            singleMatrix,
-            singleMatrix.newCursor(),
-            control = PresolveBudget(81_920L).orSpent(ExecutionControl.Never),
-            resume = ClauseSweepResume(),
-        )
-        assertTrue(singleRes.changed)
-        assertFalse(singleRes.interrupted)
-        assertEquals(0, singleMatrix.liveSlotCount)
-
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
-        val cursor = matrix.newCursor()
-        val resume = ClauseSweepResume()
-        var finished = false
-        for (grant in 0 until 128) {
-            val res = BlockedClauseElimination.eliminateOnMatrix(
-                matrix,
-                cursor,
-                control = PresolveBudget(640L).orSpent(ExecutionControl.Never),
-                resume = resume,
-            )
-            if (!res.interrupted) {
-                finished = true
-                break
-            }
-        }
-        assertTrue(finished)
-        assertEquals(0, matrix.liveSlotCount)
-        val solved = BooleanArray(2 * count)
-        matrix.composedRebuilds().rebuildInto(solved)
-        assertTrue(clausesHold(problem.factors, solved))
-    }
-
-    @Test
-    fun `external matrix edits between short grants should invalidate cached bce column eligibility`() {
+    fun `external matrix edits between bce runs should be observed on rerun`() {
         val clauses = List(8) { i -> clause(pos(2 * i), pos(2 * i + 1)) }
         val problem = openColumnProblem(
             16,
@@ -252,13 +210,11 @@ class BlockedClauseEliminationTest {
         )
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val cursor = matrix.newCursor()
-        val resume = ClauseSweepResume()
 
         val first = BlockedClauseElimination.eliminateOnMatrix(
             matrix,
             cursor,
             control = PresolveBudget(120L).orSpent(ExecutionControl.Never),
-            resume = resume,
         )
         assertTrue(first.interrupted)
         assertTrue(matrix.isLive(clauses.size))
@@ -267,10 +223,10 @@ class BlockedClauseEliminationTest {
         matrix.addFactor(Linear.reified(Lit.make(14, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 3))
         matrix.addFactor(Linear.reified(Lit.make(15, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 5))
 
-        val resumed = BlockedClauseElimination.eliminateOnMatrix(
-            matrix, cursor, control = ExecutionControl.Never, resume = resume,
+        val rerun = BlockedClauseElimination.eliminateOnMatrix(
+            matrix, cursor, control = ExecutionControl.Never,
         )
-        assertFalse(resumed.interrupted)
+        assertFalse(rerun.interrupted)
         assertTrue(matrix.isLive(clauses.size))
     }
 

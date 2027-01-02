@@ -150,8 +150,6 @@ final class com.eignex.klause.presolve/PresolveBudget : com.eignex.klause.util/W
     final val preparationStages // com.eignex.klause.presolve/PresolveBudget.preparationStages|{}preparationStages[0]
         final fun <get-preparationStages>(): kotlin.collections/List<com.eignex.klause.stats/PresolvePreparationStats> // com.eignex.klause.presolve/PresolveBudget.preparationStages.<get-preparationStages>|<get-preparationStages>(){}[0]
 
-    final var entrySizeVisits // com.eignex.klause.presolve/PresolveBudget.entrySizeVisits|{}entrySizeVisits[0]
-        final fun <get-entrySizeVisits>(): kotlin/Long // com.eignex.klause.presolve/PresolveBudget.entrySizeVisits.<get-entrySizeVisits>|<get-entrySizeVisits>(){}[0]
     final var probeCalls // com.eignex.klause.presolve/PresolveBudget.probeCalls|{}probeCalls[0]
         final fun <get-probeCalls>(): kotlin/Long // com.eignex.klause.presolve/PresolveBudget.probeCalls.<get-probeCalls>|<get-probeCalls>(){}[0]
     final var rootConstructionEntries // com.eignex.klause.presolve/PresolveBudget.rootConstructionEntries|{}rootConstructionEntries[0]

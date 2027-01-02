@@ -381,10 +381,6 @@ class BoundedVariableEliminationTest {
             ),
         )
         val protected = setOf(3, 4, 5)
-        val matrix = unseededMatrix(problem)
-        val cursor = matrix.newCursor()
-        val resume = BveResume()
-
         val full = PresolveBudget(Long.MAX_VALUE)
         val probeMatrix = unseededMatrix(problem)
         BoundedVariableElimination.eliminateOnMatrix(
@@ -395,15 +391,14 @@ class BoundedVariableEliminationTest {
         for (step in 1..20) {
             val m = unseededMatrix(problem)
             val c = m.newCursor()
-            val r = BveResume()
             val b = PresolveBudget(full.spent() * step / 21)
             val first = BoundedVariableElimination.eliminateOnMatrix(
-                m, c, protected, b.orSpent(ExecutionControl.Never), r,
+                m, c, protected, b.orSpent(ExecutionControl.Never),
             )
             if (first.changed && first.interrupted) {
                 sawPartial = true
                 val second = BoundedVariableElimination.eliminateOnMatrix(
-                    m, c, protected, ExecutionControl.Never, r,
+                    m, c, protected, ExecutionControl.Never,
                 )
                 assertFalse(second.interrupted)
                 val mat = assertNotNull(PresolveMatrixCodec.materialize(m))
@@ -414,41 +409,10 @@ class BoundedVariableEliminationTest {
             }
         }
         assertTrue(sawPartial)
-        assertFalse(matrix.infeasible)
-        assertEquals(0, resume.nextIndex)
     }
 
     @Test
-    fun `short grants should resume column eligibility and candidate ordering for disjoint bve`() {
-        val count = 64
-        val clauses = List(count) { i -> clause(pos(2 * i), pos(2 * i + 1)) }
-        val problem = Problem(2 * count, 0, emptyArray(), clauses)
-        val matrix = unseededMatrix(problem)
-        val cursor = matrix.newCursor()
-        val resume = BveResume()
-
-        var finished = false
-        for (grant in 0 until 128) {
-            val res = BoundedVariableElimination.eliminateOnMatrix(
-                matrix,
-                cursor,
-                control = PresolveBudget(640L).orSpent(ExecutionControl.Never),
-                resume = resume,
-            )
-            if (!res.interrupted) {
-                finished = true
-                break
-            }
-        }
-        assertTrue(finished)
-        assertEquals(0, matrix.liveSlotCount)
-        val solved = BooleanArray(2 * count)
-        matrix.composedRebuilds().rebuildInto(solved)
-        assertTrue(clausesHold(problem.factors, solved))
-    }
-
-    @Test
-    fun `external matrix edits between short grants should invalidate cached bve eligibility`() {
+    fun `external matrix edits between bve runs should be observed on rerun`() {
         val clauses = List(8) { i -> clause(pos(2 * i), pos(2 * i + 1)) }
         val problem = openColumnProblem(
             16,
@@ -457,23 +421,21 @@ class BoundedVariableEliminationTest {
         )
         val matrix = unseededMatrix(problem)
         val cursor = matrix.newCursor()
-        val resume = BveResume()
 
         val first = BoundedVariableElimination.eliminateOnMatrix(
             matrix,
             cursor,
             control = PresolveBudget(120L).orSpent(ExecutionControl.Never),
-            resume = resume,
         )
         assertTrue(first.interrupted)
 
         matrix.addFactor(Linear.reified(Lit.make(14, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 3))
         matrix.addFactor(Linear.reified(Lit.make(15, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 5))
 
-        val resumed = BoundedVariableElimination.eliminateOnMatrix(
-            matrix, cursor, control = ExecutionControl.Never, resume = resume,
+        val rerun = BoundedVariableElimination.eliminateOnMatrix(
+            matrix, cursor, control = ExecutionControl.Never,
         )
-        assertFalse(resumed.interrupted)
+        assertFalse(rerun.interrupted)
         assertTrue(matrix.isLive(clauses.size))
     }
 
@@ -487,19 +449,10 @@ class BoundedVariableEliminationTest {
             val expected = degrees.indices.sortedWith(compareBy({ degrees[it] }, { it }))
 
             val matrix = unseededMatrix(problem)
-            val cursor = matrix.newCursor()
-            val resume = BveResume()
-            var completed = false
-            for (grant in 0 until 256) {
-                val slice = BoundedVariableElimination.eliminateOnMatrix(
-                    matrix, cursor, setOf(guard), PresolveBudget(300L).orSpent(ExecutionControl.Never), resume,
-                )
-                if (!slice.interrupted) {
-                    completed = true
-                    break
-                }
-            }
-            assertTrue(completed)
+            val result = BoundedVariableElimination.eliminateOnMatrix(
+                matrix, matrix.newCursor(), setOf(guard), ExecutionControl.Never,
+            )
+            assertFalse(result.interrupted)
             val actual = matrix.composedRebuilds().steps.asReversed()
                 .map { (it as RebuildStep.SatisfyClauses).variable }
             assertEquals(expected, actual)

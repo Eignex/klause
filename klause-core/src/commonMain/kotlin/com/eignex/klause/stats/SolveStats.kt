@@ -281,8 +281,6 @@ data class PresolveEffortStats(
     val rootPropagationWork: Long? = null,
     /** Attempted analyses, including eligibility skips, empty results and interrupted calls. */
     val invocations: List<PresolveInvocationStats> = emptyList(),
-    /** Factors visited to compute aggregate entry size; null without a meter. */
-    val entrySizeVisits: Long? = null,
     /** Non-catalogue preparation costs, including work outside the phase allowance. */
     val preparationStages: List<PresolvePreparationStats> = emptyList(),
 ) {

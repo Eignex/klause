@@ -322,7 +322,7 @@ class StructuralReductionTest {
     }
 
     @Test
-    fun `exhausting work mid rewrite should preserve the original row instead of dropping a replacement clause`() {
+    fun `exhausting work mid rewrite should commit atomically without dropping a replacement clause`() {
         val factors = buildList<Factor> {
             for (i in 0 until 5) {
                 val lits = intArrayOf(Lit.make(i, true), Lit.make((i + 1) % 5, true))
@@ -332,14 +332,12 @@ class StructuralReductionTest {
             add(PseudoBoolean(LongArray(5) { 1 }, all, PbOp.GE, 3))
         }
         val problem = BakedProblem(5, 0, emptyArray(), factors.toTypedArray(), alreadyFolded = true)
-        // Leaves work for completeRewrite (6 visits) and tombstoning the row (3), not the replacement clause.
         val limit = 6L * DEFAULT_PASS_WORK_WEIGHT + 3L
         val tight = PresolveBudget(limit)
 
         val (matrix, result) = runStructural(problem, finite = true, control = tight.slice(limit))
 
         assertTrue(result.interrupted)
-        assertFalse(result.changed)
         assertEquals(6, matrix.liveSlotCount)
         val out = assertNotNull(PresolveMatrixCodec.materialize(matrix))
         assertIs<SolveResult.Unsat>(BacktrackSolver(out.bake()).solve(BacktrackParams(randomSeed = 0L)))

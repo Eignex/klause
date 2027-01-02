@@ -1,7 +1,6 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveInvocationStats
@@ -10,27 +9,8 @@ import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.stats.PresolvePreparationStats
 import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.saturatedMul
 import kotlin.time.Duration
 import kotlin.time.TimeSource
-
-internal class PresolveEntrySize(private val budget: PresolveBudget?) {
-    private var factors: Array<Factor>? = null
-    private var entries = 0L
-
-    fun units(problem: Problem, token: ExecutionControl): Long? {
-        if (budget == null && token.accounting == null) return 0L
-        if (factors !== problem.factors) {
-            entries = if (budget != null) {
-                budget.entryUnits(problem.factors, token) ?: return null
-            } else {
-                measureFactorEntries(problem.factors).units
-            }
-            factors = problem.factors
-        }
-        return entries
-    }
-}
 
 @InternalKlauseApi
 class PresolveInvocation(
@@ -162,16 +142,7 @@ fun <T> PresolveBudget?.observeTransform(
                 invocation?.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP
                 unchanged()
             }
-            else -> {
-                val units = PresolveEntrySize(this).units(input, cancellation)
-                invocation.recordEntries(units)
-                if (cancellation.payPresolveEntry(pass, units)) {
-                    action()
-                } else {
-                    invocation?.interrupted = true
-                    unchanged()
-                }
-            }
+            else -> action()
         }
         current = output(result)
         if (current !== input) invocation?.outputOccurrences = null
@@ -198,27 +169,6 @@ internal fun ExecutionControl.presolveStopped(): Boolean {
 fun ExecutionControl.presolveStoppedImmediately(): Boolean {
     if (admission?.exhausted != true && !this()) return false
     presolveBudget()?.activeInvocation?.interrupted = true
-    return true
-}
-
-// Entry work buys an analysis, so keep a unit in the slice for the first poll in that analysis.
-internal fun ExecutionControl.fitsPresolveEntry(work: Long): Boolean {
-    val available = admission?.quotaAvailable ?: presolveBudget()?.remaining() ?: return true
-    return work < available
-}
-
-internal fun ExecutionControl.fitsPresolveWork(work: Long): Boolean {
-    val available = admission?.quotaAvailable ?: presolveBudget()?.remaining() ?: return true
-    if (work <= available) return true
-    presolveBudget()?.activeInvocation?.interrupted = true
-    return false
-}
-
-internal fun ExecutionControl.payPresolveEntry(pass: PresolvePass, units: Long?): Boolean {
-    if (units == null) return false
-    val work = saturatedMul(pass.baseWorkWeight(), units)
-    if (!fitsPresolveEntry(work)) return false
-    charge(work)
     return true
 }
 

@@ -22,7 +22,6 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.bakeOptimizationRoot
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.bakedWithTrustedRoot
-import com.eignex.klause.propagation.nativePropagation
 import com.eignex.klause.propagation.rootBakeOutcome
 import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.util.ExecutionControl
@@ -74,12 +73,7 @@ object ComponentRootBake {
         optimizationRoot: Boolean = false,
     ): BakedProblem? {
         fun fallback(): BakedProblem? {
-            if (budget?.admitsRootConstruction(
-                    prebaked, token, nativeWatches = selected?.nativePropagation != false,
-                ) == false
-            ) {
-                return null
-            }
+            if (token()) return null
             return when {
                 selected == null -> prebaked.bake(token)
                 optimizationRoot -> prebaked.bakeOptimizationRoot(selected, token)
@@ -169,12 +163,7 @@ object ComponentRootBake {
         }
 
         val projected = projectSubset(prebaked, domains, partition.activeFactors, token) ?: return null
-        if (budget?.admitsRootConstruction(
-                projected.problem, token, nativeWatches = projected.problem.isClausal(),
-            ) == false
-        ) {
-            return null
-        }
+        if (token()) return null
         val subSeed = projectBoolSeed(priorImplied, projected.bools)
         val subOutcome = rootBakeOutcome(projected.problem, subSeed, token)
         val lifted = liftOutcome(subOutcome, priorImplied, projected.bools, projected.ints)
@@ -201,7 +190,6 @@ object ComponentRootBake {
         val domains = Array(matrix.numIntVars) { v ->
             columns.closedIntDomainOrNull(v) ?: base.rootIntDomain(v)
         }
-        val admissionBudget = if (admitMaterialization) budget else null
 
         fun overMaterialized(
             deductions: PropagationResult,
@@ -240,7 +228,7 @@ object ComponentRootBake {
         }
 
         fun fallback(): BakedProblem {
-            if (admissionBudget?.admitsRootConstruction(materialized, control) == false) return interrupted()
+            if (admitMaterialization && control()) return interrupted()
             return RootBaker.rebuild(
                 problem = base,
                 factors = materialized.factors,
@@ -345,12 +333,7 @@ object ComponentRootBake {
             val subOutcome = if (projected.problem.isClausal() && partition.componentCount >= 2) {
                 clausalRootBake(projected.problem.factors, projected.bools.size, subSeed, control)
             } else {
-                if (admissionBudget?.admitsRootConstruction(
-                        projected.problem, control, nativeWatches = projected.problem.isClausal(),
-                    ) == false
-                ) {
-                    return interrupted()
-                }
+                if (admitMaterialization && control()) return interrupted()
                 rootBakeOutcome(projected.problem, subSeed, control)
             }
             val lifted = liftOutcome(subOutcome, boolFixings, projected.bools, projected.ints)

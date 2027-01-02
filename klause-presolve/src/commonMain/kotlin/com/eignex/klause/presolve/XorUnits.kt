@@ -47,8 +47,8 @@ internal object XorUnits {
             val words = (vars.size + 63) ushr 6
             val rowCount = system.rows.size
             val initWork = saturatedMul(rowCount.toLong(), words.toLong())
-            if (!control.fitsPresolveWork(initWork) || control()) return@use MatrixPassResult.INTERRUPTED
             control.charge(initWork)
+            if (control()) return@use MatrixPassResult.INTERRUPTED
             val rows = Array(rowCount) { LongArray(words) }
             val rhs = IntArray(rowCount)
             for (r in 0 until rowCount) {
@@ -59,8 +59,8 @@ internal object XorUnits {
             var pivotRow = 0
             for (col in vars.indices) {
                 val searchWork = (rows.size - pivotRow).coerceAtLeast(1).toLong()
-                if (!control.fitsPresolveWork(searchWork) || control()) return@use MatrixPassResult.INTERRUPTED
                 control.charge(searchWork)
+                if (control()) return@use MatrixPassResult.INTERRUPTED
                 var sel = -1
                 for (r in pivotRow until rows.size) {
                     if (PackedBits.has(rows[r], col)) {
@@ -70,8 +70,8 @@ internal object XorUnits {
                 }
                 if (sel < 0) continue
                 val elimWork = saturatedMul(rowCount.toLong(), words.toLong())
-                if (!control.fitsPresolveWork(elimWork) || control()) return@use MatrixPassResult.INTERRUPTED
                 control.charge(elimWork)
+                if (control()) return@use MatrixPassResult.INTERRUPTED
                 if (sel != pivotRow) {
                     val tmpMask = rows[pivotRow]
                     rows[pivotRow] = rows[sel]

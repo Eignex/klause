@@ -19,10 +19,9 @@ import kotlin.test.assertTrue
 internal fun probeSource(
     problem: Problem,
     control: ExecutionControl = ExecutionControl.Never,
-    resume: PassResume = PassResume(),
 ): Pair<PresolveMatrix, MatrixPassResult> {
     val matrix = checkNotNull(PresolveMatrixCodec.load(problem))
-    val result = Probing.probeIntervalOnMatrix(matrix, matrix.newCursor(), control, resume)
+    val result = Probing.probeIntervalOnMatrix(matrix, matrix.newCursor(), control)
     return matrix to result
 }
 
@@ -238,7 +237,7 @@ class ProbingTest {
     }
 
     @Test
-    fun `interrupted probing should resume at the next unprobed boolean`() {
+    fun `interrupted probing should leave cursor unsynced for a funded rerun`() {
         val clauses = (0 until 20 step 2).map { v ->
             Clause(intArrayOf(Lit.make(v, true), Lit.make(v + 1, true)))
         } + listOf(
@@ -248,22 +247,21 @@ class ProbingTest {
         val problem = Problem(22, 0, emptyArray(), clauses)
         val matrix = checkNotNull(PresolveMatrixCodec.load(problem))
         val cursor = matrix.newCursor()
-        val resume = PassResume()
 
         val firstBudget = PresolveBudget(3500L)
-        val first = Probing.probeIntervalOnMatrix(matrix, cursor, firstBudget.orSpent(ExecutionControl.Never), resume)
+        val first = Probing.probeIntervalOnMatrix(matrix, cursor, firstBudget.orSpent(ExecutionControl.Never))
         assertTrue(first.interrupted)
         assertFalse(Lit.make(20, false) in pinnedUnits(matrix))
 
         val secondBudget = PresolveBudget(Long.MAX_VALUE)
-        val second = Probing.probeIntervalOnMatrix(matrix, cursor, secondBudget.orSpent(ExecutionControl.Never), resume)
+        val second = Probing.probeIntervalOnMatrix(matrix, cursor, secondBudget.orSpent(ExecutionControl.Never))
         assertTrue(second.changed)
         assertFalse(second.interrupted)
         assertTrue(Lit.make(20, false) in pinnedUnits(matrix))
     }
 
     @Test
-    fun `interrupted mid-probe boolean should be retried on resume instead of skipped`() {
+    fun `interrupted mid-probe boolean should be retried on rerun instead of skipped`() {
         val clauses = listOf(
             Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
             Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
@@ -273,15 +271,14 @@ class ProbingTest {
         val problem = Problem(4, 0, emptyArray(), clauses)
         val matrix = checkNotNull(PresolveMatrixCodec.load(problem))
         val cursor = matrix.newCursor()
-        val resume = PassResume()
 
         val firstBudget = PresolveBudget(530L)
-        val first = Probing.probeIntervalOnMatrix(matrix, cursor, firstBudget.orSpent(ExecutionControl.Never), resume)
+        val first = Probing.probeIntervalOnMatrix(matrix, cursor, firstBudget.orSpent(ExecutionControl.Never))
         assertTrue(first.interrupted)
         assertFalse(Lit.make(0, false) in pinnedUnits(matrix))
 
         val secondBudget = PresolveBudget(Long.MAX_VALUE)
-        val second = Probing.probeIntervalOnMatrix(matrix, cursor, secondBudget.orSpent(ExecutionControl.Never), resume)
+        val second = Probing.probeIntervalOnMatrix(matrix, cursor, secondBudget.orSpent(ExecutionControl.Never))
         assertTrue(second.changed)
         assertFalse(second.interrupted)
         assertTrue(Lit.make(0, false) in pinnedUnits(matrix))
@@ -450,9 +447,8 @@ class ProbingTest {
         val slicedTuning = PresolveTuning(probeLiftSliceFloor = 1, probeLiftSliceRatio = 0.0)
         val matrix = checkNotNull(PresolveMatrixCodec.load(problem, tuning = slicedTuning))
         val cursor = matrix.newCursor()
-        val resume = PassResume()
 
-        val first = Probing.probeIntervalOnMatrix(matrix, cursor, resume = resume)
+        val first = Probing.probeIntervalOnMatrix(matrix, cursor)
         assertTrue(first.changed)
         assertTrue(first.interrupted)
         assertEquals(1, (0 until matrix.slotCount).count { matrix.isImplied(it) })
@@ -460,13 +456,13 @@ class ProbingTest {
         var steps = 1
         var last = first
         while (last.interrupted && steps < 8) {
-            last = Probing.probeIntervalOnMatrix(matrix, cursor, resume = resume)
+            last = Probing.probeIntervalOnMatrix(matrix, cursor)
             steps++
         }
         assertFalse(last.interrupted)
         assertEquals(expectedImplied, (0 until matrix.slotCount).count { matrix.isImplied(it) })
 
-        val settled = Probing.probeIntervalOnMatrix(matrix, cursor, resume = resume)
+        val settled = Probing.probeIntervalOnMatrix(matrix, cursor)
         assertFalse(settled.changed)
         assertFalse(settled.interrupted)
         assertEquals(
@@ -496,9 +492,8 @@ class ProbingTest {
         val slicedTuning = PresolveTuning(probeLiftSliceFloor = 1, probeLiftSliceRatio = 0.0)
         val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked, tuning = slicedTuning))
         val cursor = matrix.newCursor()
-        val resume = PassResume()
 
-        val first = Probing.probeFiniteOnMatrix(matrix, cursor, baked, resume = resume)
+        val first = Probing.probeFiniteOnMatrix(matrix, cursor, baked)
         assertTrue(first.changed)
         assertTrue(first.interrupted)
         assertEquals(1, (0 until matrix.slotCount).count { matrix.isImplied(it) })
@@ -506,13 +501,13 @@ class ProbingTest {
         var steps = 1
         var last = first
         while (last.interrupted && steps < 16) {
-            last = Probing.probeFiniteOnMatrix(matrix, cursor, baked, resume = resume)
+            last = Probing.probeFiniteOnMatrix(matrix, cursor, baked)
             steps++
         }
         assertFalse(last.interrupted)
         assertEquals(expectedImplied, (0 until matrix.slotCount).count { matrix.isImplied(it) })
 
-        val settled = Probing.probeFiniteOnMatrix(matrix, cursor, baked, resume = resume)
+        val settled = Probing.probeFiniteOnMatrix(matrix, cursor, baked)
         assertFalse(settled.changed)
         assertFalse(settled.interrupted)
         assertEquals(

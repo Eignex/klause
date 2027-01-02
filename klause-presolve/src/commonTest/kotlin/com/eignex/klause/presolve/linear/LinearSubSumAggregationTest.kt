@@ -469,67 +469,7 @@ class LinearSubSumAggregationTest {
     }
 
     @Test
-    fun `short grants should resume equality scan and sparsify a wide inequality`() {
-        val width = 128
-        val vars = IntArray(width) { it }
-        val eqCoeffs = IntArray(width) { 1 }
-        val ineqCoeffs = IntArray(width) { i ->
-            when (i) {
-                width - 2 -> 2
-                width - 1 -> 3
-                else -> 1
-            }
-        }
-        val problem = Problem(
-            0,
-            width,
-            Array(width) { IntDomain(0, 2) },
-            listOf(
-                Linear(eqCoeffs, vars, LinearOp.EQ, 120),
-                Linear(ineqCoeffs, vars, LinearOp.LE, 122),
-            ),
-        )
-
-        val singleMatrix = assertNotNull(PresolveMatrixCodec.load(problem))
-        val singleRes = LinearSubSumAggregation.sparsifyOnMatrix(
-            singleMatrix,
-            singleMatrix.newCursor(),
-            PresolveBudget(8_192L).orSpent(ExecutionControl.Never),
-            SparsifyResume(),
-        )
-        assertTrue(singleRes.changed)
-        assertFalse(singleRes.interrupted)
-        val singleRow = assertNotNull(singleMatrix.rowOrNull(1))
-        assertEquals(2, singleRow.size)
-
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
-        val cursor = matrix.newCursor()
-        val resume = SparsifyResume()
-        var finished = false
-        for (grant in 0 until 128) {
-            val res = LinearSubSumAggregation.sparsifyOnMatrix(
-                matrix,
-                cursor,
-                PresolveBudget(64L).orSpent(ExecutionControl.Never),
-                resume,
-            )
-            if (!res.interrupted) {
-                finished = true
-                break
-            }
-        }
-        assertTrue(finished)
-        val reducedRow = assertNotNull(matrix.rowOrNull(1))
-        assertEquals(2, reducedRow.size)
-        val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix))
-        val reduced = materialized.factors.filterIsInstance<Linear>().single { it.op == LinearOp.LE }
-        assertEquals(listOf(width - 2, width - 1), reduced.vars.toList())
-        assertEquals(listOf(1L, 2L), reduced.integerConstants?.coeffs?.toList())
-        assertEquals(2L, reduced.integerConstants?.bound)
-    }
-
-    @Test
-    fun `external equality edits between short sparsification grants should invalidate cached state`() {
+    fun `external equality edits after interrupted sparsification should be observed on rerun`() {
         val width = 128
         val vars = IntArray(width) { it }
         val eqCoeffs = IntArray(width) { 1 }
@@ -551,17 +491,13 @@ class LinearSubSumAggregationTest {
         )
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         val cursor = matrix.newCursor()
-        val resume = SparsifyResume()
 
-        // Advance through multiple short grants so equality scan / estimates / pivots are populated.
-        repeat(4) {
-            val res = LinearSubSumAggregation.sparsifyOnMatrix(
-                matrix, cursor, PresolveBudget(64L).orSpent(ExecutionControl.Never), resume,
-            )
-            assertTrue(res.interrupted)
-        }
+        val first = LinearSubSumAggregation.sparsifyOnMatrix(
+            matrix, cursor, PresolveBudget(64L).orSpent(ExecutionControl.Never),
+        )
+        assertTrue(first.interrupted)
 
-        // Externally update the equality RHS from 120 to 118 before resuming.
+        // Externally update the equality RHS from 120 to 118 before rerunning.
         val updatedEq = Linear(eqCoeffs, vars, LinearOp.EQ, 118)
         val updatedMatrix = assertNotNull(
             PresolveMatrixCodec.load(
@@ -571,11 +507,9 @@ class LinearSubSumAggregationTest {
         val updatedRow = assertNotNull(updatedMatrix.rowOrNull(0))
         matrix.replaceRow(0, updatedRow, foldSingleVar = false)
 
-        val resumed = LinearSubSumAggregation.sparsifyOnMatrix(
-            matrix, cursor, ExecutionControl.Never, resume,
-        )
-        assertTrue(resumed.changed)
-        assertFalse(resumed.interrupted)
+        val rerun = LinearSubSumAggregation.sparsifyOnMatrix(matrix, cursor, ExecutionControl.Never)
+        assertTrue(rerun.changed)
+        assertFalse(rerun.interrupted)
         val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix))
         val reduced = materialized.factors.filterIsInstance<Linear>().single { it.op == LinearOp.LE }
         assertEquals(listOf(width - 2, width - 1), reduced.vars.toList())

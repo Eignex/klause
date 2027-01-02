@@ -16,7 +16,7 @@ import kotlin.test.assertTrue
 
 class MatrixChangeCursorTest {
     @Test
-    fun `short grants resume duplicate changes in first occurrence order and publish each batch once`() {
+    fun `interrupted drain leaves cursor unadvanced and funded drain publishes deduplicated batch once`() {
         val problem = Problem.of(
             numBoolVars = 2,
             intBounds = IntBounds.fromModelBounds(longArrayOf(0, 0), longArrayOf(10, 10), null, null),
@@ -45,7 +45,7 @@ class MatrixChangeCursorTest {
             }
             val budget = PresolveBudget(100)
             assertNull(drain(cursor, budget.slice(3)))
-            assertTrue(budget.spent() > 0 && budget.spent() <= 3)
+            assertTrue(budget.spent() in 1L..3L)
             for (id in 0..1) {
                 log.recordSlot(id)
                 log.recordBoolCol(id)
@@ -53,7 +53,7 @@ class MatrixChangeCursorTest {
                 log.recordRealCol(id)
             }
 
-            val batch = (1..32).firstNotNullOfOrNull { drain(cursor, budget.slice(1)) }
+            val batch = drain(cursor, ExecutionControl.Never)
             assertContentEquals(intArrayOf(1, 0), assertNotNull(batch))
             assertContentEquals(intArrayOf(), drain(cursor, ExecutionControl.Never))
         }

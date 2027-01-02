@@ -95,10 +95,7 @@ internal object ReifiedGlobalExpansion {
         }
         if (!completed || scan.isCancelled()) return ExpansionOutcome.INTERRUPTED
 
-        return expansion.commit(factor) { rep ->
-            val extraClause = if (rep is Clause) rep.literals.size.toLong() else 0L
-            4L + 2L * (rep.boolVars.size + rep.intVars.size) + extraClause
-        }
+        return expansion.commit()
     }
 
     // Pairwise first-occurrence encoding: `first_i ↔ p_i ∧ (x_i ∉ except) ∧ ∀ j < i: (¬p_j ∨ x_j ≠ x_i)`.

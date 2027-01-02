@@ -240,7 +240,7 @@ object DependentEqualities {
         scan: PresolveScan,
     ): Pair<Map<Int, BigInt>, BigInt>? {
         if (row.hasBools) return null
-        if (!scan.fitsOrStop(saturatedMul(rowReadWork, row.size.toLong()))) return null
+        if (scan.poll()) return null
         return when (row) {
             is MatrixRow.LongRow ->
                 termsOf(row, bigIntOf(row.lower), rowReadWork, scan) { bigIntOf(row.coeffs[it]) }
@@ -302,8 +302,7 @@ object DependentEqualities {
         scan: PresolveScan,
     ): Pair<Map<Int, BigInt>, BigInt>? {
         val constants = row.constants
-        val sourceSize = (constants as? RealConstants)?.sourceSize ?: row.size
-        if (!scan.fitsOrStop(saturatedMul(rowReadWork, sourceSize.toLong()))) return null
+        if (scan.poll()) return null
         val cleared = if (constants is RealConstants) {
             clearBinary64Row(
                 size = row.size,

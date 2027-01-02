@@ -137,7 +137,6 @@ object SymmetryBreaking {
     ): SymmetryBreakingResult {
         // Build lightweight live-factor snapshot reusing unmodified factors/origins directly.
         val liveFactors = ArrayList<Factor>(matrix.liveSlotCount)
-        var roundWork = 0L
         for (slot in 0 until matrix.slotCount) {
             if (!matrix.isLive(slot)) continue
             control.charge(1L)
@@ -148,10 +147,6 @@ object SymmetryBreaking {
             val emitted = if (f != null) listOf(f)
             else PresolveMatrixCodec.materializeRow(matrix.rowOrNull(slot) ?: continue)
             liveFactors.addAll(emitted)
-            roundWork = saturatedAdd(roundWork, portHashRoundWork(emitted))
-            if (!control.fitsPresolveWork(roundWork)) {
-                return SymmetryBreakingResult.INTERRUPTED
-            }
         }
 
         val view = matrix.source.copy(
@@ -230,15 +225,7 @@ object SymmetryBreaking {
         }
 
         val sourceBoolVars = matrix.numBoolVars
-        val columnWork = if (plan.addedBools > 0) {
-            saturatedAdd(sourceBoolVars.toLong(), plan.addedBools.toLong())
-        } else {
-            0L
-        }
-        val ingestWork = PresolveMatrixCodec.replacementWork(extra, columnWork)
-        if (!control.fitsOrStop(ingestWork)) {
-            return SymmetryBreakingResult.INTERRUPTED
-        }
+        if (control()) return SymmetryBreakingResult.INTERRUPTED
         if (plan.addedBools > 0) {
             if (!matrix.tryAppendBoolColumns(plan.addedBools, control)) {
                 return SymmetryBreakingResult.INTERRUPTED
@@ -252,19 +239,6 @@ object SymmetryBreaking {
             clips,
             postedClausalSymmetry = plan.postedClausalSymmetry,
         )
-    }
-
-    private fun portHashRoundWork(factors: List<Factor>): Long {
-        var total = 0L
-        for (f in factors) {
-            val degree = f.symmetryDegree()
-            val factorWork = saturatedMul(
-                saturatedMul(degree, f.symmetryKeyWeight(degree)),
-                f.symmetryPortHashWeight(),
-            )
-            total = saturatedAdd(total, factorWork)
-        }
-        return total
     }
 
     @Suppress("LongParameterList")
@@ -289,13 +263,10 @@ object SymmetryBreaking {
             // Keep pure-clausal models on the native SAT and clausal local-search lane by encoding composite
             // Boolean lex-leader constraints as clauses instead of posting a propagator-only SymmetryHandling factor.
             extra.addAll(scalarLex)
-            var reservedWork = 0L
-            for (f in scalarLex) reservedWork = saturatedAdd(reservedWork, 1L + f.symmetryDegree())
             val addedBools = emitClausalLexLeaderClauses(
                 problem.numBoolVars,
                 discovered.generators,
                 order,
-                reservedWork,
                 cancellation,
                 extra,
             )
@@ -334,7 +305,6 @@ object SymmetryBreaking {
         nBool: Int,
         generators: List<Pair<IntArray, IntArray>>,
         order: IntArray?,
-        initialReservedWork: Long,
         cancellation: PresolveScan,
         out: MutableList<Factor>,
     ): Int {
@@ -347,13 +317,12 @@ object SymmetryBreaking {
         val left = IntArrayList()
         val right = IntArrayList()
         var addedBools = 0
-        var reservedWork = initialReservedWork
         for ((_, perm) in generators) {
             if (cancellation()) break
             // Sole Boolean transpositions are already broken completely by `scalarTotalOrders`.
             if (soleTransposition(perm) != null) continue
-            if (!cancellation.fitsOrStop(saturatedAdd(reservedWork, nBool.toLong()))) break
             cancellation.charge(nBool.toLong())
+            if (cancellation()) break
             visited.clear()
             skipLast.clear()
             for (v in 0 until nBool) {
@@ -385,38 +354,10 @@ object SymmetryBreaking {
             val m = left.size
             if (m == 0) continue
             val stepAux = if (m >= 3) m - 2 else 0
-            val appendDelta = if (addedBools == 0 && stepAux > 0) {
-                saturatedAdd(nBool.toLong(), stepAux.toLong())
-            } else {
-                stepAux.toLong()
-            }
-            val stepWork = saturatedAdd(appendDelta, clausalLexIngestWork(left, right))
-            val totalWork = saturatedAdd(reservedWork, stepWork)
-            if (!cancellation.fitsOrStop(totalWork)) break
             emitClausalLexChain(left, right, nBool + addedBools, out)
             addedBools += stepAux
-            reservedWork = totalWork
         }
         return addedBools
-    }
-
-    private fun clausalLexIngestWork(left: IntArrayList, right: IntArrayList): Long {
-        val m = left.size
-        if (m == 1) return 3L
-        if (m == 2) {
-            var work = 3L
-            if (right[0] != left[1]) work += 4L
-            if (left[0] != right[1]) work += 4L
-            return work
-        }
-        // i = 0 emits three 2-clauses (3 work each) and one 3-clause (4 work) = 13.
-        // Each interior step emits four 3-clauses (4 work each) and one 2-clause (3 work) = 19.
-        // Final pair emits one 3-clause (4 work) and up to two 4-clauses (5 work each).
-        var work = saturatedAdd(13L, saturatedMul(19L, (m - 3).toLong()))
-        work = saturatedAdd(work, 4L)
-        if (right[m - 2] != left[m - 1]) work = saturatedAdd(work, 5L)
-        if (left[m - 2] != right[m - 1]) work = saturatedAdd(work, 5L)
-        return work
     }
 
     @Suppress("LongMethod")
@@ -724,7 +665,6 @@ object SymmetryBreaking {
     ): List<Factor> {
         val orbits = verifiedValueOrbits(problem, columns, cancellation) ?: return emptyList()
         val extra = ArrayList<Factor>()
-        var reservedWork = 0L
         for (orbit in orbits) {
             if (cancellation()) break
             val sample = orbit.first()
@@ -739,10 +679,7 @@ object SymmetryBreaking {
             when {
                 // Single containing variable whose domain equals the orbit: direct pin matches the global lex-min.
                 containing.size == 1 && firstInternal -> {
-                    val totalWork = saturatedAdd(reservedWork, 2L)
-                    if (!cancellation.fitsOrStop(totalWork)) break
                     extra.add(Linear(longArrayOf(1), intArrayOf(containing[0]), LinearOp.EQ, orbit.min()))
-                    reservedWork = totalWork
                 }
 
                 // Value precedence (Law and Lee, CP 2004) over every variable that admits the orbit in canonical
@@ -754,13 +691,6 @@ object SymmetryBreaking {
                     val seq = containing.toIntArray()
                     val capped = allInternal && orbit.size > seq.size + 1
                     val chainLength = if (capped) seq.size else orbit.size
-                    val boundCount = if (capped) seq.size else 0
-                    val emitWork = saturatedAdd(
-                        1L + seq.size.toLong() + chainLength.toLong(),
-                        saturatedMul(boundCount.toLong(), 2L),
-                    )
-                    val totalWork = saturatedAdd(reservedWork, emitWork)
-                    if (!cancellation.fitsOrStop(totalWork)) break
                     val sortedValues = if (isAscending(orbit)) orbit else orbit.sorted()
                     extra.add(ValuePrecedeChain(LongArray(chainLength) { sortedValues[it] }, seq))
                     if (capped) {
@@ -769,14 +699,10 @@ object SymmetryBreaking {
                             extra.add(Linear(longArrayOf(1), intArrayOf(v), LinearOp.LE, upper))
                         }
                     }
-                    reservedWork = totalWork
                 }
 
                 firstInternal -> {
-                    val totalWork = saturatedAdd(reservedWork, 2L)
-                    if (!cancellation.fitsOrStop(totalWork)) break
                     extra.add(Linear(longArrayOf(1), intArrayOf(containing[0]), LinearOp.EQ, orbit.min()))
-                    reservedWork = totalWork
                 }
             }
         }
@@ -808,9 +734,7 @@ object SymmetryBreaking {
                 if (f is AllDifferent && f.isAffine) return null
                 keyCost += f.symmetryKeyWeight()
             }
-            val cost = saturatedMul(keyCost, SYMMETRY_KEY_WORK_WEIGHT)
-            if (!cancellation.fitsOrStop(cost)) return null
-            cost
+            saturatedMul(keyCost, SYMMETRY_KEY_WORK_WEIGHT)
         } else {
             0L
         }
@@ -916,8 +840,7 @@ object SymmetryBreaking {
             val d = columns.finite(x) ?: return SegmentResult.Fallback
             // The boundaries inside the range are found from the smaller of survivors and holes.
             val entries = minOf(d.valueCount, d.holeCount)
-            val needed = saturatedAdd(2L, saturatedMul(2L, entries))
-            if (entries > Int.MAX_VALUE.toLong() || !cancellation.fitsOrStop(needed) || cancellation()) {
+            if (entries > Int.MAX_VALUE.toLong() || cancellation()) {
                 return SegmentResult.Stopped
             }
             if (d.min > lo) starts.add(d.min)
@@ -950,8 +873,9 @@ object SymmetryBreaking {
             }
             visits.finish()
         }
-        if (!cancellation.fitsOrStop(starts.size.toLong()) || cancellation()) return SegmentResult.Stopped
+        if (cancellation()) return SegmentResult.Stopped
         cancellation.charge(starts.size.toLong())
+        if (cancellation()) return SegmentResult.Stopped
         val sorted = starts.toLongArray()
         sorted.sort()
         val incidence = HashMap<RefineKey, MutableList<Long>>()
@@ -968,7 +892,7 @@ object SymmetryBreaking {
             } else {
                 end - start + 1L
             }
-            if (segLen > Int.MAX_VALUE.toLong() || !cancellation.fitsOrStop(segLen)) return SegmentResult.Stopped
+            if (segLen > Int.MAX_VALUE.toLong() || cancellation()) return SegmentResult.Stopped
             val values = incidence.getOrPut(sig) { ArrayList() }
             val visits = BatchedVisits(cancellation)
             for (value in start..end) {
@@ -1024,11 +948,6 @@ object SymmetryBreaking {
         val nInt = problem.numIntVars
         val nBool = problem.numBoolVars
         if (nInt + nBool == 0 || cancellation()) return DiscoveredSymmetries.EMPTY
-
-        val roundWork = portHashRoundWork(problem.factors.asList())
-        if (!cancellation.fitsOrStop(roundWork)) {
-            return DiscoveredSymmetries.EMPTY
-        }
 
         // Singleton discrete seeds cannot share a discrete orbit; avoid keying and refining asymmetric costs.
         val seeds = columns.seeds(held, cancellation, objective) ?: return DiscoveredSymmetries.EMPTY
