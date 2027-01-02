@@ -2,6 +2,7 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.NativeSessionAssignment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.real.RationalPolynomial
@@ -125,17 +126,16 @@ class SmtArrayValuesTest {
             "(declare-fun f (A) A) (assert (= (f a) a))")
         val family = source.originalSource!!.polymorphicModel!!
         val sort = SmtSort.Array(SmtSort.Bool, SmtSort.Bool)
+        val assignment = source.satisfyingAssignment() as NativeSessionAssignment
+        val values = (assignment.payload as SmtSessionWitness).values(ExecutionControl.Never)
 
-        val model = withSmtModelValues(source, { false }, { "0" }, { "0.0" }, ExecutionControl.Never) { values, _ ->
-            val constant = family.instantiate("a", emptyList(), sort, values)
-            val function = family.instantiate("f", listOf(sort), sort, values) as SmtValue.Function
-            val images = function.entries.map { it.first.single() }
-            assertEquals(false, values.equal(images[0], images[1]))
-            assertTrue(images.all { it is SmtValue.Array })
-            constant
-        }
+        val constant = family.instantiate("a", emptyList(), sort, values)
+        val function = family.instantiate("f", listOf(sort), sort, values) as SmtValue.Function
+        val images = function.entries.map { it.first.single() }
 
-        assertTrue(model is SmtValue.Array)
+        assertEquals(false, values.equal(images[0], images[1]))
+        assertTrue(images.all { it is SmtValue.Array })
+        assertTrue(constant is SmtValue.Array)
     }
 
     @Test

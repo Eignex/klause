@@ -2,7 +2,6 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
-import com.eignex.klause.theory.smt.SmtDivision
 import com.eignex.klause.theory.smt.SmtFunctionSymbol
 import com.eignex.klause.theory.smt.SmtTerm
 import com.eignex.klause.theory.smt.SmtTermModel
@@ -70,9 +69,6 @@ internal class SmtIncrementalArithmetic(
     // The result of each power that got a name, by its operator and its operands.
     private val namedPowers = HashMap<Triple<String, Int, Int>, SmtTerm>()
     val hasOpenPowers: Boolean get() = openPowers.isNotEmpty()
-
-    // Whether a power is open that has no value without the value of its exponent.
-    val needsExponents: Boolean get() = openPowers.any { it.operator != "**" }
 
     private val rootFixedConstants = MutableIntObjectMap<BigFraction>()
     private val frames = arrayListOf(CacheFrame())
@@ -455,7 +451,6 @@ internal class SmtIncrementalArithmetic(
             val r = termSession.declareBoundedIntConst(lower = BIG_ZERO, upper = d.abs() - BIG_ONE)
             val dqPlusR = termSession.add(listOf(termSession.mul(d, q), r))
             termSession.assertPermanentLinearRelation(a, LinearOp.EQ, dqPlusR)
-            if (termSession.recordsClauses) termSession.recordedDivisions += SmtDivision(a, d, q, r)
             val pair = q to r
             frames.last().constDivMod[key] = pair
             return pair

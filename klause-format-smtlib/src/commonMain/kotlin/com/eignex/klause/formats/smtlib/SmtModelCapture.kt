@@ -36,7 +36,6 @@ internal class SmtModelCapture(
     private val termSortToSmtSort: Map<SmtTermSort.Datatype, SmtSort.Uninterpreted>,
     private val findDatatypeEpoch: (String) -> Int?,
     private val toSmtSort: (SmtTermSort) -> SmtSort,
-    private val recordsClauses: Boolean,
     private val arithmetic: SmtIncrementalArithmetic,
 ) {
     fun capture(
@@ -111,21 +110,20 @@ internal class SmtModelCapture(
                     val baseRep = if (store == null) -1 else termModel.representative(store.base)
                     val extendsBase = baseRep >= 0 && baseRep !in buildingArrayReps
                     val baseArray = if (extendsBase) arrayValueFor(sort, baseRep) else constant()
-                    val elsewhere = termModel.arrayDefault(rep)
-                    val default = if (elsewhere == null) baseArray.default else valueOfTerm(elsewhere, sort.element)
-                    if (extendsBase && elsewhere == null) {
+                    val default = baseArray.default
+                    if (extendsBase) {
                         var updated = baseArray
                         for (sel in selectsByArrayRep[rep].orEmpty()) {
                             val idxVal = valueOfTerm(sel.index, sort.index)
                             val elemVal = valueOfTerm(sel.result, sort.element)
-                            if (recordsClauses || elemVal != default || updated.entries.isNotEmpty()) {
+                            if (elemVal != default || updated.entries.isNotEmpty()) {
                                 updated = smtArrayStore(updated, idxVal, elemVal)
                             }
                         }
                         if (store != null) {
                             val idxVal = valueOfTerm(store.index, sort.index)
                             val elemVal = valueOfTerm(store.value, sort.element)
-                            if (recordsClauses || elemVal != default || updated.entries.isNotEmpty()) {
+                            if (elemVal != default || updated.entries.isNotEmpty()) {
                                 updated = smtArrayStore(updated, idxVal, elemVal)
                             }
                         }
@@ -145,8 +143,7 @@ internal class SmtModelCapture(
                         }
                         val entries = ArrayList<Pair<SmtValue, SmtValue>>(entryMap.size)
                         for ((k, v) in entryMap) {
-                            // A recording session lists every element that the script reads.
-                            if (recordsClauses || v != default) entries.add(k to v)
+                            if (v != default) entries.add(k to v)
                         }
                         SmtValue.Array(sort, default, smtArrayEntries(entries))
                     }
@@ -212,20 +209,13 @@ internal class SmtModelCapture(
             results.removeLast()
         }
 
-        val recordedDatatypes = SmtRecordedDatatypeValues(
-            termModel.datatypeClasses, modelDatatypes,
-            SmtRetainedValues(emptyMap(), freeSorts, modelDatatypes, ExecutionControl.Never, authorities),
-            termModel::representative, toSmtSort, defaultValueFor,
-        ) { valueOfTerm(it, toSmtSort(it.sort)) }
         valueOfTerm = { term: SmtTerm, smtSort: SmtSort ->
             when (smtSort) {
                 SmtSort.Bool -> SmtValue.Boolean(termModel.boolValue(term))
                 SmtSort.Int -> SmtValue.Integer(termModel.intValue(term).toString())
                 SmtSort.Real -> realValue(term)
                 is SmtSort.Uninterpreted -> {
-                    if (term.sort is SmtTermSort.Datatype && recordsClauses) {
-                        recordedDatatypes.of(termModel.representative(term))
-                    } else if (term.sort is SmtTermSort.Datatype) {
+                    if (term.sort is SmtTermSort.Datatype) {
                         convertTermValue(termModel.datatypeValue(term), smtSort)
                     } else {
                         abstractValue(smtSort, termModel.representative(term))

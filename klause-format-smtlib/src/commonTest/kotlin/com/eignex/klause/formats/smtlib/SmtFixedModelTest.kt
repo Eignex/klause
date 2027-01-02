@@ -47,7 +47,7 @@ class SmtFixedModelTest {
     @Test
     fun `declared exp keeps its total function table instead of the real-function extension`() {
         val parsed = admitSmt("(declare-fun exp (Real) Real)")
-        val model = parsed.zeroModel()
+        val model = parsed.reconstructSessionModel(parsed.satisfyingAssignment())
 
         val result = model.evaluate(SExprReader("(exp 1.0)").readAll().single())
 

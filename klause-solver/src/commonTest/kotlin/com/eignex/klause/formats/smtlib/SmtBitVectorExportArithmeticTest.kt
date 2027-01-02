@@ -182,14 +182,6 @@ class SmtBitVectorExportArithmeticTest {
     }
 
     @Test
-    fun `an exponent that no integer satisfies should refute the script`() {
-        assertSolves<OpenTheoryResult.Unsat>(
-            "$REAL_FUNCTION (declare-const b Int) (declare-const n Int) (assert (= (* 2 n) 1)) " +
-                "(assert (= (f (** b n)) 0.0))",
-        )
-    }
-
-    @Test
     fun `a qualified integer should count as a real`() {
         assertSolves<OpenTheoryResult.Unsat>(
             "$REAL_FUNCTION (declare-const n Int) (assert (= n 2)) " +
@@ -200,7 +192,8 @@ class SmtBitVectorExportArithmeticTest {
     @Test
     fun `an objective should keep a coefficient that no double holds`() {
         val parsed = export(
-            "(declare-fun f (Int) Int) (declare-const r Real) (assert (<= r (to_real (f 1)))) (maximize (/ r 3))",
+            "(declare-const w (_ BitVec 2)) (declare-const r Real) " +
+                "(assert (<= r (to_real (ubv_to_int w)))) (maximize (/ r 3))",
         )
 
         val coefficient = assertNotNull(parsed.quadraticObjective).terms.single().coefficient

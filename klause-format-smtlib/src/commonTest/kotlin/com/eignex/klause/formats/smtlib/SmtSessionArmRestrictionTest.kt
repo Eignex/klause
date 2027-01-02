@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.ir.Term
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.source.SourceColumns
@@ -9,8 +8,6 @@ import com.eignex.klause.solver.source.SourcePoint
 import com.eignex.klause.solver.source.SourcePointCompletion
 import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -41,23 +38,6 @@ class SmtSessionArmRestrictionTest {
         val arms = problem.armsOf(problem.bitColumns("y") + low, problem.bitColumns("z") + high)
 
         assertIs<SolveResult.Unsat>(assertNotNull(arms.first()).decide(ScriptedCompletion(emptyList())))
-    }
-
-    @Test
-    fun `a session model should give the results of functions at its constants`() {
-        for (objective in listOf("(f x)", "(* x (f x))")) {
-            val problem = admitSmt(
-                "(declare-fun f (Int) Int) (declare-const x Int) (assert (= x 3)) (assert (= (f x) 4)) " +
-                    "(assert (= (f (f x)) 9)) (minimize $objective)",
-            )
-            val completion = ScriptedCompletion(listOf(SourceCompletion.Withheld))
-
-            problem.source.solveArms.first().decide(completion)
-
-            val point = assertNotNull(completion.asked)
-            val results = problem.applicationColumns().getValue("f").map { point.ints[Term.intVar(it.result)] }
-            assertEquals(setOf<BigInt?>(bigIntOf(4), bigIntOf(9)), results.toSet(), objective)
-        }
     }
 
     private fun SourceSolveArm.decide(

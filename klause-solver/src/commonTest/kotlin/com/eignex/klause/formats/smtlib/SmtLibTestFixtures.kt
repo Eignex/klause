@@ -76,7 +76,8 @@ internal fun admitAssertions(
 }
 
 internal fun SmtLibProblem.solveSource(): OpenTheoryResult =
-    BacktrackSolver.source(model).solve(BacktrackParams(randomSeed = 0L))
+    if (source.factorProblem != null) BacktrackSolver.source(model).solve(BacktrackParams(randomSeed = 0L))
+    else solveThroughSetup()
 
 internal fun SmtLibProblem.satisfyingAssignment(message: String? = null): OpenTheoryAssignment =
     assertIs<OpenTheoryResult.Sat>(solveSource(), message).assignment

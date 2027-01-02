@@ -6,7 +6,6 @@ import com.eignex.klause.theory.smt.SmtCheckCounts
 import com.eignex.klause.theory.smt.SmtDatatypeConstructor
 import com.eignex.klause.theory.smt.SmtDatatypeDeclaration
 import com.eignex.klause.theory.smt.SmtDatatypeField
-import com.eignex.klause.theory.smt.SmtDatatypeLayout
 import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
 import com.eignex.klause.theory.smt.SmtModelReals
 import com.eignex.klause.theory.smt.SmtObjectiveDescent
@@ -56,9 +55,7 @@ internal class SmtLibIncrementalBackend(
     // The slack of the relations between reals, for a recorder.
     realTolerance: SourceTolerance? = null,
 ) : AutoCloseable {
-    private val termSession = SmtTermSession(
-        cancellation, recorder, datatypeLayout = ::datatypeLayout, realTolerance = realTolerance,
-    )
+    private val termSession = SmtTermSession(cancellation, recorder, realTolerance = realTolerance)
     private var activeQueryStop: ExecutionControl = ExecutionControl.Never
     private val bitVectors = SmtIncrementalBitVectors(
         termSession = termSession,
@@ -116,28 +113,9 @@ internal class SmtLibIncrementalBackend(
 
     val objective: SmtSessionObjective? get() = frames.firstNotNullOfOrNull { it.objective }
 
-    // The constants and functions that the commands declare, instances of polymorphic symbols among them.
-    val declarations: List<SmtSourceDeclaration> get() = frames.flatMap { frame ->
-        frame.constants.values.map { it.declaration } + frame.functions.values.map { it.declaration }
-    }
-
     fun constantTerm(name: String): SmtTerm? = findConstant(smtSymbol(name))?.term
 
-    // The results [model] gives the applications of a declared function over numbers, by their arguments.
-    fun functionResults(name: String, model: SmtTermModel): Map<List<BigFraction>, BigFraction> {
-        val symbol = findFunction(smtSymbol(name))?.symbol ?: return emptyMap()
-        return model.functionApplications(symbol).associate { (arguments, result) ->
-            arguments.map { model.numberOf(it) } to model.numberOf(result)
-        }
-    }
-
-    private fun SmtTermModel.numberOf(term: SmtTerm): BigFraction =
-        if (term.sort == SmtTermSort.Int) BigFraction.ofInteger(intValue(term)) else realValue(term)
-
     val hasOpenPowers: Boolean get() = arithmetic.hasOpenPowers
-
-    // Whether a power is open that has no value without the value of its exponent.
-    val needsExponents: Boolean get() = arithmetic.needsExponents
 
     // States the powers whose exponent has a value by [numberOf], and answers whether there was one.
     fun stateFixedPowers(numberOf: (SmtTerm) -> BigFraction?): Boolean = arithmetic.stateFixedPowers(numberOf)
@@ -151,21 +129,13 @@ internal class SmtLibIncrementalBackend(
         if (yes.sort is SmtTermSort.BitVector) bitVectors.ite(condition, yes, no)
         else termSession.ite(condition, yes, no)
 
-    // The values of the source symbols and of the divisions by zero at one point of the recorded problem, whose columns
-    // are read by their numbers.
+    // Values of partial arithmetic operations at one point of the recorded problem, read by column index.
     fun recordedValues(
         booleans: BooleanArray,
         integers: Array<BigInt>,
         reals: SmtModelReals,
         control: ExecutionControl,
     ): SmtModelParts = captureModelParts(termSession.recordedModel(booleans, integers, reals), control)
-
-    // The names under which [recordedValues] has the selectors that the script applies to other constructors.
-    fun selectorKeys(): Set<String> = termSession.selectedFields.mapTo(LinkedHashSet()) { selected ->
-        smtSelectorInterpretationKey(
-            selected.selectorName, toSmtSort(selected.datatypeSort), toSmtSort(selected.result.sort),
-        )
-    }
 
     private fun disableCurrentScope() {
         if (logicalDepth < disabledAtDepth) {
@@ -706,16 +676,6 @@ internal class SmtLibIncrementalBackend(
         )
     }
 
-    private fun datatypeLayout(sort: SmtTermSort.Datatype): SmtDatatypeLayout {
-        val instance = checkNotNull(datatypes.instance(termSortToSmtSort.getValue(sort)))
-        return SmtDatatypeLayout(
-            sort,
-            constructorsOf(instance),
-            isRecursive = datatypes.recursive(instance.sort),
-            returning = datatypes.returning(instance).mapTo(HashSet()) { toTermSort(it) },
-        )
-    }
-
     fun toSmtSort(termSort: SmtTermSort): SmtSort = when (termSort) {
         SmtTermSort.Bool -> SmtSort.Bool
         SmtTermSort.Int -> SmtSort.Int
@@ -755,8 +715,7 @@ internal class SmtLibIncrementalBackend(
         }
 
         return SmtModelCapture(
-            modelDatatypes, freeSorts, termSortToSmtSort, ::findDatatypeEpoch, ::toSmtSort,
-            termSession.recordsClauses, arithmetic,
+            modelDatatypes, freeSorts, termSortToSmtSort, ::findDatatypeEpoch, ::toSmtSort, arithmetic,
         ).capture(termModel, declaredConstants, declaredFunctions, control)
     }
 

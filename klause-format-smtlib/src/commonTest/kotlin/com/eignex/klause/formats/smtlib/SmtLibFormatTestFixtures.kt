@@ -10,7 +10,10 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.source.AttachedSourceFormula
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.CharSource
@@ -46,12 +49,16 @@ internal fun admitSmt(
     semanticOverrides: SemanticOverrides = SemanticOverrides(),
 ): SmtLibProblem = SmtLib.parse(openSource, semanticOverrides = semanticOverrides).admit()
 
-internal fun SmtLibProblem.solveSource(): OpenTheoryResult = when (
-    val result = BacktrackSolver(model.bake()).solve(BacktrackParams(randomSeed = 0L))
-) {
-    is SolveResult.Sat -> OpenTheoryResult.Sat(OpenTheoryAssignment.Sampled(result.assignment), result.stats)
-    is SolveResult.Unsat -> OpenTheoryResult.Unsat(result.stats)
-    is SolveResult.Unknown -> OpenTheoryResult.Unknown(result.reason, result.stats)
+internal fun SmtLibProblem.solveSource(): OpenTheoryResult {
+    (source.formula as? AttachedSourceFormula.Session)?.session?.let { session ->
+        return (session.solve(TheoryParams(randomSeed = 0L), optimize = false, maximize = false)
+            as OpenTheoryExecution.Satisfy).result
+    }
+    return when (val result = BacktrackSolver(model.bake()).solve(BacktrackParams(randomSeed = 0L))) {
+        is SolveResult.Sat -> OpenTheoryResult.Sat(OpenTheoryAssignment.Sampled(result.assignment), result.stats)
+        is SolveResult.Unsat -> OpenTheoryResult.Unsat(result.stats)
+        is SolveResult.Unknown -> OpenTheoryResult.Unknown(result.reason, result.stats)
+    }
 }
 
 internal fun SmtLibProblem.satisfyingAssignment(message: String? = null): OpenTheoryAssignment =

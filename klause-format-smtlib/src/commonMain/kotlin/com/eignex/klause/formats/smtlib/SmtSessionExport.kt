@@ -45,9 +45,9 @@ private val SORT_DECLARATIONS = setOf("declare-sort", "declare-datatype", "decla
 
 private val PARTIAL_OPERATIONS = listOf("@operation:div", "@operation:mod", "@operation:/")
 
-// Lowers an SMT-LIB script through a recording [SmtTermSession]: every word operation becomes its bit circuit,
-// every comparison of numbers a linear row, every nonlinear multiplication a product, and the theories of
-// functions, arrays and datatypes are stated by [SmtCongruenceExport]. Real functions stand in a formula beside it.
+// Lowers a scalar or bit-vector SMT-LIB script through a recording [SmtTermSession]: every word operation becomes its
+// bit circuit, every comparison of numbers a linear row, and every nonlinear multiplication a product. Real functions
+// stand in a formula beside it.
 internal fun exportSmtProblem(
     script: SmtReduction,
     settings: ProblemSettings,
@@ -55,11 +55,10 @@ internal fun exportSmtProblem(
     semantics: EffectiveSourceSemantics,
     boundCancellation: ExecutionControl = cancellation,
 ): SmtLibProblem {
-    val holdsTheories = holdsSmtDeclarations(script.commands) || holdsSmtArrays(script.commands, cancellation)
     val hasBitVector = script.original?.hasBitVector == true
     val hasRealFunction = script.original?.hasRealFunction == true
     val commands = withAssumptionsAsserted(script.commands)
-    val scalar = if (!holdsTheories && !hasBitVector) {
+    val scalar = if (!hasBitVector) {
         captureScalar(script, commands, cancellation, semantics, objectiveOnly = !hasRealFunction)
     } else null
     if (hasRealFunction && scalar?.transcendental != null) {
@@ -88,47 +87,25 @@ internal fun exportSmtProblem(
         }
         val session = checkNotNull(backend.activeSession)
         usedOpenPowers = backend.hasOpenPowers
-        // Any assertion can fix an exponent, and a power with a value can be the exponent of another. So only the
-        // powers left at the end count as unknown.
         while (backend.hasOpenPowers && !session.isRootUnsat()) {
             if (backend.stateFixedPowers(SmtRootFacts(session, recorder, cancellation)::numberOf)) continue
-            if (backend.needsExponents) {
-                val facts = SmtCongruenceExport(session, recorder, backend::equality, backend::choice, cancellation)
-                    .closedFacts()
-                val consequences = SmtRootConsequences(session, recorder, facts)
-                if (backend.stateFixedPowers(consequences::numberOf) || consequences.stateLiterals()) continue
-            }
             backend.stateUnknownPowers()
         }
-        val terms = LinkedHashMap<String, SmtTerm>()
         for (command in commands) {
             val name = declaredConstant(command) ?: continue
-            terms[name] = checkNotNull(backend.constantTerm(name))
+            constants.bind(name, checkNotNull(backend.constantTerm(name)), session)
         }
-        val (composites, scalars) = terms.entries.partition { (_, term) ->
-            term.sort is SmtTermSort.Uninterpreted || term.sort is SmtTermSort.Array ||
-                term.sort is SmtTermSort.Datatype
-        }
-        for ((name, term) in scalars) constants.bind(name, term, session)
         val applications = session.recordedApplications()
-        val beyondArithmetic = holdsTheories || hasBitVector || usedOpenPowers || applications.isNotEmpty()
-        if (beyondArithmetic && semantics.relaxesRows(recorder.realCount)) {
-            // Congruence and the checks of a word or an array read each real exactly.
-            smtUnsupported("a tolerance on reals beside functions, arrays, datatypes, bit-vectors or open powers")
+        val exactOnly = hasBitVector || usedOpenPowers || applications.isNotEmpty()
+        if (exactOnly && semantics.relaxesRows(recorder.realCount)) {
+            smtUnsupported("a tolerance on reals beside bit-vectors, open powers or partial operations")
         }
-        if (holdsTheories || applications.isNotEmpty()) {
-            val elements = composites.map { it.value }.filter { it.sort is SmtTermSort.Uninterpreted }
-            SmtCongruenceExport(session, recorder, backend::equality, backend::choice, cancellation).state(elements)
-            for ((_, term) in composites) constants.observe(term, session)
+        if (applications.isNotEmpty()) {
+            stateScalarCongruence(session, applications, cancellation)
             for (application in applications) {
                 for (term in application.arguments + application.result) constants.observe(term, session)
             }
-            for (array in session.recordedArrays.nodes) array.forEachPart { constants.observe(it, session) }
-            for (node in session.recordedDatatypes.nodes) {
-                node.number?.let { constants.observe(it, session) }
-                for (field in node.fields.values) constants.observe(field, session)
-            }
-            sessionValues = SessionValues(backend, recorder, constants, applicationColumns(applications, session))
+            sessionValues = SessionValues(backend, recorder, constants)
         }
         val cost = backend.objective
         if (cost != null) maximize = cost.maximize
@@ -138,7 +115,7 @@ internal fun exportSmtProblem(
         } else {
             backend.realFunctions.formula(recorder.integerCount)
         }
-        functions = rawFunctions ?: if (hasRealFunction && !holdsTheories && !hasBitVector) {
+        functions = rawFunctions ?: if (hasRealFunction && !hasBitVector) {
             TranscendentalFormula.Constant(true)
         } else null
         if (cost != null && functions == null) {
@@ -185,8 +162,8 @@ internal fun exportSmtProblem(
     } ?: SourceAttachment(problem)
     recorder.release()
     var reduction = script.withWordRecipes(constants.bitNames).withRecipes(sessionValues?.recipes.orEmpty())
-    if (holdsTheories || hasBitVector || sessionValues != null || usedOpenPowers) {
-        val truths = SmtAssertionTruths(commands, constants.recipes + sessionValues?.declared.orEmpty())
+    if (hasBitVector || sessionValues != null || usedOpenPowers) {
+        val truths = SmtAssertionTruths(commands, constants.recipes)
         val check = SmtSourceCheck { values -> truths.on(values).all { it ?: throw SmtSourceCheckingUnavailable() } }
         reduction = reduction.copy(checks = reduction.checks + check)
     }
@@ -271,6 +248,9 @@ private fun functionProblem(
         semantics = problem.semantics,
     )
 }
+
+internal fun holdsSmtTheories(commands: List<SExpr>, cancellation: ExecutionControl): Boolean =
+    holdsSmtDeclarations(commands) || holdsSmtArrays(commands, cancellation)
 
 // Every free sort and datatype is declared, and so is every function without a definition.
 private fun holdsSmtDeclarations(commands: List<SExpr>): Boolean = commands.any {
@@ -392,32 +372,38 @@ private class ExportedConstants(private val cancellation: ExecutionControl) {
     }
 }
 
-// The values of the functions, of the arrays, of the constants of free sorts and datatypes, of the selectors on other
-// constructors and of the divisions by zero. The session that recorded the script reads them off the columns of a
-// witness, all at once, and the model values keep them under one name.
+// Pairwise congruence for scalar partial-operation applications (div, mod, / by zero).
+private fun stateScalarCongruence(
+    session: SmtTermSession,
+    applications: List<SmtApplication>,
+    cancellation: ExecutionControl,
+) {
+    for (group in applications.groupBy { it.symbol.id }.values) {
+        for (i in group.indices) {
+            for (j in i + 1 until group.size) {
+                cancellation.polynomialSourceCheckpoint(1)
+                val left = group[i]
+                val right = group[j]
+                val clause = ArrayList<SmtTerm>(left.arguments.size + 1)
+                for (k in left.arguments.indices) {
+                    clause += session.not(session.eq(left.arguments[k], right.arguments[k]))
+                }
+                clause += session.eq(left.result, right.result)
+                session.assertRootClause(clause)
+            }
+        }
+    }
+}
+
+// The values of the divisions by zero at a witness of the recorded scalar problem.
 private class SessionValues(
     private val backend: SmtLibIncrementalBackend,
     private val recorder: ProblemRecorder,
     private val constants: ExportedConstants,
-    // The applications of each function over numbers, by its name.
-    private val applications: Map<String, List<SmtApplicationColumns>>,
 ) : SmtReconstruction {
     private val names = ArrayList<String>()
-    val declared: List<Pair<SmtSourceDeclaration, SmtReconstruction>> = backend.declarations
-        .filter { it.parameters.isNotEmpty() || it.result is SmtSort.Uninterpreted || it.result is SmtSort.Array }
-        .map { it to functionRecipe(it) }
-    val recipes: Map<String, SmtReconstruction> = declared.associate { (declaration, recipe) ->
-        smtSymbol(declaration.name) to recipe
-    } + (PARTIAL_OPERATIONS + backend.selectorKeys()).associateWith(::recipeOf) + (SESSION_VALUES to this)
-
-    private fun functionRecipe(declaration: SmtSourceDeclaration): SmtReconstruction {
-        val name = smtSymbol(declaration.name)
-        val value = recipeOf(name)
-        val columns = applications[name] ?: return value
-        return object : SmtFunctionReconstruction, SmtReconstruction by value {
-            override val applications: List<SmtApplicationColumns> = columns
-        }
-    }
+    val recipes: Map<String, SmtReconstruction> =
+        PARTIAL_OPERATIONS.associateWith(::recipeOf) + (SESSION_VALUES to this)
 
     private fun recipeOf(name: String): SmtReconstruction {
         val position = names.size
@@ -445,22 +431,6 @@ private class SessionValues(
         (values as? SmtRealAuthorities)?.retain(model.authorities)
         return SmtValue.Application(SESSION_VALUES, names.map(model.captured::getValue))
     }
-}
-
-// Where the recorded problem holds the applications of functions from numbers to a number, by the name of the function.
-private fun applicationColumns(
-    applications: List<SmtApplication>,
-    session: SmtTermSession,
-): Map<String, List<SmtApplicationColumns>> {
-    val columns = HashMap<String, ArrayList<SmtApplicationColumns>>()
-    for (application in applications) {
-        val terms = application.arguments + application.result
-        if (terms.any { it.sort != SmtTermSort.Int && it.sort != SmtTermSort.Real }) continue
-        val result = session.recordedForm(application.result).columns.singleOrNull() ?: continue
-        columns.getOrPut(smtSymbol(application.symbol.name)) { ArrayList() } +=
-            SmtApplicationColumns(application.arguments.map(session::recordedForm), result)
-    }
-    return columns
 }
 
 // The caller's bounds for undeclared numbers apply to the constants of the source, not to the ones a reduction or the

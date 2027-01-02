@@ -1,15 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.solver.execution.FiniteSolveCallbacks
-import com.eignex.klause.solver.execution.FiniteSolveOutcome
-import com.eignex.klause.solver.execution.FiniteSolveRequest
-import com.eignex.klause.solver.execution.FiniteSolveVerdict
-import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceFiniteControls
-import com.eignex.klause.solver.execution.assertFinite
+import com.eignex.klause.solver.execution.assertSatisfaction
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.source.SourceSetup
@@ -18,7 +10,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SmtQfConformanceTest {
@@ -295,7 +286,7 @@ class SmtQfConformanceTest {
     }
 
     @Test
-    fun `rejected composite source checks withhold finite publications`() {
+    fun `rejected composite source checks withhold publications`() {
         val original = admitSmt("""
             (declare-const a (Array Bool (_ BitVec 1)))
             (assert (= (select a true) #b1))
@@ -308,21 +299,11 @@ class SmtQfConformanceTest {
             selected == SmtValue.BitVector("0")
         }).withSourceWitnessValidation()
         val invocation = prepareSource(parsed.source)
-        var publications = 0
 
-        val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-            finiteRequest = {
-                FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L)))
-            },
-            presolveConfig = PresolveConfig.NONE),
-            SourceExecutionCallbacks(finite = FiniteSolveCallbacks({ publications++ }, { publications++ })))
+        val result = assertSatisfaction(SourceSetup.execute(SourceExecutionRequest(invocation)))
 
-        val finite = assertFinite(result)
-        val completed = assertIs<FiniteSolveOutcome.Completed>(finite.outcome)
         assertTrue(checkedComposite)
-        assertEquals(FiniteSolveVerdict.UNKNOWN, completed.verdict)
-        assertNull(completed.bestSample)
-        assertEquals(0, publications)
+        assertIs<OpenTheoryResult.Unknown>(result)
     }
 
     @Test

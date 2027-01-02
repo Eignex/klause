@@ -24,6 +24,7 @@ import com.eignex.klause.solver.pipeline.linear.OpenSourceObjective
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.projectBlocks
+import com.eignex.klause.solver.source.AttachedSourceFormula
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.ExecutionSetting
@@ -294,7 +295,11 @@ class SmtSessionArmTest {
                 "(minimize (- (f x)))",
         )
 
-        val optimum = assertIs<OpenTheoryOptimum.Optimal>(problem.minimizeBySession().first)
+        val session = assertIs<AttachedSourceFormula.Session>(problem.source.formula).session
+        val execution = assertIs<OpenTheoryExecution.Optimize>(
+            session.solve(TheoryParams(), optimize = true, maximize = false),
+        )
+        val optimum = assertIs<OpenTheoryOptimum.Optimal>(execution.result)
         assertEquals(BigFraction.ofLong(-9L), optimum.value)
     }
 

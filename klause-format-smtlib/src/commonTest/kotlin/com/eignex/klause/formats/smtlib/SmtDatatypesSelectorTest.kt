@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.solver.open.NativeSessionAssignment
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -68,12 +69,17 @@ class SmtDatatypesSelectorTest {
         parsed: SmtLibProblem,
         assignment: OpenTheoryAssignment,
         action: (SmtModelValues) -> T,
-    ): T = withSmtModelValues(
-        parsed,
-        assignment::boolValue,
-        assignment::intValue,
-        { assignment.smtRealValue(it, ExecutionControl.Never) },
-        ExecutionControl.Never,
-        { assignment.smtExactRealValue(it, ExecutionControl.Never) },
-    ) { values, _ -> action(values) }
+    ): T {
+        if (assignment is NativeSessionAssignment) {
+            return action((assignment.payload as SmtSessionWitness).values(ExecutionControl.Never))
+        }
+        return withSmtModelValues(
+            parsed,
+            assignment::boolValue,
+            assignment::intValue,
+            { assignment.smtRealValue(it, ExecutionControl.Never) },
+            ExecutionControl.Never,
+            { assignment.smtExactRealValue(it, ExecutionControl.Never) },
+        ) { values, _ -> action(values) }
+    }
 }

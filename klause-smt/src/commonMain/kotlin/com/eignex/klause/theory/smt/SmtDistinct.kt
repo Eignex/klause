@@ -19,7 +19,6 @@ internal class SmtDistinct(
     private val termAffine: List<AffineForm?>,
 ) {
     private val trueLit get() = session.trueLiteral
-    private val recordedDatatypes get() = session.recordedDatatypes
     private val bvIntChannels = HashMap<IntArrayKey, BvIntChannel>()
 
     fun clear() = bvIntChannels.clear()
@@ -32,7 +31,6 @@ internal class SmtDistinct(
             session.refuteRoot()
             return
         }
-        if (recorder != null && recordedDatatypes.nodeOrNull(args[0]) != null) return assertRecordedDistinct(args)
         if (statesNumbers(args)) {
             checkNotNull(recorder)
             val columns = plainColumns(args)
@@ -64,7 +62,7 @@ internal class SmtDistinct(
         if (neverDistinct(args)) return session.boolConst(false)
         if (args.size == 2) return session.not(session.eq(args[0], args[1]))
         val rec = recorder
-        if (rec != null && recordedDatatypes.nodeOrNull(args[0]) == null && statesNumbers(args)) {
+        if (rec != null && statesNumbers(args)) {
             val operands = affineDistinctOperandsOrNull(args) ?: return session.boolConst(false)
             return session.boolTerm(rec.reifiedAffineDistinct(operands))
         }
@@ -138,32 +136,6 @@ internal class SmtDistinct(
         return operands
     }
 
-    private fun assertRecordedDistinct(args: List<SmtTerm>) {
-        val nodes = args.map(recordedDatatypes::nodeOf)
-        if (args.size > 2 && nodes.none { it.isComplete }) {
-            val numbers = args.map { session.datatypeNumber(recordedDatatypes.nodeOf(it)) }
-            requireNotNull(recorder).distinct(checkNotNull(plainColumns(numbers)))
-            recordedDatatypes.distinct.add(nodes)
-            return
-        }
-        for (i in nodes.indices) {
-            for (j in i + 1 until nodes.size) {
-                session.chargeStep()
-                if (session.isRootUnsat()) return
-                if (nodes[i].comparesByFields && nodes[j].comparesByFields) {
-                    session.assertRootClause(listOf(session.not(session.eq(args[i], args[j]))))
-                } else if (nodes[i].constructor < 0 || nodes[j].constructor < 0 ||
-                    nodes[i].constructor == nodes[j].constructor
-                ) {
-                    session.assertPermanentLinearRelation(
-                        session.datatypeNumber(nodes[i]), LinearOp.NE, session.datatypeNumber(nodes[j]),
-                    )
-                    recordedDatatypes.distinct.add(listOf(nodes[i], nodes[j]))
-                }
-            }
-        }
-    }
-
     // The integer column that each of [terms] is, or null when one of them is anything else.
     private fun plainColumns(terms: List<SmtTerm>): IntArray? {
         val columns = IntArray(terms.size)
@@ -207,10 +179,9 @@ internal class SmtDistinct(
             }
             return
         }
-        val hasTheory = rec != null && session.hasRecordedTheory
         forEachPair(args.size) { i, j ->
             if (session.isRootUnsat()) return
-            if (session.bothHaveCcNodes(args[i], args[j]) || hasTheory) {
+            if (session.bothHaveCcNodes(args[i], args[j])) {
                 assertRootDifferent(args[i], args[j])
             } else {
                 assertRootBitsDiffer(resolved[i], resolved[j])

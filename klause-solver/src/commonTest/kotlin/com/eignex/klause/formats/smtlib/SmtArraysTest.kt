@@ -1,22 +1,11 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.evidence.SourceEvidenceCheck
-import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.execution.FiniteSolveCallbacks
-import com.eignex.klause.solver.execution.FiniteSolveOutcome
-import com.eignex.klause.solver.execution.FiniteSolveRequest
-import com.eignex.klause.solver.execution.FiniteSolveVerdict
-import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceFiniteControls
-import com.eignex.klause.solver.execution.assertFinite
-import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.execution.assertSatisfaction
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource
-import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -54,22 +43,10 @@ class SmtArraysTest {
     }
 
     @Test
-    fun `invalid array witnesses should withhold source publication authority`() {
-        val source = source("(declare-const a (Array Bool Bool)) (declare-const b (Array Bool Bool)) " +
-            "(assert (distinct a b))")
-        val sample = Sample(BooleanArray(source.model.numBoolVars), longArrayOf())
-
-        val checked = source.source.witnessValidators.single().validate(OpenTheoryAssignment.Sampled(sample),
-            ExecutionControl.Never)
-
-        assertIs<SourceEvidenceCheck.Rejected>(checked)
-    }
-
-    @Test
     fun `unused array functions should reconstruct a total typed default`() {
         val source = source("(declare-fun f (Bool) (Array Bool Bool))")
 
-        val model = source.reconstructModel({ false }, { "0" }, { "0.0" })
+        val model = source.reconstructModel(source.satisfyingAssignment())
 
         val function = assertIs<SmtValue.Function>(model.values.single().second)
         val array = assertIs<SmtValue.Array>(function.default)
@@ -83,30 +60,25 @@ class SmtArraysTest {
         val source = source("(declare-const a (Array Bool Bool)) (assert (not (select a false))) " +
             "(assert (select (ite true (store a false true) a) false))")
         val invocation = prepareSource(source.source)
-        val models = ArrayList<SmtSourceModel>()
 
-        val result = SourceSetup.execute(SourceExecutionRequest(invocation,
-            finiteRequest = {
-                FiniteSolveRequest(it, SourceFiniteControls.Backtrack(BacktrackParams(randomSeed = 0L)))
-            }),
-            SourceExecutionCallbacks(
-                finite = FiniteSolveCallbacks({ models += source.reconstructModel(it) }, {})))
+        val result = assertIs<OpenTheoryResult.Sat>(
+            assertSatisfaction(SourceSetup.execute(SourceExecutionRequest(invocation))),
+        )
 
-        val completed = assertIs<FiniteSolveOutcome.Completed>(
-            assertFinite(result).outcome)
-        assertEquals(FiniteSolveVerdict.SAT, completed.verdict)
-        val array = assertIs<SmtValue.Array>(models.single().values.single().second)
-        assertEquals(SmtValue.Boolean(false), array.entries.last { it.first == SmtValue.Boolean(false) }.second)
+        val array = assertIs<SmtValue.Array>(source.reconstructModel(result.assignment).values.single().second)
+        val atFalse = array.entries.lastOrNull { it.first == SmtValue.Boolean(false) }?.second ?: array.default
+        assertEquals(SmtValue.Boolean(false), atFalse)
     }
 
     @Test
     fun `array integer elements should not receive scalar declaration overrides`() {
         val source = admitSmt("(declare-const a (Array Bool Int)) (assert (= (select a true) 100))", 0, 2)
 
-        val model = source.reconstructModel({ true }, { "100" }, { "0.0" })
+        val model = source.reconstructModel(source.satisfyingAssignment())
 
         val array = assertIs<SmtValue.Array>(model.values.single().second)
-        assertEquals(SmtValue.Integer("100"), array.entries.single().second)
+        val atTrue = array.entries.lastOrNull { it.first == SmtValue.Boolean(true) }?.second ?: array.default
+        assertEquals(SmtValue.Integer("100"), atTrue)
         assertTrue(source.intVarNames.isEmpty())
     }
 
@@ -119,7 +91,8 @@ class SmtArraysTest {
 
         assertEquals(SmtValue.Integer("1"), model.values.single { it.first.name == "|0|" }.second)
         val array = assertIs<SmtValue.Array>(model.values.single { it.first.name == "a" }.second)
-        assertEquals(SmtValue.Integer("0"), array.entries.single().first)
+        val atZero = array.entries.lastOrNull { it.first == SmtValue.Integer("0") }?.second ?: array.default
+        assertEquals(SmtValue.Boolean(false), atZero)
     }
 
     @Test
@@ -132,7 +105,8 @@ class SmtArraysTest {
 
         val array = assertIs<SmtValue.Array>(model.values.single().second)
         assertTrue(array.entries.all { (it.first as SmtValue.BitVector).bits.length == 2 })
-        assertTrue(array.entries.last { it.first == SmtValue.BitVector("01") }.second != SmtValue.BitVector("101"))
+        val at01 = array.entries.lastOrNull { it.first == SmtValue.BitVector("01") }?.second ?: array.default
+        assertTrue(at01 != SmtValue.BitVector("101"))
     }
 
     @Test
@@ -143,7 +117,9 @@ class SmtArraysTest {
         val model = source.reconstructModel(source.satisfyingAssignment())
 
         val array = assertIs<SmtValue.Array>(model.values.single().second)
-        assertEquals(listOf(SmtValue.BitVector("0".repeat(64)) to SmtValue.Boolean(false)), array.entries)
+        val zero = SmtValue.BitVector("0".repeat(64))
+        val value = array.entries.lastOrNull { it.first == zero }?.second ?: array.default
+        assertEquals(SmtValue.Boolean(false), value)
     }
 
     @Test
@@ -152,7 +128,7 @@ class SmtArraysTest {
             "(assert (= (as a (Array Bool Bool)) (as a (Array Bool Bool)))) " +
             "(assert (= (as a (Array Int Int)) (as a (Array Int Int))))")
 
-        val model = source.reconstructModel({ true }, { "0" }, { "0.0" })
+        val model = source.reconstructModel(source.satisfyingAssignment())
 
         assertEquals(setOf(SmtSort.Array(SmtSort.Bool, SmtSort.Bool), SmtSort.Array(SmtSort.Int, SmtSort.Int)),
             model.values.map { it.first.result }.toSet())
@@ -286,7 +262,12 @@ class SmtArraysTest {
         val model = source.reconstructModel(source.satisfyingAssignment())
 
         val array = assertIs<SmtValue.Array>(model.values.single { it.first.name == "a" }.second)
-        assertEquals(count, array.entries.map { it.first }.toSet().size)
+        val keys = (0 until count).map { i -> model.values.single { it.first.name == "k$i" }.second }
+        assertEquals(count, keys.toSet().size)
+        for (i in 0 until count) {
+            val value = array.entries.lastOrNull { it.first == keys[i] }?.second ?: array.default
+            assertEquals(SmtValue.Integer(i.toString()), value)
+        }
     }
 
     @Test

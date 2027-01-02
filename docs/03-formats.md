@@ -246,57 +246,24 @@ Conversions between words and integers stay exact. A word read as an integer is 
 of its bits. Turning an unbounded integer into an 8-bit word introduces a quotient `k` with
 `x = word + 256k`, and neither `x` nor `k` receives an invented bound.
 
-No row or product says what a logarithm or a sine is. Each of their results becomes a real number of
-its own, and a formula beside the rows ties it to its
+No row or product says what a logarithm or a sine is. For arithmetic and bitvector scripts, each of
+their results becomes a real number of its own, and a formula beside the rows ties it to its
 [function](11-nonlinear-arithmetic.md#transcendental-functions). A logarithm needs a positive argument
 wherever it is evaluated, even where its value makes no difference: `(or p (> (log x) 0))` has no
-model with a negative `x`. Only the branch that an `ite` or a `match` leaves out is exempt, so the
-session keeps the conditions under which each logarithm is reached. An integer power with an
-unknown exponent uses the same formula. Small cases such as `0 ** n` and `(- 1) ** n` are clauses,
-and any other `b ** n` with a positive `n` has the size `exp(n · log |b|)` and a sign that follows
-the parity of `n`. The polynomial power `x ^ n` is no function of its exponent, only a short way to
-write a product, so the script has to fix its exponent. Where a session states the script, an
-equality, an array element or a choice that another assertion settles can do that. A script that
-leaves the exponent open is refused.
+model with a negative `x`. Only the branch that an `ite` leaves out is exempt, so lowering keeps the
+conditions under which each logarithm is reached. An integer power with an unknown exponent uses the
+same formula. Small cases such as `0 ** n` and `(- 1) ** n` are clauses, and any other `b ** n` with
+a positive `n` has the size `exp(n · log |b|)` and a sign that follows the parity of `n`. The
+polynomial power `x ^ n` is only a short way to write a product, so the script has to fix its
+exponent; a script that leaves it open is refused.
 
-**Arrays and functions are stated for the terms that occur.** A function symbol without a
-definition may be any function, as long as equal arguments give equal results. Only
-finitely many applications appear in a formula, so it is enough to give each one a result
-variable and to enforce that rule between them. If `f(a)` and `f(b)` occur, one clause says that
-`a` and `b` differ or the two results are equal. A pair whose arguments are known to differ needs
-no clause, and a function over a handful of listed values becomes a table that every application
-looks its result up in. The values of a sort the script leaves open are told apart by a small
-integer. A sort needs no more of them than the formula has terms of that sort, so its integers
-are bounded without losing a model.
-
-An array needs no variable of its own either, only the elements that are read from it. A read of
-an array that was written at `i` gives the written value when its index equals `i`, and otherwise
-passes on to the array underneath. An array with nothing underneath behaves like a function of its
-index. Two arrays that differ only by writes are compared at the written indices. For any other
-comparison, equal arrays have to agree at every index in play, and different ones have to differ at
-some index that the encoding names. An array that holds one value everywhere also says something
-about the indices nobody mentions. With more possible indices than named ones, some index is left
-over, and there the two sides of an equality have to agree as well. With no more than that, as
-when both entries of an array over Booleans are overwritten, all indices are named instead. For a
-sort the script leaves open neither is certain, so such a comparison is refused.
-
-**Algebraic datatypes model inductive trees.** A datatype declaration introduces mutually
-distinct constructors, testers, selectors and pattern matching over well-founded, possibly
-polymorphic or mutually recursive types. In live incremental sessions, datatype reasoning
-runs directly on the congruence graph with on-demand clash, injectivity, collapse,
-projection and acyclicity lemmas, while finite datatypes enforce their exact cardinalities
-through collapse and wrong-constructor selectors behave as total uninterpreted functions.
-
-A session that only produces a model has no search to raise those lemmas, so it numbers the values
-instead. Every constructor owns a range of the numbers, as wide as the formula has terms that can
-use it. `nil` takes a single number and every `cons` a higher one. The number of a list then tells
-its constructor, no list has two, and a sort of three colors has three values without a word about
-it. Two terms with equal numbers have equal fields. Two different lists need no reason to differ as
-long as the formula leaves some field of one of them open, since that field can hold a value of its
-own. Otherwise a clause says that one of the fields differs. A pair of Booleans has only four values
-to give away, so there the fields are always compared. A list has a higher number than its tail,
-which rules out a list that contains itself. Where several constructors or sorts refer to each
-other, a height next to the number says the same.
+**Functions, arrays and algebraic datatypes run lazily on the congruence graph.** Scripts that
+declare uninterpreted sorts or functions, arrays or algebraic datatypes enter the same preparation
+and portfolio pipeline without eager Ackermannization or array/datatype flattening. Instead, they
+run through the CDCL(T) theory session, where congruence closure enforces function consistency,
+arrays add read-over-write and extensionality lemmas on demand, and datatypes enforce constructor
+disjointness, injectivity, projection, finite-sort collapse and acyclicity directly on the
+congruence graph while wrong-constructor selectors behave as total uninterpreted functions.
 
 **Partial functions are total.** SMT-LIB says that `x / 0` has *some* value, unspecified
 but always the same for the same `x`. A formula claiming that `n` divided by zero is 7 is

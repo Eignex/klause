@@ -33,8 +33,11 @@ internal class SmtCapturedModel(
 
     fun under(control: ExecutionControl): SmtSessionModel = interpretation(control)
 
+    fun values(control: ExecutionControl): SmtModelValues =
+        SmtRetainedValues(parts.captured, parts.freeSorts, parts.datatypes, control, parts.authorities)
+
     private fun interpretation(control: ExecutionControl): SmtFixedModel {
-        val retained = SmtRetainedValues(parts.captured, parts.freeSorts, parts.datatypes, control)
+        val retained = SmtRetainedValues(parts.captured, parts.freeSorts, parts.datatypes, control, parts.authorities)
         return SmtFixedModel(modelCommands(), sourceModel, retained, control)
     }
 
