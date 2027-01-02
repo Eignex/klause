@@ -92,15 +92,16 @@ data class PresolveTuning(
     // Consecutive rounds without complexity reduction before exiting the round loop under a positive
     // abortFraction; allows one follow-up round after a rewrite before handing the reduced model to search.
     val maxNonShrinkingRounds: Int = 2,
-    // Deterministic per-invocation work limits by timing tier, calibrated from sweep-v9 so 95%+ of
-    // productive invocations finish completely while pathological dense models interrupt cleanly and
-    // keep completed edits instead of scaling presolve behavior with wall-clock time limits.
-    val fastPassWorkLimit: Long = 20_000_000L,
-    val mediumPassWorkLimit: Long = 15_000_000L,
-    val exhaustivePassWorkLimit: Long = 20_000_000L,
+    // Deterministic per-invocation work limits by timing tier, calibrated from sweep-v9 (where p90 is
+    // <= 0.8M for FAST and <= 5.6M for MEDIUM) so productive invocations finish while dense outliers
+    // interrupt cleanly and keep completed edits; explicit large or unlimited presolve-work-limit lifts
+    // these defaults via PresolveBudget.passSlice.
+    val fastPassWorkLimit: Long = 5_000_000L,
+    val mediumPassWorkLimit: Long = 5_000_000L,
+    val exhaustivePassWorkLimit: Long = 6_000_000L,
     // Deterministic work cap for pre-bake wide-domain LP feasibility and OBBT in PresolvePipeline;
     // exceeding stops pre-bake LP and falls through to root baking.
-    val preBakeLpWorkLimit: Long = 100_000_000L,
+    val preBakeLpWorkLimit: Long = 50_000_000L,
     // Outer presolve + LP-harvest loop: exits after maxPresolveHarvestRounds even if harvest still tightens;
     // maxFruitlessPreBakeColumns stops pre-bake OBBT after that many fruitless columns.
     val maxPresolveHarvestRounds: Int = 4,

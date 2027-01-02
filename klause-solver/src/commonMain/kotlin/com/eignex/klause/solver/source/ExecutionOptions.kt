@@ -280,10 +280,10 @@ class ExecutionOption<T> private constructor(
         )
 
         /**
-         * Optional outer work ceiling for routing and presolve; `auto` or `unlimited` leaves the outer ceiling
-         * unbounded while each presolve pass still enforces its per-tier deterministic work cap. The application
-         * that calls the library owns this key and passes the allowance on as a budget: every library route
-         * refuses it as unknown.
+         * Optional outer work limit for routing and presolve; `auto` uses per-tier deterministic pass caps,
+         * `unlimited` removes both the outer and per-tier ceilings, and an explicit value caps total work
+         * while funding passes up to that limit. The application that calls the library owns this key and
+         * passes the allowance on as a budget: every library route refuses it as unknown.
          */
         val presolveWorkLimit: ExecutionOption<Long?> = allowance(
             "presolve-work-limit", CAT_PRESOLVE, "Optional outer presolve work limit.", "auto",

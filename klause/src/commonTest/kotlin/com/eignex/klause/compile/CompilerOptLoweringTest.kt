@@ -360,7 +360,7 @@ class CompilerOptLoweringTest {
         val overloaded = mapOf(0 to 0L, 1 to 0L, 2 to 0L)
         val res = PresolvePipeline.run(
             problem, null, PresolveConfig.parse("off,+structural"),
-            solutionSetSensitive = true, presolveBudget = PresolveBudget(150L),
+            solutionSetSensitive = true, presolveBudget = PresolveBudget(10L),
         )
         assertEquals(1, res.problem.factors.filterIsInstance<Reified>().size)
         assertIs<SolveResult.Unsat>(solveUnder(res.problem.bake(), overloaded, mapOf(0 to true)))

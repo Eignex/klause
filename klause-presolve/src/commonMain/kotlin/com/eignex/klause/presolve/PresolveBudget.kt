@@ -36,6 +36,11 @@ class PresolveBudget(
     @InternalKlauseApi
     var tuning: PresolveTuning = PresolveTuning.DEFAULT
 
+    // Default automatic budgets enforce per-tier pass caps; `-P presolve-work-limit=unlimited` clears this so
+    // passes run to completion under the solve cancellation/deadline instead of hitting a fixed tier ceiling.
+    @InternalKlauseApi
+    var enforceTierWorkLimits: Boolean = true
+
     @InternalKlauseApi
     var activeInvocation: PresolveInvocation? = null
     private val observations = ArrayList<PresolveInvocationStats>()
@@ -169,6 +174,15 @@ class PresolveBudget(
     fun slice(share: Long): ExecutionControl = observeStops(
         Metered((remaining() - share.coerceAtLeast(0L)).coerceAtLeast(0L)),
     )
+
+    // Enforces [tierCap] for automatic budgets, lets an explicit larger [allowance] fund passes beyond
+    // [defaultTierCap], and removes the tier ceiling when [enforceTierWorkLimits] is false (unlimited mode).
+    @InternalKlauseApi
+    fun passSlice(tierCap: Long, defaultTierCap: Long, outer: ExecutionControl): ExecutionControl {
+        if (!enforceTierWorkLimits) return orSpent(outer)
+        val effectiveCap = if (isBounded && tierCap >= defaultTierCap && allowance > tierCap) allowance else tierCap
+        return slice(effectiveCap) or outer
+    }
 
     /**
      * A cancellation that fires when [outer] does or the whole budget is spent. Work charged through it
