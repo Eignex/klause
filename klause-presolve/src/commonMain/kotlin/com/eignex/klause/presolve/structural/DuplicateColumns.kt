@@ -315,8 +315,8 @@ internal object DuplicateColumns {
 
     // `y` takes what the representative at its lower end leaves of the aggregate, up to its own upper end. The offset
     // is stated negated because the negative of a lower end can exceed Long.
-    private fun remainderStep(y: Int, rep: Int, repLower: Long, yUpper: Long?): RebuildStep = RebuildStep.QuotientValue(
-        y, repLower, intArrayOf(rep), longArrayOf(-1L), divisor = -1L, roundDown = true, clamp = yUpper,
+    private fun remainderStep(y: Int, rep: Int, repLower: Long, yUpper: Long?): RebuildStep = RebuildStep.AffineValue(
+        y, repLower, intArrayOf(rep), longArrayOf(-1L), -1L, RebuildStep.Division.FLOOR, clamp = yUpper,
     )
 
     private fun fitsSplit(bound: Long): Boolean = bound > -SPLIT_BOUND_LIMIT && bound < SPLIT_BOUND_LIMIT

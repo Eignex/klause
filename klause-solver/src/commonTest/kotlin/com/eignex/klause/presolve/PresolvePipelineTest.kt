@@ -196,7 +196,7 @@ class PresolvePipelineTest {
                 outcome.mapping.reconstructFrom(outcome.problem, reduced).ints.toList()
             }.toSet()
 
-        assertTrue(outcome.mapping.rebuild.steps.any { it is RebuildStep.AffineValue })
+        assertTrue(outcome.mapping.rebuild.steps.any { it is RebuildStep.AffineValue && it.isEquality })
         assertEquals(expected, actual)
     }
 

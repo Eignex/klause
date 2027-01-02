@@ -36,7 +36,7 @@ class SourceHintMappingTest {
             DefinitionHint.Operand.Variable(0), DefinitionHint.Operand.Variable(1),
             DefinitionHint.Operand.Constant(5),
         ), 10, LinearOp.LE, strict = true)
-        val reconstruction = AffineReconstruction(3, intArrayOf(1, 2), longArrayOf(2, -1), 1)
+        val reconstruction = RebuildStep.AffineValue(0, 3, intArrayOf(1, 2), longArrayOf(2, -1), 1)
         val projected = CapturedBooleanDefinition(assertNotNull(
             hint.reconstructed(mapOf(0 to reconstruction), ExecutionControl.Never),
         ))
@@ -57,7 +57,7 @@ class SourceHintMappingTest {
     @Test
     fun `comparison projection should decline overflowing reconstructed coefficients`() {
         val hint = nonpositive(Long.MAX_VALUE)
-        val reconstruction = AffineReconstruction(0, intArrayOf(1), longArrayOf(2), 1)
+        val reconstruction = RebuildStep.AffineValue(0, 0, intArrayOf(1), longArrayOf(2), 1)
 
         val projected = hint.reconstructed(mapOf(0 to reconstruction), ExecutionControl.Never)
 
@@ -67,7 +67,7 @@ class SourceHintMappingTest {
     @Test
     fun `comparison projection should withhold an interrupted expansion`() {
         val hint = nonpositive(1)
-        val reconstruction = AffineReconstruction(0, intArrayOf(1, 2), longArrayOf(1, 1), 1)
+        val reconstruction = RebuildStep.AffineValue(0, 0, intArrayOf(1, 2), longArrayOf(1, 1), 1)
         val budget = PresolveBudget(2)
 
         val projected = hint.reconstructed(mapOf(0 to reconstruction), budget.orSpent(ExecutionControl.Never))
@@ -78,7 +78,7 @@ class SourceHintMappingTest {
     @Test
     fun `comparison projection should withhold a divided input`() {
         val hint = nonpositive(1)
-        val reconstruction = AffineReconstruction(0, intArrayOf(1), longArrayOf(1), 2)
+        val reconstruction = RebuildStep.AffineValue(0, 0, intArrayOf(1), longArrayOf(1), 2)
 
         val projected = hint.reconstructed(mapOf(0 to reconstruction), ExecutionControl.Never)
 
@@ -116,6 +116,7 @@ class SourceHintMappingTest {
     fun `search projection should exclude affine rebuilds that are not integer translations`() {
         val source = columns(3)
         val rebuilds = listOf(
+            RebuildStep.AffineValue(0, 1, intArrayOf(1), longArrayOf(1), 1, RebuildStep.Division.FLOOR, 3),
             RebuildStep.AffineValue(0, 1, intArrayOf(1), longArrayOf(-1), 1),
             RebuildStep.AffineValue(0, 1, intArrayOf(1), longArrayOf(2), 1),
             RebuildStep.AffineValue(0, 1, intArrayOf(1), longArrayOf(2), 2),
@@ -164,6 +165,17 @@ class SourceHintMappingTest {
             assertEquals(listOf(2L, -3L), rebuilt.coefficients.toList())
             assertEquals(7L, rebuilt.bound)
         }
+    }
+
+    @Test
+    fun `a clamped projection should not substitute a definition input`() {
+        val step = RebuildStep.AffineValue(0, 0, intArrayOf(1), longArrayOf(1), 1, RebuildStep.Division.FLOOR, 3)
+        val mapping = rebuilt(columns(2), step)
+        val retained = assertNotNull(mapping.retainedCoordinates())
+
+        val reconstructions = assertNotNull(mapping.affineReconstructions(retained, ExecutionControl.Never))
+
+        assertNull(reconstructions[0])
     }
 
     @Test

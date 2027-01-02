@@ -56,7 +56,7 @@ internal object SingletonInequalityProjection {
             }
 
             if (steps.isNotEmpty()) {
-                // Reverse so later-eliminated columns rebuild before earlier QuotientValue steps read them.
+                // Reverse so later-eliminated columns rebuild before earlier projection steps read them.
                 matrix.pushRebuild(SourceRebuilds(steps.asReversed()))
             }
             val interrupted = scan.stopped
@@ -217,7 +217,8 @@ internal object SingletonInequalityProjection {
             !relaxesDown && columns.hasIntLower(x) -> columns.intLower(x)
             else -> null
         }
-        steps.add(RebuildStep.QuotientValue(x, bound, restVars, restCoeffs, a, relaxesDown, clamp))
+        val division = if (relaxesDown) RebuildStep.Division.FLOOR else RebuildStep.Division.CEIL
+        steps.add(RebuildStep.AffineValue(x, bound, restVars, restCoeffs, a, division, clamp))
         matrix.tombstone(slot, scan)
         eliminated.add(x)
     }

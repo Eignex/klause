@@ -68,9 +68,11 @@ sealed interface RebuildStep {
     @InternalKlauseApi
     class RepairClause(val clause: IntArray, val literal: Int) : RebuildStep
 
-    // `(constTerm + Σ termCoeffs·termVars) / divisor`, rebuilding a column an equality defined. `divisor` is 1
-    // for a unit pivot and the pivot coefficient for a residue-class doubleton, where the division is exact.
-    // Coefficients are `Long` in every lane but values are not, which is why this is a record.
+    @InternalKlauseApi
+    enum class Division { EXACT, FLOOR, CEIL }
+
+    // (constTerm + Σ termCoeffs·termVars) / divisor. An equality must divide evenly. An inequality
+    // rounds toward its satisfying side and may be clamped by the other bound on the eliminated column.
     @InternalKlauseApi
     class AffineValue(
         val variable: Int,
@@ -78,21 +80,11 @@ sealed interface RebuildStep {
         val termVars: IntArray,
         val termCoeffs: LongArray,
         val divisor: Long,
-    ) : RebuildStep
-
-    // Projection form: a column free in the direction that relaxes its one (now removed) row is recovered as
-    // `(constTerm + Σ termCoeffs·termVars) / divisor` rounded toward the satisfying side (floor when
-    // `roundDown`), then held inside `clamp`, the column's other closed side or null when that is open too.
-    @InternalKlauseApi
-    class QuotientValue(
-        val variable: Int,
-        val constTerm: Long,
-        val termVars: IntArray,
-        val termCoeffs: LongArray,
-        val divisor: Long,
-        val roundDown: Boolean,
-        val clamp: Long?,
-    ) : RebuildStep
+        val division: Division = Division.EXACT,
+        val clamp: Long? = null,
+    ) : RebuildStep {
+        val isEquality: Boolean get() = division == Division.EXACT
+    }
 
     // Numerical binary64 recovery for an eliminated real column:
     // `((constTerm + Σ termCoeffs·val(termRefs)) / divisor).coerceIn(clampLower, clampUpper)`.
@@ -115,8 +107,7 @@ val RebuildStep.writtenBool: Int get() = when (this) {
     is RebuildStep.ComparisonValue -> variable
     is RebuildStep.SatisfyClauses -> variable
     is RebuildStep.RepairClause -> Lit.variable(literal)
-    is RebuildStep.IntegerFromLiteral, is RebuildStep.AffineValue, is RebuildStep.QuotientValue,
-    is RebuildStep.RealAffineValue, -> -1
+    is RebuildStep.IntegerFromLiteral, is RebuildStep.AffineValue, is RebuildStep.RealAffineValue -> -1
 }
 
 // The integer column this step writes, or -1.
@@ -124,7 +115,6 @@ val RebuildStep.writtenBool: Int get() = when (this) {
 val RebuildStep.writtenInt: Int get() = when (this) {
     is RebuildStep.IntegerFromLiteral -> variable
     is RebuildStep.AffineValue -> variable
-    is RebuildStep.QuotientValue -> variable
     is RebuildStep.CopyLiteral, is RebuildStep.ComparisonValue, is RebuildStep.SatisfyClauses,
     is RebuildStep.RepairClause, is RebuildStep.RealAffineValue, -> -1
 }
@@ -146,7 +136,6 @@ inline fun RebuildStep.forEachRead(bool: (Int) -> Unit, int: (Int) -> Unit, real
         is RebuildStep.RepairClause ->
             for (l in clause) if (Lit.variable(l) != Lit.variable(literal)) bool(Lit.variable(l))
         is RebuildStep.AffineValue -> for (v in termVars) int(v)
-        is RebuildStep.QuotientValue -> for (v in termVars) int(v)
         is RebuildStep.RealAffineValue -> for (ref in termRefs) {
             when {
                 Term.isBool(ref) -> bool(Lit.variable(Term.lit(ref)))
@@ -245,14 +234,10 @@ class SourceRebuilds private constructor(
                     if (step.variable in reals.indices) reals[step.variable] = MatrixColumns.normalizeZero(lifted)
                 }
                 is RebuildStep.AffineValue -> {
-                    val raw = quotientDirection(step.termVars, step.termCoeffs, step.divisor, ints) ?: return null
-                    if (step.variable in ints.indices) ints[step.variable] = raw
-                }
-                is RebuildStep.QuotientValue -> {
-                    val raw = quotientDirection(step.termVars, step.termCoeffs, step.divisor, ints) ?: return null
+                    val raw = step.quotientDirection(ints) ?: return null
                     val lifted = when {
                         step.clamp == null -> raw
-                        step.roundDown -> if (raw.signum() > 0) BigFraction.ZERO else raw
+                        step.division == RebuildStep.Division.FLOOR -> if (raw.signum() > 0) BigFraction.ZERO else raw
                         else -> if (raw.signum() < 0) BigFraction.ZERO else raw
                     }
                     if (step.variable in ints.indices) ints[step.variable] = lifted
@@ -287,17 +272,12 @@ class SourceRebuilds private constructor(
         return liftedReals.map { it * factor } to liftedInts.map { it * factor }
     }
 
-    private fun quotientDirection(
-        vars: IntArray,
-        coeffs: LongArray,
-        divisor: Long,
-        ints: Array<BigFraction>,
-    ): BigFraction? {
+    private fun RebuildStep.AffineValue.quotientDirection(ints: Array<BigFraction>): BigFraction? {
         if (divisor == 0L) return null
         var numerator = BigFraction.ZERO
-        for (k in vars.indices) {
-            val direction = if (vars[k] < ints.size) ints[vars[k]] else BigFraction.ZERO
-            numerator += BigFraction.ofLong(coeffs[k]) * direction
+        for (k in termVars.indices) {
+            val direction = if (termVars[k] < ints.size) ints[termVars[k]] else BigFraction.ZERO
+            numerator += BigFraction.ofLong(termCoeffs[k]) * direction
         }
         return numerator * BigFraction.ofLong(divisor).reciprocal()
     }
@@ -311,8 +291,7 @@ class SourceRebuilds private constructor(
         bools, reals, skipReals,
         store = { v, value -> ints[v] = value },
         compare = { v, bound -> ints[v].compareTo(bound) },
-        affine = { step -> ints[step.variable] = affineValue(step) { bigIntOf(ints[it]) }.toRebuiltLong() },
-        quotient = { step -> ints[step.variable] = quotientValue(step, ints) },
+        affine = { step -> ints[step.variable] = step.valueAt(ints) },
         intAsDouble = { ints[it].toDouble() },
     )
 
@@ -325,8 +304,7 @@ class SourceRebuilds private constructor(
         bools, reals, skipReals,
         store = { v, value -> ints[v] = bigIntOf(value) },
         compare = { v, bound -> ints[v].compareTo(bigIntOf(bound)) },
-        affine = { step -> ints[step.variable] = affineValue(step) { ints[it] } },
-        quotient = { step -> ints[step.variable] = exactQuotientValue(step) { ints[it] } },
+        affine = { step -> ints[step.variable] = step.wideValue { ints[it] } },
         intAsDouble = { ints[it].toDouble() },
     )
 
@@ -338,7 +316,6 @@ class SourceRebuilds private constructor(
         store: (v: Int, value: Long) -> Unit,
         compare: (v: Int, bound: Long) -> Int,
         affine: (RebuildStep.AffineValue) -> Unit,
-        quotient: (RebuildStep.QuotientValue) -> Unit,
         intAsDouble: (Int) -> Double,
     ) {
         for (step in steps) {
@@ -348,7 +325,6 @@ class SourceRebuilds private constructor(
                 is RebuildStep.ComparisonValue ->
                     bools[step.variable] = step.op.holds(compare(step.intVar, step.bound))
                 is RebuildStep.AffineValue -> affine(step)
-                is RebuildStep.QuotientValue -> quotient(step)
                 is RebuildStep.RealAffineValue -> if (!skipReals) {
                     val target = requireNotNull(reals) { "real reconstruction requires real coordinates" }
                     target[step.variable] = realAffineValue(step, bools, target, intAsDouble)
@@ -381,46 +357,40 @@ class SourceRebuilds private constructor(
         return MatrixColumns.normalizeZero(clamped)
     }
 
-    private fun quotientValue(step: RebuildStep.QuotientValue, ints: LongArray): Long {
-        try {
-            var n = step.constTerm
-            for (k in step.termVars.indices) n = addExact(n, mulExact(step.termCoeffs[k], ints[step.termVars[k]]))
-            val value = if (step.roundDown) floorDivOrNull(n, step.divisor) else ceilDivOrNull(n, step.divisor)
-            if (value != null) {
-                val clamp = step.clamp ?: return value
-                return if (step.roundDown) minOf(value, clamp) else maxOf(value, clamp)
+    private fun RebuildStep.AffineValue.valueAt(ints: LongArray): Long {
+        if (!isEquality) {
+            try {
+                var n = constTerm
+                for (k in termVars.indices) n = addExact(n, mulExact(termCoeffs[k], ints[termVars[k]]))
+                val down = division == RebuildStep.Division.FLOOR
+                val value = if (down) floorDivOrNull(n, divisor) else ceilDivOrNull(n, divisor)
+                if (value != null) {
+                    val limit = clamp ?: return value
+                    return if (down) minOf(value, limit) else maxOf(value, limit)
+                }
+            } catch (_: CheckedLongOverflowException) {
+                // A wide numerator can round or clamp to a representable coordinate.
             }
-        } catch (_: CheckedLongOverflowException) {
-            // A wide numerator can round or clamp to a representable coordinate.
         }
-        return exactQuotientValue(step) { bigIntOf(ints[it]) }.toRebuiltLong()
+        return wideValue { bigIntOf(ints[it]) }.toRebuiltLong()
     }
 
-    private inline fun exactNumerator(
-        constTerm: Long,
-        termVars: IntArray,
-        termCoeffs: LongArray,
-        valueAt: (Int) -> BigInt,
-    ): BigInt {
+    private inline fun RebuildStep.AffineValue.wideValue(valueAt: (Int) -> BigInt): BigInt {
         var numerator = bigIntOf(constTerm)
         for (k in termVars.indices) numerator += valueAt(termVars[k]) * bigIntOf(termCoeffs[k])
-        return numerator
-    }
-
-    private fun exactQuotientValue(step: RebuildStep.QuotientValue, valueAt: (Int) -> BigInt): BigInt {
-        val n = exactNumerator(step.constTerm, step.termVars, step.termCoeffs, valueAt)
-        val d = bigIntOf(step.divisor)
-        val value = if (step.roundDown) floorDiv(n, d) else ceilDiv(n, d)
-        val clamp = step.clamp?.let { bigIntOf(it) } ?: return value
-        return if ((step.roundDown && value > clamp) || (!step.roundDown && value < clamp)) clamp else value
-    }
-
-    private inline fun affineValue(step: RebuildStep.AffineValue, value: (Int) -> BigInt): BigInt {
-        val numerator = exactNumerator(step.constTerm, step.termVars, step.termCoeffs, value)
-        val divisor = bigIntOf(step.divisor)
-        val result = numerator / divisor
-        if (result * divisor != numerator) throw NonIntegralReconstruction()
-        return result
+        val d = bigIntOf(divisor)
+        val value = when (division) {
+            RebuildStep.Division.EXACT -> {
+                val result = numerator / d
+                if (result * d != numerator) throw NonIntegralReconstruction()
+                return result
+            }
+            RebuildStep.Division.FLOOR -> floorDiv(numerator, d)
+            RebuildStep.Division.CEIL -> ceilDiv(numerator, d)
+        }
+        val limit = clamp?.let { bigIntOf(it) } ?: return value
+        val down = division == RebuildStep.Division.FLOOR
+        return if ((down && value > limit) || (!down && value < limit)) limit else value
     }
 
     fun rebuildInto(bools: BooleanArray) {
@@ -444,7 +414,7 @@ class SourceRebuilds private constructor(
                 }
 
             // Recovered by the value evaluators, which alone know the width to compute it at.
-            is RebuildStep.AffineValue, is RebuildStep.QuotientValue, is RebuildStep.RealAffineValue -> Unit
+            is RebuildStep.AffineValue, is RebuildStep.RealAffineValue -> Unit
 
             is RebuildStep.ComparisonValue, is RebuildStep.IntegerFromLiteral ->
                 error("literal and comparison reconstruction requires integer coordinates")
@@ -468,15 +438,10 @@ class SourceRebuilds private constructor(
                 is RebuildStep.RepairClause -> RebuildStep.RepairClause(step.clause.copyOf(), step.literal)
                 is RebuildStep.AffineValue -> {
                     require(step.divisor != 0L && step.termVars.size == step.termCoeffs.size)
+                    require(!step.isEquality || step.clamp == null)
                     RebuildStep.AffineValue(
-                        step.variable, step.constTerm, step.termVars.copyOf(), step.termCoeffs.copyOf(), step.divisor,
-                    )
-                }
-                is RebuildStep.QuotientValue -> {
-                    require(step.divisor != 0L && step.termVars.size == step.termCoeffs.size)
-                    RebuildStep.QuotientValue(
                         step.variable, step.constTerm, step.termVars.copyOf(), step.termCoeffs.copyOf(),
-                        step.divisor, step.roundDown, step.clamp,
+                        step.divisor, step.division, step.clamp,
                     )
                 }
                 is RebuildStep.RealAffineValue -> {

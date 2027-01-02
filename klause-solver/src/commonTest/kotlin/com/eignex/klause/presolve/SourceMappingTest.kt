@@ -134,15 +134,7 @@ class SourceMappingTest {
             TransformationGuarantees.IDENTITY,
             SourceRebuilds(
                 listOf(
-                    RebuildStep.QuotientValue(
-                        1,
-                        1,
-                        intArrayOf(2),
-                        longArrayOf(1),
-                        1,
-                        true,
-                        null,
-                    ),
+                    RebuildStep.AffineValue(1, 1, intArrayOf(2), longArrayOf(1), 1, RebuildStep.Division.FLOOR),
                 ),
             ),
         )
