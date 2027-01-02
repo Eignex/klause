@@ -21,7 +21,8 @@ abstract class PerValueHeapSelector :
     private val frontier = IntArrayList(16)
     private var frontierTier: DecisionHeap? = null
     private var frontierEpoch: Int = -1
-    private var frontierMaxKey: Double = Double.NEGATIVE_INFINITY
+
+    internal val frontierSize: Int get() = frontier.size
 
     // Per-pick scan accumulators reused across passes without allocating.
     private var bestSlot: Int = -1
@@ -41,16 +42,11 @@ abstract class PerValueHeapSelector :
         tier.adopt(state)
         if (frontierTier !== tier || frontierEpoch != tier.restoreEpoch) {
             frontier.clear()
-            frontierMaxKey = Double.NEGATIVE_INFINITY
             frontierTier = tier
             frontierEpoch = tier.restoreEpoch
         }
         val heap = tier.heap
         while (true) {
-            if (frontier.size > 0) {
-                val fastBool = peekWinningBool(tier, state)
-                if (fastBool >= 0) return tier.variableAt(fastBool)
-            }
             bestSlot = -1
             bestScore = Double.NEGATIVE_INFINITY
             bestKey = Double.NEGATIVE_INFINITY
@@ -68,23 +64,9 @@ abstract class PerValueHeapSelector :
         }
     }
 
-    // Bypasses the integer frontier scan when an open Boolean strictly exceeds every frontier key.
-    private fun peekWinningBool(tier: DecisionHeap, state: BranchingState): Int {
-        val heap = tier.heap
-        val ceiling = maxOf(frontierMaxKey, tier.maxRaisedIntKey)
-        while (heap.size > 0) {
-            val top = heap.peekMax()
-            if (top >= tier.boolCount) return -1
-            if (!tier.isOpen(top, state)) heap.extractMax() else return if (ceiling < heap.keyOf(top)) top else -1
-        }
-        return -1
-    }
-
     private fun scanFrontier(session: PropagationSession, tier: DecisionHeap, state: BranchingState) {
         val heap = tier.heap
         val boolCount = tier.boolCount
-        tier.maxRaisedIntKey = Double.NEGATIVE_INFINITY
-        frontierMaxKey = Double.NEGATIVE_INFINITY
         var write = 0
         for (i in 0 until frontier.size) {
             val slot = frontier[i]
@@ -123,23 +105,15 @@ abstract class PerValueHeapSelector :
     }
 
     private fun evictColdFrontier(heap: IndexedMaxHeap) {
-        frontierMaxKey = Double.NEGATIVE_INFINITY
         var write = 0
         for (i in 0 until frontier.size) {
             val slot = frontier[i]
-            val key = heap.keyOf(slot)
-            if (key / 2.0 <= secondScore) {
-                heap.restore(slot)
-            } else {
-                if (key > frontierMaxKey) frontierMaxKey = key
-                frontier[write++] = slot
-            }
+            if (heap.keyOf(slot) / 2.0 <= secondScore) heap.restore(slot) else frontier[write++] = slot
         }
         frontier.truncateTo(write)
     }
 
     private fun recordCandidate(slot: Int, key: Double, score: Double) {
-        if (key > frontierMaxKey) frontierMaxKey = key
         if (key < minFrontierKey) minFrontierKey = key
         val better = bestSlot < 0 ||
             score > bestScore ||

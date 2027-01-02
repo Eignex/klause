@@ -23,9 +23,6 @@ class DecisionHeap(
     var restoreEpoch: Int = 0
         private set
 
-    // Upper bound on keys raised for absent integer slots since the last frontier scan cleared it.
-    var maxRaisedIntKey: Double = Double.NEGATIVE_INFINITY
-
     fun holds(bools: Int, ints: Int): Boolean = boolCount == bools && intCount == ints
 
     fun slotOfBool(id: Int): Int = if (id in firstBool until firstBool + boolCount) id - firstBool else -1
@@ -47,7 +44,6 @@ class DecisionHeap(
     fun restoreAll() {
         lastPickedBool = -1
         restoreEpoch++
-        maxRaisedIntKey = Double.NEGATIVE_INFINITY
         for (slot in 0 until boolCount + intCount) heap.restore(slot)
     }
 
@@ -68,13 +64,7 @@ class DecisionHeap(
 
     fun raiseBool(id: Int, amount: Double) = raise(slotOfBool(id), amount)
 
-    fun raiseInt(id: Int, amount: Double) {
-        val slot = slotOfInt(id)
-        if (slot < 0) return
-        val updated = heap.keyOf(slot) + amount
-        if (!heap.contains(slot) && updated > maxRaisedIntKey) maxRaisedIntKey = updated
-        heap.updateKey(slot, updated)
-    }
+    fun raiseInt(id: Int, amount: Double) = raise(slotOfInt(id), amount)
 
     fun scoreOfBool(id: Int): Double {
         val slot = slotOfBool(id)

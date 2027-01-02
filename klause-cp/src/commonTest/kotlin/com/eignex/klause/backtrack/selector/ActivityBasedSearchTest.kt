@@ -54,11 +54,14 @@ class ActivityBasedSearchTest {
         val abs = ActivityBasedSearch(resetOnRestart = true)
 
         assertEquals(VarRef.Bool(0), abs.pick(session, Random(0L)))
+        assertEquals(0, abs.frontierSize)
         repeat(10) { abs.onPropagation(implied(intKeys = intArrayOf(1))) }
         assertEquals(VarRef.IntVar(1), abs.pick(session, Random(0L)))
+        assertEquals(1, abs.frontierSize)
 
         abs.onRestart()
         assertEquals(VarRef.Bool(0), abs.pick(session, Random(0L)))
+        assertEquals(0, abs.frontierSize)
     }
 
     private fun implied(boolKeys: IntArray = IntArray(0), intKeys: IntArray = IntArray(0)): PropagationResult.Implied =
