@@ -10,7 +10,8 @@ import com.eignex.klause.ir.RelaxationCapability
 import com.eignex.klause.lp.RelaxationProjection
 import com.eignex.klause.lp.RelaxationProjectionProvider
 import com.eignex.klause.lp.engine.authoritativeModel
-import com.eignex.klause.solver.plan.FactorProjectionProviders
+import com.eignex.klause.lp.withRelaxation
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -62,8 +63,8 @@ class LpEmissionTest {
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5), numBoolVars = 0, numIntVars = 2,
         )
         var cancelled = false
-        val projections = FactorProjectionProviders(
-            relaxation = RelaxationProjectionProvider {
+        val projections = FactorProjectionProviders.Empty.withRelaxation(
+            RelaxationProjectionProvider {
                 RelaxationProjection(RelaxationCapability.SOUND) { _, builder ->
                     builder.linearRow(LinearOp.GE, intArrayOf(0), longArrayOf(1), 0)
                     cancelled = true

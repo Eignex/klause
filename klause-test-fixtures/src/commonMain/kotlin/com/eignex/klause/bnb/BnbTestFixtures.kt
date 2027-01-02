@@ -1,19 +1,16 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.lp.bnb.BnbNodeLpDriver
-import com.eignex.klause.lp.bnb.withLpTolerances
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.lp.engine.ExactLpEntry
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
-import com.eignex.klause.lp.engine.LpExactState
-import com.eignex.klause.lp.engine.LpScopedSolver
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.exactColumn
 import com.eignex.klause.lp.engine.exactModel
 import com.eignex.klause.util.ExecutionControl
 
-internal fun rootNode(
+@InternalKlauseApi
+fun rootNode(
     bound: Double = Double.NEGATIVE_INFINITY,
     id: Long = 1L,
     parentLpObjective: Double = bound,
@@ -24,7 +21,8 @@ internal fun rootNode(
     parentLpObjective = parentLpObjective, estimate = bound,
 )
 
-internal fun relaxationOptimum(objective: Double, primal: DoubleArray, iterations: Int = 1) =
+@InternalKlauseApi
+fun relaxationOptimum(objective: Double, primal: DoubleArray, iterations: Int = 1) =
     BnbNodeLpResult.Optimal(
         objective = objective,
         certifiedBound = objective,
@@ -35,12 +33,10 @@ internal fun relaxationOptimum(objective: Double, primal: DoubleArray, iteration
         iterations = iterations,
     )
 
-internal fun numericalDriver(model: ExactLpModel) =
-    BnbNodeLpDriver(LpScopedSolver(LpExactState(model), context = LpSolveContext.finite(true)))
-
 // min -4 x0 - 3 x1 - 3 x2 - 2 x3 s.t. 3 x0 + 2 x1 + 2 x2 + 2 x3 <= 5, x in {0, 1}^4.
 // Optimal integer solution: x0=1, x1=1 (or x2=1) -> obj = -7.
-internal fun binaryKnapsackModel(): ExactLpModel {
+@InternalKlauseApi
+fun binaryKnapsackModel(): ExactLpModel {
     val weights = longArrayOf(3L, 2L, 2L, 2L)
     val costs = longArrayOf(-4L, -3L, -3L, -2L)
     val matrix = List(4) { j -> listOf(ExactLpEntry(0, ExactLpNumber.of(weights[j]))) }
@@ -51,14 +47,13 @@ internal fun binaryKnapsackModel(): ExactLpModel {
     return exactModel(vars, matrix = matrix, rhs = longArrayOf(5L), objective = ExactLpObjective(objCosts))
 }
 
-internal val firstFractional =
-    BnbConfig(branchingMode = BnbBranchingMode.FIRST_FRACTIONAL, rootCutRounds = false).withLpTolerances()
-
 // A child branching on `column` at one half, preferred when it tightens the upper bound.
-internal fun halfChild(column: Int, upper: Boolean) =
+@InternalKlauseApi
+fun halfChild(column: Int, upper: Boolean) =
     BnbBranchChild(preferred = upper, branchColumn = column, branchUpper = upper, branchFraction = 0.5)
 
-internal abstract class IntegerNodeAdapter(
+@InternalKlauseApi
+abstract class IntegerNodeAdapter(
     override val numColumns: Int,
     private val upper: Double,
 ) : BnbLpAdapter {

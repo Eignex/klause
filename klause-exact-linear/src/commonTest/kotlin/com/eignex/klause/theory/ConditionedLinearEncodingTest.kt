@@ -7,8 +7,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.realProblem
-import com.eignex.klause.solver.plan.FactorProjectionProviders
-import com.eignex.klause.solver.plan.default
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
@@ -17,6 +15,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 class ConditionedLinearEncodingTest {
+    private val builtInEncoder = FactorProjectionProviders.Empty.withEncoder(BuiltInEncoderProvider)
     private val product = Product.mixed(0, 0, 1)
     private val source = realProblem(
         product,
@@ -27,8 +26,8 @@ class ConditionedLinearEncodingTest {
 
     private fun conditionedProduct(
         install: (selected: Encoder, view: Factor, encoding: TheoryEncoding) -> EncoderDecline?,
-    ) = FactorProjectionProviders(
-        encoder = EncoderProvider { factor, target ->
+    ) = FactorProjectionProviders.Empty.withEncoder(
+        EncoderProvider { factor, target ->
             val selected = BuiltInEncoderProvider.select(factor, target)
             if (factor !== product || target != EncodingTarget.LINEAR) {
                 selected
@@ -98,7 +97,7 @@ class ConditionedLinearEncodingTest {
             realUpper = doubleArrayOf(1.0, 1.0),
         )
 
-        val supported = FactorProjectionProviders.default().prepare(source).conditionedLinearSupported(0)
+        val supported = builtInEncoder.prepare(source).conditionedLinearSupported(0)
 
         assertFalse(supported)
     }
@@ -112,7 +111,7 @@ class ConditionedLinearEncodingTest {
             realUpper = doubleArrayOf(1.0, 4096.0),
         )
 
-        val supported = FactorProjectionProviders.default().prepare(source).conditionedLinearSupported(0)
+        val supported = builtInEncoder.prepare(source).conditionedLinearSupported(0)
 
         assertFalse(supported)
     }

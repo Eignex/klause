@@ -8,8 +8,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.projection.FactorProjectionProviders
-import com.eignex.klause.solver.plan.FactorProjectionProviders
-import com.eignex.klause.solver.plan.default
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -28,7 +26,7 @@ class SelectedEncoderRequestTest {
     fun `condition failures should retain the canonical subset index and all unmet pins`() {
         val row = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)
         val source = Problem(2, 2, Array(2) { IntDomain(0, 2) }, arrayOf<Factor>(row, row))
-        val selected = FactorProjectionProviders(encoder = EncoderProvider { _, _ ->
+        val selected = FactorProjectionProviders.Empty.withEncoder(EncoderProvider { _, _ ->
             Encoder(EncoderSupport.CONDITIONED, listOf(SourceIntId(0), SourceIntId(1)),
                 mapOf(SourceBoolId(0) to true, SourceBoolId(1) to false))
         }).prepare(source)
@@ -58,8 +56,8 @@ class SelectedEncoderRequestTest {
         )
         var stopped = false
         var decline: EncoderDecline? = null
-        val selected = FactorProjectionProviders(
-            encoder = EncoderProvider { factor, target ->
+        val selected = FactorProjectionProviders.Empty.withEncoder(
+            EncoderProvider { factor, target ->
                 val builtin = BuiltInEncoderProvider.select(factor, target)
                 Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
                     builtin.install(view, encoding).also { stopped = true }
@@ -85,7 +83,7 @@ class SelectedEncoderRequestTest {
         ))
         val integers = mapOf(SourceIntId(0) to bigIntOf(1), SourceIntId(1) to bigIntOf(2))
         val booleans = mapOf(SourceBoolId(0) to true, SourceBoolId(1) to false)
-        val selected = FactorProjectionProviders.default().prepare(source)
+        val selected = FactorProjectionProviders.Empty.withEncoder(BuiltInEncoderProvider).prepare(source)
         val model = assertNotNull(selected.linearTheoryModel(EncodingTarget.LINEAR,
             fixedIntegers = integers, fixedBooleans = booleans))
         val first = assertIs<EncodedTheoryFactor>(model.factors.first()).attribution
@@ -110,7 +108,7 @@ class SelectedEncoderRequestTest {
                 val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), factors)
                 var installed = 0
                 var decline: EncoderDecline? = null
-                val selected = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
+                val selected = FactorProjectionProviders.Empty.withEncoder(EncoderProvider { factor, target ->
                     if (factor === excluded) Encoder(support) else {
                         val builtin = BuiltInEncoderProvider.select(factor, target)
                         Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
@@ -135,7 +133,7 @@ class SelectedEncoderRequestTest {
         val conditioned = Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0)
         val source = Problem(1, 1, arrayOf(IntDomain(0, 2)), arrayOf<Factor>(row, conditioned))
         var installed = 0
-        val selected = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
+        val selected = FactorProjectionProviders.Empty.withEncoder(EncoderProvider { factor, target ->
             val builtin = BuiltInEncoderProvider.select(factor, target)
             if (factor === conditioned) {
                 Encoder(EncoderSupport.CONDITIONED, listOf(SourceIntId(0)), mapOf(SourceBoolId(0) to true)) {
@@ -173,7 +171,7 @@ class SelectedEncoderRequestTest {
         val prefix = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)
         val row = Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1)
         val source = Problem(1, 1, arrayOf(IntDomain(0, 2)), arrayOf<Factor>(prefix, row))
-        val selected = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
+        val selected = FactorProjectionProviders.Empty.withEncoder(EncoderProvider { factor, target ->
             val builtin = BuiltInEncoderProvider.select(factor, target)
             Encoder(EncoderSupport.CONDITIONED, listOf(SourceIntId(0)), mapOf(SourceBoolId(0) to true)) {
                     view,
@@ -205,7 +203,7 @@ class SelectedEncoderRequestTest {
             arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)))
         var stopped = false
         var installed = 0
-        val selected = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
+        val selected = FactorProjectionProviders.Empty.withEncoder(EncoderProvider { factor, target ->
             val builtin = BuiltInEncoderProvider.select(factor, target)
             Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
                 installed++
@@ -231,7 +229,7 @@ class SelectedEncoderRequestTest {
     fun `captured integer pins should respect source bounds and holes`() {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 2).excludeValue(1)),
             arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)))
-        val selected = FactorProjectionProviders.default().prepare(source)
+        val selected = FactorProjectionProviders.Empty.withEncoder(BuiltInEncoderProvider).prepare(source)
         for (value in listOf(-1L, 1L, 3L)) {
             var decline: EncoderDecline? = null
 
@@ -247,7 +245,7 @@ class SelectedEncoderRequestTest {
     fun `an open source condition should not be limited by its finite fallback box`() {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 1)),
             arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0)), openIntHi = booleanArrayOf(true))
-        val selected = FactorProjectionProviders.default().prepare(source)
+        val selected = FactorProjectionProviders.Empty.withEncoder(BuiltInEncoderProvider).prepare(source)
         val request = assertNotNull(selected.requestEncoders(EncodingTarget.LINEAR, listOf(0),
             fixedIntegers = mapOf(SourceIntId(0) to bigIntOf(7))))
 
@@ -265,7 +263,7 @@ class SelectedEncoderRequestTest {
         var charged = 0L
         var decline: EncoderDecline? = null
         val stop = ExecutionControl(Cancellation { charged >= 2 }, WorkMeter { charged += it })
-        val selected = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
+        val selected = FactorProjectionProviders.Empty.withEncoder(EncoderProvider { factor, target ->
             val builtin = BuiltInEncoderProvider.select(factor, target)
             Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
                 installed++

@@ -38,7 +38,9 @@ class SpatialQuadraticCutsTest {
     fun `product cuts carry a bound through a shared sum and retain both source margins`() {
         val margin = requireNotNull(BigFraction.ofDouble(0.0625))
         val graph = SpatialExpressionGraph(
-            columns = listOf("x", "y", "z", "a", "b", "xz", "yz").map { real(it, 0.0, 1.0) },
+            columns = listOf("x", "y", "z", "a", "b", "xz", "yz").map {
+                SpatialColumnSpec(it, BnbColumnKind.REAL, 0.0, 1.0)
+            },
             linearRows = listOf(
                 SpatialLinearRow(
                     intArrayOf(0, 3, 4), doubleArrayOf(-1.0, 1.0, 1.0), upper = 0.0,

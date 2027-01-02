@@ -11,6 +11,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RelaxationCapability
+import com.eignex.klause.lp.BuiltInRelaxationProjectionProvider
 import com.eignex.klause.lp.LpAuxiliaryColumn
 import com.eignex.klause.lp.RelaxationProjection
 import com.eignex.klause.lp.RelaxationProjectionProvider
@@ -29,13 +30,12 @@ import com.eignex.klause.lp.engine.LpStructuralColumn
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.lp.engine.exactColumn
 import com.eignex.klause.lp.engine.solve
+import com.eignex.klause.lp.withRelaxation
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.realProblem
 import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.plan.FactorProjectionProviders
-import com.eignex.klause.solver.plan.default
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -125,8 +125,8 @@ class LpRetainedSourcesTest {
             override fun intDomain(varId: Int): IntDomain = if (varId == 0) live else problem.finiteIntDomain(varId)
             override fun boolValue(varId: Int): Boolean? = null
         }
-        val projections = FactorProjectionProviders(
-            relaxation = RelaxationProjectionProvider {
+        val projections = FactorProjectionProviders.Empty.withRelaxation(
+            RelaxationProjectionProvider {
                 RelaxationProjection(RelaxationCapability.SOUND) { _, builder ->
                     val domain = builder.liveDomain(0)
                     if (domain.min != domain.max) {
@@ -203,7 +203,8 @@ class LpRetainedSourcesTest {
                     Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.GE, 2L * origin + 3L),
                 ), openIntHi = booleanArrayOf(false, open))
                 val consumer = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1L, 1L)),
-                    projections = FactorProjectionProviders.default().prepare(problem),
+                    projections = FactorProjectionProviders.Empty
+                        .withRelaxation(BuiltInRelaxationProjectionProvider).prepare(problem),
                     reuseSourceTemplates = templates, reuseTemplateMetadata = metadata)
                 val sources = LpRetainedSources(problem, consumer)
                 LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->

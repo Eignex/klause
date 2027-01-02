@@ -1,6 +1,5 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.util.numbers.BigFraction
@@ -28,15 +27,6 @@ internal fun openAdapter(
     session: PropagationSession? = null,
 ) = requireNotNull(
     NumericalSpatialBnbAdapter.open(graph, config, checker, session = session),
-)
-
-internal fun openExactAdapter(
-    graph: SpatialExpressionGraph,
-    config: ExactSpatialBnbConfig,
-    checker: SpatialWitnessChecker,
-    exactArithmetic: ExactRationalArithmetic,
-) = requireNotNull(
-    ExactSpatialBnbAdapter.open(graph, config, checker, exactArithmetic = exactArithmetic),
 )
 
 internal val tightPruning = BnbConfig().withLpTolerances()
