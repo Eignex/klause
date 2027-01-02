@@ -23,6 +23,8 @@ import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.smt.SmtCheckCounts
 import com.eignex.klause.theory.smt.SmtDescentEnd
+import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
+import com.eignex.klause.theory.smt.SmtObjectiveDescent
 import com.eignex.klause.theory.smt.SmtTermModel
 import com.eignex.klause.theory.smt.SmtTermSort
 import com.eignex.klause.util.ExecutionControl
@@ -37,6 +39,110 @@ internal class SmtSessionWitness(
     val sessionModel: (ExecutionControl) -> SmtSessionModel,
     val values: (ExecutionControl) -> SmtModelValues,
 )
+
+// One incremental check-sat query dispatched through the standard SourceSetup pipeline.
+internal class SmtIncrementalCheck(
+    val backend: SmtLibIncrementalBackend,
+    val assumptions: List<SExpr>,
+    val extraDefinitions: List<SExpr.SList>,
+    val globalDefinitions: Boolean,
+    val assertions: () -> List<SExpr>,
+    val modelCommands: () -> List<SExpr.SList>,
+    val reproducibleResourceLimit: Long,
+    val minimizeCore: Boolean,
+    val objectiveSense: ObjectiveSense?,
+) {
+    var settled: Boolean = false
+    var declined: Boolean = false
+    var provisionalResult: SmtSessionResult? = null
+    var unsatCoreNames: List<String>? = null
+    var unsatAssumptionIndices: List<Int>? = null
+    var unknownReason: String? = null
+}
+
+internal fun incrementalSmtSessionProblem(
+    check: SmtIncrementalCheck,
+    settings: ProblemSettings,
+    semantics: EffectiveSourceSemantics,
+): SmtLibProblem {
+    val nativeSession = SmtIncrementalNativeSession(check, semantics)
+    return SmtLibProblem(
+        source = SourceAttachment(nativeSession, settings),
+        objective = null,
+        sense = check.objectiveSense ?: ObjectiveSense.MINIMIZE,
+    )
+}
+
+private class SmtIncrementalNativeSession(
+    private val check: SmtIncrementalCheck,
+    override val semantics: EffectiveSourceSemantics,
+) : SourceNativeSession {
+    override val embeddedObjectiveSense: ObjectiveSense? get() = check.objectiveSense
+
+    override fun solve(params: TheoryParams, optimize: Boolean, maximize: Boolean): OpenTheoryExecution {
+        val stop = params.cancellation or params.timeout
+        val controls = SmtIncrementalQueryControls(
+            cancellation = stop,
+            nodeBudget = params.nodeBudget,
+            maxDecisions = params.maxDecisions,
+            workLimit = if (params.openWorkLimit == Long.MAX_VALUE) 0L else params.openWorkLimit,
+        )
+        val outcome = check.backend.checkSat(
+            assumptions = check.assumptions,
+            extraDefinitions = check.extraDefinitions,
+            globalDefinitions = check.globalDefinitions,
+            assertions = check.assertions,
+            modelCommands = check.modelCommands,
+            reproducibleResourceLimit = check.reproducibleResourceLimit,
+            minimizeCore = check.minimizeCore,
+            controls = controls,
+        )
+        if (outcome == null || outcome.provisional) {
+            check.declined = true
+            if (outcome != null) check.provisionalResult = outcome.result
+            val stats = solveStatsOf(SmtCheckCounts(), timedOut = params.timeout())
+            return sessionExecution(
+                optimize = optimize,
+                descent = null,
+                refuted = false,
+                witnessRejected = true,
+                reason = { TerminationReason.RepresentationDeclined },
+                stats = stats,
+                semantics = semantics,
+                assignment = null,
+                assignmentCost = null,
+            )
+        }
+        check.settled = true
+        check.unsatCoreNames = outcome.unsatCoreNames
+        check.unsatAssumptionIndices = outcome.unsatAssumptionIndices
+        check.unknownReason = outcome.result.reasonUnknown
+        val stats = solveStatsOf(outcome.counts, timedOut = params.timeout())
+        val assignment = (outcome.result.model as? SmtCapturedModel)?.let {
+            NativeSessionAssignment(
+                SmtSessionWitness(it.model, it::under, it::values),
+                SourceCoordinateWitness(BooleanArray(0), emptyArray(), emptyList()),
+            )
+        }
+        return sessionExecution(
+            optimize = optimize,
+            descent = outcome.descent,
+            refuted = outcome.result.status == "unsat",
+            witnessRejected = false,
+            reason = {
+                when {
+                    params.timeout() || stop.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
+                    stop() || outcome.result.reasonUnknown == "interrupted" -> TerminationReason.Cancelled
+                    else -> TerminationReason.BudgetExhausted
+                }
+            },
+            stats = stats,
+            semantics = semantics,
+            assignment = assignment,
+            assignmentCost = outcome.descent?.costs?.lastOrNull(),
+        )
+    }
+}
 
 // Decides an SMT-LIB script directly in a lazy incremental session when eager clause recording
 // outgrew its lowering budget, preserving a complete lazy route for snapshot and API callers.
@@ -119,7 +225,7 @@ internal class SmtDeferredSession(
             var lastCost: BigFraction? = null
             var witnessRejected = false
             fun captureLatest() {
-                val current = live.result().model as? SmtCapturedModel ?: return
+                val current = live.capturedModel ?: return
                 if (current === lastCaptured) return
                 lastCaptured = current
                 when (val built = witnessOf(current, stop)) {
@@ -140,11 +246,17 @@ internal class SmtDeferredSession(
             }
             captureLatest()
             val stats = solveStatsOf(live.counts, timedOut = params.timeout())
-            if (optimize) {
-                optimizeExecution(live, state, witnessRejected, params, stop, stats, lastAssignment, lastCost)
-            } else {
-                satisfyExecution(live, state, witnessRejected, params, stop, stats, lastAssignment)
-            }
+            sessionExecution(
+                optimize = optimize,
+                descent = live.descent,
+                refuted = live.isRefuted,
+                witnessRejected = witnessRejected,
+                reason = { stopReason(state, params, stop) },
+                stats = stats,
+                semantics = semantics,
+                assignment = lastAssignment,
+                assignmentCost = lastCost,
+            )
         }
     }
 
@@ -195,57 +307,6 @@ internal class SmtDeferredSession(
         }
     }
 
-    private fun satisfyExecution(
-        live: SmtLiveSession,
-        state: SmtLiveState,
-        witnessRejected: Boolean,
-        params: TheoryParams,
-        stop: ExecutionControl,
-        stats: SolveStats,
-        assignment: OpenTheoryAssignment?,
-    ): OpenTheoryExecution.Satisfy {
-        val result = when {
-            assignment != null -> OpenTheoryResult.Sat(assignment, stats, semantics)
-            witnessRejected -> OpenTheoryResult.Unknown(TerminationReason.RepresentationDeclined, stats, semantics)
-            live.isRefuted -> OpenTheoryResult.Unsat(stats, semantics)
-            else -> OpenTheoryResult.Unknown(stopReason(state, params, stop), stats, semantics)
-        }
-        return OpenTheoryExecution.Satisfy(result)
-    }
-
-    private fun optimizeExecution(
-        live: SmtLiveSession,
-        state: SmtLiveState,
-        witnessRejected: Boolean,
-        params: TheoryParams,
-        stop: ExecutionControl,
-        stats: SolveStats,
-        assignment: OpenTheoryAssignment?,
-        assignmentCost: BigFraction?,
-    ): OpenTheoryExecution.Optimize {
-        val reason = stopReason(state, params, stop)
-        fun bounded(why: TerminationReason) =
-            OpenTheoryOptimum.Bounded(assignment, assignmentCost, why, stats, semantics = semantics)
-
-        val descent = live.descent
-        val end = descent?.end ?: if (live.isRefuted) SmtDescentEnd.Infeasible else SmtDescentEnd.Stopped
-        val result = when {
-            witnessRejected -> OpenTheoryOptimum.Bounded(
-                null, null, TerminationReason.RepresentationDeclined, stats, semantics = semantics,
-            )
-            end == SmtDescentEnd.Infeasible -> OpenTheoryOptimum.Infeasible(stats, semantics = semantics)
-            end == SmtDescentEnd.Unattained -> bounded(TerminationReason.BudgetExhausted)
-            assignment == null || assignmentCost == null -> bounded(reason)
-            end == SmtDescentEnd.Optimal && assignmentCost == descent?.costs?.lastOrNull() ->
-                OpenTheoryOptimum.Optimal(assignment, assignmentCost, stats, semantics = semantics)
-            end == SmtDescentEnd.Unbounded ->
-                OpenTheoryOptimum.Unbounded(assignment, assignmentCost, stats, semantics = semantics)
-            else -> bounded(reason)
-        }
-        val limit = descent?.bound.takeIf { end == SmtDescentEnd.Unattained && !witnessRejected }
-        return OpenTheoryExecution.Optimize(result, OpenEvidence(limitBound = limit), semantics)
-    }
-
     private fun assignmentOf(
         witness: SmtSessionWitness,
         backend: SmtLibIncrementalBackend?,
@@ -276,17 +337,58 @@ internal class SmtDeferredSession(
         stop() -> TerminationReason.Cancelled
         else -> TerminationReason.BudgetExhausted
     }
-
-    private fun solveStatsOf(counts: SmtCheckCounts, timedOut: Boolean): SolveStats = SolveStats(
-        run = RunStats(backend = "smt-term-session", timedOut = timedOut),
-        search = SearchStats(
-            nodes = SumResult(counts.decisions.toDouble()),
-            fails = SumResult(counts.conflicts.toDouble()),
-            restarts = SumResult(counts.restarts.toDouble()),
-            learnedClauses = SumResult(counts.learned.toDouble()),
-        ),
-    )
 }
+
+private fun sessionExecution(
+    optimize: Boolean,
+    descent: SmtObjectiveDescent?,
+    refuted: Boolean,
+    witnessRejected: Boolean,
+    reason: () -> TerminationReason,
+    stats: SolveStats,
+    semantics: EffectiveSourceSemantics,
+    assignment: OpenTheoryAssignment?,
+    assignmentCost: BigFraction?,
+): OpenTheoryExecution {
+    if (!optimize) {
+        val result = when {
+            assignment != null -> OpenTheoryResult.Sat(assignment, stats, semantics)
+            witnessRejected -> OpenTheoryResult.Unknown(TerminationReason.RepresentationDeclined, stats, semantics)
+            refuted -> OpenTheoryResult.Unsat(stats, semantics)
+            else -> OpenTheoryResult.Unknown(reason(), stats, semantics)
+        }
+        return OpenTheoryExecution.Satisfy(result)
+    }
+    fun bounded(why: TerminationReason) =
+        OpenTheoryOptimum.Bounded(assignment, assignmentCost, why, stats, semantics = semantics)
+
+    val end = descent?.end ?: if (refuted) SmtDescentEnd.Infeasible else SmtDescentEnd.Stopped
+    val result = when {
+        witnessRejected -> OpenTheoryOptimum.Bounded(
+            null, null, TerminationReason.RepresentationDeclined, stats, semantics = semantics,
+        )
+        end == SmtDescentEnd.Infeasible -> OpenTheoryOptimum.Infeasible(stats, semantics = semantics)
+        end == SmtDescentEnd.Unattained -> bounded(TerminationReason.BudgetExhausted)
+        assignment == null || assignmentCost == null -> bounded(reason())
+        end == SmtDescentEnd.Optimal && assignmentCost == descent?.costs?.lastOrNull() ->
+            OpenTheoryOptimum.Optimal(assignment, assignmentCost, stats, semantics = semantics)
+        end == SmtDescentEnd.Unbounded ->
+            OpenTheoryOptimum.Unbounded(assignment, assignmentCost, stats, semantics = semantics)
+        else -> bounded(reason())
+    }
+    val limit = descent?.bound.takeIf { end == SmtDescentEnd.Unattained && !witnessRejected }
+    return OpenTheoryExecution.Optimize(result, OpenEvidence(limitBound = limit), semantics)
+}
+
+private fun solveStatsOf(counts: SmtCheckCounts, timedOut: Boolean): SolveStats = SolveStats(
+    run = RunStats(backend = "smt-term-session", timedOut = timedOut),
+    search = SearchStats(
+        nodes = SumResult(counts.decisions.toDouble()),
+        fails = SumResult(counts.conflicts.toDouble()),
+        restarts = SumResult(counts.restarts.toDouble()),
+        learnedClauses = SumResult(counts.learned.toDouble()),
+    ),
+)
 
 private fun declarationBoundAssertions(
     intNames: Set<String>,

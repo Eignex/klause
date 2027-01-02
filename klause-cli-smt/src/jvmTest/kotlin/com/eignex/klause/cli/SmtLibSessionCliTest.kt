@@ -195,6 +195,23 @@ class SmtLibSessionCliTest {
     }
 
     @Test
+    fun `recursive definition optimizes an objective through the session pipeline`() {
+        val script = """
+            (declare-const y Int)
+            (define-fun-rec f ((x Int)) Int (ite (<= x 0) 0 (+ 1 (f (- x 1)))))
+            (assert (>= y (f 1)))
+            (minimize y)
+            (check-sat)
+            (get-objectives)
+        """.trimIndent()
+
+        val output = solveSource(".smt2", script, "-e", "cp")
+        val lines = output.trim().lines().filterNot { it.startsWith(";") }
+
+        assertEquals(listOf("sat", "(objectives (y 1))"), lines)
+    }
+
+    @Test
     fun `verbosity option enables diagnostics on the selected diagnostic channel`() {
         val source = File.createTempFile("smt-verbosity", ".smt2")
         val diagnostics = File.createTempFile("smt-diag", ".txt")

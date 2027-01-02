@@ -27,13 +27,14 @@ class SmtLibDocument internal constructor(
     private val commands: List<SExpr>,
     override val semantics: EffectiveSourceSemantics,
     override val embeddedObjectiveSense: ObjectiveSense?,
+    private val incrementalCheck: SmtIncrementalCheck? = null,
 ) : DeferredSource {
     override fun prepare(
         settings: ProblemSettings,
         cancellation: ExecutionControl,
         boundCancellation: ExecutionControl,
     ): DeferredSourceOutcome = prepareSmtDocument(
-        commands, settings, cancellation, boundCancellation, semantics,
+        commands, settings, cancellation, boundCancellation, semantics, incrementalCheck,
     )
 }
 
@@ -158,9 +159,11 @@ object SmtLib {
     internal fun parseCommands(
         commands: List<SExpr>,
         semanticOverrides: SemanticOverrides,
+        incrementalCheck: SmtIncrementalCheck? = null,
     ): SmtLibDocument = SmtLibDocument(
         commands.toList(),
         resolveSmtLibSemantics(DEFAULT_UNBOUNDED_INT_LO, DEFAULT_UNBOUNDED_INT_HI, semanticOverrides),
-        embeddedSmtObjectiveSense(commands),
+        incrementalCheck?.objectiveSense ?: embeddedSmtObjectiveSense(commands),
+        incrementalCheck,
     )
 }

@@ -41,8 +41,17 @@ internal fun prepareSmtDocument(
     cancellation: ExecutionControl,
     boundCancellation: ExecutionControl,
     semantics: EffectiveSourceSemantics,
+    incrementalCheck: SmtIncrementalCheck? = null,
 ): DeferredSourceOutcome {
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+    if (incrementalCheck != null && !semantics.hasOverrides) {
+        val problem = incrementalSmtSessionProblem(incrementalCheck, settings, semantics)
+        return DeferredSourceOutcome.Ready(
+            attachment = problem.source,
+            sense = problem.source.embeddedObjectiveSense?.let { problem.sense },
+            metadata = problem,
+        )
+    }
     return try {
         val captured = captureSmtSource(commands, cancellation)
         cancellation.polynomialSourceCheckpoint(1)

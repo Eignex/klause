@@ -2,7 +2,6 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
-import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
 import com.eignex.klause.theory.smt.SmtProbeLimits
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cleanupOnFailure
@@ -60,10 +59,9 @@ class SmtLibSession private constructor(
     private val authors: String,
     private val validate: (List<SExpr>, ExecutionControl) -> Unit,
     private val incremental: SmtLibIncrementalBackend?,
-    private val incrementalQueryControls: (() -> SmtIncrementalQueryControls)?,
-    private val onIncrementalResult: ((SmtSessionResult) -> Unit)?,
     private val checks: SmtCheckObserver,
     private val enumerates: Boolean,
+    private val snapshotSolve: ((SmtSessionSnapshot) -> SmtSessionResult)?,
     private val solve: (SmtLibSession, List<SExpr.SList>) -> SmtSessionResult,
 ) : AutoCloseable {
     /** Supply each active assertion snapshot to a text-based solver. */
@@ -77,8 +75,8 @@ class SmtLibSession private constructor(
         authors: String = "Eignex",
         validate: (List<SExpr>, ExecutionControl) -> Unit = defaultSessionValidate,
     ) : this(
-        respond, cancellation, diagnostic, openAppend, version, authors, validate, null, null, null,
-        SmtCheckObserver.None, enumerates = false,
+        respond, cancellation, diagnostic, openAppend, version, authors, validate, null,
+        SmtCheckObserver.None, enumerates = false, null,
         { _, commands -> solve(commands.joinToString("\n") { it.smtText() }) },
     )
 
@@ -432,10 +430,17 @@ class SmtLibSession private constructor(
             }
             checkAssumptions = assumptions?.zip(prepared.terms)
             target.recordDefinitions(prepared.definitions, global)
-            val incrementalOutcome = if (incremental != null && incremental.isActive() && isDefaultValidator() &&
-                !enumeratesModels
+            val source = if (prepared.terms.isEmpty()) {
+                commands()
+            } else {
+                commands() + prepared.terms.map { assertion(it) }
+            }
+            val queryCommands = source + smtForm("check-sat")
+            val incrementalCheck = if (incremental != null && incremental.isActive() && snapshotSolve != null &&
+                isDefaultValidator() && !enumeratesModels
             ) {
-                incremental.checkSat(
+                SmtIncrementalCheck(
+                    backend = incremental,
                     assumptions = prepared.terms,
                     extraDefinitions = prepared.definitions,
                     globalDefinitions = global,
@@ -443,26 +448,40 @@ class SmtLibSession private constructor(
                     modelCommands = { commands(declarationsOnly = true) },
                     reproducibleResourceLimit = reproducibleResourceLimit,
                     minimizeCore = enabled(":produce-unsat-cores") || enabled(":produce-unsat-assumptions"),
-                    controls = queryControls(),
+                    objectiveSense = embeddedSmtObjectiveSense(source),
                 )
             } else {
                 null
             }
-            if (incrementalOutcome != null && !incrementalOutcome.provisional) {
-                committed = true
-                onIncrementalResult?.invoke(incrementalOutcome.result)
-                incrementalOutcome
-            } else {
-                val source = if (prepared.terms.isEmpty()) {
-                    commands()
+            if (incrementalCheck != null) {
+                val checked = requireNotNull(snapshotSolve).invoke(
+                    SmtSessionSnapshot(queryCommands, incrementalCheck = incrementalCheck),
+                )
+                if (incrementalCheck.declined && !cancellation()) {
+                    val settled = settleProvisional(incrementalCheck.provisionalResult) { solve(this, queryCommands) }
+                    committed = true
+                    registerDefinitions(prepared.definitions, global)
+                    IncrementalCheckOutcome(settled)
                 } else {
-                    commands() + prepared.terms.map { assertion(it) }
+                    committed = true
+                    if (!incrementalCheck.settled) registerDefinitions(prepared.definitions, global)
+                    val normalized = if (checked.status == "unknown" && incrementalCheck.unknownReason != null) {
+                        checked.copy(reasonUnknown = incrementalCheck.unknownReason)
+                    } else {
+                        checked
+                    }
+                    IncrementalCheckOutcome(
+                        result = normalized,
+                        unsatCoreNames = incrementalCheck.unsatCoreNames,
+                        unsatAssumptionIndices = incrementalCheck.unsatAssumptionIndices,
+                    )
                 }
+            } else {
                 if (!isDefaultValidator()) validate(source, cancellation)
-                val settled = settle(incrementalOutcome) { solve(this, source + smtForm("check-sat")) }
+                val settled = solve(this, queryCommands)
                 committed = true
                 registerDefinitions(prepared.definitions, global)
-                settled
+                IncrementalCheckOutcome(settled)
             }
         } finally {
             if (!committed) {
@@ -487,47 +506,26 @@ class SmtLibSession private constructor(
         }
     }
 
-    private fun queryControls(): SmtIncrementalQueryControls =
-        incrementalQueryControls?.invoke() ?: SmtIncrementalQueryControls()
-
-    // The answer of the session, or of [fallback] when the session declined. For an objective the session gave up on,
-    // the fallback answers if it can.
-    private fun settle(native: IncrementalCheckOutcome?, fallback: () -> SmtSessionResult): IncrementalCheckOutcome {
-        if (native == null) return IncrementalCheckOutcome(fallback())
-        if (native.provisional) answerOf(fallback)?.let { return IncrementalCheckOutcome(it) }
-        onIncrementalResult?.invoke(native.result)
-        return native
+    // Falls back to [fallback] when an incremental check yielded a provisional model, keeping the provisional answer
+    // if [fallback] returns unknown or declines the source.
+    private fun settleProvisional(
+        provisional: SmtSessionResult?,
+        fallback: () -> SmtSessionResult,
+    ): SmtSessionResult {
+        if (provisional == null) return fallback()
+        return answerOf(fallback) ?: provisional
     }
 
-    private fun answerOf(fallback: () -> SmtSessionResult): SmtSessionResult? =
-        attempt({ true }, fallback)?.takeIf { it.status != "unknown" }
-
-    // Runs [solve], whose interruption or refusal of the source is null when [spared] and passes on otherwise.
-    private inline fun attempt(spared: () -> Boolean, solve: () -> SmtSessionResult): SmtSessionResult? = try {
-        solve()
-    } catch (failure: UnsupportedSmtException) {
-        if (spared()) null else throw failure
-    } catch (failure: PolynomialSourceRepresentationDeclined) {
-        if (spared()) null else throw failure
-    } catch (failure: PolynomialSourceInterrupted) {
-        if (spared()) null else throw failure
-    } catch (failure: CancellationException) {
-        if (spared()) null else throw failure
-    }
-
-    // Decides one snapshot in a session of its own, or answers null when that session declines it.
-    private fun solveInSession(
-        snapshot: SmtSessionSnapshot,
-        handoffLimits: SmtProbeLimits,
-    ): IncrementalCheckOutcome? {
-        val controls = queryControls()
-        return SmtLibIncrementalBackend.solveSnapshot(
-            commands = snapshot.commands,
-            cancellation = cancellation,
-            handoffLimits = handoffLimits,
-            reproducibleResourceLimit = reproducibleResourceLimit,
-            controls = controls.copy(nodeBudget = snapshot.nodeBudget(controls.nodeBudget)),
-        )
+    private fun answerOf(fallback: () -> SmtSessionResult): SmtSessionResult? = try {
+        fallback().takeIf { it.status != "unknown" }
+    } catch (_: UnsupportedSmtException) {
+        null
+    } catch (_: PolynomialSourceRepresentationDeclined) {
+        null
+    } catch (_: PolynomialSourceInterrupted) {
+        null
+    } catch (_: CancellationException) {
+        null
     }
 
     private fun getValue(command: SExpr.SList) {
@@ -765,10 +763,14 @@ class SmtLibSession private constructor(
 
     /** Session entry points for solvers that consume the parsed source directly. */
     companion object {
-        /** Declared logics whose theories [forIncremental] decides without its fallback solver. */
+        /** Declared logics whose theories a persistent session decides without snapshot fallback. */
         val incrementalLogics: Set<String> get() = SmtLibIncrementalBackend.SUPPORTED_LOGICS
 
-        /** Pass parsed snapshots to [solve], including the independent checks of recursive definitions. */
+        /**
+         * Pass every query snapshot to [solve], including recursive-definition checks.
+         * When [persistent] is true, active incremental checks ride inside the snapshot so [solve]
+         * executes them through the standard source pipeline.
+         */
         fun forSnapshots(
             solve: (SmtSessionSnapshot) -> SmtSessionResult,
             respond: (String) -> Unit,
@@ -778,51 +780,24 @@ class SmtLibSession private constructor(
             version: String = "unknown",
             authors: String = "Eignex",
             checks: SmtCheckObserver = SmtCheckObserver.None,
-        ): SmtLibSession = SmtLibSession(
-            respond, cancellation, diagnostic, openAppend, version, authors, defaultSessionValidate, null, null, null,
-            checks, enumerates = false,
-        ) { _, commands ->
-            solveSmtRecursiveCommands(commands, solve, cancellation)
-        }
-
-        /**
-         * Run commands incrementally on a persistent `SmtTermSession`
-         * via the solver pipeline for supported ground EUF, linear arithmetic, and extensional array
-         * scripts, objectives included, falling back to [fallbackSolve] for transcendental functions and products
-         * the session cannot settle.
-         *
-         * With [enumerates] a check without an objective asks for all solutions, which only [fallbackSolve] goes
-         * through.
-         */
-        fun forIncremental(
-            fallbackSolve: (SmtSessionSnapshot) -> SmtSessionResult,
-            respond: (String) -> Unit,
-            cancellation: ExecutionControl = ExecutionControl.Never,
-            diagnostic: (String) -> Unit = defaultSessionDiagnostic,
-            openAppend: (String) -> SmtSessionSink = defaultSessionOpenAppend,
-            version: String = "unknown",
-            authors: String = "Eignex",
-            queryControls: (() -> SmtIncrementalQueryControls)? = null,
-            onIncrementalResult: ((SmtSessionResult) -> Unit)? = null,
-            checks: SmtCheckObserver = SmtCheckObserver.None,
+            persistent: Boolean = false,
             enumerates: Boolean = false,
-        ): SmtLibSession = forIncremental(
-            SmtProbeLimits.Handoff, fallbackSolve, respond, cancellation, diagnostic, openAppend, version, authors,
-            queryControls, onIncrementalResult, checks, enumerates,
+        ): SmtLibSession = forSnapshots(
+            SmtProbeLimits.Handoff, solve, respond, cancellation, diagnostic, openAppend, version, authors, checks,
+            persistent, enumerates,
         )
 
-        internal fun forIncremental(
+        internal fun forSnapshots(
             handoffLimits: SmtProbeLimits,
-            fallbackSolve: (SmtSessionSnapshot) -> SmtSessionResult,
+            solve: (SmtSessionSnapshot) -> SmtSessionResult,
             respond: (String) -> Unit,
             cancellation: ExecutionControl = ExecutionControl.Never,
             diagnostic: (String) -> Unit = defaultSessionDiagnostic,
             openAppend: (String) -> SmtSessionSink = defaultSessionOpenAppend,
             version: String = "unknown",
             authors: String = "Eignex",
-            queryControls: (() -> SmtIncrementalQueryControls)? = null,
-            onIncrementalResult: ((SmtSessionResult) -> Unit)? = null,
             checks: SmtCheckObserver = SmtCheckObserver.None,
+            persistent: Boolean = false,
             enumerates: Boolean = false,
         ): SmtLibSession = SmtLibSession(
             respond,
@@ -832,18 +807,12 @@ class SmtLibSession private constructor(
             version,
             authors,
             defaultSessionValidate,
-            SmtLibIncrementalBackend(cancellation, handoffLimits),
-            queryControls,
-            onIncrementalResult,
+            if (persistent) SmtLibIncrementalBackend(cancellation, handoffLimits) else null,
             checks,
             enumerates,
-        ) { session, commands ->
-            // The session declined these very commands. The queries about a recursive definition are new to it.
-            solveSmtRecursiveCommands(commands, { snapshot ->
-                val native = if (snapshot.commands === commands || session.enumeratesModels) null
-                else session.solveInSession(snapshot, handoffLimits)
-                session.settle(native) { fallbackSolve(snapshot) }.result
-            }, cancellation)
+            solve,
+        ) { _, commands ->
+            solveSmtRecursiveCommands(commands, solve, cancellation)
         }
 
         private val TERM_COMMANDS = setOf("assert", "minimize", "maximize")

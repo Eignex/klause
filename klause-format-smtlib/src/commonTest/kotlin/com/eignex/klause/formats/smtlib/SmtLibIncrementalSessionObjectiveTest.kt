@@ -141,22 +141,6 @@ class SmtLibIncrementalSessionObjectiveTest {
     }
 
     @Test
-    fun `incremental session should take an objective beside a recursive definition`() {
-        val replies = nativeReplies(
-            """
-            (declare-const y Int)
-            (define-fun-rec f ((x Int)) Int (ite (<= x 0) 0 (+ 1 (f (- x 1)))))
-            (assert (= (f 1) y))
-            (minimize y)
-            (check-sat)
-            (get-objectives)
-            """.trimIndent(),
-        ).filterNot { it.startsWith(";") }
-
-        assertEquals(listOf("sat", "(objectives (y 1))"), replies)
-    }
-
-    @Test
     fun `incremental session should prove an optimum over the bits of two words`() {
         val replies = nativeReplies(
             """

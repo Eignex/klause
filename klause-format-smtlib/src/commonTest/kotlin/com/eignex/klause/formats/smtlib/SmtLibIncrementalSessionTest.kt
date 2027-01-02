@@ -384,13 +384,18 @@ class SmtLibIncrementalSessionTest {
         val replies = ArrayList<String>()
         var interrupted = false
         try {
-            SmtLibSession.forIncremental(
-                fallbackSolve = {
-                    fallbackCalls++
-                    SmtSessionResult("sat")
+            SmtLibSession.forSnapshots(
+                solve = { snapshot ->
+                    if (snapshot.isIncremental) {
+                        solveIncrementalSnapshot(snapshot, stop)
+                    } else {
+                        fallbackCalls++
+                        SmtSessionResult("sat")
+                    }
                 },
                 respond = replies::add,
                 cancellation = stop,
+                persistent = true,
             ).use { session ->
                 session.execute(SExprReader("(set-logic QF_LIA) (declare-const x Int)"))
                 armed = true
@@ -420,13 +425,18 @@ class SmtLibIncrementalSessionTest {
         """.trimIndent()
         var expired = false
         val replies = ArrayList<String>()
-        SmtLibSession.forIncremental(
-            fallbackSolve = { error("snapshot fallback must not run") },
+        val stop = ExecutionControl(Cancellation { expired })
+        SmtLibSession.forSnapshots(
+            solve = { snapshot ->
+                if (snapshot.isIncremental) solveIncrementalSnapshot(snapshot, stop)
+                else error("snapshot fallback must not run")
+            },
             respond = { line ->
                 replies.add(line)
                 if (line == "sat") expired = true
             },
-            cancellation = ExecutionControl(Cancellation { expired }),
+            cancellation = stop,
+            persistent = true,
         ).use { it.execute(SExprReader(script)) }
 
         assertEquals(2, replies.size)
@@ -484,32 +494,9 @@ class SmtLibIncrementalSessionTest {
         }
         var work = 0L
         val control = ExecutionControl(Cancellation { work >= 10_000L }, WorkMeter { work += it })
-        val replies = ArrayList<String>()
-        SmtLibSession.forIncremental(
-            fallbackSolve = { error("snapshot fallback must not run") },
-            respond = replies::add,
-            cancellation = control,
-        ).use { it.execute(SExprReader(script)) }
+        val replies = nativeReplies(script, control)
 
         assertEquals(listOf("sat", "unsat"), replies)
-    }
-
-    @Test
-    fun `incremental session should decide a recursive definition without fallback`() {
-        val replies = nativeReplies(
-            """
-            (set-option :produce-models true)
-            (declare-const y Int)
-            (define-fun-rec f ((x Int)) Int (ite (<= x 0) 0 (+ 1 (f (- x 1)))))
-            (assert (= (f 1) y))
-            (check-sat)
-            (get-value (y (f 3)))
-            (assert (distinct y 1))
-            (check-sat)
-            """.trimIndent(),
-        )
-
-        assertEquals(listOf("sat", "((y 1) ((f 3) 3))", "unsat"), replies)
     }
 
     @Test

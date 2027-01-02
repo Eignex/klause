@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -60,13 +59,6 @@ class SmtSessionReconstructionTest {
     private fun boundedNativeReplies(script: String, limit: Long): Pair<List<String>, Long> {
         var work = 0L
         val control = ExecutionControl(Cancellation { work >= limit }, WorkMeter { work += it })
-        val replies = ArrayList<String>()
-        SmtLibSession.forIncremental(
-            fallbackSolve = { error("snapshot fallback must not run for this script") },
-            respond = replies::add,
-            cancellation = control,
-            queryControls = { SmtIncrementalQueryControls(cancellation = control) },
-        ).use { it.execute(SExprReader(script)) }
-        return replies to work
+        return nativeReplies(script, control) to work
     }
 }
