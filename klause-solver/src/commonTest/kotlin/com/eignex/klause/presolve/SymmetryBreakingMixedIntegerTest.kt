@@ -9,8 +9,6 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.stats.PresolveInvocationOutcome
-import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -120,22 +118,21 @@ class SymmetryBreakingMixedIntegerTest {
             realUpper = doubleArrayOf(10.0, 10.0),
         )
 
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val outcome = PresolvePipeline.run(
-            problem, null, symConfig, solutionSetSensitive = false, presolveBudget = budget,
+        val openBudget = PresolveBudget(Long.MAX_VALUE)
+        PresolvePipeline.prepareSource(problem, symConfig, presolveBudget = openBudget, finiteLane = false)
+        val finiteSourceBudget = PresolveBudget(Long.MAX_VALUE)
+        val prepared = PresolvePipeline.prepareSource(
+            problem, symConfig, presolveBudget = finiteSourceBudget, finiteLane = true,
         )
+        assertEquals(0L, finiteSourceBudget.spent())
+        assertTrue(openBudget.spent() > 0L)
+
+        val outcome = PresolvePipeline.run(prepared, null, symConfig, solutionSetSensitive = false)
         val added = outcome.problem.factors.drop(problem.factors.size)
         val symmetry = added.filterIsInstance<SymmetryHandling>().single()
 
         assertTrue(symmetry.generators.any { it.first.contentEquals(intArrayOf(2, 3, 0, 1)) })
         assertTrue(added.none { it is Linear })
-        assertEquals(
-            listOf(
-                PresolveLane.SOURCE to PresolveInvocationOutcome.ELIGIBILITY_SKIP,
-                PresolveLane.FINITE to PresolveInvocationOutcome.CHANGED,
-            ),
-            budget.invocations.filter { it.pass == "symmetry" }.map { it.lane to it.outcome },
-        )
     }
 
     @Test
