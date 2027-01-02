@@ -5,6 +5,7 @@ import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.lp.Lp
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.nonlinear.NonlinearOperator
+import com.eignex.klause.lp.bnb.SpatialQuadraticCuts
 import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.cut.RltCut

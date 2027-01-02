@@ -11,29 +11,19 @@ import com.eignex.klause.ir.nonlinear.NonlinearOperator
 import com.eignex.klause.ir.nonlinear.isTranscendental
 import com.eignex.klause.lp.bnb.BnbDualBoundCertifier
 import com.eignex.klause.lp.bnb.BnbNodeLpDriver
+import com.eignex.klause.lp.bnb.SpatialQuadraticCuts
+import com.eignex.klause.lp.bnb.buildBaseLpModel
 import com.eignex.klause.lp.bnb.lpBasis
 import com.eignex.klause.lp.bnb.solveExactNodeLp
-import com.eignex.klause.lp.cut.BqpGraphBuilder
-import com.eignex.klause.lp.cut.BqpProductGraph
+import com.eignex.klause.lp.bnb.spatialRow
 import com.eignex.klause.lp.cut.CutTuning
-import com.eignex.klause.lp.cut.ExactRltLane
 import com.eignex.klause.lp.cut.ModelCutSeparator
-import com.eignex.klause.lp.cut.RltLinearRow
-import com.eignex.klause.lp.cut.RltProductRep
-import com.eignex.klause.lp.cut.RltSystem
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.CertifiedLpResult
-import com.eignex.klause.lp.engine.ExactLpBounds
-import com.eignex.klause.lp.engine.ExactLpColumn
-import com.eignex.klause.lp.engine.ExactLpEntry
-import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
-import com.eignex.klause.lp.engine.ExactLpRow
-import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpEngineTuning
-import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
@@ -157,32 +147,10 @@ class ExactSpatialBnbAdapter(
         cutTailingOffRelative = config.cutTuning.cutTailingOffRelative,
     ),
 ) {
-    private var nextLocalRowId = driver.solver.state.rows.lastId + 100_000L
-    private class ExactQuadraticState(
-        val meta: SpatialQuadraticMeta,
-        val bqpGraph: BqpProductGraph,
-        val rltSystem: RltSystem,
-    )
-    private val quadraticState by lazy(LazyThreadSafetyMode.NONE) {
-        val bqp = BqpGraphBuilder()
-        val products = ArrayList<RltProductRep>()
-        val rows = ArrayList<RltLinearRow>()
-        val meta = extractQuadraticStructure(
-            graph, hasOperatorSlack = false,
-            onBqp = { a, b, r -> bqp.add(a, b, r) },
-            onProduct = { a, b, r -> products.add(RltProductRep(a, b, r)) },
-            onRow = { cols, coeffs, coeffBoxes, exactCoeffs, rhs, rhsBox, exactRhs, readsSlack, source ->
-                rows.add(
-                    RltLinearRow(
-                        cols = cols, coeffs = coeffs, rhs = rhs, coeffBoxes = coeffBoxes, rhsBox = rhsBox,
-                        exactCoeffs = exactCoeffs, exactRhs = exactRhs, readsSlack = readsSlack, rowSource = source,
-                    ),
-                )
-            },
-        )
-        ExactQuadraticState(meta, bqp.build(), RltSystem(meta.canonical.size, rows, products))
+    private val quadraticCuts by lazy(LazyThreadSafetyMode.NONE) {
+        SpatialQuadraticCuts.build(graph, hasOperatorSlack = false)
     }
-    override val hasQuadraticStructure: Boolean get() = quadraticState.meta.hasStructure
+    override val hasQuadraticStructure: Boolean get() = quadraticCuts.hasExactStructure
     private val nodeExactBoxes = Array(graph.numColumns) { graph.columns[it].exactBox() }
     private val estimatorBoxes = EstimatorBoxes(nodeExactBoxes)
     private var preCutWitness: BnbIncumbentCheck.Feasible? = null
@@ -518,52 +486,27 @@ class ExactSpatialBnbAdapter(
         maxCuts: Int,
         workLimit: Long,
         stop: ExecutionControl,
-    ) {
-        val state = quadraticState
-        splitQuadraticCutBudget(
-            hasBqp = !state.bqpGraph.isEmpty,
-            hasRlt = state.meta.hasRlt,
-            maxCuts = maxCuts,
-            workLimit = workLimit,
-            stop = stop,
-            runBqp = { cap, budget, onWork ->
-                state.bqpGraph.separate(
-                    primal, solveContext.feasibilityTolerance, cap, budget, stop, onWork, config.cutTuning,
-                    if (globalCut) rootBqpSeen else null,
-                ).onEach { cut ->
-                    if (cut.columns.isNotEmpty()) {
-                        val terms = List(cut.columns.size) { i ->
-                            cut.columns[i] to
-                                ExactLpNumber.of(cut.coefficients[i])
-                        }
-                        val perm = globalTangentsAdded < tuning.spatialMaxGlobalTangents.toLong()
-                        if (perm) globalTangentsAdded++
-                        val row = scopedRow(terms, ExactLpNumber.of(cut.rhs), strict = false, global = true)
-                        rows.add(BnbLocalRow(row, permanent = perm))
-                    }
-                }.size
-            },
-            runRlt = { cap, budget ->
-                val canonical = state.meta.canonical
-                val lo = arrayOfNulls<BigFraction>(canonical.size)
-                val hi = arrayOfNulls<BigFraction>(canonical.size)
-                for (c in canonical.indices) {
-                    val rep = canonical[c]
-                    nodeExactBoxes[c].lower?.let { if (lo[rep] == null || it > lo[rep]!!) lo[rep] = it }
-                    nodeExactBoxes[c].upper?.let { if (hi[rep] == null || it < hi[rep]!!) hi[rep] = it }
-                }
-                val lane = ExactRltLane(primal, lo, hi, state.meta.isBinary, maxLpBits, config.cutTuning)
-                val seen = if (globalCut) rootRltSeen else null
-                for (cut in state.rltSystem.separate(lane, cap, budget, stop, seenKeys = seen)) {
-                    val exactCoeffs = cut.exactCoefficients ?: continue
-                    val rhs = cut.exactRhs?.takeIf { it.fitsSpatialLp() } ?: continue
-                    if (cut.columns.isEmpty() || exactCoeffs.any { !it.fitsSpatialLp() }) continue
-                    val terms = List(cut.columns.size) { i -> cut.columns[i] to ExactLpNumber.of(exactCoeffs[i]) }
-                    rows.add(BnbLocalRow(scopedRow(terms, ExactLpNumber.of(rhs), strict = false, global = globalCut)))
-                }
-            },
-        )
-    }
+    ) = quadraticCuts.separate(
+        primal, solveContext.feasibilityTolerance, maxCuts, workLimit, stop, config.cutTuning,
+        if (globalCut) rootBqpSeen else null, if (globalCut) rootRltSeen else null,
+        onBqpCut = { cut ->
+            if (cut.columns.isNotEmpty()) {
+                val perm = globalTangentsAdded < tuning.spatialMaxGlobalTangents.toLong()
+                if (perm) globalTangentsAdded++
+                rows.add(BnbLocalRow(cut.spatialRow(), permanent = perm))
+            }
+        },
+        onRltCut = { cut ->
+            val coeffs = cut.exactCoefficients
+            val rhs = cut.exactRhs
+            if (coeffs != null && rhs != null && cut.columns.isNotEmpty() &&
+                rhs.fitsSpatialLp() && coeffs.all { it.fitsSpatialLp() }
+            ) {
+                val terms = List(cut.columns.size) { i -> cut.columns[i] to ExactLpNumber.of(coeffs[i]) }
+                rows.add(BnbLocalRow(spatialRow(terms, ExactLpNumber.of(rhs), strict = false, global = globalCut)))
+            }
+        },
+    ) { quadraticCuts.exactTarget(primal, nodeExactBoxes, maxLpBits, config.cutTuning) }
 
     override fun separateMipRootCutRows(
         rows: MutableList<BnbLocalRow>,
@@ -578,20 +521,9 @@ class ExactSpatialBnbAdapter(
             numericalMode = false, globalBoundsOnly = true, maxCuts = maxCuts, workLimit = workLimit,
             stop = stop, feasibilityTolerance = solveContext.feasibilityTolerance, tuning = config.cutTuning,
         )) {
-            rows.add(BnbLocalRow(cut.toScopedRow(nextLocalRowId++), permanent = cut.global))
+            rows.add(BnbLocalRow(cut.toScopedRow(0L), permanent = cut.global))
         }
     }
-
-    private fun scopedRow(
-        terms: List<Pair<Int, ExactLpNumber>>,
-        rhs: ExactLpNumber,
-        strict: Boolean,
-        global: Boolean = false,
-    ): LpScopedRow = LpScopedRow(
-        nextLocalRowId++, terms, rhs,
-        ExactLpColumn(ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L), strict)), integral = false),
-        ExactLpRow(global = global, strict = strict),
-    )
 
     private fun exactCutToLocalRow(op: SpatialOpNode, cut: ExactLinearCut): BnbLocalRow? {
         if (!cut.rhs.fitsSpatialLp()) return null
@@ -604,7 +536,7 @@ class ExactSpatialBnbAdapter(
         if (!cut.resultCoeff.fitsSpatialLp()) return null
         merged.addTerm(op.result, cut.resultCoeff)
         val terms = sortedLpTerms(merged) { col, v -> col to ExactLpNumber.of(v) } ?: return null
-        return BnbLocalRow(scopedRow(terms, ExactLpNumber.of(cut.rhs), cut.strict))
+        return BnbLocalRow(spatialRow(terms, ExactLpNumber.of(cut.rhs), cut.strict))
     }
 
     private fun freeExactTranscendentalCut(op: NonlinearOperator): ExactLinearCut? = when (op) {
@@ -656,57 +588,9 @@ class ExactSpatialBnbAdapter(
             sink: SolveStatsSink = SolveStatsSink("spatial-bnb", LpRoute.NODE),
             stop: ExecutionControl = ExecutionControl.Never,
         ): ExactSpatialBnbAdapter? {
-            val model = buildExactBaseLpModel(graph) ?: return null
+            val model = graph.buildBaseLpModel() ?: return null
             val driver = BnbNodeLpDriver.open(model, solveContext, stop, config.tuning)
             return ExactSpatialBnbAdapter(graph, driver, config, witnessChecker, solveContext, sink, exactArithmetic)
-        }
-
-        private fun buildExactBaseLpModel(graph: SpatialExpressionGraph): ExactLpModel? {
-            val n = graph.columns.size
-            if (n == 0) return null
-            val colBuilders = Array(n) { ArrayList<ExactLpEntry>() }
-            val rhsList = ArrayList<ExactLpNumber>()
-            val rowMeta = ArrayList<ExactLpRow>()
-            val slackCols = ArrayList<ExactLpColumn>()
-            val zero = ExactLpNumber.of(0L)
-            val zeroSide = ExactLpSide(zero)
-            val ok = graph.forEachBaseLpRow { cols, coeffs, rhs, rangeUpper, strict, freeSlack, _ ->
-                val rowIdx = rhsList.size
-                for (i in cols.indices) colBuilders[cols[i]].add(ExactLpEntry(rowIdx, ExactLpNumber.of(coeffs[i])))
-                rhsList.add(ExactLpNumber.of(rhs))
-                rowMeta.add(ExactLpRow(global = true, strict = strict))
-                val slack = when {
-                    freeSlack -> ExactLpBounds(null, null)
-                    rangeUpper != null -> ExactLpBounds(zeroSide, ExactLpSide(ExactLpNumber.of(rangeUpper)))
-                    else -> ExactLpBounds(ExactLpSide(zero, strict), null)
-                }
-                slackCols.add(ExactLpColumn(slack, integral = false))
-            }
-            if (!ok) return null
-            val allColumns = List(n + slackCols.size) { idx ->
-                if (idx < n) {
-                    val s = graph.columns[idx]
-                    ExactLpColumn(
-                        ExactLpBounds(
-                            s.exactLower?.let { ExactLpSide(ExactLpNumber.of(it), s.strictLower) },
-                            s.exactUpper?.let { ExactLpSide(ExactLpNumber.of(it), s.strictUpper) },
-                        ),
-                        integral = s.kind != BnbColumnKind.REAL,
-                    )
-                } else slackCols[idx - n]
-            }
-            val costs = List(allColumns.size) { j ->
-                val c = if (j <
-                    n) graph.objective?.let {
-                    if (j <
-                        it.coefficients.size) it.exactCoeff(j) else BigFraction.ZERO
-                } else null
-                if (c == null || c.isZero) zero else ExactLpNumber.of(c)
-            }
-            val exactObj = ExactLpObjective(
-                costs, ExactLpNumber.of(graph.objective?.exactConstant ?: BigFraction.ZERO), sense = Sense.MINIMIZE,
-            )
-            return ExactLpModel(colBuilders.toList(), rhsList, allColumns, rowMeta, exactObj)
         }
     }
 }
