@@ -60,7 +60,6 @@ private class SupportSolve(
     private val touched = IntArrayList()
 
     fun solve(): List<BigFraction>? {
-        meter.phase = if (objective) ReconstructionPhase.DUAL else ReconstructionPhase.RAY
         meter.step(ray.size.toLong())
         meter.storage(ray.size * 24L)
         val largest = ray.maxOfOrNull(::abs) ?: return null

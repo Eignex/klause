@@ -4,6 +4,7 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.simplex.basis.RationalBasisDecline
 import com.eignex.klause.simplex.basis.RationalBasisLimits
 import com.eignex.klause.simplex.basis.RationalBasisStats
+import com.eignex.klause.simplex.exact.ExactPhaseWork
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.work.PollStride
 import com.eignex.util.numbers.BigFraction
@@ -25,11 +26,8 @@ class ExactBasisMeter(val limits: ExactBasisLimits, private val cancellation: Ex
     var reuse = 0
     var solves = 0
     var restarts = 0
-    var maxBits = 0
-    var peakFill = 0
     var verificationChecks = 0
     var orderOffers = 0
-    var orderProposals = 0
     var orderAttempts = 0
     var orderFallbacks = 0
     var orderDecline: ExactBasisOrderDecline? = null
@@ -61,7 +59,6 @@ class ExactBasisMeter(val limits: ExactBasisLimits, private val cancellation: Ex
 
     fun fraction(value: BigFraction): BigFraction {
         val bits = value.maxBitLength()
-        maxBits = maxOf(maxBits, bits)
         if (bits > limits.factor.bits) throw ExactBasisStop(ExactBasisDecline.BITS)
         charge(bytes = 64L + (bits.toLong() + 7L) / 4L)
         return value
@@ -114,16 +111,13 @@ class ExactBasisMeter(val limits: ExactBasisLimits, private val cancellation: Ex
             orderAttempts += stats.proposedAttempts
             orderFallbacks += stats.fallbacks
         }
-        maxBits = maxOf(maxBits, stats.maxBits)
-        peakFill = maxOf(peakFill, stats.peakFill)
     }
 
     fun record(metrics: ReconstructionMetrics) {
         work[phase.ordinal] += metrics.work
         allocation[phase.ordinal] += metrics.allocation
         restarts += metrics.vectorRestarts
-        maxBits = maxOf(maxBits, metrics.maxBits)
-        verificationChecks += metrics.pointChecks + metrics.dualChecks + metrics.rayChecks
+        verificationChecks += metrics.pointChecks + metrics.dualChecks
     }
 
     fun stop(reason: ExactBasisDecline): Nothing = throw ExactBasisStop(reason)
@@ -149,9 +143,9 @@ class ExactBasisMeter(val limits: ExactBasisLimits, private val cancellation: Ex
     }
 
     fun snapshot(decline: ExactBasisDecline?) = ExactBasisMetrics(
-        eligible, factoryCalls, builds, reuse, solves, restarts, verificationChecks, maxBits, peakFill,
-        ExactBasisPhase.entries.map { ExactBasisWork(it, work[it.ordinal], allocation[it.ordinal]) }, decline, phase,
-        orderOffers, orderProposals, orderAttempts, orderFallbacks, orderDecline,
+        eligible, factoryCalls, builds, reuse, solves, restarts, verificationChecks,
+        ExactBasisPhase.entries.map { ExactPhaseWork(it, work[it.ordinal], allocation[it.ordinal]) }, decline, phase,
+        orderOffers, orderAttempts, orderFallbacks, orderDecline,
     )
 }
 
@@ -181,14 +175,8 @@ class ExactBasisAuthority(
         meter.charge(model.numVars.toLong(), model.numVars.toLong() * 64L)
         headings = basis.basicVars.copyOf()
         statuses = basis.status.copyOf()
-        val seen = BooleanArray(model.numVars)
-        for (j in headings) {
-            meter.charge()
-            if (j !in seen.indices || seen[j] || statuses[j] != VarStatus.BASIC) {
-                throw ExactBasisStop(ExactBasisDecline.INVALID_BASIS)
-            }
-            seen[j] = true
-        }
+        meter.charge(headings.size.toLong())
+        if (!headingsMatchStatuses(headings, statuses)) meter.stop(ExactBasisDecline.INVALID_BASIS)
         val sourceSize = model.exactState?.model?.keySize ?: model.csc.colVal.size.toLong() * 3L
         meter.charge(sourceSize)
         if (!model.finiteExactInput()) throw ExactBasisStop(ExactBasisDecline.INVALID_INPUT)
@@ -196,24 +184,9 @@ class ExactBasisAuthority(
         seats = List(model.numVars) { j ->
             meter.charge()
             val bounds = model.exactBounds(j)
-            val seat = when (statuses[j]) {
-                VarStatus.BASIC -> if (seen[j]) BigFraction.ZERO else null
-                VarStatus.AT_LOWER -> {
-                    if (bounds.lower?.strict == true && firstStrictNonbasic < 0) firstStrictNonbasic = j
-                    bounds.lower?.number?.value
-                }
-                VarStatus.AT_UPPER -> {
-                    if (bounds.upper?.strict == true && firstStrictNonbasic < 0) firstStrictNonbasic = j
-                    bounds.upper?.number?.value
-                }
-                VarStatus.FIXED -> if (bounds.fixed) {
-                    if ((bounds.lower?.strict == true || bounds.upper?.strict == true) && firstStrictNonbasic < 0) {
-                        firstStrictNonbasic = j
-                    }
-                    bounds.lower?.number?.value
-                } else null
-                VarStatus.FREE -> if (bounds.lower == null && bounds.upper == null) BigFraction.ZERO else null
-            } ?: throw ExactBasisStop(ExactBasisDecline.INVALID_BASIS)
+            val seat = if (statuses[j] == VarStatus.BASIC) BigFraction.ZERO else bounds.nonbasicSeat(statuses[j]) {
+                if (firstStrictNonbasic < 0) firstStrictNonbasic = j
+            } ?: meter.stop(ExactBasisDecline.INVALID_BASIS)
             meter.fraction(seat)
         }
         hasStrictNonbasicSeat = firstStrictNonbasic >= 0
@@ -225,28 +198,10 @@ class ExactBasisAuthority(
             throw ExactBasisStop(ExactBasisDecline.CANDIDATE)
         }
         var entries = 0
-        fun admit(value: BigFraction) {
-            if (++entries > meter.limits.verification.maxEntries) throw ExactBasisStop(ExactBasisDecline.DIMENSION)
+        matrix = rationalColumns(model.exactState?.model, model) { _, value ->
+            if (++entries > meter.limits.verification.maxEntries) meter.stop(ExactBasisDecline.DIMENSION)
             meter.charge(bytes = 32L)
             meter.fraction(value)
-        }
-
-        // Reconstruction owns immutable rational columns. The basis check still pays its own admission costs.
-        val retained = model.exactState?.model?.reconstructionColumns()
-        matrix = if (retained != null) {
-            for (column in retained) {
-                for (k in column.indices) admit(column[k].second)
-            }
-            retained
-        } else {
-            List(model.numVars) { j ->
-                val column = ArrayList<Pair<Int, BigFraction>>()
-                model.forEachRationalColumn(j) { row, value ->
-                    admit(value)
-                    column += row to value
-                }
-                column.toList()
-            }
         }
         rhs = List(model.m) { meter.fraction(model.exactRhs(it)) }
         costs = List(model.m) { meter.fraction(model.exactCost(headings[it])) }
@@ -270,4 +225,16 @@ class ExactBasisAuthority(
         for (i in headings.indices) if (headings[i] < model.n) point[headings[i]] = basics[i]
         return point
     }
+}
+
+internal inline fun ExactLpBounds.nonbasicSeat(status: VarStatus, onStrict: () -> Unit): BigFraction? {
+    val endpoint = when (status) {
+        VarStatus.BASIC -> return null
+        VarStatus.FREE -> return if (lower == null && upper == null) BigFraction.ZERO else null
+        VarStatus.AT_LOWER -> lower
+        VarStatus.AT_UPPER -> upper
+        VarStatus.FIXED -> if (fixed) lower else null
+    } ?: return null
+    if (endpoint.strict || (status == VarStatus.FIXED && upper?.strict == true)) onStrict()
+    return endpoint.number.value
 }

@@ -14,19 +14,15 @@ import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.resources.lpWorkToMoves
 import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.search.ResumableCandidateCompletion
 import com.eignex.klause.solver.search.after
 import com.eignex.klause.solver.validation.DiscreteFloatRows
-import com.eignex.klause.solver.validation.RealOptimizationResult
-import com.eignex.klause.solver.validation.RealOptimizationStep
 import com.eignex.klause.solver.validation.decide
 import com.eignex.klause.solver.validation.exactRealCosts
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
-import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.theory.AbsRealCompletion
@@ -35,6 +31,7 @@ import com.eignex.klause.theory.selectedEncoderProjections
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.work.WorkCursor
+import com.eignex.klause.util.work.WorkStep
 
 // Completes a local-search candidate the way a backtrack leaf is completed: pin every Boolean and integer column
 // and solve the residual LP over the continuous columns. The candidate's own continuous values are only guesses.
@@ -87,78 +84,6 @@ class LeafRealCompletion(
     } else null
     var observeLp: ((LpVerdict, LpStats) -> Unit)? = null
 
-    override fun complete(candidate: Sample, cancellation: ExecutionControl): Completion =
-        complete(candidate, cancellation, realPins = null)
-
-    internal fun complete(
-        candidate: Sample,
-        cancellation: ExecutionControl,
-        realPins: DoubleArray?,
-    ): Completion {
-        // The LP states a strict row as its closure and the exact search encodes only relations over the reals.
-        val discrete = discreteRows.decide(candidate, cancellation)
-        if (discrete !is Completion.Witness) return discrete
-        val completion = completeReals(candidate, cancellation, realPins)
-        return if (discrete.work == 0L) completion else completion.after(discrete.work)
-    }
-
-    private fun completeReals(
-        candidate: Sample,
-        cancellation: ExecutionControl,
-        realPins: DoubleArray?,
-    ): Completion {
-        val realObjective = objective != null && objective.realCoefficientValues.any { it != 0.0 }
-        if (realObjective) return optimizedCompletion(candidate, cancellation, realPins)
-        return absCompletion?.let { exactSearch(it, candidate, cancellation) }
-            ?: linearCompletion(candidate, cancellation, realPins)
-    }
-
-    // A candidate whose objective reads a real coordinate takes the LP optimum when the LP certifies one, as a
-    // backtrack leaf does, and is otherwise minimized exactly over the choices of its real relations.
-    private fun optimizedCompletion(
-        candidate: Sample,
-        cancellation: ExecutionControl,
-        realPins: DoubleArray?,
-    ): Completion {
-        var verdict: LpVerdict? = null
-        val linear = linearCompletion(candidate, cancellation, realPins) { verdict = it.verdict }
-        val decided = (linear is Completion.Witness && verdict != LpVerdict.FEASIBLE) || linear is Completion.Refuted
-        if (cancellation() || decided) return linear
-        val costs = realCosts ?: return linear
-        val optimization = choiceSearch?.optimize(candidate, costs, context) ?: return linear
-        val step = optimization.use { it.advance(cancellation) }
-        val work = linear.work + lpWorkToMoves(optimization.work.toDouble())
-        // A completion the optimization does not improve on keeps the LP's point.
-        val kept = (linear as? Completion.Witness)?.let { Completion.Witness(it.sample, work) }
-            ?: Completion.Undecided(work)
-        val result = (step as? RealOptimizationStep.Completed)?.result ?: return kept
-        val reals = when (result) {
-            RealOptimizationResult.Refuted -> return Completion.Refuted(realFactors, work)
-            is RealOptimizationResult.Optimum -> result.reals
-            is RealOptimizationResult.Unbounded -> result.reals
-            is RealOptimizationResult.Undecided -> result.incumbent ?: return kept
-        }
-        return candidate.copy(reals = DoubleArray(reals.size) { reals[it].toDouble() }, exactReals = reals)
-            .takeIf { verifyRealCoordinates(problem, it, realArithmetic = realArithmetic) is Verification.Accepted }
-            ?.let { Completion.Witness(it, work) } ?: kept
-    }
-
-    private fun exactSearch(search: AbsRealCompletion, candidate: Sample, cancellation: ExecutionControl): Completion {
-        val checked = search.complete(candidate, cancellation, solveContext = context)
-        val work = lpWorkToMoves(checked.work.toDouble())
-        return when (val result = checked.result) {
-            is AbsRealCompletion.Result.Witness -> {
-                val coordinates = DoubleArray(result.reals.size) { result.reals[it].toDouble() }
-                val sample = candidate.copy(reals = coordinates, exactReals = result.reals)
-                if (verifyRealCoordinates(problem, sample, realArithmetic = realArithmetic) is Verification.Accepted) {
-                    Completion.Witness(sample, work)
-                } else Completion.Undecided(work)
-            }
-            AbsRealCompletion.Result.Refuted -> Completion.Refuted(realFactors, work)
-            AbsRealCompletion.Result.Undecided -> Completion.Undecided(work)
-        }
-    }
-
     // Every proposal substitutes the same LP point when no column or row depends on the proposal.
     override fun repeatsLinearLeaf(target: LinearObjective): Boolean = objective === target &&
         problem.numIntVars == 0 && problem.numBoolVars == 0 && problem.numRealVars > 0 &&
@@ -166,55 +91,69 @@ class LeafRealCompletion(
 
     override val refutesDiscreteLeaf: Boolean get() = true
 
+    override fun complete(candidate: Sample, cancellation: ExecutionControl): Completion =
+        openLeaf(candidate, cancellation).complete()
+
     override fun openCompletion(candidate: Sample, cancellation: ExecutionControl): WorkCursor<Completion>? =
         openContinuous(candidate, cancellation)
 
-    // Resumable LP completion for pure-continuous and mixed discrete-continuous leaves, retaining simplex state
-    // across candidates and resuming across slice boundaries.
     fun openContinuous(
         candidate: Sample,
         cancellation: ExecutionControl,
         realPins: DoubleArray? = null,
-    ): WorkCursor<Completion>? {
-        if (problem.numRealVars == 0 || absCompletion != null || choiceSearch != null) return null
-        return WorkCursor {
-            val discrete = discreteRows.decide(candidate, cancellation)
-            if (discrete !is Completion.Witness) return@WorkCursor discrete
-            val encoded = encoding.modelFor(candidate, cancellation)
-                ?: return@WorkCursor Completion.Undecided(lpWorkToMoves(0.0)).after(discrete.work)
-            val sink = LpStatsSink(LpRoute.STANDALONE)
-            val real = await(
-                leafSolver().openSolve(
-                    candidate,
-                    cancellation,
-                    toleranceCheck,
-                    sourceEncoding = TheoryLeafLinearEncoding(encoded),
-                    sink = sink,
-                    realPins = realPins,
-                ),
-            )
-            checkedCompletion(candidate, cancellation, real, sink).after(discrete.work)
-        }
-    }
+    ): WorkCursor<Completion>? = if (problem.numRealVars == 0 || absCompletion != null || choiceSearch != null) null
+    else openLeaf(candidate, cancellation, realPins)
 
-    private fun linearCompletion(
+    internal fun openLeaf(
         candidate: Sample,
         cancellation: ExecutionControl,
         realPins: DoubleArray? = null,
-        observeLeaf: (LeafRealResult) -> Unit = {},
+    ): WorkCursor<Completion> = WorkCursor {
+        // The LP closes strict rows and the exact search encodes only relations over the reals.
+        val discrete = discreteRows.decide(candidate, cancellation)
+        if (discrete !is Completion.Witness) return@WorkCursor discrete
+        val optimize = objective != null && objective.realCoefficientValues.any { it != 0.0 }
+        if (!optimize && absCompletion != null) {
+            var work = 0L
+            val result = absCompletion.checkedLeaf(candidate, cancellation, context, realArithmetic) { work = it }
+            return@WorkCursor choiceCompletion(candidate, result, work, Completion.Undecided()).after(discrete.work)
+        }
+        val encoded = encoding.modelFor(candidate, cancellation)
+        var verdict: LpVerdict? = null
+        val linear = if (encoded == null) Completion.Undecided(lpWorkToMoves(0.0)) else {
+            val sink = LpStatsSink(LpRoute.STANDALONE)
+            val real = await(leafSolver().openSolve(
+                candidate, cancellation, toleranceCheck, sink = sink, realPins = realPins,
+                sourceEncoding = TheoryLeafLinearEncoding(encoded),
+            ))
+            verdict = real.verdict
+            checkedCompletion(candidate, cancellation, real, sink)
+        }
+        val decided = (linear is Completion.Witness && verdict != LpVerdict.FEASIBLE) || linear is Completion.Refuted
+        if (!optimize || cancellation() || decided || realCosts == null || choiceSearch == null) {
+            return@WorkCursor linear.after(discrete.work)
+        }
+        val optimization = choiceSearch.optimize(candidate, realCosts, context)
+        val step = optimization.use { it.advance(cancellation) }
+        val result = (step as? WorkStep.Completed)?.let {
+            choiceSearch.checkedOptimum(candidate, it.value, realArithmetic)
+        }
+        choiceCompletion(candidate, result, optimization.work, linear).after(discrete.work)
+    }
+
+    private fun choiceCompletion(
+        candidate: Sample,
+        result: LeafRealResult?,
+        searchWork: Long,
+        linear: Completion,
     ): Completion {
-        val encoded = encoding.modelFor(candidate, cancellation) ?: return Completion.Undecided(lpWorkToMoves(0.0))
-        val sink = LpStatsSink(LpRoute.STANDALONE)
-        val real = leafSolver().openSolve(
-            candidate,
-            cancellation,
-            toleranceCheck = toleranceCheck,
-            sink = sink,
-            sourceEncoding = TheoryLeafLinearEncoding(encoded),
-            realPins = realPins,
-        ).complete()
-        observeLeaf(real)
-        return checkedCompletion(candidate, cancellation, real, sink)
+        val work = lpWorkToMoves(searchWork.toDouble())
+        return when {
+            result == null -> linear.after(work)
+            result.verdict == LpVerdict.INFEASIBLE -> Completion.Refuted(realFactors, linear.work + work)
+            else -> Completion.Witness(candidate.copy(reals = result.reals, exactReals = result.exactReals),
+                linear.work + work)
+        }
     }
 
     private fun checkedCompletion(
@@ -234,12 +173,11 @@ class LeafRealCompletion(
                 Completion.Witness(completed, work)
             } else Completion.Undecided(work)
         }
-        return when (real.verdict) {
-            LpVerdict.FEASIBLE, LpVerdict.ATTAINED_OPTIMUM, LpVerdict.UNBOUNDED ->
-                Completion.Witness(candidate.copy(reals = real.reals, exactReals = real.exactReals), work)
+        return when {
+            real.hasPoint -> Completion.Witness(candidate.copy(reals = real.reals, exactReals = real.exactReals), work)
 
             // The rows the proof combines are what the candidate's discrete part cannot satisfy together.
-            LpVerdict.INFEASIBLE -> Completion.Refuted(real.refutingFactors, work)
+            real.verdict == LpVerdict.INFEASIBLE -> Completion.Refuted(real.refutingFactors, work)
 
             else -> Completion.Undecided(work)
         }

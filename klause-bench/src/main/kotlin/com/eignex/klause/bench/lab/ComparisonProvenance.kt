@@ -93,6 +93,7 @@ internal object ComparisonProvenance {
         "klause-lp",
         "klause-numerical",
         "klause-polynomial",
+        "klause-portfolio",
         "klause-presolve",
         "klause-simplex",
         "klause-simplex-exact",

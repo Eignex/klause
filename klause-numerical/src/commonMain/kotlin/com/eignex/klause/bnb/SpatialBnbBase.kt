@@ -148,13 +148,7 @@ abstract class SpatialBnbAdapterBase(
         protected set
     var tangentCutsAdded: Long = 0L
         protected set
-    var quadraticCutsAdded: Long = 0L
-        protected set
-    var initialEstimatorCutsAdded: Long = 0L
-        protected set
     var fbbtConflicts: Long = 0L
-        protected set
-    var lpQueries: Long = 0L
         protected set
     var lpRefutations: Long = 0L
         protected set
@@ -324,14 +318,12 @@ abstract class SpatialBnbAdapterBase(
                         cuts, point.primal, globalCut = true, roundCap - tangents, roundWorkLimit, stop,
                     )
                 }
-                val quadratic = cuts.size - tangents
                 if (canSeparateMip && cuts.size < roundCap && !stop()) {
                     separateMipRootCutRows(cuts, point, roundCap - cuts.size, roundWorkLimit, stop)
                 }
                 if (cuts.isEmpty()) break
                 totalAdded += cuts.size
                 tangentCutsAdded += tangents
-                quadraticCutsAdded += quadratic
                 val prevObjective = point.objective
                 rounds.resolve(cuts, stop) { basis -> solveNodeLp(node, basis, stop) }?.let { return it }
                 if (rounds.finished) break
@@ -392,7 +384,6 @@ abstract class SpatialBnbAdapterBase(
             }
             if (cuts.isEmpty()) break
             tangentCutsAdded += tangents
-            quadraticCutsAdded += cuts.size - tangents
             rounds.resolve(cuts, stop) { basis -> solveNodeLp(node, basis, stop) }?.let { return it }
             if (rounds.finished) break
         }

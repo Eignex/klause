@@ -19,6 +19,7 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.QuadraticWitnessPublication
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.integer.minimize
@@ -134,7 +135,7 @@ class QuadraticSourceWitnessTest {
 
         val result = assertIs<QuadraticOptimizationResult.WithIncumbent>(execution.result)
         val point = result.incumbent
-        val publication = assertNotNull(point.sample.witnessCertificate?.quadraticPublication)
+        val publication = assertIs<QuadraticWitnessPublication>(point.sample.witnessCertificate?.quadraticPublication)
         assertSame(point.sample, publication.incumbent.sample)
         assertEquals(parseBigInt("9223372036854775808"), point.sample.exactIntValue(0))
         assertEquals("9223372036854775808", point.value.rational.toString())

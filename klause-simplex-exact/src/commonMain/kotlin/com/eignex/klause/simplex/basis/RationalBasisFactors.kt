@@ -36,9 +36,7 @@ internal enum class RationalBasisDecline { DIMENSION, WORK, MEMORY, FILL, BITS, 
 internal data class RationalBasisStats(
     val work: Long,
     val allocationBytes: Long,
-    val peakFill: Int,
     val maxBits: Int,
-    val maxIntermediateBits: Long,
     val builds: Int,
     val proposedAttempts: Int,
     val fallbacks: Int,
@@ -163,9 +161,7 @@ internal class RationalMeter(val limits: RationalBasisLimits, private val cancel
     private val start = if (limits.time.isFinite()) TimeSource.Monotonic.markNow() else null
     private var work = 0L
     private var allocation = 0L
-    private var peakFill = 0
     private var maxBits = 0
-    private var maxIntermediateBits = 0L
     var builds = 0
     var proposedAttempts = 0
     var fallbacks = 0
@@ -227,7 +223,6 @@ internal class RationalMeter(val limits: RationalBasisLimits, private val cancel
     fun fill(count: Int) {
         pollIfDue()
         if (count > limits.fill) throw RationalStop(RationalBasisDecline.FILL)
-        peakFill = maxOf(peakFill, count)
     }
 
     fun bits(bits: Int) {
@@ -239,7 +234,6 @@ internal class RationalMeter(val limits: RationalBasisLimits, private val cancel
     fun arithmetic(bound: Long) {
         step()
         if (bound > limits.bits) throw RationalStop(RationalBasisDecline.BITS)
-        maxIntermediateBits = maxOf(maxIntermediateBits, bound)
         val words = (bound + 63) / 64
         step(words * words)
         // Includes result, cross products, normalization/division scratch, and fixed-width scratch.
@@ -254,7 +248,7 @@ internal class RationalMeter(val limits: RationalBasisLimits, private val cancel
     }
 
     fun snapshot() = RationalBasisStats(
-        work, allocation, peakFill, maxBits, maxIntermediateBits, builds, proposedAttempts, fallbacks, restarts,
+        work, allocation, maxBits, builds, proposedAttempts, fallbacks, restarts,
     )
 }
 

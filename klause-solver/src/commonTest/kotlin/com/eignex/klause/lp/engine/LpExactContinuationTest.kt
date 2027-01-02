@@ -27,7 +27,8 @@ class LpExactContinuationTest {
 
         assertEquals(listOf(BigFraction.ZERO), assertNotNull(result.witness).primal)
         val metrics = assertNotNull(result.continuation)
-        assertTrue(assertNotNull(metrics.allocationByPhase[ContinuationPhase.ADMISSION]) > 4L * 1024L * 1024L)
+        val admission = metrics.operations.single { it.phase == ContinuationPhase.ADMISSION }
+        assertTrue(admission.allocation > 4L * 1024L * 1024L)
         assertEquals(metrics.work, cache.usedWork)
         assertEquals(metrics.allocation, cache.usedAllocation)
     }
@@ -188,7 +189,7 @@ class LpExactContinuationTest {
         assertNull(short.witness)
         assertEquals(0, full.metrics.builds)
         assertEquals(List(4) { BigFraction.ofLong(3).reciprocal() }, assertNotNull(full.witness).primal)
-        assertEquals(full.metrics.work, full.metrics.workByPhase.values.sum())
+        assertEquals(full.metrics.work, full.metrics.operations.sumOf { it.work })
     }
 
     @Test
@@ -208,12 +209,11 @@ class LpExactContinuationTest {
 
     @Test
     fun `unkeyed large models should invalidate cached continuation instead of declining`() {
-        // 300 columns without exactState exceeds MAX_EXACT_STATE_KEY_VALUES so exactLpStateKey returns null.
         val model = LpBuilder().apply {
             val vars = IntArray(300) { addVar(0L, 10L) }
             addRow(intArrayOf(vars[0]), longArrayOf(1L), Relation.GE, 2L)
         }.build(Sense.MINIMIZE)
-        assertNull(exactLpStateKey(model))
+        assertNull(LpStateKey.capture(model))
         val basis = Basis(intArrayOf(300), Array(301) { if (it == 300) VarStatus.BASIC else VarStatus.AT_LOWER })
         val cache = LpExactContinuationCache()
 

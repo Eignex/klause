@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.nl
 
 import com.eignex.klause.arithmetic.nonlinear.RealBox
+import com.eignex.klause.formats.SourceNumber
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
@@ -104,7 +105,6 @@ internal object AmplNlWitnessChecker {
         }
         checkpoint(0L)
         val header = input.header
-        val records = input.records
         // As in the reader, zero tolerance reads the written decimals and any other the binary64 numbers they round to.
         val exactLiterals = absTol == 0.0 && relTol == 0.0
         if (values.size != header.variables) {
@@ -119,101 +119,19 @@ internal object AmplNlWitnessChecker {
             }
         }
 
-        val commonLimit = header.variables + header.commonExpressions
-        val commonExprs = HashMap<Int, DirectCommon>()
-        val bodies = HashMap<Int, DirectExpr>()
-        val logicals = HashMap<Int, DirectExpr>()
-        val jacobian = HashMap<Int, List<Pair<Int, BigFraction>>>()
-        var objectiveExpr: DirectExpr? = null
-        var gradient: List<Pair<Int, BigFraction>> = emptyList()
-        var rowBounds: List<NlBounds>? = null
-        var varBounds: List<NlBounds>? = null
-        var hasColumnCounts = false
-
-        fun readTerms(count: Int, allowCommon: Boolean, jacOffsets: Boolean): List<Pair<Int, BigFraction>> =
-            records.readTerms(count, header.binary != null, jacOffsets) { term, field ->
-                checkpoint()
-                val index = term.index(0, if (allowCommon) commonLimit else header.variables)
-                index to term.fraction(field, exactLiterals, ::checkpoint)
-            }
-
-        fun readBoundBlock(count: Int, isRow: Boolean): List<NlBounds> {
-            val list = ArrayList<NlBounds>(count)
-            repeat(count) { index ->
-                checkpoint()
-                val record = records.read("bound", NlRecordKind.BOUND)
-                val code = record.count(0)
-                if (code == 5 && !isRow) return emptyList()
-                val bounds = record.readBounds(code, exactLiterals, ::checkpoint) ?: return emptyList()
-                list += if (!isRow && index in header.binaryColumns) {
-                    NlBounds(
-                        bounds.lower?.let { maxOf(it, BigFraction.ZERO) } ?: BigFraction.ZERO,
-                        bounds.upper?.let { minOf(it, BigFraction.ONE) } ?: BigFraction.ONE,
-                    )
-                } else bounds
-            }
-            return list
-        }
-
-        fun parseExprOrNull(): DirectExpr? = parseExpr(records, exactLiterals, ::checkpoint)
-
-        while (true) {
-            checkpoint()
-            val rec = records.next() ?: break
-            when (rec.tag) {
-                'V' -> {
-                    val idx = rec.recordIndex(commonLimit)
-                    val linear = readTerms(rec.count(1), allowCommon = true, jacOffsets = false)
-                    rec.count(2)
-                    val expr = parseExprOrNull()
-                        ?: return AmplNlWitnessCheck.Unsupported("unsupported NL opcode in V$idx")
-                    commonExprs[idx] = DirectCommon(linear, expr)
-                }
-                'C' -> {
-                    val idx = rec.recordIndex(header.rows)
-                    bodies[idx] = parseExprOrNull()
-                        ?: return AmplNlWitnessCheck.Unsupported("unsupported NL opcode in C$idx")
-                }
-                'O' -> {
-                    rec.recordIndex(header.objectives)
-                    objectiveExpr = parseExprOrNull()
-                        ?: return AmplNlWitnessCheck.Unsupported("unsupported NL opcode in O")
-                }
-                'L' -> {
-                    val idx = rec.recordIndex(header.logicalRows)
-                    logicals[idx] = parseExprOrNull()
-                        ?: return AmplNlWitnessCheck.Unsupported("unsupported NL opcode in L$idx")
-                }
-                'J' -> {
-                    val idx = rec.recordIndex(header.rows)
-                    jacobian[idx] = readTerms(rec.count(1), allowCommon = false, jacOffsets = !hasColumnCounts)
-                }
-                'G' -> {
-                    rec.recordIndex(header.objectives)
-                    gradient = readTerms(rec.count(1), allowCommon = false, jacOffsets = false)
-                }
-                'r' -> rowBounds = readBoundBlock(header.rows, isRow = true)
-                'b' -> varBounds = readBoundBlock(header.variables, isRow = false)
-                'k', 'K' -> {
-                    hasColumnCounts = true
-                    records.skipColumnCounts(rec, header)
-                }
-                'x', 'd' -> records.skipGuess(rec, header, exactLiterals)
-                'S' -> {
-                    if (!rec.isAdvisorySuffix()) {
-                        return AmplNlWitnessCheck.Unsupported("unsupported NL suffix '${rec.fields[2]}'")
-                    }
-                    records.skipSuffix(rec, header, exactLiterals)
-                }
-                'F' -> return AmplNlWitnessCheck.Unsupported("external NL functions are not supported")
-                else -> return AmplNlWitnessCheck.Unsupported("unsupported NL section '${rec.tag}'")
-            }
-        }
+        val sections = DirectSections(input, exactLiterals, ::checkpoint)
+        sections.readSections()?.let { return AmplNlWitnessCheck.Unsupported(it) }
+        val commonLimit = sections.commonLimit
+        val commonExprs = sections.commonExprs
+        val bodies = sections.bodyRecords
+        val logicals = sections.logicalRecords
+        val jacobian = sections.jacobian
+        val objectiveExpr = sections.objectiveRecord
 
         // 1. Check variable integrality and declared variable bounds.
         val tolerance = RationalTolerance.of(absTol, relTol)
         var maxViol = 0.0
-        val vBounds = varBounds
+        val vBounds = sections.variableBounds
         val coordinates = Array(header.variables) { j ->
             val v = values[j]
             val exact = checkNotNull(BigFraction.ofDouble(v))
@@ -243,7 +161,7 @@ internal object AmplNlWitnessChecker {
         }
 
         // A free row imposes no domain restrictions, including through its common expressions.
-        val rBounds = rowBounds.orEmpty()
+        val rBounds = sections.rowBounds.orEmpty()
         if (rBounds.size != header.rows) return AmplNlWitnessCheck.Unsupported("missing or invalid row bounds")
         val required = BooleanArray(header.commonExpressions)
         if (required.isNotEmpty()) {
@@ -364,7 +282,9 @@ internal object AmplNlWitnessChecker {
 
         // 5. Evaluate objective O_0 + G_0 directly.
         val objVal = if (header.objectives > 0 && objectiveExpr != null) {
-            val (box, exactObj) = evalWithLinear(objectiveExpr, gradient, point, { "objective" }) { return it }
+            val (box, exactObj) = evalWithLinear(
+                objectiveExpr, sections.gradient.orEmpty(), point, { "objective" },
+            ) { return it }
             if (exactObj != null) {
                 val exactDouble = exactObj.toDouble()
                 if (!exactDouble.isFinite()) {
@@ -765,6 +685,33 @@ internal object AmplNlWitnessChecker {
             refuse(AmplNlWitnessCheck.Unsupported("${subject()} has no finite enclosure"))
         }
         return value
+    }
+
+    private class DirectSections(input: NlInput, exact: Boolean, private val charge: (Long) -> Unit) :
+        NlSectionReader<DirectExpr, Pair<Int, BigFraction>, NlBounds>(input, exact, validate = false) {
+        val commonExprs = HashMap<Int, DirectCommon>()
+
+        override fun checkpoint() = charge(1L)
+
+        override fun expression(): DirectExpr? = parseExpr(lines, exact, charge)
+
+        override fun common(
+            index: Int, linear: List<Pair<Int, BigFraction>>, negativeZeros: Set<Int>, body: DirectExpr,
+        ) {
+            commonExprs[index] = DirectCommon(linear, body)
+        }
+
+        override fun term(column: Int, coefficient: SourceNumber): Pair<Int, BigFraction> =
+            column to coefficient.toFraction(charge)
+
+        override fun bound(sides: NlSyntaxBounds, binary: Boolean): NlBounds {
+            val lower = sides.lower?.toFraction(charge)
+            val upper = if (sides.upper === sides.lower) lower else sides.upper?.toFraction(charge)
+            return if (binary) NlBounds(
+                lower?.let { maxOf(it, BigFraction.ZERO) } ?: BigFraction.ZERO,
+                upper?.let { minOf(it, BigFraction.ONE) } ?: BigFraction.ONE,
+            ) else NlBounds(lower, upper, sides.complementarity)
+        }
     }
 
     private fun parseExpr(

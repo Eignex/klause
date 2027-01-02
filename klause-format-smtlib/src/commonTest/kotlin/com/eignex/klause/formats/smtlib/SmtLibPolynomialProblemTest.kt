@@ -54,7 +54,7 @@ class SmtLibPolynomialProblemTest {
         val cases = listOf(
             "(declare-const x Real) (assert (= (^ x (+ 1 1)) 2))",
             "(declare-const x Real) (assert (let ((n 2)) (= (^ x n) 2)))",
-            "(declare-const x Real) (define-fun f ((n Real)) Real (^ x n)) (assert (= (f 2) 2))",
+            "(declare-const x Real) (define-fun f ((n Int)) Real (^ x n)) (assert (= (f 2) 2))",
         )
         for (source in cases) {
             val parsed = SmtLibPolynomial.parse(source)
@@ -266,6 +266,14 @@ class SmtLibPolynomialProblemTest {
         val atom = assertIs<PolynomialRealFormula.Atom>(parsed.formula)
         assertEquals(atom.left, atom.right)
         assertEquals(mapOf("x" to 0), parsed.realVarNames)
+    }
+
+    @Test
+    fun `a declared constant applied to nothing should hide the operator of its name`() {
+        val parsed = SmtLibPolynomial.parse("(declare-const pi Real) (assert (= (pi) 0))")
+
+        val atom = assertIs<PolynomialRealFormula.Atom>(parsed.formula)
+        assertEquals(PolynomialExpression.Variable(SourceRealId(0)), atom.left)
     }
 
     @Test

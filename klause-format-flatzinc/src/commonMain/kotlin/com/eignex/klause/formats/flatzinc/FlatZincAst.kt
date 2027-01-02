@@ -18,10 +18,15 @@ internal sealed interface FznType {
     data class Array(val length: Int, val element: FznType, val elementIsVar: Boolean = false) : FznType
 }
 
+internal sealed interface FznParam {
+    class IntSet(val set: FlatZincIntSet) : FznParam
+    data object Array : FznParam
+}
+
 internal sealed interface FznExpr {
-    data class BoolLit(val value: Boolean) : FznExpr
-    data class IntLit(val value: Long) : FznExpr
-    data class FloatLit(val value: Double) : FznExpr
+    data class BoolLit(val value: Boolean) : FznExpr, FznParam
+    data class IntLit(val value: Long) : FznExpr, FznParam
+    data class FloatLit(val value: Double) : FznExpr, FznParam
     data class StringLit(val value: String) : FznExpr
     data class Ident(val name: String) : FznExpr
     data class ArrayAccess(val name: String, val index: Int) : FznExpr

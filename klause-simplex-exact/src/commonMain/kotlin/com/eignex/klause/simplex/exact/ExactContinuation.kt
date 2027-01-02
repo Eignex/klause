@@ -53,6 +53,9 @@ data class ExactContinuationLimits(
 }
 
 @InternalKlauseApi
+data class ExactPhaseWork<P : Enum<P>>(val phase: P, val work: Long, val allocation: Long)
+
+@InternalKlauseApi
 data class ExactContinuationMetrics(
     val eligible: Boolean = false,
     val builds: Int = 0,
@@ -65,13 +68,11 @@ data class ExactContinuationMetrics(
     val elapsedNs: Long = 0,
     val phase: ContinuationPhase = ContinuationPhase.INPUT,
     val decline: ContinuationDecline? = null,
-    val importPosition: Int = 0,
     val resumed: Boolean = false,
     val invalidated: Boolean = false,
     val checks: Int = 0,
     val success: Boolean = false,
-    val workByPhase: Map<ContinuationPhase, Long> = emptyMap(),
-    val allocationByPhase: Map<ContinuationPhase, Long> = emptyMap(),
+    val operations: List<ExactPhaseWork<ContinuationPhase>> = emptyList(),
 )
 
 internal class ExactContinuationBoundUpdate(
@@ -195,8 +196,6 @@ internal class ContinuationBudget(val limits: ExactContinuationLimits, val token
     private val phaseSeen = BooleanArray(ContinuationPhase.entries.size)
     private val phaseOrder = IntArray(ContinuationPhase.entries.size)
     private var phaseCount = 0
-    val workByPhase: Map<ContinuationPhase, Long> get() = phaseSnapshot(phaseWork)
-    val allocationByPhase: Map<ContinuationPhase, Long> get() = phaseSnapshot(phaseAllocation)
     val elapsedNs get() = started.elapsedNow().inWholeNanoseconds
 
     @Suppress("ThrowsCount")
@@ -234,10 +233,10 @@ internal class ContinuationBudget(val limits: ExactContinuationLimits, val token
         pollingCredit = 256L
     }
 
-    private fun phaseSnapshot(values: LongArray): Map<ContinuationPhase, Long> = buildMap {
+    fun operations(): List<ExactPhaseWork<ContinuationPhase>> = buildList(phaseCount) {
         for (position in 0 until phaseCount) {
             val index = phaseOrder[position]
-            put(ContinuationPhase.entries[index], values[index])
+            add(ExactPhaseWork(ContinuationPhase.entries[index], phaseWork[index], phaseAllocation[index]))
         }
     }
 
@@ -378,8 +377,7 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
         val metrics = ExactContinuationMetrics(
             eligible, builds, imports - oldImports, pivots - oldPivots, repairs, 0,
             budget.work, budget.allocation, budget.elapsedNs, budget.phase, stop,
-            lane?.position ?: 0, attempts++ > 0,
-            workByPhase = budget.workByPhase.toMap(), allocationByPhase = budget.allocationByPhase.toMap(),
+            resumed = attempts++ > 0, operations = budget.operations(),
         )
         return ExactContinuationResult(result?.values, result?.ray, result?.headings, result?.statuses, metrics)
     }

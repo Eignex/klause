@@ -2,6 +2,7 @@ package com.eignex.klause.lowering
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -176,39 +177,76 @@ fun CnfLowering.assertDifference(s: SetLayout, t: SetLayout, u: SetLayout) {
     s.forEachMember { e, inS -> if (u.literal(e) == null) addKnownClause(Lit.negate(inS), t.literal(e)) }
 }
 
-// Bounds that [domain] already implies are not posted.
+// Sorted input may contain repeated values, including Long.MAX_VALUE.
 @InternalKlauseApi
-fun CnfLowering.assertInInterval(x: Int, domain: IntDomain, lo: Long, hi: Long) {
-    if (lo == hi) {
-        factors.add(Linear(longArrayOf(1L), intArrayOf(x), LinearOp.EQ, lo))
+inline fun forEachSetRun(size: Int, value: (Int) -> Long, emit: (Long, Long) -> Unit) {
+    if (size == 0) return
+    var lo = value(0)
+    var hi = lo
+    for (i in 1 until size) {
+        val next = value(i)
+        if (next == hi) continue
+        if (hi == Long.MAX_VALUE || next != hi + 1L) {
+            emit(lo, hi)
+            lo = next
+        }
+        hi = next
+    }
+    emit(lo, hi)
+}
+
+// A domain is available for a materialized variable. An affine term may exceed Long on either side.
+@InternalKlauseApi
+inline fun assertInterval(lo: Long, hi: Long, domain: IntDomain? = null, post: (LinearOp, Long) -> Unit) {
+    if (lo == hi) return post(LinearOp.EQ, lo)
+    if (domain == null || lo > domain.min) post(LinearOp.GE, lo)
+    if (domain == null || hi < domain.max) post(LinearOp.LE, hi)
+}
+
+@InternalKlauseApi
+inline fun CnfLowering.intervalLiteral(
+    lo: Long,
+    hi: Long,
+    domain: IntDomain? = null,
+    target: Int? = null,
+    row: (LinearOp, Long, Int?) -> Int,
+): Int = when {
+    lo == hi -> row(LinearOp.EQ, lo, target)
+    domain != null && lo <= domain.min -> row(LinearOp.LE, hi, target)
+    domain != null && hi >= domain.max -> row(LinearOp.GE, lo, target)
+    else -> {
+        val ends = listOf(row(LinearOp.GE, lo, null), row(LinearOp.LE, hi, null))
+        tseitinAnd(ends, target ?: Lit.make(newBool(), true))
+    }
+}
+
+@InternalKlauseApi
+fun CnfLowering.reifyInInterval(x: Int, domain: IntDomain?, lo: Long, hi: Long, target: Int? = null): Int =
+    intervalLiteral(lo, hi, domain, target) { op, bound, output ->
+        val lit = output ?: Lit.make(newBool(), true)
+        factors.add(Linear.reified(lit, longArrayOf(1L), intArrayOf(x), op, bound))
+        lit
+    }
+
+@InternalKlauseApi
+fun CnfLowering.assertInInterval(x: Int, domain: IntDomain, lo: Long, hi: Long) =
+    assertInterval(lo, hi, domain) { op, bound -> factors.add(Linear(longArrayOf(1L), intArrayOf(x), op, bound)) }
+
+@InternalKlauseApi
+fun ProblemBuilder.postIntervalMembership(x: Int, starts: LongArray, ends: LongArray, target: Int?) {
+    val domain = intDomains[x]
+    if (starts.size == 1) {
+        if (target == null) assertInInterval(x, domain, starts[0], ends[0])
+        else reifyInInterval(x, domain, starts[0], ends[0], target)
         return
     }
-    if (lo > domain.min) factors.add(Linear(longArrayOf(1L), intArrayOf(x), LinearOp.GE, lo))
-    if (hi < domain.max) factors.add(Linear(longArrayOf(1L), intArrayOf(x), LinearOp.LE, hi))
+    val members = IntArray(starts.size) { reifyInInterval(x, domain, starts[it], ends[it]) }
+    if (target == null) factors.add(Cardinality.atLeastOne(members)) else reifyOrOfLits(members, target)
 }
 
 @InternalKlauseApi
-fun CnfLowering.reifyInInterval(x: Int, domain: IntDomain, lo: Long, hi: Long): Int {
-    val (op, bound) = intervalRow(domain, lo, hi) ?: return tseitinAnd(intervalEnds(x, lo, hi))
-    return reifyLinear(longArrayOf(1L), intArrayOf(x), op, bound)
+fun CnfLowering.membershipLiteral(members: List<Int>): Int = when (members.size) {
+    0 -> Lit.negate(trueLit())
+    1 -> members.single()
+    else -> tseitinOr(members)
 }
-
-@InternalKlauseApi
-fun CnfLowering.reifyInInterval(x: Int, domain: IntDomain, lo: Long, hi: Long, target: Int) {
-    val row = intervalRow(domain, lo, hi)
-    if (row == null) tseitinAnd(intervalEnds(x, lo, hi), target)
-    else factors.add(Linear.reified(target, longArrayOf(1L), intArrayOf(x), row.first, row.second))
-}
-
-// The single row that decides membership of [lo, hi] within [domain], or null when both ends cut it.
-private fun intervalRow(domain: IntDomain, lo: Long, hi: Long): Pair<LinearOp, Long>? = when {
-    lo == hi -> LinearOp.EQ to lo
-    lo <= domain.min -> LinearOp.LE to hi
-    hi >= domain.max -> LinearOp.GE to lo
-    else -> null
-}
-
-private fun CnfLowering.intervalEnds(x: Int, lo: Long, hi: Long): List<Int> = listOf(
-    reifyLinear(longArrayOf(1L), intArrayOf(x), LinearOp.GE, lo),
-    reifyLinear(longArrayOf(1L), intArrayOf(x), LinearOp.LE, hi),
-)

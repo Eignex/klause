@@ -6,13 +6,6 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-internal data class BasisSolveWork(
-    val first: TriangularSolveWork,
-    val second: TriangularSolveWork,
-    val transformEntries: Long,
-    val outputSupport: Int,
-)
-
 // Single-threaded owner of source, factors, row transforms and scratch. Caller vectors never become retained buffers.
 // Mandatory operations/reports reject close; n and the last refactorization's singular flag remain readable.
 // Repair stays within this fixed source identity; partial repair factors remain private.
@@ -54,14 +47,12 @@ class KotlinBasisSolver(
     private var generation = 0L
     override var singular = true
         private set
-    internal var lastSolveWork: BasisSolveWork? = null
-        private set
-    private val workMeter = BasisWorkMeter()
+    private var buildWork: BasisBuildWork? = null
     private val operationMeter = BasisOperationMeter()
-    override val basisWork: BasisWork
+    override val lastBasisBuild: BasisBuildWork?
         get() {
             requireOpen()
-            return workMeter.snapshot()
+            return buildWork
         }
     override val basisOperationWork: BasisOperationWork
         get() {
@@ -109,14 +100,11 @@ class KotlinBasisSolver(
         val proposedOrder = retainedOrder.takeIf { reusePivotOrder && shouldReuseOrder(basicIndex) }
         // Invalidate before a numerical attempt: even an exceptional build cannot expose stale factors.
         invalidate()
-        val meter = BasisBuildAccumulator(BasisBuildKind.REFACTORIZATION)
+        val meter = BasisBuildAccumulator()
         val result = build(basicIndex, proposedOrder)
         meter.add(result.report)
-        val report = meter.report(
-            result is LuBuildResult.Built,
-            result.report.takeIf { result is LuBuildResult.Built },
-        )
-        workMeter.reset(report)
+        val report = meter.report(result.report.takeIf { result is LuBuildResult.Built })
+        buildWork = report
         if (result !is LuBuildResult.Built) {
             operationMeter.decline(BasisOperationKind.REFACTORIZATION, report.units)
             return false
@@ -146,17 +134,15 @@ class KotlinBasisSolver(
             }
             val result = owner.build(basicIndex, policy)
             if (result is LuBuildResult.Built) {
-                return LuBuildResult.Built(
-                    result.factors, result.work, result.report.copy(selectionUnits = selectionUnits),
-                )
+                return LuBuildResult.Built(result.factors, result.report.copy(selectionUnits = selectionUnits))
             }
             dense = result as LuBuildResult.Rejected
         }
         val sparse = builder.build(basicIndex, IntArray(n) { -1 }, policy, proposedOrder)
         val report = sparse.report.copy(denseRejectedWork = dense?.work, selectionUnits = selectionUnits)
         return when (sparse) {
-            is LuBuildResult.Built -> LuBuildResult.Built(sparse.factors, sparse.work, report)
-            is LuBuildResult.Rejected -> LuBuildResult.Rejected(sparse.reason, sparse.work, report)
+            is LuBuildResult.Built -> LuBuildResult.Built(sparse.factors, report)
+            is LuBuildResult.Rejected -> LuBuildResult.Rejected(sparse.reason, report)
         }
     }
 
@@ -189,7 +175,7 @@ class KotlinBasisSolver(
             } finally {
                 repairActive = false
                 if (!successful) invalidate()
-                workMeter.reset(if (successful) attempt.report else attempt.builds.report(false))
+                buildWork = attempt.builds.report(attempt.installed.takeIf { successful })
                 when {
                     successful -> operationMeter.success(BasisOperationKind.REPAIR, attempt.repairUnits)
                     control.accountingComplete -> operationMeter.decline(BasisOperationKind.REPAIR, attempt.repairUnits)
@@ -206,8 +192,8 @@ class KotlinBasisSolver(
         private val requested: IntArray,
         private val proposed: SymbolicLu?,
     ) {
-        val builds = BasisBuildAccumulator(BasisBuildKind.REPAIR)
-        var report: BasisBuildWork? = null
+        val builds = BasisBuildAccumulator()
+        var installed: LuBuildReport? = null
             private set
         var repairUnits = 0L
             private set
@@ -263,11 +249,8 @@ class KotlinBasisSolver(
             val result = BasisRepair(repairedColumns, repairedUnits)
             charge(6L * n + cacheCopyUnits(final.factors))
             close()
-            report = builds.report(true, final.report)
-            if (!control.check()) {
-                report = builds.report(false)
-                return null
-            }
+            if (!control.check()) return null
+            installed = final.report
             install(final, repairedColumns, repairedUnits)
             return result
         }
@@ -417,13 +400,11 @@ class KotlinBasisSolver(
         val current = checkNotNull(cache) { "basis has no usable factors" }
         require(x.size == n)
         require(expectedDensity.isFinite() && expectedDensity in 0.0..1.0)
-        lastSolveWork = null
         if (retainIntermediate) clearRetainedSpike()
-        recordSolveAttempt(transpose)
+        val kind = if (transpose) BasisOperationKind.BTRAN else BasisOperationKind.FTRAN
+        operationMeter.attempt(kind)
         if (x.count == 0) {
-            val empty = TriangularSolveWork(true, 0, 0L, 0, 0L)
-            lastSolveWork = BasisSolveWork(empty, empty, 0L, 0)
-            recordSolveSuccess(transpose, 0L)
+            operationMeter.success(kind, 0L)
             return
         }
         var successful = false
@@ -436,18 +417,15 @@ class KotlinBasisSolver(
             val closing = if (transpose) current.lowerTranspose else current.upper
             solveWorkspace.load(x, if (transpose) symbolic.columnPosition else symbolic.rowPosition)
             activeSolve = initial
-            val first = initial.solve(solveWorkspace, expectedDensity)
-            completedUnits = saturatedAdd(completedUnits, first.units)
+            completedUnits = initial.solve(solveWorkspace, expectedDensity).units
             activeSolve = null
             transformStarted = true
-            val transformEntries =
-                if (transpose) current.ft.backward(solveWorkspace) else current.ft.forward(solveWorkspace)
-            completedUnits = saturatedAdd(completedUnits, transformEntries)
+            val transform = if (transpose) current.ft.backward(solveWorkspace) else current.ft.forward(solveWorkspace)
+            completedUnits = saturatedAdd(completedUnits, transform)
             transformStarted = false
             if (retainIntermediate) retainedSpikeW.copyFrom(solveWorkspace)
             activeSolve = closing
-            val second = closing.solve(solveWorkspace, expectedDensity)
-            completedUnits = saturatedAdd(completedUnits, second.units)
+            completedUnits = saturatedAdd(completedUnits, closing.solve(solveWorkspace, expectedDensity).units)
             activeSolve = null
             solveWorkspace.write(x, if (transpose) symbolic.rowOrder else symbolic.columnOrder)
             if (retainIntermediate) {
@@ -455,20 +433,15 @@ class KotlinBasisSolver(
                 retainedSpikeVector = x
                 retainedSpikeVersion = x.version
             }
-            lastSolveWork = BasisSolveWork(first, second, transformEntries, x.count)
-            recordSolveSuccess(transpose, checkNotNull(lastSolveWork).units)
+            operationMeter.success(kind, saturatedAdd(completedUnits, x.count.toLong()))
             successful = true
         } finally {
             if (!successful) {
                 if (retainIntermediate) clearRetainedSpike()
                 val triangularUnits = activeSolve?.lastWork?.units ?: 0
                 val transformUnits = if (transformStarted) current.ft.lastSolveEntries else 0
-                workMeter.solveDecline(
-                    transpose,
-                    saturatedAdd(completedUnits, saturatedAdd(triangularUnits, transformUnits)),
-                )
                 operationMeter.declineUnknown(
-                    if (transpose) BasisOperationKind.BTRAN else BasisOperationKind.FTRAN,
+                    kind,
                     saturatedAdd(completedUnits, saturatedAdd(triangularUnits, transformUnits)),
                 )
             }
@@ -479,7 +452,6 @@ class KotlinBasisSolver(
         requireOpen()
         require(pivotRow in 0 until n && entering in 0 until source.cols)
         require(spike.size == n && (pivotEta == null || pivotEta.size == n))
-        workMeter.updateAttempt()
         operationMeter.attempt(BasisOperationKind.UPDATE)
         val current = cache ?: return declineUpdate(1)
         val pivot = spike[pivotRow]
@@ -508,7 +480,6 @@ class KotlinBasisSolver(
         } catch (failure: BasisArithmeticException) {
             clearRetainedSpike()
             val units = saturatedAdd(validationUnits, current.ft.lastUpdateWork?.units ?: 0)
-            workMeter.updateDecline(units)
             operationMeter.declineUnknown(BasisOperationKind.UPDATE, units)
             throw failure
         }
@@ -521,7 +492,6 @@ class KotlinBasisSolver(
         unitRows[pivotRow] = -1
         generation++
         val updateUnits = saturatedAdd(validationUnits, checkNotNull(current.ft.lastUpdateWork).units)
-        workMeter.updateSuccess(updateUnits)
         operationMeter.success(BasisOperationKind.UPDATE, updateUnits)
         return if (current.ft.updateCount >= updateLimit || current.ft.fillAdvice(fillFactor)) {
             BasisUpdate.REFACTORIZE
@@ -636,8 +606,7 @@ class KotlinBasisSolver(
         clearRetainedSpike()
         solveWorkspace.clear()
         mapped.clear()
-        lastSolveWork = null
-        workMeter.reset(null)
+        buildWork = null
     }
 
     private fun validateBasis(basicIndex: IntArray) =
@@ -670,8 +639,7 @@ class KotlinBasisSolver(
         columns = IntArray(0)
         unitRows = IntArray(0)
         clearRetainedSpike()
-        lastSolveWork = null
-        workMeter.reset(null)
+        buildWork = null
     }
 
     private fun install(result: LuBuildResult.Built, columns: IntArray, unitRows: IntArray) {
@@ -687,18 +655,7 @@ class KotlinBasisSolver(
         generation++
     }
 
-    private fun recordSolveAttempt(transpose: Boolean) {
-        workMeter.solveAttempt(transpose)
-        operationMeter.attempt(if (transpose) BasisOperationKind.BTRAN else BasisOperationKind.FTRAN)
-    }
-
-    private fun recordSolveSuccess(transpose: Boolean, units: Long) {
-        workMeter.solveSuccess(transpose, units)
-        operationMeter.success(if (transpose) BasisOperationKind.BTRAN else BasisOperationKind.FTRAN, units)
-    }
-
     private fun declineUpdate(units: Long): BasisUpdate {
-        workMeter.updateDecline(units)
         operationMeter.decline(BasisOperationKind.UPDATE, units)
         return BasisUpdate.SINGULAR
     }

@@ -581,10 +581,8 @@ private fun numericalLinearSearch(
         tuning = tuning.lp.engine,
     )
     return publication.execute {
-        NumericalLinearInvocation(source.context, params, funding, solveContext = { numericalContext },
-            createSearch = { budget, publish ->
-                NumericalLinearSearch(source, budget, tolerance, ::accepted, ::checkedRay, publish, tuning.bnb)
-            },
+        NumericalLinearInvocation(source, params, funding, solveContext = { numericalContext },
+            tolerance = tolerance, accept = ::accepted, checkRay = ::checkedRay,
             onIncumbent = { sample, workingValue ->
                 if (blockOptimize) {
                     val value = if (request.maximize) workingValue.negated() else workingValue
@@ -592,11 +590,11 @@ private fun numericalLinearSearch(
                     publication.accepted(originalSample(sample), SourceValue.Rational(original))
                 }
             }, bnbTuning = tuning.bnb, lpTuning = tuning.lp).use { invocation ->
-            val result = invocation.run()
+            val reason = invocation.run()
             val numerical = invocation.search
-            val complete = result.reason == TerminationReason.SearchExhausted
+            val complete = reason == TerminationReason.SearchExhausted
             val stats = invocation.stats
-            val assignment = result.incumbent?.let {
+            val assignment = numerical.best?.sample?.let {
                 OpenTheoryAssignment.Sampled(originalSample(it))
             }
             if (!blockOptimize) {
@@ -604,12 +602,12 @@ private fun numericalLinearSearch(
                     assignment != null -> OpenTheoryResult.Sat(assignment, stats, semantics)
                     complete && !numerical.hasUnresolvedLeaves -> OpenTheoryResult.Unsat(stats, semantics)
                     else -> OpenTheoryResult.Unknown(
-                        if (complete) TerminationReason.RepresentationDeclined else result.reason, stats, semantics)
+                        if (complete) TerminationReason.RepresentationDeclined else reason, stats, semantics)
                 }
                 return@use OpenTheoryExecution.Satisfy(verdict)
             }
 
-            val value = result.value
+            val value = numerical.best?.value
             val recession = numerical.unbounded?.takeIf { complete }
             val optimum = when {
                 recession != null -> OpenTheoryOptimum.Unbounded(
@@ -622,7 +620,7 @@ private fun numericalLinearSearch(
                     OpenTheoryOptimum.Optimal(checkNotNull(assignment), value, stats,
                         semantics = semantics, gapBound = numerical.gapBound(value))
                 else -> OpenTheoryOptimum.Bounded(
-                    assignment, value, if (complete) TerminationReason.RepresentationDeclined else result.reason,
+                    assignment, value, if (complete) TerminationReason.RepresentationDeclined else reason,
                     stats, semantics = semantics,
                 )
             }

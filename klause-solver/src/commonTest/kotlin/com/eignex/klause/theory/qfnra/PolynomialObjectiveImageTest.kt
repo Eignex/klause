@@ -8,8 +8,10 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PolynomialObjectiveImageTest {
     private fun SmtLibPolynomialProblem.optimize(
@@ -25,7 +27,8 @@ class PolynomialObjectiveImageTest {
 
         val result = source.optimize(objective)
 
-        val optimum = assertIs<PolynomialObjectiveResult.Optimum>(result)
+        val optimum = assertIs<PolynomialObjectiveResult.Minimum>(result.result)
+        assertTrue(optimum.attained)
         assertEquals(BigFraction.ZERO, optimum.value.rational)
         assertEquals(BigFraction.ZERO, optimum.assignment.realValue(0).rational)
     }
@@ -37,12 +40,15 @@ class PolynomialObjectiveImageTest {
 
         val resumed = preparePolynomialObjectiveImage(source.formula, objective, 0, 1).use { pending ->
             assertNull(pending.next())
-            assertIs<PolynomialObjectiveResult.Optimum>(pending.finish())
+            pending.finish()
         }
-        val completed = assertIs<PolynomialObjectiveResult.Optimum>(source.optimize(objective))
+        val completed = source.optimize(objective)
 
         assertEquals(completed.stats, resumed.stats)
-        assertEquals(completed.value.rational, resumed.value.rational)
+        val expected = assertIs<PolynomialObjectiveResult.Minimum>(completed.result)
+        val actual = assertIs<PolynomialObjectiveResult.Minimum>(resumed.result)
+        assertTrue(actual.attained)
+        assertEquals(expected.value.rational, actual.value.rational)
     }
 
     @Test
@@ -52,7 +58,9 @@ class PolynomialObjectiveImageTest {
 
         val result = source.optimize(objective)
 
-        assertEquals(BigFraction.ZERO, assertIs<PolynomialObjectiveResult.Infimum>(result).value.rational)
+        val optimum = assertIs<PolynomialObjectiveResult.Minimum>(result.result)
+        assertFalse(optimum.attained)
+        assertEquals(BigFraction.ZERO, optimum.value.rational)
     }
 
     @Test
@@ -64,7 +72,9 @@ class PolynomialObjectiveImageTest {
 
         val result = source.optimize(objective)
 
-        assertEquals(BigFraction.ZERO, assertIs<PolynomialObjectiveResult.Optimum>(result).value.rational)
+        val optimum = assertIs<PolynomialObjectiveResult.Minimum>(result.result)
+        assertTrue(optimum.attained)
+        assertEquals(BigFraction.ZERO, optimum.value.rational)
     }
 
     @Test
@@ -79,7 +89,7 @@ class PolynomialObjectiveImageTest {
 
         val result = source.optimize(objective)
 
-        assertIs<PolynomialObjectiveResult.Unbounded>(result)
+        assertIs<PolynomialObjectiveResult.Unbounded>(result.result)
     }
 
     @Test
@@ -89,7 +99,7 @@ class PolynomialObjectiveImageTest {
 
         val result = source.optimize(objective)
 
-        assertIs<PolynomialObjectiveResult.Infeasible>(result)
+        assertIs<PolynomialObjectiveResult.Infeasible>(result.result)
     }
 
     @Test
@@ -101,7 +111,8 @@ class PolynomialObjectiveImageTest {
 
         val result = source.optimize(objective)
 
-        val optimum = assertIs<PolynomialObjectiveResult.Optimum>(result)
+        val optimum = assertIs<PolynomialObjectiveResult.Minimum>(result.result)
+        assertTrue(optimum.attained)
         assertEquals(0, AlgebraicArithmetic().compare(optimum.value, optimum.assignment.realValue(0)))
     }
 
@@ -113,7 +124,9 @@ class PolynomialObjectiveImageTest {
 
         val result = source.optimize(objective)
 
-        assertEquals(BigFraction.ZERO, assertIs<PolynomialObjectiveResult.Optimum>(result).value.rational)
+        val optimum = assertIs<PolynomialObjectiveResult.Minimum>(result.result)
+        assertTrue(optimum.attained)
+        assertEquals(BigFraction.ZERO, optimum.value.rational)
     }
 
     @Test
@@ -126,7 +139,8 @@ class PolynomialObjectiveImageTest {
 
         val result = source.optimize(objective, condition = PolynomialCondition(lower = fixed, upper = fixed))
 
-        val optimum = assertIs<PolynomialObjectiveResult.Optimum>(result)
+        val optimum = assertIs<PolynomialObjectiveResult.Minimum>(result.result)
+        assertTrue(optimum.attained)
         assertEquals(BigFraction.ofLong(4), optimum.value.rational)
         assertEquals(BigFraction.ofLong(2), optimum.assignment.realValue(1).rational)
     }

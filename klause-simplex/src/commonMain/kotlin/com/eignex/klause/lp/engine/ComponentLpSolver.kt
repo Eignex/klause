@@ -30,6 +30,7 @@ class ComponentLpSolver(
     private val numericalDeductions: Boolean = false,
     private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     private val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val queryAllowance: LpFloatAllowance? = null,
 ) : RetainedComponentLpSolverCapability,
     ResumableLpSolver,
     TableauCutSolver {
@@ -44,8 +45,7 @@ class ComponentLpSolver(
     private var activeChild: LpSolver? = null
     private var activeStaging: LpComponentStaging? = null
     private var solveStarted = false
-    var queryAllowance: LpFloatAllowance? = null
-    private val certificationKey = if (model.exactState == null) exactLpStateKey(model) else null
+    private val certificationKey = LpStateKey.capture(model)
     private var blockResults: List<FloatLpResult?>? = null
     private var solveOrder = smallestFirst(parts)
     private var metrics = LpSolveMetrics()
@@ -716,7 +716,7 @@ class ComponentLpSolver(
     private fun currentAuthority(): Boolean = !isClosed && activeSolve == null && if (model.exactState != null) {
         solvedExactState === model.exactState
     } else {
-        certificationKey?.let { exactLpStateKey(model)?.contentEquals(it) } == true
+        certificationKey?.matches(model) == true
     }
 
     override fun tableauCuts(request: TableauCutRequest): TableauCuts {
@@ -825,24 +825,6 @@ class ComponentLpSolver(
 
 // Null for fewer than two row-coupled blocks. Empty structural rows form a separate logical-column child that keeps
 // their feasibility and objective authority.
-@InternalKlauseApi
-fun componentLpSolverOrNull(
-    model: LpModel,
-    cancellation: ExecutionControl,
-    engine: (LpModel, ExecutionControl) -> LpSolver,
-): ComponentLpSolverCapability? = componentLpSolverOrNull(model, cancellation, engine,
-    { parent, parts, solvers, isolated -> ComponentLpSolver(parent, parts, solvers, isolated) })
-
-@InternalKlauseApi
-fun <T : ComponentLpSolverCapability> componentLpSolverOrNull(
-    model: LpModel,
-    cancellation: ExecutionControl,
-    engine: (LpModel, ExecutionControl) -> LpSolver,
-    component: (LpModel, List<LpNeighborhood>, List<LpSolver>, IntArray) -> T,
-    projection: LpProjectionMeter? = null,
-): T? = componentLpSolverOrNull(model, cancellation, projection,
-    { part, token, _ -> engine(part, token) }, component)
-
 @Suppress("TooGenericExceptionCaught") // Construction owns every child it created, whatever the failure.
 @InternalKlauseApi
 fun <T : ComponentLpSolverCapability> componentLpSolverOrNull(

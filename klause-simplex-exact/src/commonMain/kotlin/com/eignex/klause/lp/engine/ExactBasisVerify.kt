@@ -5,6 +5,7 @@ import com.eignex.klause.simplex.basis.RationalBasisLimits
 import com.eignex.klause.simplex.basis.RationalBasisOrder
 import com.eignex.klause.simplex.basis.isPermutation
 import com.eignex.klause.simplex.exact.BigRationalConflict
+import com.eignex.klause.simplex.exact.ExactPhaseWork
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -76,9 +77,6 @@ enum class ExactBasisDecline {
 }
 
 @InternalKlauseApi
-data class ExactBasisWork(val phase: ExactBasisPhase, val work: Long, val allocation: Long)
-
-@InternalKlauseApi
 enum class ExactBasisOrderDecline { UNSUPPORTED, UPDATED, STALE, INVALID }
 
 @InternalKlauseApi
@@ -90,13 +88,10 @@ data class ExactBasisMetrics(
     val solves: Int,
     val restarts: Int,
     val verificationChecks: Int,
-    val maxBits: Int,
-    val peakFill: Int,
-    val operations: List<ExactBasisWork>,
+    val operations: List<ExactPhaseWork<ExactBasisPhase>>,
     val decline: ExactBasisDecline?,
     val phase: ExactBasisPhase,
     val orderOffers: Int = 0,
-    val orderProposals: Int = 0,
     val orderAttempts: Int = 0,
     val orderFallbacks: Int = 0,
     val orderDecline: ExactBasisOrderDecline? = null,
@@ -169,7 +164,6 @@ class ExactBasisCache(
             meter.orderDecline = ExactBasisOrderDecline.INVALID
             return null
         }
-        meter.orderProposals++
         return RationalBasisOrder(rows, columns)
     }
 
@@ -294,13 +288,11 @@ private val dimensionDeclinedBasis = ExactBasisVerification(
     false,
     null,
     ExactBasisMetrics(
-        false, 0, 0, 0, 0, 0, 0, 0, 0,
-        object : AbstractList<ExactBasisWork>() {
-            private val phases = ExactBasisPhase.entries.map {
-                ExactBasisWork(it, if (it == ExactBasisPhase.ASSEMBLY) 1L else 0L, 0L)
+        false, 0, 0, 0, 0, 0, 0,
+        buildList {
+            for (phase in ExactBasisPhase.entries) {
+                add(ExactPhaseWork(phase, if (phase == ExactBasisPhase.ASSEMBLY) 1L else 0L, 0L))
             }
-            override val size: Int get() = phases.size
-            override fun get(index: Int): ExactBasisWork = phases[index]
         },
         ExactBasisDecline.DIMENSION, ExactBasisPhase.ASSEMBLY,
     ),
@@ -345,28 +337,25 @@ fun verifyExactBasis(
         val cached = if (primalOnly) null else cache.find(authority)
         if (cached != null) meter.reuse++
         val factors = cached ?: cache.build(authority, primalOnly)
+        val verifier = BasisCertificateVerifier(model, meter)
         if (rayRow == null) {
-            val primal = if (authority.hasStrictNonbasicSeat) {
-                null
-            } else {
+            if (!authority.hasStrictNonbasicSeat) {
                 meter.phase = ExactBasisPhase.ASSEMBLY
                 val rhs = authority.primalRhs()
                 meter.phase = ExactBasisPhase.PRIMAL
                 val basics = factors.solve(authority, rhs, false, meter)
                 val sourcePrimal = authority.sourcePrimal(basics)
                 // Publish this complete independent witness before BTRAN can exhaust the remaining budget.
-                val point = verifyBasisCandidates(model, authority, sourcePrimal, null, null, meter)
+                val point = verifier.check(primal = sourcePrimal)
                 witness = point.witness
                 if (witness == null) meter.pointRejection = point.pointRejection
                 point.metrics.decline?.takeUnless { !primalOnly && it == ReconstructionDecline.CANDIDATE }
                     ?.let { meter.stop(it) }
-                sourcePrimal
             }
             if (!primalOnly) {
                 meter.phase = ExactBasisPhase.DUAL
                 val dual = factors.solve(authority, authority.costs, true, meter)
-                val checked = verifyBasisCandidates(model, authority, primal, dual, null, meter)
-                witness = checked.witness ?: witness
+                val checked = verifier.check(dual = dual)
                 bound = checked.bound
                 complementary = checked.complementary
                 checked.metrics.decline?.let { meter.stop(it) }
@@ -376,7 +365,7 @@ fun verifyExactBasis(
             meter.charge(model.m.toLong(), model.m * 32L)
             val rhs = List(model.m) { if (it == rayRow) BigFraction.ONE else BigFraction.ZERO }
             val ray = factors.solve(authority, rhs, true, meter)
-            val checked = verifyBasisCandidates(model, authority, null, null, ray, meter)
+            val checked = verifier.check(ray = ray)
             conflict = checked.conflict
             support = checked.conflictSupport
             checked.metrics.decline?.let { meter.stop(it) }
@@ -423,27 +412,6 @@ private fun observeBasisVerification(
         LpCertifierCost.Reported,
     )
     if (rayRow == null) observer?.observe(LpCertifier.RATIONAL, result.bound != null, LpCertifierCost.Reported)
-}
-
-private fun verifyBasisCandidates(
-    model: LpModel,
-    authority: ExactBasisAuthority,
-    primal: List<BigFraction>?,
-    dual: List<BigFraction>?,
-    ray: List<BigFraction>?,
-    meter: ExactBasisMeter,
-): ReconstructedCertificate {
-    meter.phase = ExactBasisPhase.VERIFICATION
-    val result = verifyRationalCertificate(
-        model,
-        primal,
-        dual,
-        ray,
-        meter.token,
-        meter.verificationLimits(),
-    )
-    meter.record(result.metrics)
-    return result
 }
 
 // The Long ray is a live integer-consumer projection; the rational conflict survives projection decline.

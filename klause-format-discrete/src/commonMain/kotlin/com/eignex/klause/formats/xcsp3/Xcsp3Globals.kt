@@ -24,6 +24,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.namedComparison
 import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.postValuePrecedence
+import com.eignex.klause.lowering.reifyInInterval
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.tseitinAnd
 import com.eignex.util.arrays.emptyLongArray
@@ -221,8 +222,8 @@ private fun Compiler.Builder.postVarSetMembership(
         postCondition(intArrayOf(1), intArrayOf(unique[0]), condText, allowDefined = false)
         return
     }
-    fun memberLiterals(x: Int): List<Int> = intervalLiterals(intervals) { op, bound ->
-        reifyLinear(longArrayOf(1L), intArrayOf(x), op, bound)
+    fun memberLiterals(x: Int): List<Int> = intervals.map {
+        reifyInInterval(x, null, it.first.toLong(), it.last.toLong())
     }
     if (!negated) {
         val allMembers = IntArrayList()

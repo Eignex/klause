@@ -10,7 +10,7 @@ import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 
-private class BasisDualStop(val reason: String) : RuntimeException()
+private class BasisDualStop : RuntimeException()
 
 @InternalKlauseApi
 fun reconstructBasisDual(
@@ -28,7 +28,7 @@ private class BasisDualRun(
     private val layout: LogicalBasisLayout,
     candidate: List<BigFraction>,
     private val meter: ReconstructionMeter,
-    private val openPivotMaxCells: Int = LpEngineTuning.DEFAULT.openPivotMaxCells,
+    private val openPivotMaxCells: Int,
 ) {
     private class Deferred(val row: Int, val pivot: BigFraction, val rhs: BigFraction,
         val others: List<Pair<Int, BigFraction>>)
@@ -46,22 +46,13 @@ private class BasisDualRun(
     private val deferred = ArrayList<Deferred>()
     private var peeledRows = 0
     private var peeledColumns = 0
-    private var coreRows = 0
-    private var components = 0
     private var largest = 0
     private var solved = 0
-    private var openBasicColumns = 0
-    private var restrictedComponents = 0
-    private var restrictedColumns = 0
-    private var largestRestrictedColumns = 0
     private var factorWork = 0L
-    private var factorAllocation = 0L
-    private var decline: String? = null
     private var factorWorkLeft = 0L
     private var factorAllocationLeft = 0L
 
     init {
-        meter.phase = ReconstructionPhase.BASIS
         meter.storage(a.m * 104L + layout.structuralSlots.size * 80L + 256L)
         y = candidate.toMutableList()
         activeRow = BooleanArray(a.m)
@@ -71,12 +62,10 @@ private class BasisDualRun(
             val slot = layout.logicalSlots[row]
             if (slot >= 0) y[row] = a.costs[basis.basicVars[slot]]
         }
-        rhs = layout.structuralSlots.map { a.costs[basis.basicVars[it]] }.toMutableList()
-        openBasicColumns = layout.structuralSlots.count {
+        rhs = layout.structuralSlots.map {
             meter.step()
-            val bounds = a.bounds[basis.basicVars[it]]
-            bounds.lower == null || bounds.upper == null
-        }
+            a.costs[basis.basicVars[it]]
+        }.toMutableList()
         byRow = Array(a.m) { ArrayList() }
         equations = layout.structuralSlots.mapIndexed { equation, slot ->
             val support = ArrayList<Pair<Int, BigFraction>>()
@@ -110,7 +99,7 @@ private class BasisDualRun(
                 it == 0
             }
         ) {
-            throw BasisDualStop("SINGULAR")
+            throw BasisDualStop()
         }
         peel()
         solveComponents()
@@ -121,13 +110,10 @@ private class BasisDualRun(
         }
         meter.poll()
         y.toList()
-    } catch (stop: BasisDualStop) {
-        decline = stop.reason
+    } catch (_: BasisDualStop) {
         null
     } finally {
-        meter.basisRepair = ReconstructionBasisMetrics(peeledRows, peeledColumns, coreRows, components,
-            largest, solved, factorWork, factorAllocation, openBasicColumns, decline,
-            restrictedComponents, restrictedColumns, largestRestrictedColumns)
+        meter.basisRepair = ReconstructionBasisMetrics(peeledRows, peeledColumns, largest, solved, factorWork)
     }
 
     // Singleton elimination preserves the remaining equations without creating factor fill.
@@ -150,7 +136,7 @@ private class BasisDualRun(
                     meter.step()
                     if (!activeEquation[other]) continue
                     rhs[other] = subtract(rhs[other], coefficient, y[row])
-                    if (--equationDegree[other] == 0) throw BasisDualStop("SINGULAR")
+                    if (--equationDegree[other] == 0) throw BasisDualStop()
                     if (equationDegree[other] == 1) rows.addLast(other)
                 }
             } else {
@@ -172,7 +158,7 @@ private class BasisDualRun(
                 peeledColumns++
                 for ((other, _) in others) {
                     meter.step()
-                    if (--rowDegree[other] == 0) throw BasisDualStop("SINGULAR")
+                    if (--rowDegree[other] == 0) throw BasisDualStop()
                     if (rowDegree[other] == 1) columns.addLast(other)
                 }
             }
@@ -227,8 +213,6 @@ private class BasisDualRun(
             }.first
             groupedEquations.getOrPut(root(row)) { ArrayList() }.add(equation)
         }
-        coreRows = groups.values.sumOf { it.size }
-        components = groups.size
         largest = groups.values.maxOfOrNull { it.size } ?: 0
         val limits = meter.basisLimits()
         factorWorkLeft = limits.work
@@ -236,8 +220,8 @@ private class BasisDualRun(
         val local = IntArray(a.m) { -1 }
         for ((key, group) in groups) {
             meter.step()
-            val selected = groupedEquations[key] ?: throw BasisDualStop("SINGULAR")
-            if (selected.size != group.size) throw BasisDualStop("SINGULAR")
+            val selected = groupedEquations[key] ?: throw BasisDualStop()
+            if (selected.size != group.size) throw BasisDualStop()
             if (group.size > limits.dimension) {
                 val open = selected.filter { equation ->
                     meter.step()
@@ -262,16 +246,8 @@ private class BasisDualRun(
             chosen[equation] = true
         }
         while (true) {
-            largestRestrictedColumns = maxOf(largestRestrictedColumns, required.size)
-            if (required.size > dimension || (open.isNotEmpty() && required.isEmpty())) {
-                decline = "DIMENSION"
-                return true
-            }
-            val matched = selectOpenPivots(group, required)
-            if (matched == null) {
-                decline = "OPEN_RANK"
-                return true
-            }
+            if (required.size > dimension || (open.isNotEmpty() && required.isEmpty())) return true
+            val matched = selectOpenPivots(group, required) ?: return true
             if (required.isNotEmpty() && !solve(matched, required, local, restricted = true)) return false
             var added = false
             for (equation in open) {
@@ -282,11 +258,7 @@ private class BasisDualRun(
                     added = true
                 }
             }
-            if (!added) {
-                restrictedComponents++
-                restrictedColumns += required.size
-                return true
-            }
+            if (!added) return true
         }
     }
 
@@ -408,8 +380,7 @@ private class BasisDualRun(
         val factors = when (build) {
             is RationalBasisBuild.Ready -> build.factors
             is RationalBasisBuild.Singular -> {
-                if (!restricted) throw BasisDualStop("SINGULAR")
-                decline = "OPEN_SINGULAR"
+                if (!restricted) throw BasisDualStop()
                 return false
             }
             is RationalBasisBuild.Declined -> return declineFactor(build.reason)
@@ -428,7 +399,6 @@ private class BasisDualRun(
     }
 
     private fun declineFactor(reason: RationalBasisDecline): Boolean {
-        decline = reason.name
         if (reason == RationalBasisDecline.CANCELLED) throw ReconstructionStop(ReconstructionDecline.CANCELLED)
         return false
     }
@@ -436,7 +406,6 @@ private class BasisDualRun(
     private fun record(stats: RationalBasisStats) {
         meter.recordBasis(stats)
         factorWork += stats.work
-        factorAllocation += stats.allocationBytes
         factorWorkLeft -= stats.work
         factorAllocationLeft -= stats.allocationBytes
     }

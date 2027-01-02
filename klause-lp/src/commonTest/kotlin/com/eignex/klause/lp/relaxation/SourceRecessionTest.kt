@@ -3,8 +3,10 @@ package com.eignex.klause.lp.relaxation
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.IntDomain
@@ -63,6 +65,7 @@ class SourceRecessionTest {
     private fun row(coefficients: DoubleArray, op: LinearOp, bound: Long) =
         Linear(longArrayOf(1L), intArrayOf(0), coefficients, intArrayOf(0, 1), op, bound)
 
+    private val tenth = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10)))
     private val open = row(doubleArrayOf(-1.0, 0.0), LinearOp.LE, 1L)
     private val sum = row(doubleArrayOf(1.0, 1.0), LinearOp.EQ, 2L)
     private val capped = row(doubleArrayOf(1.0, 0.0), LinearOp.LE, 10L)
@@ -94,6 +97,9 @@ class SourceRecessionTest {
         )
         for ((direction, expected) in cases) {
             assertEquals(expected, problem.provesUnbounded(objective, point, direction))
+            assertEquals(expected, problem.provesNumericalUnboundedWithinTolerance(
+                objective, point.copy(exactReals = null), DoubleArray(3) { direction[it].toDouble() }, tenth,
+            ))
         }
         assertEquals(false, problem.provesUnbounded(objective, point.copy(bools = booleanArrayOf(false)), valid))
     }
@@ -109,6 +115,8 @@ class SourceRecessionTest {
                 listOf(0L, 0L),
                 listOf(1L, 0L),
             ),
+            Case("follows a selected entry", listOf(Element.real(0, 1, intArrayOf(1, 0))),
+                listOf(1L, 1L), listOf(1L, 1L)),
             Case("product at the fixed integer", listOf(product), listOf(1L, 2L), listOf(1L, 2L)),
             Case("complement of a false atom", listOf(atom), listOf(6L, 0L), listOf(1L, 0L), aux = false),
         )
@@ -130,6 +138,8 @@ class SourceRecessionTest {
                 listOf(0L, 0L),
                 listOf(1L, 0L),
             ),
+            Case("leaves a selected constant", listOf(Element.real(0, 0, doubleArrayOf(0.0, 1.0))),
+                listOf(1L, 0L), listOf(1L, 0L)),
             Case("product off the fixed integer", listOf(product), listOf(1L, 2L), listOf(1L, 1L)),
             Case("true atom bounds the ray", listOf(atom), listOf(1L, 0L), listOf(1L, 0L)),
         )
@@ -208,7 +218,6 @@ class SourceRecessionTest {
         direction: List<Long>,
         lower: Double = Double.NEGATIVE_INFINITY,
     ): Boolean {
-        val tenth = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10)))
         val problem = Problem(
             0, 0, emptyArray(), factors.toTypedArray(),
             numRealVars = 2,
@@ -217,8 +226,13 @@ class SourceRecessionTest {
             semantics = SourceSemantics(SourceFormat.IR, floats = FloatSemantics.Continuous,
                 feasibilityTolerance = tenth).resolve(),
         )
-        return problem.provesUnboundedWithinTolerance(LinearObjective(realCoefficients = doubleArrayOf(1.0, 0.0)),
-            point, direction.map(BigFraction::ofLong), tenth)
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0, 0.0))
+        val exact = problem.provesUnboundedWithinTolerance(objective, point, direction.map(BigFraction::ofLong), tenth)
+        val numerical = problem.provesNumericalUnboundedWithinTolerance(
+            objective, point.copy(exactReals = null), DoubleArray(2) { direction[it].toDouble() }, tenth,
+        )
+        assertEquals(exact, numerical)
+        return exact
     }
 
     // `sum(coefficients(i) * x(reals(i))) op bound` over the reals alone.
@@ -247,6 +261,7 @@ class SourceRecessionTest {
         val cases = mapOf(
             "slack row kept" to provesWithinTenth(listOf(slackRow), origin, diagonal),
             "row residual grows" to provesWithinTenth(listOf(lowerRow), origin, listOf(-1L, 0L)),
+            "absolute value from zero" to provesWithinTenth(listOf(Abs.real(0, 1)), origin, listOf(-1L, 1L)),
             "absolute value sign flips" to provesWithinTenth(listOf(Abs.real(0, 1)), unit, listOf(-1L, 1L)),
             "strict row on its boundary" to provesWithinTenth(listOf(strictRow), origin, diagonal),
             "disequality moved away" to provesWithinTenth(listOf(disequality), origin, diagonal),
@@ -255,7 +270,8 @@ class SourceRecessionTest {
         )
 
         assertEquals(mapOf("slack row kept" to true, "row residual grows" to false,
-            "absolute value sign flips" to false, "strict row on its boundary" to false,
+            "absolute value from zero" to true, "absolute value sign flips" to false,
+            "strict row on its boundary" to false,
             "disequality moved away" to true, "disequality crossed" to false,
             "toward a declared bound" to false), cases)
     }
@@ -298,18 +314,22 @@ class SourceRecessionTest {
 
     // Integers `x0`, `x1` and `x2` without bounds, minimizing `x2` from `point` along `step`.
     private fun provesIntegerRay(factor: Factor, point: List<Long>, step: List<Long>): Boolean {
-        val tenth = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10)))
         val problem = Problem(
             0, 3, Array(3) { IntDomain(0, 0) }, arrayOf(factor),
             openIntLo = BooleanArray(3) { true }, openIntHi = BooleanArray(3) { true },
             semantics = SourceSemantics(SourceFormat.IR, floats = FloatSemantics.Continuous,
                 feasibilityTolerance = tenth).resolve(),
         )
-        return problem.provesUnboundedWithinTolerance(
-            LinearObjective(intCoefficients = longArrayOf(0L, 0L, 1L)),
-            Sample(BooleanArray(0), point.toLongArray(), DoubleArray(0)),
-            emptyList(), tenth, integers = step.map(BigFraction::ofLong),
+        val objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 1L))
+        val sample = Sample(BooleanArray(0), point.toLongArray(), DoubleArray(0))
+        val exact = problem.provesUnboundedWithinTolerance(
+            objective, sample, emptyList(), tenth, integers = step.map(BigFraction::ofLong),
         )
+        val numerical = problem.provesNumericalUnboundedWithinTolerance(
+            objective, sample, DoubleArray(0), tenth, integers = step.toLongArray(),
+        )
+        assertEquals(exact, numerical)
+        return exact
     }
 
     @Test
@@ -319,6 +339,8 @@ class SourceRecessionTest {
         val excluded = Linear(longArrayOf(1L), intArrayOf(2), LinearOp.NE, 5L)
 
         val cases = mapOf(
+            "first power follows base" to provesIntegerRay(Power(0, 1, 2), listOf(0L, 0L, 0L), listOf(-1L, 0L, -1L)),
+            "zero power moves" to provesIntegerRay(Power(0, 0, 2), listOf(1L, 0L, 1L), listOf(-1L, 0L, -1L)),
             "product holding an operand" to provesIntegerRay(product, listOf(1L, 0L, 0L), listOf(0L, -1L, -1L)),
             "product moving both operands" to provesIntegerRay(product, listOf(0L, 0L, 0L), listOf(1L, -1L, -1L)),
             "product result alone" to provesIntegerRay(product, listOf(1L, 0L, 0L), listOf(0L, 0L, -1L)),
@@ -329,14 +351,14 @@ class SourceRecessionTest {
             "across an excluded value" to provesIntegerRay(excluded, listOf(0L, 0L, 6L), listOf(0L, 0L, -1L)),
         )
 
-        assertEquals(mapOf("product holding an operand" to true, "product moving both operands" to false,
+        assertEquals(mapOf("first power follows base" to true, "zero power moves" to false,
+            "product holding an operand" to true, "product moving both operands" to false,
             "product result alone" to false, "level row" to true, "row off level by one" to false,
             "away from an excluded value" to true, "across an excluded value" to false), cases)
     }
 
     @Test
     fun `numerical ray check should decline when authored real terms cancel to zero in binary64`() {
-        val tenth = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10)))
         val cancelled = Linear(
             intArrayOf(),
             doubleArrayOf(),
@@ -422,32 +444,5 @@ class SourceRecessionTest {
             false,
             problem.provesNumericalUnboundedWithinTolerance(objective, origin, doubleArrayOf(2.0.pow(-474)), tol),
         )
-    }
-
-    @Test
-    fun `numerical ray check should accept a real disequality moving away and reject one crossing`() {
-        val tol = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10)))
-        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0, 0.0))
-        val origin = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(0.0, 0.0))
-        fun check(factor: Factor): Boolean {
-            val problem = Problem(
-                numBoolVars = 0,
-                numIntVars = 0,
-                intDomains = emptyArray(),
-                factors = arrayOf(factor),
-                numRealVars = 2,
-                realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
-                realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
-                semantics = SourceSemantics(
-                    SourceFormat.IR,
-                    floats = FloatSemantics.Continuous,
-                    feasibilityTolerance = tol,
-                ).resolve(),
-            )
-            return problem.provesNumericalUnboundedWithinTolerance(objective, origin, doubleArrayOf(-1.0, -1.0), tol)
-        }
-
-        assertEquals(true, check(disequality))
-        assertEquals(false, check(crossedDisequality))
     }
 }

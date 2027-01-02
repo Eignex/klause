@@ -17,6 +17,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.engine.persistentEngineFactory
+import com.eignex.klause.lp.engine.production
 import com.eignex.klause.lp.engine.solveAndCertify
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow

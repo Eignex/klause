@@ -24,8 +24,6 @@ class PolynomialLearnedClauseStore(
     val size: Int get() = clauses.size
     var importedClauses: Long = 0L
         private set
-    var rootRefutations: Long = 0L
-        private set
 
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
     fun record(
@@ -154,15 +152,9 @@ class PolynomialLearnedClauseStore(
                 lits.add(lit)
             }
             if (satisfied || !applicable) continue
-            if (lits.size == 0) {
-                rootRefutations++
-                return false
-            }
+            if (lits.size == 0) return false
             importedClauses++
-            if (!state.addInitialClause(lits.toIntArray())) {
-                rootRefutations++
-                return false
-            }
+            if (!state.addInitialClause(lits.toIntArray())) return false
         }
         return true
     }

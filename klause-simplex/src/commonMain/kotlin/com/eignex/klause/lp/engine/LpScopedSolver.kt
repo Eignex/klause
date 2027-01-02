@@ -410,17 +410,12 @@ class LpScopedSolver(
     ) {
         val observer = context.onQuery ?: return
         val model = state.ownerWorkingModel(LpProjectionMeter(cancellation = token)) ?: return
-        val query = LpQueryObservation(
+        LpQueryObservation(
             model,
             allowance?.work ?: workLimit,
             if (current is ComponentLpSolverCapability) componentPricing() else pricing,
             if (componentAdmission == null) componentSplit else current is ComponentLpSolverCapability,
-        )
-        try {
-            observer(query)
-        } finally {
-            query.release()
-        }
+        ).publishTo(observer)
     }
 
     fun discardFloatProgress() {

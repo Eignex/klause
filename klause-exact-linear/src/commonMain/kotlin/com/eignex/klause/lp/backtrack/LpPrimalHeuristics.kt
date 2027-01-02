@@ -129,7 +129,7 @@ internal fun LpEngine.lpRoundingProbe(
                 if (rootRoundingAbandoned) outcome = "UNPRODUCTIVE"
                 return null
             }
-            retainRoundingPrimalGuidance(relaxation, result, objective, sourceProblem)
+            retainRootPrimalGuidance(relaxation, result, copyWith = null, objective, sourceProblem)
             rootRoundingWarmStart?.takeIf {
                 it.objective === objective && it.relaxation === relaxation
             }?.primal ?: result.primal

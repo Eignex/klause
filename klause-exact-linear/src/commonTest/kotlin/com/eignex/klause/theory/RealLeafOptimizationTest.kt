@@ -32,6 +32,7 @@ import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.VarStatus
 import com.eignex.klause.lp.engine.persistentEngineFactory
+import com.eignex.klause.lp.engine.production
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
@@ -43,12 +44,12 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.RealOptimizationResult
-import com.eignex.klause.solver.validation.RealOptimizationStep
 import com.eignex.klause.solver.validation.RealOptimizationStop
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.theory.completion.LeafRealCompletion
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.work.WorkStep
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
@@ -130,7 +131,7 @@ class RealLeafOptimizationTest {
             it.advance(ExecutionControl.Never)
         }
 
-        val optimum = assertIs<RealOptimizationResult.Optimum>(assertIs<RealOptimizationStep.Completed>(step).result)
+        val optimum = assertIs<RealOptimizationResult.Optimum>(assertIs<WorkStep.Completed<*>>(step).value)
         assertEquals(BigFraction.ofDouble(0.5), optimum.value)
         assertEquals(64, corrections)
     }
@@ -305,9 +306,9 @@ class RealLeafOptimizationTest {
         val spent = optimization.work
         val resumed = optimization.advance(ExecutionControl.Never)
 
-        assertEquals(RealOptimizationStep.Paused, paused)
+        assertEquals(WorkStep.Paused, paused)
         assertTrue(spent > 0L)
-        val optimum = assertIs<RealOptimizationResult.Optimum>(assertIs<RealOptimizationStep.Completed>(resumed).result)
+        val optimum = assertIs<RealOptimizationResult.Optimum>(assertIs<WorkStep.Completed<*>>(resumed).value)
         assertEquals(BigFraction.ZERO, optimum.value)
     }
 
@@ -324,22 +325,22 @@ class RealLeafOptimizationTest {
         }
         optimization.use {
             repeat(32) {
-                if (!queried) assertEquals(RealOptimizationStep.Paused, optimization.advance(cancellation, 1L))
+                if (!queried) assertEquals(WorkStep.Paused, optimization.advance(cancellation, 1L))
             }
             assertTrue(queried)
             limit = charged + 1L
-            var step: RealOptimizationStep = RealOptimizationStep.Paused
+            var step: WorkStep<RealOptimizationResult> = WorkStep.Paused
             repeat(32) {
-                if (step == RealOptimizationStep.Paused) step = optimization.advance(cancellation, 1L)
+                if (step == WorkStep.Paused) step = optimization.advance(cancellation, 1L)
             }
-            val result = assertIs<RealOptimizationStep.Completed>(step).result
+            val result = assertIs<WorkStep.Completed<RealOptimizationResult>>(step).value
 
             assertIs<RealOptimizationResult.Undecided>(result)
             assertTrue(charged >= limit)
             assertEquals(charged, optimization.work)
             val stoppedWork = charged
             assertIs<RealOptimizationResult.Undecided>(
-                assertIs<RealOptimizationStep.Completed>(optimization.advance(cancellation, 1L)).result)
+                assertIs<WorkStep.Completed<RealOptimizationResult>>(optimization.advance(cancellation, 1L)).value)
             assertEquals(stoppedWork, charged)
         }
     }
@@ -353,7 +354,7 @@ class RealLeafOptimizationTest {
         AbsRealCompletion(oppositeMagnitudes).optimize(leaf, costs(0, 0, 1, -1), context).use { optimization ->
             repeat(64) {
                 if (!cellStarted) {
-                    assertEquals(RealOptimizationStep.Paused, optimization.advance(ExecutionControl.Never, 1L))
+                    assertEquals(WorkStep.Paused, optimization.advance(ExecutionControl.Never, 1L))
                 }
             }
             assertTrue(cellStarted)
@@ -362,7 +363,7 @@ class RealLeafOptimizationTest {
             }, 1L)
 
             val result =
-                assertIs<RealOptimizationResult.Undecided>(assertIs<RealOptimizationStep.Completed>(stopped).result)
+                assertIs<RealOptimizationResult.Undecided>(assertIs<WorkStep.Completed<*>>(stopped).value)
             assertEquals(BigFraction.ZERO, result.incumbent?.let { it[2] - it[3] })
             assertEquals(null, result.infimum)
         }
@@ -372,13 +373,13 @@ class RealLeafOptimizationTest {
     fun `small slices should exhaust a refuted leaf without an incumbent`() {
         val source = membership(0.0, 1.0)
         AbsRealCompletion(source).optimize(leaf, costs(0, 1)).use { optimization ->
-            var step: RealOptimizationStep = RealOptimizationStep.Paused
+            var step: WorkStep<RealOptimizationResult> = WorkStep.Paused
             var slices = 0
-            while (step == RealOptimizationStep.Paused && slices++ < 128) {
+            while (step == WorkStep.Paused && slices++ < 128) {
                 step = optimization.advance(ExecutionControl.Never, 1L)
             }
 
-            assertIs<RealOptimizationResult.Refuted>(assertIs<RealOptimizationStep.Completed>(step).result)
+            assertIs<RealOptimizationResult.Refuted>(assertIs<WorkStep.Completed<RealOptimizationResult>>(step).value)
             assertTrue(slices > 2)
         }
     }
@@ -392,16 +393,16 @@ class RealLeafOptimizationTest {
         )
         val uninterrupted = AbsRealCompletion(source).optimize(leaf, costs(1))
         val expected = assertIs<RealOptimizationResult.Undecided>(
-            assertIs<RealOptimizationStep.Completed>(uninterrupted.advance(ExecutionControl.Never)).result)
+            assertIs<WorkStep.Completed<RealOptimizationResult>>(uninterrupted.advance(ExecutionControl.Never)).value)
         AbsRealCompletion(source).optimize(leaf, costs(1)).use { optimization ->
-            var step: RealOptimizationStep = RealOptimizationStep.Paused
+            var step: WorkStep<RealOptimizationResult> = WorkStep.Paused
             var slices = 0
-            while (step == RealOptimizationStep.Paused && slices++ < 128) {
+            while (step == WorkStep.Paused && slices++ < 128) {
                 step = optimization.advance(ExecutionControl.Never, 1L)
             }
 
             val actual =
-                assertIs<RealOptimizationResult.Undecided>(assertIs<RealOptimizationStep.Completed>(step).result)
+                assertIs<RealOptimizationResult.Undecided>(assertIs<WorkStep.Completed<*>>(step).value)
             assertEquals(BigFraction.ZERO, actual.infimum)
             assertEquals(expected.incumbent, actual.incumbent)
             assertEquals(uninterrupted.work, optimization.work)
@@ -420,7 +421,7 @@ class RealLeafOptimizationTest {
 
         val step = AbsRealCompletion(source).optimize(leaf, costs(1, 0)).use { it.advance(ExecutionControl.Never) }
 
-        val optimum = assertIs<RealOptimizationResult.Optimum>(assertIs<RealOptimizationStep.Completed>(step).result)
+        val optimum = assertIs<RealOptimizationResult.Optimum>(assertIs<WorkStep.Completed<*>>(step).value)
         assertEquals(BigFraction.ZERO, optimum.value)
         assertTrue(optimum.reals[1].signum() < 0)
     }
@@ -435,7 +436,7 @@ class RealLeafOptimizationTest {
     private fun polls(source: Problem, costs: List<BigFraction>): Pair<Long, RealOptimizationResult> {
         val counted = PollStop()
         val step = AbsRealCompletion(source).optimize(leaf, costs).advance(counted)
-        return counted.polls to assertIs<RealOptimizationStep.Completed>(step).result
+        return counted.polls to assertIs<WorkStep.Completed<RealOptimizationResult>>(step).value
     }
 
     @Test
@@ -446,8 +447,8 @@ class RealLeafOptimizationTest {
         val stopped = optimization.advance(PollStop(total / 2))
         val resumed = optimization.advance(ExecutionControl.Never)
 
-        assertIs<RealOptimizationResult.Undecided>(assertIs<RealOptimizationStep.Completed>(stopped).result)
-        val optimum = assertIs<RealOptimizationResult.Optimum>(assertIs<RealOptimizationStep.Completed>(resumed).result)
+        assertIs<RealOptimizationResult.Undecided>(assertIs<WorkStep.Completed<RealOptimizationResult>>(stopped).value)
+        val optimum = assertIs<RealOptimizationResult.Optimum>(assertIs<WorkStep.Completed<*>>(resumed).value)
         assertEquals(BigFraction.ZERO, optimum.value)
     }
 
@@ -460,7 +461,7 @@ class RealLeafOptimizationTest {
         val stopped = optimization.advance(PollStop(total - 1))
 
         assertIs<RealOptimizationResult.Refuted>(uninterrupted)
-        assertIs<RealOptimizationResult.Undecided>(assertIs<RealOptimizationStep.Completed>(stopped).result)
+        assertIs<RealOptimizationResult.Undecided>(assertIs<WorkStep.Completed<RealOptimizationResult>>(stopped).value)
     }
 
     @Test
@@ -542,7 +543,7 @@ class RealLeafOptimizationTest {
         val step = AbsRealCompletion(source).optimize(leaf, objective, context).use { it.advance(stop) }
 
         val undecided =
-            assertIs<RealOptimizationResult.Undecided>(assertIs<RealOptimizationStep.Completed>(step).result)
+            assertIs<RealOptimizationResult.Undecided>(assertIs<WorkStep.Completed<RealOptimizationResult>>(step).value)
         assertEquals(RealOptimizationStop.CANCELLED, undecided.stop)
     }
 
@@ -560,7 +561,7 @@ class RealLeafOptimizationTest {
         }
 
         val undecided =
-            assertIs<RealOptimizationResult.Undecided>(assertIs<RealOptimizationStep.Completed>(step).result)
+            assertIs<RealOptimizationResult.Undecided>(assertIs<WorkStep.Completed<RealOptimizationResult>>(step).value)
         assertEquals(RealOptimizationStop.ALLOCATION, undecided.stop)
     }
 }

@@ -40,7 +40,7 @@ class ComponentLpSolverTest {
         var constructed = 0
         var closed = 0
 
-        val owner = componentLpSolverOrNull(model, ExecutionControl { stopped }) { part, _ ->
+        val owner = componentLpSolverOrNull(model, ExecutionControl { stopped }, null, { part, _, _ ->
             val child = newLpSolver(part, componentSplit = false)
             constructed++
             stopped = true
@@ -50,7 +50,7 @@ class ComponentLpSolverTest {
                     child.close()
                 }
             }
-        }
+        }, ::ComponentLpSolver)
 
         assertNull(owner)
         assertEquals(1, constructed)
@@ -296,9 +296,9 @@ class ComponentLpSolverTest {
     fun `an unfunded component refutation leaves its parent candidate available`() {
         val state = componentConflictState()
         val model = assertNotNull(state.ownerWorkingModel())
-        assertNotNull(componentLpSolverOrNull(model, ExecutionControl.Never) { part, token ->
+        assertNotNull(componentLpSolverOrNull(model, ExecutionControl.Never, null, { part, token, _ ->
             newLpSolver(part, token, componentSplit = false)
-        }).use { component ->
+        }, ::ComponentLpSolver)).use { component ->
             assertNull(component.solve())
 
             val local = component.numericalFarkasRay(state, canCheck = { false })
@@ -509,7 +509,9 @@ class ComponentLpSolverTest {
             componentLpSolverOrNull(
                 model,
                 com.eignex.klause.util.ExecutionControl.Never,
-                { child, _ -> RevisedSimplex(child, workLimit = if (part++ == 0) 0L else 1L) },
+                null,
+                { child, _, _ -> RevisedSimplex(child, workLimit = if (part++ == 0) 0L else 1L) },
+                ::ComponentLpSolver,
             ),
         )
         solver.use {
@@ -559,9 +561,10 @@ class ComponentLpSolverTest {
             componentLpSolverOrNull(
                 model,
                 com.eignex.klause.util.ExecutionControl.Never,
-                { part, token ->
+                null,
+                { part, token, _ ->
                     if (index++ == 0) {
-                        ProductionLpEngineFactory.newGeneralSolver(part, token, 0L, LpPricingOptions())
+                        newLpSolver(part, token, componentSplit = false)
                     } else {
                         object : LpSolver {
                             override val infeasibleRay: DoubleArray? = null
@@ -576,6 +579,7 @@ class ComponentLpSolverTest {
                         }
                     }
                 },
+                ::ComponentLpSolver,
             ),
         )
 

@@ -392,7 +392,7 @@ internal class OpenTheoryMinimizer(
                     limit = branch.bound
                 }
 
-                BranchOptimum.Undecided -> Unit
+                is BranchOptimum.Undecided -> Unit
             }
             return null
         }

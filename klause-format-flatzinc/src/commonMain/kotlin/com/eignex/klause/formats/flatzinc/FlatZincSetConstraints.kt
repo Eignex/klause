@@ -1,19 +1,16 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.SetLayout
 import com.eignex.klause.lowering.addClause
 import com.eignex.klause.lowering.addKnownClause
-import com.eignex.klause.lowering.assertInInterval
 import com.eignex.klause.lowering.assertSetEquality
 import com.eignex.klause.lowering.assertSubset
 import com.eignex.klause.lowering.literal
+import com.eignex.klause.lowering.postIntervalMembership
 import com.eignex.klause.lowering.postSetMembership
-import com.eignex.klause.lowering.reifyInInterval
-import com.eignex.klause.lowering.reifyOrOfLits
 import com.eignex.klause.lowering.reifySetEquality
 import com.eignex.klause.lowering.reifySubset
 import com.eignex.klause.lowering.tseitinOr
@@ -21,35 +18,23 @@ import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.partitionPoint
 import com.eignex.util.collections.LongArrayList
 
-internal fun FlatZincCompiler.resolveSetVar(e: FznExpr): SetLayout = when (e) {
-    is FznExpr.Ident -> setVarsByName[e.name]?.layout ?: run {
-        val members = resolveSetLiteral(e)
-        materialisePinnedSetLayout(e.name, members)
+internal fun FlatZincCompiler.resolveSetVar(e: FznExpr): SetLayout {
+    existingSetLayoutOrNull(e)?.let { return it.layout }
+    val set = tryResolveCompactSet(e) ?: invalidValue(e, "a set var or set constant")
+    val name = when (e) {
+        is FznExpr.Ident -> e.name
+        is FznExpr.ArrayAccess -> "${e.name}[${e.index}]"
+        else -> null
     }
-
-    is FznExpr.ArrayAccess -> when (val arr = arrays[e.name]) {
-        is FlatZincArray.SetVars -> arr.layouts[arrayOffset(arr.layouts.size, e.index, e.name)].layout
-
-        is FlatZincArray.IntSetParam -> {
-            val set = arr.values[arrayOffset(arr.values.size, e.index, e.name)]
-            val elemName = "${e.name}[${e.index}]"
-            materialisePinnedSetLayout(elemName, materializeSetElements(set, elemName))
-        }
-
-        else -> failHere("`${e.name}` is not a set var array")
-    }
-
-    is FznExpr.IntSetLit, is FznExpr.IntRangeLit -> {
-        val members = resolveSetLiteral(e)
-        materialisePinnedSetLayout("{${members.joinToString()}}", members)
-    }
-
-    else -> failHere("expected a set var reference, got ${e::class.simpleName}")
+    return materialisePinnedSetLayout(name, set)
 }
 
 // `name` is the source text for diagnostics; a constant set declares no variable.
-private fun FlatZincCompiler.materialisePinnedSetLayout(name: String, members: IntArray): SetLayout =
-    pinnedSetLayout(name, if (members.isEmpty()) intArrayOf(0) else members, members).layout
+private fun FlatZincCompiler.materialisePinnedSetLayout(name: String?, set: FlatZincIntSet): SetLayout {
+    val members = materializeSetElements(set, name ?: "<literal>")
+    val label = name ?: "{${members.joinToString()}}"
+    return pinnedSetLayout(label, if (members.isEmpty()) intArrayOf(0) else members, members).layout
+}
 
 internal fun FlatZincCompiler.pinnedSetLayout(name: String, universe: IntArray, members: IntArray): SetVarLayout {
     val layout = SetVarLayout(name, universe, IntArray(universe.size) { newBool() })
@@ -60,11 +45,8 @@ internal fun FlatZincCompiler.pinnedSetLayout(name: String, universe: IntArray, 
     return layout
 }
 
-internal fun FlatZincCompiler.resolveCompactSet(e: FznExpr): FlatZincIntSet = tryResolveCompactSet(e) ?: when (e) {
-    is FznExpr.Ident -> failHere("`${e.name}` is not a set parameter")
-    is FznExpr.ArrayAccess -> failHere("`${e.name}` is not a set parameter array")
-    else -> failHere("expected a set literal, got ${e::class.simpleName}")
-}
+internal fun FlatZincCompiler.resolveCompactSet(e: FznExpr): FlatZincIntSet =
+    tryResolveCompactSet(e) ?: invalidValue(e, "a set constant")
 
 internal fun FlatZincIntSet.containsAllRuns(other: FlatZincIntSet): Boolean = other.starts.indices.all { i ->
     val run = partitionPoint(0, intervalCount) { ends[it] < other.starts[i] }
@@ -95,22 +77,10 @@ internal fun FlatZincCompiler.tryResolveCompactSet(e: FznExpr): FlatZincIntSet? 
 
     is FznExpr.IntRangeLit -> FlatZincIntSet.range(e.lo, e.hi)
 
-    is FznExpr.Ident -> (params[e.name] as? FlatZincCompiler.ParamValue.IntSet)?.set
+    is FznExpr.Ident -> (params[e.name] as? FznParam.IntSet)?.set
 
     is FznExpr.ArrayAccess -> (arrays[e.name] as? FlatZincArray.IntSetParam)?.let { arr ->
-        arr.values[arrayOffset(arr.values.size, e.index, e.name)]
-    }
-
-    else -> null
-}
-
-private fun FlatZincCompiler.resolveIntConstOrNull(e: FznExpr): Long? = when (e) {
-    is FznExpr.IntLit -> e.value
-
-    is FznExpr.Ident -> (params[e.name] as? FlatZincCompiler.ParamValue.Int)?.value
-
-    is FznExpr.ArrayAccess -> (arrays[e.name] as? FlatZincArray.IntParam)?.let { arr ->
-        arr.values[arrayOffset(arr.values.size, e.index, e.name)]
+        arr.values[arrayOffset(e, arr)]
     }
 
     else -> null
@@ -151,7 +121,7 @@ private fun FlatZincCompiler.emitSetInCompactSet(elem: FznExpr, set: FlatZincInt
     if (reachable.isEmpty || reachable.covers(dom)) {
         postKnownResult(!reachable.isEmpty, rExpr?.let { resolveBoolLit(it) })
     } else {
-        emitSetInIntervals(xVar, dom, reachable, rExpr?.let { resolveBoolLit(it) })
+        postIntervalMembership(xVar, reachable.starts, reachable.ends, rExpr?.let { resolveBoolLit(it) })
     }
 }
 
@@ -186,28 +156,6 @@ internal fun FlatZincIntSet.restrictedTo(domain: IntDomain): FlatZincIntSet {
 internal fun FlatZincIntSet.covers(domain: IntDomain): Boolean =
     intervalCount == 1 && starts[0] <= domain.min && ends[0] >= domain.max
 
-internal fun FlatZincCompiler.emitSetInIntervals(
-    xVar: Int,
-    dom: IntDomain,
-    set: FlatZincIntSet,
-    target: Int?,
-) {
-    if (set.intervalCount == 1) {
-        if (target == null) {
-            assertInInterval(xVar, dom, set.starts[0], set.ends[0])
-        } else {
-            reifyInInterval(xVar, dom, set.starts[0], set.ends[0], target)
-        }
-        return
-    }
-    val intervalLits = IntArray(set.intervalCount) { i -> reifyInInterval(xVar, dom, set.starts[i], set.ends[i]) }
-    if (target == null) {
-        factors.add(Cardinality.atLeastOne(intervalLits))
-    } else {
-        reifyOrOfLits(intervalLits, target)
-    }
-}
-
 private fun FlatZincCompiler.emitSetInConst(xConst: Long, layout: SetLayout, rExpr: FznExpr?) {
     val inRange = xConst in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()
     val member = if (inRange) layout.literal(xConst.toInt()) else null
@@ -237,22 +185,16 @@ internal fun FlatZincCompiler.emitSetEquality(c: FznConstraint, negate: Boolean)
     reifySetEquality(s, t, eqLit)
 }
 
-internal fun FlatZincCompiler.resolveSetVarArray(e: FznExpr): List<SetLayout> = when (e) {
-    is FznExpr.Ident -> when (val a = arrays[e.name]) {
-        is FlatZincArray.SetVars -> a.layouts.map { it.layout }
-
-        is FlatZincArray.IntSetParam -> a.values.mapIndexed { i, set ->
-            val elemName = "${e.name}[${i + 1}]"
-            materialisePinnedSetLayout(elemName, materializeSetElements(set, elemName))
+internal fun FlatZincCompiler.resolveSetVarArray(e: FznExpr): List<SetLayout> =
+    arrayArgument(e, "an array of set vars", { it.map(::resolveSetVar) }) { array ->
+        when (array) {
+            is FlatZincArray.SetVars -> array.layouts.map { it.layout }
+            is FlatZincArray.IntSetParam -> array.values.mapIndexed { i, set ->
+                materialisePinnedSetLayout("${array.name}[${i + 1}]", set)
+            }
+            else -> null
         }
-
-        else -> failHere("`${e.name}` is not an array of set vars")
     }
-
-    is FznExpr.ArrayLit -> e.elements.map { resolveSetVar(it) }
-
-    else -> failHere("expected an array of set vars, got ${e::class.simpleName}")
-}
 
 internal fun FlatZincCompiler.emitSetLex(c: FznConstraint, strict: Boolean) {
     val rExpr = reificationTarget(c, 2)

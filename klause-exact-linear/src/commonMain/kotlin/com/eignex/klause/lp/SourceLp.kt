@@ -234,16 +234,22 @@ class SourceLp(
 internal fun List<BigFraction>.satisfiesSourceRows(
     rows: List<ExactRationalInequality>,
     cancellation: ExecutionControl = ExecutionControl.Never,
+    closure: Boolean = false,
+    direction: Boolean = false,
 ): Boolean = rows.all { row ->
     if (cancellation()) return@all false
     var value = BigFraction.ZERO
     for (i in row.columns.indices) {
         if (cancellation()) return@all false
         val term = this[row.columns[i]] * row.coefficients[i]
-        cancellation.charge(1L + (term.maxBitLength() / 64L))
+        if (cancellation.accounting != null) cancellation.charge(1L + (term.maxBitLength() / 64L))
         value += term
     }
-    if (row.strict) value < row.rhs else value <= row.rhs
+    when {
+        direction -> value <= BigFraction.ZERO
+        row.strict && !closure -> value < row.rhs
+        else -> value <= row.rhs
+    }
 }
 
 internal fun sourceEqualityRows(

@@ -231,7 +231,6 @@ private class ReconstructionRun(
         private set
 
     fun point(candidate: List<BigFraction>) {
-        meter.phase = ReconstructionPhase.POINT
         meter.pointChecks++
         val verifier = ReconstructionVerifier(a, meter)
         val checked = verifier.point(candidate, compactPoint)
@@ -243,15 +242,9 @@ private class ReconstructionRun(
         }
     }
 
-    fun dual(candidate: List<BigFraction>, ray: Boolean, usesBasis: Boolean = false, basis: Basis? = null) {
-        meter.phase = if (ray) ReconstructionPhase.RAY else ReconstructionPhase.DUAL
-        if (ray) meter.rayChecks++ else meter.dualChecks++
-        val checked = ReconstructionVerifier(a, meter).dual(candidate, ray) ?: run {
-            if (usesBasis) meter.basisDualRejection = meter.dualRejection?.let {
-                it.copy(basic = basis?.status?.get(it.column) == VarStatus.BASIC)
-            }
-            return
-        }
+    fun dual(candidate: List<BigFraction>, ray: Boolean, usesBasis: Boolean = false) {
+        meter.dualChecks++
+        val checked = ReconstructionVerifier(a, meter).dual(candidate, ray) ?: return
         if (ray && !(checked.value.signum() > 0 || (checked.value.isZero && checked.strict))) return
         val support = a.support(candidate, checked.selected)
         meter.storage((candidate.size.toLong() + checked.selected.size) * 32L)
@@ -266,7 +259,6 @@ private class ReconstructionRun(
             meter.step()
             conflict = proof
             conflictSupport = support
-            meter.raySuccesses++
         } else {
             meter.storage(candidate.size.toLong() * 8L)
             val proof = CertifiedLpBound(checked.value, support = support, dualMultipliers = candidate)
@@ -317,16 +309,15 @@ private class ReconstructionRun(
         val before = meter.spentWork
         try {
             if (!validHeadings(basis)) return null
-            meter.phase = ReconstructionPhase.BASIS
             val layout = try {
                 LogicalBasisLayout.prepare(a.n, a.m, basis.basicVars, { a.matrix[it] },
                     { work, bytes ->
                         meter.step(work)
                         if (bytes > 0L) meter.storage(bytes)
                     },
-                    { reason -> throw ReconstructionLayoutStop(reason) })
-            } catch (stop: ReconstructionLayoutStop) {
-                meter.basisRepair = ReconstructionBasisMetrics(decline = stop.reason.name)
+                    { throw ReconstructionLayoutStop() })
+            } catch (_: ReconstructionLayoutStop) {
+                meter.basisRepair = ReconstructionBasisMetrics()
                 return null
             }
             return reconstructBasisDual(a, basis, layout, candidate, meter, tuning.openPivotMaxCells)
@@ -344,16 +335,7 @@ private class ReconstructionRun(
 
     private fun endpoint(j: Int, status: VarStatus): BigFraction? {
         meter.step()
-        val b = a.bounds[j]
-        return when (status) {
-            VarStatus.AT_LOWER -> b.lower?.takeUnless { compactPoint && it.strict }?.number?.value
-            VarStatus.AT_UPPER -> b.upper?.takeUnless { compactPoint && it.strict }?.number?.value
-            VarStatus.FIXED -> if (b.fixed) {
-                b.lower?.takeUnless { compactPoint && (it.strict || b.upper?.strict == true) }?.number?.value
-            } else null
-            VarStatus.FREE -> if (b.lower == null && b.upper == null) BigFraction.ZERO else null
-            VarStatus.BASIC -> null
-        }
+        return a.bounds[j].nonbasicSeat(status) { if (compactPoint) return null }
     }
 }
 
@@ -509,18 +491,14 @@ private fun reconstructCandidates(
             var scheduledDenominator: BigInt? = null
             var round = 0
             for (attempt in 0 until limits.maxAttempts) {
-                val repairBasis = goal == ReconstructionGoal.BOUND &&
-                    y != null && basis != null && attempt == 0
-                if (repairBasis) {
-                    meter.attempts++
-                    current.basisDual(requireNotNull(y), requireNotNull(basis))?.let {
-                        current.dual(it, ray = false, usesBasis = true, basis = basis)
+                if (goal == ReconstructionGoal.BOUND && y != null && basis != null && attempt == 0) {
+                    current.basisDual(y, basis)?.let {
+                        current.dual(it, ray = false, usesBasis = true)
                     }
                     if (current.bound != null) break
                 }
                 val defect = violation ?: reconstructionViolation(authority, x, y ?: rho,
                     ray = y == null && rho != null, meter).also { violation = it }
-                meter.phase = ReconstructionPhase.SCHEDULE
                 val denominator = scheduledDenominator ?: (if (defect.isZero) {
                     tuning.reconstructionFloor
                 } else {
@@ -531,7 +509,6 @@ private fun reconstructCandidates(
                         tuning.reconstructionFloor,
                     )
                 }).also { scheduledDenominator = it }
-                if (!repairBasis) meter.attempts++
                 if (x != null) {
                     reconstructExactVector(x, denominator, meter)?.let { current.point(it) }
                     if (goal != ReconstructionGoal.POINT || current.point == null) {
@@ -573,7 +550,6 @@ private fun reconstructCandidates(
                     round == Int.MAX_VALUE
                 ) break
                 val next = nextReconstructionRound(round)
-                meter.phase = ReconstructionPhase.SCHEDULE
                 scheduledDenominator = decayReconstructionDenominator(
                     denominator,
                     next - round,
@@ -619,10 +595,9 @@ private fun reconstructRationalEntries(
     meter: ReconstructionMeter,
     maxTerms: Int = LpEngineTuning.DEFAULT.reconstructionMaxTerms,
 ): List<BigFraction>? {
-    meter.phase = ReconstructionPhase.VECTOR
     meter.storage(values.size.toLong() * 32L)
     val limit = if (denominator.magnitudeBitLength() > 63) Long.MAX_VALUE else denominator.toLongExact()
-    return values.mapIndexed { row, value ->
+    return values.map { value ->
         meter.step()
         val floating = value.toDouble()
         val part = reconstructRational(
@@ -633,7 +608,6 @@ private fun reconstructRationalEntries(
             onStep = { meter.step() },
         )
         if (part == null) {
-            meter.entryRejection = ReconstructionEntryRejection(row, value)
             reconstructExactVector(listOf(value), denominator, meter)?.single() ?: return null
         } else {
             meter.fraction(part.fraction())
@@ -648,7 +622,6 @@ private fun reconstructionViolation(
     ray: Boolean,
     meter: ReconstructionMeter,
 ): BigFraction {
-    meter.phase = ReconstructionPhase.VIOLATION
     meter.storage(a.size.toLong() * 32L)
     val x = primal?.toMutableList()
     if (x != null) {
@@ -716,6 +689,25 @@ fun verifyRationalCertificate(
     state.model.n, state.model.m, sourcePrimal, null, ray, cancellation, limits,
 ) { ReconstructionAuthority(state, it) }
 
+// A basis solve publishes its point before BTRAN. Keep its checked logical coordinates for complementarity.
+internal class BasisCertificateVerifier(private val model: LpModel, private val meter: ExactBasisMeter) {
+    private var point: ReconstructedPoint? = null
+
+    fun check(
+        primal: List<BigFraction>? = null,
+        dual: List<BigFraction>? = null,
+        ray: List<BigFraction>? = null,
+    ): ReconstructedCertificate {
+        meter.phase = ExactBasisPhase.VERIFICATION
+        val checked = verifyRationalCertificate(
+            model.n, model.m, primal, dual, ray, meter.token, meter.verificationLimits(),
+            prior = point.takeIf { dual != null }, savePoint = { point = it },
+        ) { ReconstructionAuthority(model, it) }
+        meter.record(checked.metrics)
+        return checked
+    }
+}
+
 private inline fun verifyRationalCertificate(
     columns: Int,
     rows: Int,
@@ -724,6 +716,8 @@ private inline fun verifyRationalCertificate(
     ray: List<BigFraction>?,
     cancellation: ExecutionControl,
     limits: ReconstructionLimits,
+    prior: ReconstructedPoint? = null,
+    savePoint: (ReconstructedPoint?) -> Unit = {},
     capture: (ReconstructionMeter) -> ReconstructionAuthority,
 ): ReconstructedCertificate {
     val meter = ReconstructionMeter(limits, cancellation)
@@ -740,8 +734,10 @@ private inline fun verifyRationalCertificate(
         val current = ReconstructionRun(authority, meter)
         run = current
         meter.storage(((sourcePrimal?.size ?: 0).toLong() + (duals?.size ?: 0) + (ray?.size ?: 0)) * 24L)
+        current.point = prior
         sourcePrimal?.let { values ->
             current.point(values.map { meter.fraction(it) })
+            savePoint(current.point)
         }
         duals?.let { current.dual(it.map { value -> meter.fraction(value) }, ray = false) }
         if (ray != null && current.point == null) {
