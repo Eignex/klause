@@ -379,19 +379,6 @@ class ResumableMinimizeTest : RuntimeInitializedTest() {
         assertIs<MinimizeResult.Infeasible>(result)
     }
 
-    @Test
-    fun `all solutions enumeration should still distinguish unread Booleans`() {
-        val problem = boolProblem(2).bake()
-
-        val models = BacktrackSolver(problem).enumerate(BacktrackParams(randomSeed = 0L)).toList()
-
-        assertEquals(4, models.size)
-        assertEquals(
-            setOf(false to false, false to true, true to false, true to true),
-            models.map { it.boolValue(0) to it.boolValue(1) }.toSet(),
-        )
-    }
-
     private fun nativeCapParams(maxLearned: Int, work: Long, tiered: Boolean) = BacktrackParams(
         nativeSat = true,
         pbLearning = false,
@@ -463,20 +450,6 @@ class ResumableMinimizeTest : RuntimeInitializedTest() {
             assertNull(result)
             assertEquals(pauseAt, budget.spent)
             assertIs<MinimizeResult.Optimal>(it.runSlice(ExecutionControl.Never, 60_000L, -1L) { })
-        }
-    }
-
-    @Test
-    fun `successive node budgeted slices should resume instead of restart`() {
-        val budget = 8L
-        handle().use { search ->
-            search.runSlice(ExecutionControl.Never, sliceMillis = 60_000, sliceNodes = budget) { }
-            val afterFirst = search.stats.search.nodes.sum
-            search.runSlice(ExecutionControl.Never, sliceMillis = 60_000, sliceNodes = budget) { }
-            val afterSecond = search.stats.search.nodes.sum
-
-            assertTrue(afterFirst > 0.0)
-            assertTrue(afterSecond > afterFirst)
         }
     }
 

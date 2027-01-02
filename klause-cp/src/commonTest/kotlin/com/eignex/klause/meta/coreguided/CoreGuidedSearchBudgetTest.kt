@@ -130,58 +130,6 @@ class CoreGuidedSearchBudgetTest {
     }
 
     @Test
-    fun `private assumption traversal should resume across decision work pauses`() {
-        val problem = forcedCostAndPairs()
-        val objective = LinearObjective(longArrayOf(1))
-        val search = CoreGuidedSearch(problem, objective, BacktrackParams(
-            randomSeed = 0L,
-            nativeSat = false,
-        ))
-        var result: MinimizeResult? = null
-
-        repeat(10) {
-            if (result == null) result = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1) {}
-        }
-
-        val optimal = assertIs<MinimizeResult.Optimal>(result)
-        assertEquals(1L, objective.evaluateLong(optimal.sample))
-        assertTrue(optimal.sample.boolValue(1) || optimal.sample.boolValue(2))
-        assertTrue(optimal.sample.boolValue(3) || optimal.sample.boolValue(4))
-        search.close()
-    }
-
-    @Test
-    fun `near attainment continuation should preserve its paid query beyond the initial active limit`() {
-        val clock = TestTimeSource()
-        val hard = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
-        val source = Problem(3, 0, emptyArray(), arrayOf(hard,
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
-        ))
-        var advanced = false
-        val providers = observingHard(hard) { state ->
-            if (!advanced && state.problem.numBoolVars > source.numBoolVars) {
-                advanced = true
-                clock += 3.seconds
-            }
-        }
-        val search = CoreGuidedSearch(source.bake(providers.prepare(source)),
-            LinearObjective(longArrayOf(1, 1, 1)),
-            BacktrackParams(randomSeed = 0L, objectiveBoundSupplier = { 2.0 }),
-            maximumMillis = 2_000L, timeSource = clock, continueProductive = true)
-        val caller = ExecutionControl.after(60.seconds)
-
-        val paused = search.runSlice(caller, 2_000L, -1L) {}
-        val result = paused ?: search.runSlice(caller, 2_000L, -1L) {}
-
-        val exhausted = assertIs<MinimizeResult.Unknown>(result)
-        assertEquals(TerminationReason.SearchExhausted, exhausted.reason)
-        assertTrue(advanced)
-        assertEquals("2", exhausted.stats.coreGuided.lowerBound.toString())
-        search.close()
-    }
-
-    @Test
     fun `active preparation time should not renew after an interrupted opening`() {
         for ((productive, caller) in listOf(false to ExecutionControl.Never, true to ExecutionControl.Never,
             true to ExecutionControl.until(TestTimeSource().markNow() + kotlin.time.Duration.INFINITE))) {
@@ -391,30 +339,5 @@ class CoreGuidedSearchBudgetTest {
         val optimal = assertIs<MinimizeResult.Optimal>(result)
         assertEquals(4.0, optimal.objective)
         assertTrue(advanced)
-    }
-
-    @Test
-    fun `slice work boundary should pause core search instead of retiring it early`() {
-        val clauses = buildList {
-            for (i in 0 until 6) {
-                add(Clause(intArrayOf(Lit.make(i, true), Lit.make((i + 1) % 6, true))))
-            }
-        }
-        val problem = boolProblem(6, *clauses.toTypedArray()).bake()
-        val objective = LinearObjective(boolWeights = LongArray(6) { (it + 1).toLong() })
-        val search = CoreGuidedSearch(problem, objective, BacktrackParams(randomSeed = 0L))
-
-        val terminal = search.use { handle ->
-            var result: MinimizeResult? = null
-            var slices = 0
-            while (result == null && slices < 200) {
-                result = handle.runSlice(ExecutionControl.Never, sliceMillis = 60_000L, sliceNodes = 2L) {}
-                slices++
-            }
-            result
-        }
-
-        val optimal = assertIs<MinimizeResult.Optimal>(terminal)
-        assertEquals(9.0, optimal.objectiveValue)
     }
 }

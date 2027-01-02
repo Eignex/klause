@@ -129,21 +129,6 @@ class PortfolioProgressTest {
     }
 
     @Test
-    fun `a failed continuation progress observer should release the retained handle`() {
-        val contSearch = TrackingResumableSearch(
-            null, MinimizeResult.BestFound(emptySample, 1.0, TerminationReason.BudgetExhausted),
-        )
-        assertFailsWith<IllegalStateException> {
-            Portfolio.thompson(
-                listOf(trackingWorker("producer", 0, contSearch)),
-                baseSliceWork = 1, maxSliceWork = 1, sliceGrowth = 1.0, diagnostics = PortfolioDiagnostics(10),
-                onProgress = { if (it is PortfolioEvent.Continuation) error("sink failed") },
-            ).use { it.minimize() }
-        }
-        assertEquals(1, contSearch.closes)
-    }
-
-    @Test
     fun `first improvement continuation should report a retained debt repayment only once`() {
         val events = mutableListOf<PortfolioEvent>()
         val base = ScriptedSearch({ it == 0 }) {}

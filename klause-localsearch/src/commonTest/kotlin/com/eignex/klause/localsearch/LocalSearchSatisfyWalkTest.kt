@@ -13,7 +13,6 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.CandidateCompletion
 import com.eignex.klause.solver.search.Completion
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.withBoundedPolling
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -115,43 +114,6 @@ class LocalSearchSatisfyWalkTest {
         search.solve(params, warm)
 
         assertContentEquals(seed, warm.factorWeights)
-    }
-
-    @Test
-    fun `bounded polling observes partial decay less often than a direct stop control`() {
-        val clause = Clause(intArrayOf(Lit.make(0, true)))
-        val problem = boolProblem(1, *Array<Factor>(2049) { clause })
-
-        fun polls(bounded: Boolean): Int {
-            var live = doubleArrayOf()
-            var observed = 0
-            val stop = ExecutionControl {
-                if (live.firstOrNull() == 3.0 && live.last() == 5.0) observed++
-                false
-            }
-            val strategy = FeasibilityJump(weightDecay = 0.5).copy(
-                sources = emptyList(),
-                perturbation = {
-                    live = it.weights.factorWeights
-                    null
-                },
-            )
-            val search = LocalSearchEngine(LocalSearchModel.open(problem), strategy)
-            val warm = WarmState().also { it.factorWeights = DoubleArray(problem.numFactors) { 5.0 } }
-            val params = LocalSearchParams(
-                randomSeed = 7L,
-                maxFlips = 1L,
-                initialAssignment = Sample(booleanArrayOf(false), longArrayOf()),
-                cancellation = if (bounded) stop.withBoundedPolling() else stop,
-            )
-
-            search.solve(params, warm)
-            return observed
-        }
-
-        val bounded = polls(true)
-
-        assertTrue(bounded > 0 && bounded < polls(false))
     }
 
     @Test

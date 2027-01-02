@@ -122,15 +122,6 @@ internal object FiniteCutoffKnapsackFixture {
         lubyRestartBase = 1,
         relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true, boundEvery = 1, rootMaxWork = 1L)),
     )
-
-    fun sourceCost(mask: Int): Long = 11L - profits.indices.sumOf { if (mask and (1 shl it) != 0) profits[it] else 0L }
-
-    fun improvingMasks(cutoff: Long, firstValue: Long? = null): List<Int> =
-        (0 until (1 shl weights.size)).filter { mask ->
-            (firstValue == null || (mask and 1).toLong() == firstValue) &&
-                weights.indices.sumOf { if (mask and (1 shl it) != 0) weights[it] else 0 } <= 25 &&
-                sourceCost(mask) < cutoff
-        }
 }
 
 internal fun equalPair() =

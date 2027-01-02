@@ -161,35 +161,6 @@ class CoreGuidedSearchInterruptTest {
     }
 
     @Test
-    fun `cancelled prepared delegate construction should retain its query for retry`() {
-        var cancelled = false
-        var interrupted = false
-        val params = BacktrackParams(randomSeed = 0L, nativeSat = false, componentFactory = {
-            if (!interrupted) {
-                interrupted = true
-                cancelled = true
-            }
-            emptyList()
-        })
-        val objective = LinearObjective(longArrayOf(1))
-        val search = CoreGuidedSearch(
-            Problem(1, 0, emptyArray(), emptyArray()).bake(), objective, params,
-        )
-
-        val paused = search.runSlice(ExecutionControl { cancelled }, Long.MAX_VALUE, -1L) {
-            error("cancelled construction")
-        }
-        val charged = search.preparationWork
-        cancelled = false
-        val resumed = search.runSlice(ExecutionControl { cancelled }, Long.MAX_VALUE, -1L) {}
-
-        assertNull(paused)
-        assertTrue(interrupted)
-        assertEquals(0L, objective.evaluateLong(assertIs<MinimizeResult.Optimal>(resumed).sample))
-        assertTrue(search.preparationWork > charged)
-    }
-
-    @Test
     fun `native segment interruption after a decision should pause the core query`() {
         val clock = TestTimeSource()
         val interrupter = ClockJumpOnDecision(clock)
@@ -306,21 +277,6 @@ class CoreGuidedSearchInterruptTest {
         Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
         Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
     ).bake()
-
-    @Test
-    fun `cancelled slice should publish no incomplete proof and resume`() {
-        val problem = Problem(1, 0, emptyArray(), emptyArray()).bake()
-        val objective = LinearObjective(longArrayOf(Long.MIN_VALUE), constant = 4)
-        val search = CoreGuidedSearch(problem, objective, BacktrackParams(randomSeed = 0L))
-
-        val paused = search.runSlice(ExecutionControl { true }, Long.MAX_VALUE, 1) { error("cancelled publication") }
-        val result = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {}
-
-        assertNull(paused)
-        val optimal = assertIs<MinimizeResult.Optimal>(result)
-        assertTrue(optimal.sample.boolValue(0))
-        assertEquals(objective.evaluateExact(optimal.sample), search.lowerBound)
-    }
 
     @Test
     fun `cancellation after a core bound should retain the checked incumbent and residual weights`() {

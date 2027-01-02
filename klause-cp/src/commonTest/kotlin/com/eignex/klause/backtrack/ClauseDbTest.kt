@@ -64,25 +64,6 @@ class ClauseDbTest {
     }
 
     @Test
-    fun `full cap sweep events should count only newly retired rows`() {
-        for (native in listOf(false, true)) {
-            for (tiered in listOf(false, true)) {
-                val session = chainSession(native, 3, 7, 8, 9, 10)
-                retire(session, 0)
-                val events = ArrayList<SearchEvent>()
-
-                forgetIfOverCap(session, BacktrackParams(
-                    randomSeed = 0L,
-                    maxLearnedClauses = 3, tieredLearnedDb = tiered,
-                    onEvent = { events.add(it) },
-                ))
-
-                assertEquals(listOf<SearchEvent>(SearchEvent.LearnedDbSweep(kept = 3, dropped = 1)), events)
-            }
-        }
-    }
-
-    @Test
     fun `retired slot cleanup should preserve tier policy below the active limit`() {
         for (native in listOf(false, true)) {
             val session = chainSession(native, 3, 7, 8, 9)

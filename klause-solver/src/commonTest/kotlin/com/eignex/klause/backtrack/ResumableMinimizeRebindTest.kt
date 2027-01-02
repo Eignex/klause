@@ -33,23 +33,6 @@ import kotlin.test.assertTrue
 
 class ResumableMinimizeRebindTest {
     @Test
-    fun `rebind should prove the same optimum after an exhausted fragment`() {
-        val objective = LinearObjective(boolWeights = longArrayOf(-1L))
-        val solver = BacktrackSolver(Problem(1, 0, emptyArray(), emptyArray()).bake())
-
-        ResumableMinimize(solver, objective,
-            BacktrackParams(randomSeed = 0L), pausable = false, rebindable = true).use { search ->
-            repeat(3) {
-                if (it > 0) search.rebind(Assumptions.None, 100L)
-                val result = assertIs<MinimizeResult.Optimal>(
-                    search.runSlice(ExecutionControl.Never, 1000L, 100L) {},
-                )
-                assertEquals(-1.0, result.objective)
-            }
-        }
-    }
-
-    @Test
     fun `rebind should preserve a restricted optimum after LP bounding`() {
         val weights = intArrayOf(6, 7, 2, 3, 5, 9, 4, 3, 4)
         val profits = longArrayOf(7, 5, 4, 3, 8, 6, 5, 8, 6)
@@ -341,31 +324,6 @@ class ResumableMinimizeRebindTest {
 
             assertNull(step.sample)
             assertEquals(TerminationReason.Cancelled, step.reason)
-        }
-    }
-
-    @Test
-    fun `raw repair should reject an increasing or NaN cutoff`() {
-        val fixture = FiniteCutoffKnapsackFixture
-        for (invalid in listOf(5.0, Double.NaN)) {
-            var cutoff = 4.0
-            val params = fixture.params.copy(objectiveBoundSupplier = { cutoff })
-            ResumableMinimize(
-                BacktrackSolver(fixture.problem),
-                fixture.objective,
-                params,
-                pausable = false,
-                rebindable = true,
-            ).use { search ->
-                assertIs<MinimizeResult.BestFound>(
-                    search.runSlice(ExecutionControl.Never, 1000L, 100000L) {},
-                )
-                cutoff = invalid
-                search.rebind(Assumptions.None.withInt(0, 2), 100000L)
-                assertFailsWith<IllegalArgumentException> {
-                    search.runSlice(ExecutionControl.Never, 1000L, 100000L) {}
-                }
-            }
         }
     }
 

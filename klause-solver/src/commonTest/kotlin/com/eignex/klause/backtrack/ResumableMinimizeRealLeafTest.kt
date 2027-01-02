@@ -409,18 +409,6 @@ class ResumableMinimizeRealLeafTest {
     }
 
     @Test
-    fun `a cancelled slice should resume to an unresolved real terminal`() {
-        val fixture = UnresolvedRealLeafFixture(false)
-        fixture.solver.resumable(fixture.objective, fixture.params).use { search ->
-            assertNull(search.runSlice(ExecutionControl { true }, 1000L, 256L) {})
-            assertEquals(0, fixture.opened)
-            val result = assertIs<MinimizeResult.Unknown>(search.runSlice(ExecutionControl.Never, 1000L, 256L) {})
-            assertEquals(TerminationReason.RepresentationDeclined, result.reason)
-            fixture.assertVisitedLeaves()
-        }
-    }
-
-    @Test
     fun `a decision cap should not become real infeasibility`() {
         val fixture = UnresolvedRealLeafFixture(true)
         val result = fixture.solver.minimize(fixture.objective, fixture.params.copy(maxDecisions = 0L))

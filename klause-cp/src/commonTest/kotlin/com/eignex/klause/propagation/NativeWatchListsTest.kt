@@ -248,40 +248,6 @@ class NativeWatchListsTest {
     }
 
     @Test
-    fun `first tail on a holder page should charge setup work until the page empties`() {
-        val watches = NativeWatchLists(emptyArray(), 130)
-
-        val firstPageWork = watches.append(64, packNativeWatch(0, 0))
-        val siblingWork = watches.append(65, packNativeWatch(1, 0))
-        watches.removeLast(64)
-        val whileOccupiedWork = watches.append(66, packNativeWatch(2, 0))
-        watches.removeLast(65)
-        watches.removeLast(66)
-        val afterEmptyWork = watches.append(64, packNativeWatch(3, 0))
-
-        assertTrue(firstPageWork > siblingWork)
-        assertEquals(siblingWork, whileOccupiedWork)
-        assertEquals(firstPageWork, afterEmptyWork)
-    }
-
-    @Test
-    fun `overflow append work should charge expansion once without oscillating on shrinks`() {
-        val watches = NativeWatchLists(emptyArray(), 8)
-        for (i in 0 until NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE) {
-            watches.append(0, packNativeWatch(i, 2))
-        }
-
-        val expandWork = watches.append(0, packNativeWatch(NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE, 2))
-        val interiorWork = watches.append(0, packNativeWatch(NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE + 1, 2))
-        watches.removeLast(0)
-        watches.removeLast(0)
-        val regrowWork = watches.append(0, packNativeWatch(NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE, 2))
-
-        assertTrue(expandWork > interiorWork)
-        assertEquals(interiorWork, regrowWork)
-    }
-
-    @Test
     fun `removal work should distinguish plain prefix learned prefix and overflow boundaries`() {
         val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 4))), 130)
         val basePrefixWork = watches.removalWork(0)

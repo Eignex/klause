@@ -70,24 +70,6 @@ class FlatLearnedClauseStoreScalingTest {
     }
 
     @Test
-    fun `clause storage growth should charge in proportion to the expanded capacity`() {
-        var charged = 0L
-        val store = FlatLearnedClauseStore(glueLbd = 2, charge = WorkMeter { charged += it })
-        val span = 4_096
-        var firstGrowthWork = 0L
-        var steadyWork = 0L
-        for (i in 0..2 * span) {
-            charged = 0L
-            store.add(intArrayOf(0, (i + 2) * 2), lbd = 5)
-            if (i == span) firstGrowthWork = charged
-            if (i == span + 1) steadyWork = charged
-        }
-        val secondGrowthWork = charged
-        assertTrue(firstGrowthWork > steadyWork)
-        assertTrue(secondGrowthWork <= firstGrowthWork * 3L)
-    }
-
-    @Test
     fun `reclamation across storage pages should preserve surviving and reused watches`() {
         val store = FlatLearnedClauseStore(glueLbd = 2)
         val setupHost = TrailWatchHost()

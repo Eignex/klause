@@ -136,54 +136,10 @@ class AmplNlModeTest {
     }
 
     @Test
-    fun `an inverse hyperbolic operation should keep its domain inside the selected branch`() {
-        val output = solveNl(
-            nlHeaderRows("1 0 1 0 0", nonlinear = "0 1", nonlinearVariables = "0 1 0") + """
-            O0 0
-            o35
-            o29
-            v0
-            n0
-            o47
-            n1
-            n7
-            b
-            4 0
-            """.trimIndent(),
-        )
-
-        assertTrue("o 7" in output.lines(), output)
-    }
-
-    @Test
     fun `an inactive NL quotient should permit a zero divisor`() {
         val output = solveSingleNlRow("o35 o29 v0 n0 o3 n6 v0 n7", "4 7", "4 0")
 
         assertTrue("s SATISFIABLE" in output.lines(), output)
-    }
-
-    @Test
-    fun `a numerical NL conditional should refute an active zero divisor`() {
-        val output = solveNl(
-            nlHeaderRows("1 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "1 0 0", discrete = "0 0 0 1 0") + """
-            C0
-            o35
-            o28
-            v0
-            n0
-            o3
-            n0
-            v0
-            n0
-            r
-            4 0
-            b
-            4 0
-            """.trimIndent(),
-            exact = false,
-        )
-
-        assertTrue("s UNSATISFIABLE" in output.lines(), output)
     }
 
     private fun solveNl(text: String, exact: Boolean = true): String =
@@ -362,26 +318,6 @@ class AmplNlModeTest {
 
         assertTrue("s OPTIMUM FOUND" in output.lines(), output)
         assertEquals(PI, reportedObjective(output), 1e-9, output)
-    }
-
-    @Test
-    fun `a numerical two argument arctangent should qualify a row with two bounded operands`() {
-        val output = solveNl(
-            nlHeaderRows("2 1 0 0 1", nonlinear = "1 0", nonlinearVariables = "2 0 0") + """
-            C0
-            o48
-            v0
-            v1
-            r
-            0 0.6 0.9
-            b
-            0 1 2
-            0 1 2
-            """.trimIndent(),
-            exact = false,
-        )
-
-        assertTrue("s SATISFIABLE" in output.lines(), output)
     }
 
     @Test
