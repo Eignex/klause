@@ -89,6 +89,10 @@ data class PresolveTuning(
     val maxFastRoundsPerCycle: Int = 4,
     // Share of the model that other passes must change before a pass above `PresolveTiming.FAST` runs again.
     val rerunChangeFraction: Double = 0.01,
+    // Share of the model that other passes must change before a pass that hit its work limit without a
+    // reduction runs again (within a lane or across source -> finite); 0.25 avoids repeating dense stalls
+    // after minor edits or clause-rewrite churn while still retrying after substantial shrinkage.
+    val interruptedRerunChangeFraction: Double = 0.25,
     // Consecutive rounds without complexity reduction before exiting the round loop under a positive
     // abortFraction; allows one follow-up round after a rewrite before handing the reduced model to search.
     val maxNonShrinkingRounds: Int = 2,
@@ -119,9 +123,11 @@ data class PresolveTuning(
     // Optional overrides on bake-time SAC `propagate` call caps; null follows the selected `PresolveEmphasis`.
     val probeBudgetPerVar: Int? = null,
     val probeTotalBudget: Int? = null,
-    // Bounded integer probing and bake-time SAC: depleting credit without refutations or hitting
-    // exhaustivePassWorkLimit stops probing and keeps partial deductions; each refuted value
-    // restores integerProbeCreditPerRefutation credits.
+    // Bounded integer probing: depleting credit without refutations or hitting integerProbeWorkLimit stops
+    // probing and keeps partial deductions; each refuted value restores integerProbeCreditPerRefutation credits.
+    // Root construction and propagation carry weight 53, so 100M covers ~1.9M raw units (~350ms ceiling) and
+    // keeps productive refutations (up to ~60M in sweep-v9) funded beyond exhaustivePassWorkLimit.
+    val integerProbeWorkLimit: Long = 100_000_000L,
     val integerProbeInitialCredit: Int = 128,
     val integerProbeCreditPerRefutation: Int = 32,
     // Row visits one interval probe fixpoint may spend, per row of the model; exceeding stops that fixpoint early
@@ -156,6 +162,7 @@ data class PresolveTuning(
         TuningBounds.fraction(abortFraction, "abortFraction")
         TuningBounds.positive(maxFastRoundsPerCycle, "maxFastRoundsPerCycle")
         TuningBounds.fraction(rerunChangeFraction, "rerunChangeFraction")
+        TuningBounds.fraction(interruptedRerunChangeFraction, "interruptedRerunChangeFraction")
         TuningBounds.positive(maxNonShrinkingRounds, "maxNonShrinkingRounds")
         TuningBounds.positive(fastPassWorkLimit, "fastPassWorkLimit")
         TuningBounds.positive(mediumPassWorkLimit, "mediumPassWorkLimit")
@@ -169,6 +176,7 @@ data class PresolveTuning(
         TuningBounds.nonNegative(domainCarveSpanCap, "domainCarveSpanCap")
         require(probeBudgetPerVar == null || probeBudgetPerVar >= 0) { "probeBudgetPerVar must be non-negative" }
         require(probeTotalBudget == null || probeTotalBudget >= 0) { "probeTotalBudget must be non-negative" }
+        TuningBounds.positive(integerProbeWorkLimit, "integerProbeWorkLimit")
         TuningBounds.nonNegative(integerProbeInitialCredit, "integerProbeInitialCredit")
         TuningBounds.nonNegative(integerProbeCreditPerRefutation, "integerProbeCreditPerRefutation")
         TuningBounds.positive(probeSourceVisitsPerRow, "probeSourceVisitsPerRow")

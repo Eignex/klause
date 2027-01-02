@@ -117,7 +117,7 @@ private class MatrixRoundHost(
     // Lazy pure-clausal check to avoid allocating PresolveMatrix when only non-clausal passes touch SAT models.
     private var pureClausalChecked = false
     private var pureClausalValue = false
-    private var loadFailedOnOuterStop = false
+    private var loadFailed = false
 
     // Incremental O(delta) fixed-column trackers seeded when the matrix loads.
     private var reportedPinnedBool = DynamicBits(0)
@@ -144,24 +144,24 @@ private class MatrixRoundHost(
         return pureClausalValue
     }
 
-    fun ensureMatrix(token: ExecutionControl): PresolveMatrix? {
+    fun ensureMatrix(): PresolveMatrix? {
         matrix?.let {
             val obj = ctx.linearObjective
             if (obj != null && it.objective !== obj) it.setObjective(obj)
             return it
         }
-        if (loadFailedOnOuterStop || stop()) {
-            loadFailedOnOuterStop = true
+        if (loadFailed || watchControl()) {
+            loadFailed = true
             ctx.presolveBudget?.activeInvocation?.interrupted = true
             return null
         }
         val loaded = if (isFinite && finiteBase != null) {
-            PresolveMatrixCodec.loadFinite(finiteBase, ctx.linearObjective, token, tuning)
+            PresolveMatrixCodec.loadFinite(finiteBase, ctx.linearObjective, watchControl, tuning)
         } else {
-            PresolveMatrixCodec.load(problem, ctx.linearObjective, token, tuning = tuning)
+            PresolveMatrixCodec.load(problem, ctx.linearObjective, watchControl, tuning = tuning)
         }
         if (loaded == null) {
-            if (stop()) loadFailedOnOuterStop = true
+            loadFailed = true
             return null
         }
         matrix = loaded
@@ -216,7 +216,7 @@ private class MatrixRoundHost(
                 result = MatrixBinarySubResult(changed = false, substitutedColumns = 0, interrupted = true)
                 return@observe
             }
-            val m = ensureMatrix(token)
+            val m = ensureMatrix()
             if (m == null) {
                 inv?.interrupted = true
                 inv?.outcome = PresolveInvocationOutcome.INTERRUPTED
@@ -371,8 +371,10 @@ private class MatrixRoundHost(
             SymmetryBreaking.exceedsInitialRoundBudget(problem, tuning, token)
 
     override fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome {
-        val token = (slice ?: ctx.cancellation).let { ctx.presolveBudget?.observeStops(it) ?: it }
-        return ctx.presolveBudget.observeRoundPass(
+        val budget = ctx.presolveBudget
+        fun wrap(control: ExecutionControl): ExecutionControl = budget?.observeStops(control) ?: control
+        val token = wrap(slice ?: ctx.cancellation)
+        return budget.observeRoundPass(
             pass,
             lane,
             token,
@@ -406,13 +408,23 @@ private class MatrixRoundHost(
                 invocation?.interrupted = true
                 return@observeRoundPass PassOutcome.INTERRUPTED
             }
-            val m = ensureMatrix(token) ?: return@observeRoundPass PassOutcome.INTERRUPTED
+            val hadMatrix = matrix != null
+            val m = ensureMatrix() ?: return@observeRoundPass PassOutcome.INTERRUPTED
             if (invocation?.input?.occurrences == null) {
                 invocation.recordEntries(m.liveSlotCount.toLong() + m.liveTermCount)
             }
             val passCursor = m.syncedCursor()
+            val passToken = if (hadMatrix || slice == null || budget == null) {
+                token
+            } else {
+                wrap(
+                    budget.passSlice(
+                        tuning.passWorkLimit(pass.timing), PresolveTuning.DEFAULT.passWorkLimit(pass.timing), stop,
+                    ),
+                )
+            }
 
-            val result = pass.applyMatrix(m, state, ctx, token)
+            val result = pass.applyMatrix(m, state, ctx, passToken)
             if (result.infeasible || m.infeasible) return@observeRoundPass PassOutcome.INFEASIBLE
             if (!result.changed) {
                 if (result.interrupted) {

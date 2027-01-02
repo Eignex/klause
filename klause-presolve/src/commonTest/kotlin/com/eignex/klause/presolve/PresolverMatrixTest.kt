@@ -161,6 +161,41 @@ class PresolverMatrixTest {
         )
     }
 
+    private val wideClauseLinearModel = Problem(
+        160, 1, arrayOf(IntDomain(0, 10)),
+        List(80) { i ->
+            Clause(intArrayOf(Lit.make(i * 2, true), Lit.make(i * 2 + 1, false), Lit.make((i * 2 + 2) % 160, true)))
+        } + Linear(intArrayOf(2), intArrayOf(0), LinearOp.LE, 3),
+    )
+
+    @Test
+    fun `matrix load should complete when pass work limit is smaller than load cost`() {
+        val config = PresolveConfig.parse("off,+strengthen")
+            .withTuning(PresolveTuning.DEFAULT.copy(fastPassWorkLimit = 100L))
+        val loaded = Presolver.runSource(
+            wideClauseLinearModel, config, PresolveContext.EMPTY.withPresolveBudget(PresolveBudget(Long.MAX_VALUE)),
+        )
+        assertTrue(PresolvePass.STRENGTHEN_COEFFICIENTS in loaded.passesFired)
+        assertEquals(1L, loaded.problem.finiteIntDomain(0).max)
+    }
+
+    @Test
+    fun `matrix load should not retry after an aborted load`() {
+        val budget = PresolveBudget(Long.MAX_VALUE)
+        var abortedOnce = false
+        val onceStop = ExecutionControl {
+            val fire = !abortedOnce && budget.spent() > 0L
+            if (fire) abortedOnce = true
+            fire
+        }
+        val aborted = Presolver.runSource(
+            wideClauseLinearModel, PresolveConfig.parse("off,+subsume,+strengthen"),
+            PresolveContext.EMPTY.withPresolveBudget(budget), onceStop,
+        )
+        assertTrue(abortedOnce)
+        assertTrue(aborted.passesFired.isEmpty())
+    }
+
     private fun countUnconditionalSingleVarLinearRows(problem: Problem): Int {
         var count = 0
         for (factor in problem.factors) {

@@ -35,7 +35,7 @@ internal object BoundedIntegerProbing {
     ): RootBakeOutcome {
         val budget = cancellation.presolveBudget() ?: return RootBakeOutcome(base, complete = true)
         val token = budget.passSlice(
-            tuning.exhaustivePassWorkLimit, PresolveTuning.DEFAULT.exhaustivePassWorkLimit, cancellation,
+            tuning.integerProbeWorkLimit, PresolveTuning.DEFAULT.integerProbeWorkLimit, cancellation,
         )
         val mode = IntProbeMode(
             includeBounds = true, includeHoles = true,

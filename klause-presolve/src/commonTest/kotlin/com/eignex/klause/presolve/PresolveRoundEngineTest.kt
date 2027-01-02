@@ -160,7 +160,7 @@ class PresolveRoundEngineTest {
         val parity = PresolvePass.DERIVE_XOR_UNITS
         val cheap = PresolvePass.STRENGTHEN_COEFFICIENTS
         val host = ScriptedHost(
-            1_000, mapOf(cheap to listOf(10L)), budget = PresolveBudget(Long.MAX_VALUE),
+            1_000, mapOf(cheap to listOf(250L)), budget = PresolveBudget(Long.MAX_VALUE),
             interrupted = setOf(parity),
         )
 
@@ -170,13 +170,36 @@ class PresolveRoundEngineTest {
     }
 
     @Test
+    fun `interrupted fast and medium passes should cool down until interrupted rerun change accumulates`() {
+        val fast = PresolvePass.ELIMINATE_AFFINE_SINGLETONS
+        val medium = PresolvePass.DUAL_FIX
+        val helper = PresolvePass.REMOVE_REDUNDANT
+        val mediumHelper = PresolvePass.SUBSUME_CLAUSES
+        val passes = listOf(fast, helper, medium, mediumHelper)
+
+        val small = ScriptedHost(
+            1_000, mapOf(helper to listOf(20L, 20L), mediumHelper to listOf(20L)), true,
+            interrupted = setOf(fast, medium),
+        )
+        runs(passes, small)
+
+        val large = ScriptedHost(
+            1_000, mapOf(mediumHelper to listOf(250L)), true, interrupted = setOf(fast, medium),
+        )
+        runs(passes, large)
+
+        assertTrue(fast in small.runs && small.runs.count { it == fast } < large.runs.count { it == fast })
+        assertTrue(medium in small.runs && small.runs.count { it == medium } < large.runs.count { it == medium })
+    }
+
+    @Test
     fun `an expensive interrupted analysis should retry after sufficient accumulated change`() {
         val expensive = PresolvePass.BREAK_SYMMETRIES
         val mediumHelper = PresolvePass.SUBSUME_CLAUSES
-        val cheap = PresolvePass.STRENGTHEN_COEFFICIENTS
+        val cheap = PresolvePass.REMOVE_REDUNDANT
         val host = ScriptedHost(
             1_000,
-            mapOf(mediumHelper to listOf(50L), cheap to listOf(0L, 50L)),
+            mapOf(mediumHelper to listOf(150L), cheap to listOf(0L, 100L)),
             decreasingComplexity = true,
             budget = PresolveBudget(Long.MAX_VALUE),
             interrupted = setOf(expensive),

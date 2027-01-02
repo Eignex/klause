@@ -65,10 +65,10 @@ internal object PresolveRoundEngine {
 
         var version = 0
         val ranAtVersion = HashMap<PresolvePass, Int>()
-        // The host's change counter just after a non-FAST pass last ran, so its own change never counts
-        // toward re-running it, and the model size it ran over.
+        // The host's change counter just after a non-FAST or interrupted pass last ran, so its own change
+        // never counts toward re-running it, and the minimum change required before it runs again.
         val unitsAfterRun = HashMap<PresolvePass, Long>()
-        val sizeAtRun = HashMap<PresolvePass, Long>()
+        val minChangeForRerun = HashMap<PresolvePass, Double>()
         val fired = LinkedHashSet<PresolvePass>()
         val exhausted = HashMap<PresolvePass, Long?>()
         var infeasible = false
@@ -82,7 +82,7 @@ internal object PresolveRoundEngine {
             }
             val after = unitsAfterRun[pass] ?: return true
             val changedSince = host.changedUnits() - after
-            return changedSince > 0 && changedSince >= rerunChangeFraction * sizeAtRun.getValue(pass)
+            return changedSince > 0 && changedSince >= minChangeForRerun.getValue(pass)
         }
 
         // Returns bitmask: bit 0 = ran any pass, bit 1 = changed model.
@@ -118,9 +118,19 @@ internal object PresolveRoundEngine {
                     PassOutcome.SKIPPED, PassOutcome.INTERRUPTED -> Unit
                 }
                 if (infeasible) break
-                if (pass.timing != PresolveTiming.FAST && outcome != PassOutcome.SKIPPED) {
+                if (outcome == PassOutcome.INTERRUPTED ||
+                    (pass.timing != PresolveTiming.FAST && outcome != PassOutcome.SKIPPED)
+                ) {
+                    val fraction = if (outcome == PassOutcome.INTERRUPTED) {
+                        tuning.interruptedRerunChangeFraction
+                    } else {
+                        rerunChangeFraction
+                    }
                     unitsAfterRun[pass] = host.changedUnits()
-                    sizeAtRun[pass] = size
+                    minChangeForRerun[pass] = fraction * size
+                } else if (pass.timing == PresolveTiming.FAST) {
+                    unitsAfterRun.remove(pass)
+                    minChangeForRerun.remove(pass)
                 }
                 host.afterPass(pass)
             }
