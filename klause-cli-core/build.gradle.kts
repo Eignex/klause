@@ -26,19 +26,14 @@ val jvmTestCompilation = kotlin.targets.getByName("jvm").compilations.getByName(
 val jvmTestSupportJar = tasks.register<Jar>("jvmTestSupportJar") {
     archiveClassifier.set("test-support")
     from(jvmTestCompilation.output.allOutputs) {
-        include(
-            "META-INF/*.kotlin_module",
-            "com/eignex/klause/cli/CapturedOutput*",
-            "com/eignex/klause/cli/CliTestHarness*",
-            "com/eignex/klause/cli/NoopOutputProtocol*",
-            "com/eignex/klause/cli/ReadingMark*",
-            "com/eignex/klause/cli/RecordingOutput*",
-            "com/eignex/klause/cli/SystemProperties*",
+        exclude(
+            "**/*Test.class",
+            "**/*Test\$*.class",
+            "**/*TestKt.class",
+            "**/*TestKt\$*.class",
         )
     }
 }
-val jvmTestSupport = configurations.create("jvmTestSupport") {
-    isCanBeConsumed = true
-    isCanBeResolved = false
+configurations.consumable("jvmTestSupport") {
+    outgoing.artifact(jvmTestSupportJar)
 }
-artifacts.add(jvmTestSupport.name, jvmTestSupportJar)

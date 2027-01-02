@@ -236,8 +236,14 @@ class CliModeSmtTest {
     fun `SMT optimization should report an unbounded descent beside its witness`() {
         val out = solveSource(
             ".smt2",
-            "(set-option :produce-models true)\n(declare-const x Int)\n(assert (<= x 9))\n" +
-                "(minimize x)\n(check-sat)\n(get-model)\n",
+            """
+            (set-option :produce-models true)
+            (declare-const x Int)
+            (assert (<= x 9))
+            (minimize x)
+            (check-sat)
+            (get-model)
+            """.trimIndent(),
         )
 
         assertPrints(out, "sat", "; optimizationStatus=unbounded")

@@ -53,15 +53,17 @@ class SolveCoreCancellationTest {
         assertEquals(listOf(BigFraction.ofLong(7), BigFraction.ofLong(6)), values)
         assertNull(output.verdictContext)
     }
-}
 
-// A model of `numBoolVars` free Booleans and one free real that its only row fixes at one third.
-internal fun oneThirdModel(numBoolVars: Int): Problem = Problem.of(
-    numBoolVars,
-    0,
-    emptyArray(),
-    arrayOf(Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0)),
-    numRealVars = 1,
-    realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-    realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-)
+    companion object {
+        // A model of `numBoolVars` free Booleans and one free real that its only row fixes at one third.
+        internal fun oneThirdModel(numBoolVars: Int): Problem = Problem.of(
+            numBoolVars,
+            0,
+            emptyArray(),
+            arrayOf(Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0)),
+            numRealVars = 1,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+        )
+    }
+}

@@ -16,10 +16,14 @@ class LinearNumericalSemanticsTest {
 
         val exported = linearNumericalSemantics(policy)
 
-        assertContains(exported.substringBefore("\"effective\":"),
-            "\"feasibilityTolerance\":{\"absolute\":\"1/10000000\",\"relative\":\"0/1\"}")
-        assertContains(exported.substringAfter("\"effective\":"),
-            "\"feasibilityTolerance\":{\"absolute\":\"0/1\",\"relative\":\"0/1\"}")
+        assertContains(
+            exported.substringBefore(""""effective":"""),
+            """"feasibilityTolerance":{"absolute":"1/10000000","relative":"0/1"}""",
+        )
+        assertContains(
+            exported.substringAfter(""""effective":"""),
+            """"feasibilityTolerance":{"absolute":"0/1","relative":"0/1"}""",
+        )
     }
 
     @Test
@@ -29,7 +33,9 @@ class LinearNumericalSemanticsTest {
         context.sourceOverrides(mpsSemantics)
 
         val exported = linearOptimalityTolerance(checkNotNull(context.sourceSemantics))
-        assertContains(exported.substringAfter("\"effective\":"),
-            "{\"absolute\":\"0/1\",\"relative\":\"0/1\"}")
+        assertContains(
+            exported.substringAfter(""""effective":"""),
+            """{"absolute":"0/1","relative":"0/1"}""",
+        )
     }
 }

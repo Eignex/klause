@@ -28,7 +28,7 @@ class SolveCoreOpenLocalSearchTest(private val maximize: Boolean) {
 
     @Test
     fun `open local search should publish its exact cost before incomplete terminal reporting`() {
-        val model = oneThirdModel(numBoolVars = 0)
+        val model = SolveCoreCancellationTest.oneThirdModel(numBoolVars = 0)
         val original = LinearObjective(realCoefficients = doubleArrayOf(1.0), constant = 7)
         val context = RunContext(
             CliOptions(

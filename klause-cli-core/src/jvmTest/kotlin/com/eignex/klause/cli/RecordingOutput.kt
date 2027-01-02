@@ -11,10 +11,12 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.assertIs
 
 open class NoopOutputProtocol : OutputProtocol {
-    override fun onSolution(rendered: String, objective: Long?, continuousObjective: Double?) {}
-    override fun onExactSolution(rendered: String, objective: BigFraction) {}
-    override fun onComplete(verdict: Verdict) {}
-    override fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long) {}
+    override fun onSolution(rendered: String, objective: Long?, continuousObjective: Double?) = Unit
+    override fun onExactSolution(rendered: String, objective: BigFraction) = Unit
+    override fun onComplete(verdict: Verdict) = Unit
+    override fun onStatistics(stats: SolveStats, times: RunTimes, solutions: Long) = Unit
+    override fun onImprovement(arm: String, objective: Long, continuousObjective: Double?, elapsedMs: Long) = Unit
+    override fun onImprovement(arm: String, objective: BigFraction, elapsedMs: Long) = Unit
 }
 
 // Accepts every arithmetic incumbent and keeps it with the terminal callbacks, which `delegate` does not receive.
