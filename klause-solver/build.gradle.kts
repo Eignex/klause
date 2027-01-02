@@ -2,7 +2,9 @@ plugins {
     kotlin("plugin.serialization")
 }
 
-eignexPublish.description.set("Multi-engine LP presolve, full portfolio assembly, and source pipeline orchestration for the Klause constraint solver.")
+eignexPublish.description.set(
+    "Multi-engine LP presolve, full portfolio assembly, and source pipeline orchestration for the Klause solver.",
+)
 
 kotlin {
     sourceSets.commonMain.dependencies {
@@ -12,7 +14,7 @@ kotlin {
         api(project(":klause-localsearch"))
         api(project(":klause-portfolio"))
         api(project(":klause-lp"))
-        implementation(project(":klause-exact-linear"))
+        api(project(":klause-exact-linear"))
         implementation(project(":klause-simplex"))
         implementation(project(":klause-simplex-exact"))
         implementation(project(":klause-numerical"))
