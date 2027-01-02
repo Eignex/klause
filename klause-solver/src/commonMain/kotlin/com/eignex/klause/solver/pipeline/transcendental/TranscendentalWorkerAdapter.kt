@@ -110,7 +110,7 @@ internal class TranscendentalWorkerAdapter(
     }
 
     private fun assumptions(): TranscendentalCondition {
-        val pins = params.strategy.assumptions(engine)
+        val pins = params.strategy.assumptions
         val integers = pins.ints.map { (id, value) ->
             require(id in source.integerCoordinates.indices) { "integer assumption id out of range" }
             source.integerCoordinates[id] to BigFraction.ofLong(value)
@@ -355,7 +355,7 @@ internal class TranscendentalWorkerAdapter(
             built.searchEngine(completion, tuning.localSearch, arm = lsArm),
             built.searchParams(
                 local.copy(randomSeed = seed).withinInstructions(instructions),
-                params.strategy.assumptions(FiniteEngine.LOCAL_SEARCH), stop or local.cancellation, nodeBudget,
+                params.strategy.assumptions, stop or local.cancellation, nodeBudget,
             ),
         )
     }

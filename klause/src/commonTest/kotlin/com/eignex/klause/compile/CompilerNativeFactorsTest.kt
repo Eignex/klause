@@ -14,6 +14,7 @@ import com.eignex.klause.factor.table.ConflictTable
 import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.formats.json.JsonSchema
+import com.eignex.klause.formats.smtlib.solveSource
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntVars
 import com.eignex.klause.ir.StructuralKey
@@ -48,7 +49,6 @@ import com.eignex.klause.schema.factor
 import com.eignex.klause.schema.iff
 import com.eignex.klause.schema.lexLt
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.skema.SchemaDef
@@ -324,7 +324,7 @@ class CompilerNativeFactorsTest {
         ).compile()
         assertEquals(ProblemPipeline.EXACT_LIRA, openNeg.problem.componentPlan().theoryPipeline)
         val openSat = assertIs<OpenTheoryResult.Sat>(
-            BacktrackSolver.source(openNeg.problem).solve(BacktrackParams(randomSeed = 0L)),
+            openNeg.problem.solveSource(BacktrackParams(randomSeed = 0L)),
         )
         assertTrue(openSat.assignment.intValue(0) != "1")
     }

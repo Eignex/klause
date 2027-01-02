@@ -2,7 +2,6 @@ package com.eignex.klause.theory
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -12,7 +11,7 @@ import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.pipeline.solveSource
 import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.theory.qfnra.PolynomialCondition
@@ -38,7 +37,7 @@ class RealFiniteDomainEncoderTest {
                 realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, value)),
                 numRealVars = 1, realLower = doubleArrayOf(-3.0), realUpper = doubleArrayOf(8.0))
 
-            val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
+            val result = source.solveSource(BacktrackParams(randomSeed = 0L))
 
             if (valid) assertIs<OpenTheoryResult.Sat>(result) else assertIs<OpenTheoryResult.Unsat>(result)
             assertEquals(0, source.numBoolVars)

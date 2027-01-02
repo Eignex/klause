@@ -90,7 +90,9 @@ the plant in [chapter 1](01-introduction.md), one might ask for the best plan wh
 is being serviced.
 
 A session supports this with *assumptions*: temporary restrictions placed on top of an
-unchanged model. They form a stack, so a caller can add one, ask, and take it back. With
+unchanged model. They form a stack, so a caller can add one, ask, and take it back. Every input
+format admitted by the shared source pipeline supports this incremental assumption stack through
+the library, while only SMT-LIB exposes interactive session commands on the command line. With
 `b` assumed false the plant problem is infeasible, and the session can also say *why*. It
 returns a subset of the assumptions that together cause the conflict. An application can
 show that subset to the user as "these choices do not fit together".

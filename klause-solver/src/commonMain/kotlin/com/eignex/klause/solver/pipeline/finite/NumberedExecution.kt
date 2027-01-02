@@ -28,11 +28,16 @@ internal class NumberedExecution(
     private val request: FiniteSolveRequest,
     stop: ExecutionControl,
 ) {
-    val scope = NumberedBooleanScope(layout, when (val controls = request.sourceControls) {
-        is SourceFiniteControls.Backtrack -> controls.params.assumptions
-        is SourceFiniteControls.LocalSearch -> controls.params.assumptions
-        null -> Assumptions.None
-    })
+    val scope = NumberedBooleanScope(
+        layout,
+        request.sourceAssumptions.mergedWith(
+            when (val controls = request.sourceControls) {
+                is SourceFiniteControls.Backtrack -> controls.params.assumptions
+                is SourceFiniteControls.LocalSearch -> controls.params.assumptions
+                null -> Assumptions.None
+            },
+        ),
+    )
     private val enumerate = request.operation == ExecutionOperation.ENUMERATE
     private val cancellation = stop or ExecutionControl { request.deadlineExceeded() }
     private var emitted = 0L

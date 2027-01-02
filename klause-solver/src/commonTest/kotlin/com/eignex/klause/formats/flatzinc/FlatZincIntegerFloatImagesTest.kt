@@ -14,8 +14,8 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.solveSample
-import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.pipeline.solveSource
+import com.eignex.klause.solver.pipeline.solveSourceSample
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
@@ -97,7 +97,7 @@ class FlatZincIntegerFloatImagesTest {
             )
 
             val params = BacktrackParams(randomSeed = 0L)
-            val result = BacktrackSolver.source(program.problem).solveSample(params)
+            val result = program.problem.solveSourceSample(params)
 
             val assignment = assertIs<SolveResult.Sat>(result).assignment
             val output = writeFlatZincSolution(program, assignment).lineSequence().single { it.startsWith("z = ") }
@@ -125,7 +125,7 @@ class FlatZincIntegerFloatImagesTest {
             exactFloats = true,
         )
 
-        val result = BacktrackSolver.source(program.problem).solve(BacktrackParams(randomSeed = 0L))
+        val result = program.problem.solveSource(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }

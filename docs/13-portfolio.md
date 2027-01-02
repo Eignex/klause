@@ -146,10 +146,9 @@ rewards second:
   opening worker's fast start on a single core.
 - A model may bring a search of its own, as an SMT-LIB script does with its
   [session](03-formats.md#smt-lib). That search settles many scripts quickly or not at all, so it
-  goes first and is held to a far smaller share afterwards. An SMT session has its first turn before
-  the other workers exist, and that turn counts. Whenever the search is ahead of its share it waits,
-  unless no other worker can use the turn. While the best solution so far is its own, it is not held
-  back and competes by reward like the others.
+  starts promptly in the portfolio and is held to a smaller share afterwards. Whenever the search
+  is ahead of its share it waits, unless no other worker can use the turn. While the best solution
+  so far is its own, it is not held back and competes by reward like the others.
 - Until there is a first solution, complete search keeps a minimum share of the time.
 - Once there is a solution, each complete search that never restarts is guaranteed its
   share of the proof budget since the last improvement, starting at half and growing as

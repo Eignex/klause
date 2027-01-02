@@ -2,10 +2,8 @@ package com.eignex.klause.cli
 
 import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
-import com.eignex.klause.cli.mode.SmtScriptSessionKind
-import com.eignex.klause.cli.mode.SmtSessionUse
 import com.eignex.klause.cli.mode.prescanSession
-import com.eignex.klause.cli.mode.sessionUse
+import com.eignex.klause.cli.mode.usesPersistentSession
 import com.eignex.klause.formats.smtlib.SExprReader
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
@@ -79,8 +77,8 @@ class SmtLibModeRoutingTest {
         for (script in scripts) {
             val prescan = prescanSession(SExprReader(script.trimIndent()))
 
-            assertEquals(SmtScriptSessionKind.SINGLE_QUERY, prescan.kind, script)
-            assertEquals(SmtSessionUse.NONE, sessionUse(RunContext(), prescan), script)
+            assertFalse(prescan.persistent, script)
+            assertFalse(usesPersistentSession(RunContext(), prescan), script)
             assertTrue(prescan.reachedEnd, script)
             assertFalse(prescan.parseError, script)
         }
@@ -100,7 +98,7 @@ class SmtLibModeRoutingTest {
         for ((script, expectedBuffered) in cases) {
             val prescan = prescanSession(SExprReader(script))
 
-            assertEquals(SmtScriptSessionKind.INCREMENTAL, prescan.kind, script)
+            assertTrue(prescan.persistent, script)
             assertFalse(prescan.reachedEnd, script)
             assertFalse(prescan.parseError, script)
             assertEquals(expectedBuffered, prescan.buffered.size, script)
@@ -111,8 +109,8 @@ class SmtLibModeRoutingTest {
     fun `a session should persist for scripts of several checks and for streamed scripts`() {
         val stacked = prescanSession(SExprReader("(declare-const x Int)(push 1)(assert (> x 0))(check-sat)(pop 1)"))
 
-        assertEquals(SmtSessionUse.PERSIST, sessionUse(RunContext(), stacked))
-        assertEquals(SmtSessionUse.PERSIST, sessionUse(RunContext(), prescan = null))
+        assertTrue(usesPersistentSession(RunContext(), stacked))
+        assertTrue(usesPersistentSession(RunContext(), prescan = null))
     }
 
     @Test
@@ -128,7 +126,7 @@ class SmtLibModeRoutingTest {
 
         for (options in portfolioRuns) {
             for (prescan in scripts) {
-                assertEquals(SmtSessionUse.NONE, sessionUse(RunContext(options), prescan), "$options")
+                assertFalse(usesPersistentSession(RunContext(options), prescan), "$options")
             }
         }
     }
@@ -138,7 +136,7 @@ class SmtLibModeRoutingTest {
         val stacked = prescanSession(SExprReader("(push 1)(check-sat)"))
 
         for (options in listOf(CliOptions(engine = "cp"), CliOptions(freeSearch = true), CliOptions(lp = "off"))) {
-            assertEquals(SmtSessionUse.PERSIST, sessionUse(RunContext(options), stacked), "$options")
+            assertTrue(usesPersistentSession(RunContext(options), stacked), "$options")
         }
     }
 
@@ -153,7 +151,7 @@ class SmtLibModeRoutingTest {
         )
 
         for (options in chosen) {
-            assertEquals(SmtSessionUse.NONE, sessionUse(RunContext(options), single), "$options")
+            assertFalse(usesPersistentSession(RunContext(options), single), "$options")
         }
     }
 
@@ -240,7 +238,7 @@ class SmtLibModeRoutingTest {
     fun `prescan marks syntax errors and respects logical cancellation`() {
         val malformed = prescanSession(SExprReader("(echo \"ok\") )"))
 
-        assertEquals(SmtScriptSessionKind.INCREMENTAL, malformed.kind)
+        assertTrue(malformed.persistent)
         assertTrue(malformed.parseError)
         assertEquals(1, malformed.buffered.size)
 

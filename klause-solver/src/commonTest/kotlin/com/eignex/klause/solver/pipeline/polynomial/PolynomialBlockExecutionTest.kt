@@ -112,7 +112,7 @@ class PolynomialBlockExecutionTest {
         )
         val params = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(
-                backtrack = BacktrackParams(assumptions = Assumptions(bools = mapOf(boolId to false))),
+                assumptions = Assumptions(bools = mapOf(boolId to false)),
             ),
         )
 

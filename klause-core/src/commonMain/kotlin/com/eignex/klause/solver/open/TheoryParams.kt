@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.open
 
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.util.ExecutionControl
 
@@ -31,6 +32,8 @@ data class TheoryParams(
     val sourceLpAllocationLimit: Long = Long.MAX_VALUE,
     /** Optional source LP operation ceiling, independent of cumulative numerical work. */
     val sourceLpOperations: Int = Int.MAX_VALUE,
+    /** Call-scoped variable pins enforced by session-backed source routes. */
+    val assumptions: Assumptions = Assumptions.None,
 ) {
     init {
         require(sourceLpWorkLimit >= 0 && sourceLpAllocationLimit >= 0 && sourceLpOperations >= 0)

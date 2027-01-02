@@ -33,7 +33,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move.IntSet
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.pipeline.solveSource
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -426,7 +426,7 @@ class LinearTest {
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
 
-        val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
+        val result = source.solveSource(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -438,7 +438,7 @@ class LinearTest {
             val source = Problem(1, 0, emptyArray(), arrayOf(row, Clause(intArrayOf(Lit.make(0, false)))),
                 numRealVars = 1, realLower = doubleArrayOf(1.0), realUpper = doubleArrayOf(1.0))
 
-            val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
+            val result = source.solveSource(BacktrackParams(randomSeed = 0L))
 
             if (strict) assertIs<OpenTheoryResult.Sat>(result) else assertIs<OpenTheoryResult.Unsat>(result)
         }

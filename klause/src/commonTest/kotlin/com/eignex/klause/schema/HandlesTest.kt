@@ -1,11 +1,10 @@
 package com.eignex.klause.schema
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.compile.compile
+import com.eignex.klause.formats.smtlib.solveSource
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.linear.toSample
-import com.eignex.klause.solver.pipeline.source
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -18,7 +17,7 @@ class HandlesTest {
             val rule by constraint { (x + 9_007_199_254_740_992.0) eq -1.0 }
         }
 
-        val result = BacktrackSolver.source(Direct().compile()).solve(BacktrackParams(randomSeed = 0L))
+        val result = Direct().compile().problem.solveSource(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -33,7 +32,7 @@ class HandlesTest {
 
         val compiled = Reified().compile()
         val result = assertIs<OpenTheoryResult.Sat>(
-            BacktrackSolver.source(compiled).solve(BacktrackParams(randomSeed = 0L)),
+            compiled.problem.solveSource(BacktrackParams(randomSeed = 0L)),
         )
         val sample = result.assignment.toSample(compiled.problem)
 
@@ -49,7 +48,7 @@ class HandlesTest {
             val rule by constraint { (large * x + x - large * x) eq 0.0 }
         }
 
-        val result = BacktrackSolver.source(Cancelled().compile()).solve(BacktrackParams(randomSeed = 0L))
+        val result = Cancelled().compile().problem.solveSource(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }
@@ -63,7 +62,7 @@ class HandlesTest {
             val rule by constraint { (large * x + x) eq large }
         }
 
-        val result = BacktrackSolver.source(UnroundedCoeff().compile()).solve(BacktrackParams(randomSeed = 0L))
+        val result = UnroundedCoeff().compile().problem.solveSource(BacktrackParams(randomSeed = 0L))
 
         assertIs<OpenTheoryResult.Unsat>(result)
     }

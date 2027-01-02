@@ -182,7 +182,8 @@ class NumericalPolynomialExecutionPortfolioTest {
         val pinX2Zero = Assumptions.None.withInt(2, 0L)
         val polynomial = PolynomialTheoryParams(
             strategy = PolynomialStrategyParams(
-                localSearch = LocalSearchParams(assumptions = pinX2Zero, nodeBudget = NodeBudget(80)),
+                localSearch = LocalSearchParams(nodeBudget = NodeBudget(80)),
+                assumptions = pinX2Zero,
             ),
         )
 

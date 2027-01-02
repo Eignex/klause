@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
@@ -12,8 +11,7 @@ import com.eignex.klause.solver.execution.SourceFiniteControls
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
 import com.eignex.klause.solver.pipeline.finite.solve
-import com.eignex.klause.solver.pipeline.source
-import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.pipeline.solveSource
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.source.sourceRoute
@@ -83,9 +81,7 @@ class SmtLibBitVectorTest {
         val meter = WorkMeter { work += it }
         val cancellation = ExecutionControl(Cancellation { work >= 500_000 }, meter)
 
-        val result = BacktrackSolver.source(parsed.model).solve(
-            FiniteEngine.BACKTRACK, cancellation = cancellation,
-        )
+        val result = parsed.model.solveSource(cancellation = cancellation)
         val reason = (result as? OpenTheoryResult.Unknown)?.reason
         val assignment = assertIs<OpenTheoryResult.Sat>(result,
             "work=$work route=${parsed.model.sourceRoute()} reason=$reason").assignment

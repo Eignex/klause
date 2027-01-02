@@ -290,36 +290,20 @@ directly from the search's assumption refutation. A script that enters unsupport
 such as transcendental functions or variable exponents, falls back to solving an independent
 snapshot of the active assertions, with QuickXplain (Junker, 2004) for unsat cores.
 
-**One question starts in a session.** Many files hold one question over numbers or words. A
-session settles many of them in less time than it takes to lower the file to constraints, so it
-goes first and reads the script as it was written. This opening ends with an answer, or with a
-pause after a small part of the time the solve has. A model found here has been checked against
-the script and needs nothing else.
+**Every query enters the same pipeline.** Single-question scripts and incremental checks alike pass
+through the same preparation and [portfolio](13-portfolio.md) pipeline as every other format. For a
+single question over numbers or words, the lowered constraints enter the portfolio and a lazy
+session joins as one of the workers alongside local search and complete search, sharing the
+containing work budget and objective incumbents. A model the session finds enters the portfolio once
+it is completed to a checked solution of the constraints, and its refutation settles the question.
+When the lowered problem falls apart into independent blocks, each block gets its own session.
 
-If the question is still open, the script is lowered and the [portfolio](13-portfolio.md) takes
-over. The paused session joins it as one of the workers, next to local search and the engines
-of the lowered problem, and goes on with the clauses it has learned and the choices it had
-made. Until there is a solution it is sure of a fixed part of the time — except on products of
-integer variables, where the integer engine keeps the lane — since a search that has to refute
-the script shows nothing for its turns before the last one. A model it finds enters
-the portfolio once it is completed to a checked solution of the constraints, and its refutation
-settles the question. The run ends as soon as the session has an answer of its own, so a
-completion that is slow or fails costs no answer. A script that the constraints cannot hold
-leaves the portfolio nothing to solve, and the session then goes on alone.
-
-With an objective the session looks for better models. The cost of a solution is then its cost in
-the constraints, and a cost that the session proves unbeatable is the optimum once a solution of
-that cost is known, whichever worker found it. The best model of the opening is the first thing
-the session offers the others. When the lowered problem falls apart into independent blocks, the
-session on the whole script is given up, since its clauses do not divide, and each block gets a
-new one.
-
-**Several questions stay in one session.** A script that asks several questions, wants an unsat
-core or uses functions, datatypes or arrays of numbers keeps one session for as long as it runs,
-without a portfolio beside it, and only questions with products of variables are handed over when
-the session gets stuck. Streamed input is treated the same way, since nobody knows what it will
-ask next. An explicit presolve level skips the persistent session as well as the opening, and a
-chosen engine skips the opening.
+**Several questions stay in one persistent session.** A script that asks several questions, requests
+an unsat core, sets a script resource limit, or arrives on a live stream keeps one persistent search
+state alive across checks while still executing each check through the shared source pipeline.
+Questions with products of variables fall back to the full lowered portfolio if the persistent
+session cannot settle them within its handoff allowance. An explicit presolve level or a chosen
+single engine skips the persistent session and solves each snapshot directly through the portfolio.
 
 **An objective is a series of questions.** The session answers `minimize` and `maximize` by
 asking for a model and then for a better one, with the bound on the objective as a temporary

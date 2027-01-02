@@ -2,7 +2,6 @@ package com.eignex.klause.theory
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.compile.compile
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
@@ -28,7 +27,7 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.polynomial.execute
-import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.pipeline.solveSource
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.default
 import com.eignex.klause.solver.plan.prepareExecutionPlan
@@ -54,7 +53,7 @@ class PowerEncodersTest {
                 exactFloats = true,
             ).problem
 
-            val result = BacktrackSolver.source(source).solve(BacktrackParams(randomSeed = 0L))
+            val result = source.solveSource(BacktrackParams(randomSeed = 0L))
 
             val point = assertIs<OpenTheoryResult.Sat>(result).assignment
             assertEquals(if (exponent == 0) "1" else "2", point.realValue(1))

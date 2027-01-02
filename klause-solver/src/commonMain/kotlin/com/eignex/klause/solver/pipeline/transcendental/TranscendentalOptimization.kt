@@ -15,13 +15,10 @@ import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 import com.eignex.klause.solver.open.OpenEvidence
-import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
-import com.eignex.klause.solver.open.QuadraticOptimizationExecution
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.TranscendentalAssignment
@@ -30,7 +27,6 @@ import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.TranscendentalTheoryRequest
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.polynomial.asQuadraticExecution
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
@@ -40,7 +36,6 @@ import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.source.EngineTuning
-import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.stats.RunStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.transcendental.TranscendentalCondition
@@ -50,22 +45,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.TimeSource
-
-internal fun TranscendentalOptimizationExecution.asQuadraticExecution(
-    invocation: PreparedSourceInvocation,
-): QuadraticOptimizationExecution {
-    // The publication retains source units even when the open result reports a minimized score.
-    val accepted = result.acceptedIncumbent
-    val answer = when (result.result) {
-        is OpenTheoryOptimum.Infeasible -> SourceAnswer.Infeasible
-        is OpenTheoryOptimum.Unbounded -> error("function objective descent requires a ray to report unboundedness")
-        is OpenTheoryOptimum.Bounded ->
-            accepted?.let { SourceAnswer.Incumbent(OpenTheoryAssignment.Sampled(it.sample), it.value) }
-        is OpenTheoryOptimum.Optimal, is OpenTheoryOptimum.ExactOptimal ->
-            accepted?.let { SourceAnswer.Optimal(OpenTheoryAssignment.Sampled(it.sample), it.value) }
-    }
-    return result.asQuadraticExecution(invocation, answer ?: SourceAnswer.Undecided(), workSpent)
-}
 
 // Optimize the request's captured objective and observe exact incumbent improvements.
 internal fun OpenTheoryPipeline.optimize(

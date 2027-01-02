@@ -69,7 +69,7 @@ internal fun SourceRouteRun.executePolynomialRoute(route: SourceProblemRoute.Pol
     val params = request.polynomial.boundTo(invocation)
     val model = original.resolvedModel().source
     val engine = invocation.request.engine
-    val hasAssumptions = params.strategy.hasExecutionAssumptions(engine)
+    val hasAssumptions = !params.strategy.hasNoAssumptions
     val numerical = invocation.arithmetic == SourceArithmetic.NUMERICAL
     if (numerical && invocation.operation == ExecutionOperation.OPTIMIZE && affine == null) {
         return invocation.declined(TerminationReason.Unsupported)
@@ -177,14 +177,6 @@ internal fun PolynomialTheoryParams.boundTo(invocation: PreparedSourceInvocation
     cancellation = invocation.containingCancellation(cancellation),
     timeout = timeout.includingStop(invocation.containingDeadline(timeout)),
 )
-
-private fun PolynomialStrategyParams.hasExecutionAssumptions(engine: FiniteEngine): Boolean {
-    val backtrackAssumptions = backtrack.withAssumptions(assumptions).assumptions
-    val lsAssumptions = localSearch.withAssumptions(assumptions).assumptions
-    return !backtrackAssumptions.isEmpty || !backtrackAssumptions.deductions.isEmpty ||
-        ((engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS || engine == FiniteEngine.MIXED) &&
-            (!lsAssumptions.isEmpty || !lsAssumptions.deductions.isEmpty))
-}
 
 private fun hasHiddenDiscreteQuadraticOperands(source: PreparedLinearSource?): Boolean {
     val quadratic = source?.quadratic ?: return false
