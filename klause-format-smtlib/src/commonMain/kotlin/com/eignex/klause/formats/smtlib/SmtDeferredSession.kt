@@ -45,7 +45,6 @@ internal fun deferredSmtSessionProblem(
     settings: ProblemSettings,
     semantics: EffectiveSourceSemantics,
     cancellation: ExecutionControl,
-    opened: SmtLiveSession? = null,
 ): SmtLibProblem {
     val boolVarNames = LinkedHashMap<String, Int>()
     val intVarNames = LinkedHashMap<String, Int>()
@@ -76,9 +75,6 @@ internal fun deferredSmtSessionProblem(
         hasPolymorphicModel = reduction.polymorphicModel != null,
         semantics = semantics,
         embeddedObjectiveSense = sense,
-        opened = opened?.takeIf {
-            boundAssertions.isEmpty() && reduction.polymorphicModel == null && it.isResumable
-        },
     )
     return SmtLibProblem(
         source = SourceAttachment(nativeSession, settings),
@@ -104,15 +100,12 @@ internal class SmtDeferredSession(
     private val hasPolymorphicModel: Boolean,
     override val semantics: EffectiveSourceSemantics,
     override val embeddedObjectiveSense: ObjectiveSense?,
-    private val opened: SmtLiveSession? = null,
 ) : SourceNativeSession {
     override fun solve(params: TheoryParams, optimize: Boolean, maximize: Boolean): OpenTheoryExecution {
         val stop = params.cancellation or params.timeout
         val nodeBudget = params.nodeBudget
         val script = SmtSessionScript { commands }
-        val session = opened?.takeIf { it.claim() } ?: SmtLiveSession(script, nodeBudget, idle = stop)
-        val countsBefore = if (session === opened) session.counts else SmtCheckCounts()
-        return session.use { live ->
+        return SmtLiveSession(script, nodeBudget, idle = stop).use { live ->
             val cut = ExecutionControl {
                 stop() ||
                     (params.openWorkLimit != Long.MAX_VALUE && live.nodeWork >= params.openWorkLimit) ||
@@ -129,8 +122,7 @@ internal class SmtDeferredSession(
                 val current = live.result().model as? SmtCapturedModel ?: return
                 if (current === lastCaptured) return
                 lastCaptured = current
-                val witnessStop = if (live === opened && live.isSettled) params.timeout else stop
-                when (val built = witnessOf(current, witnessStop)) {
+                when (val built = witnessOf(current, stop)) {
                     is WitnessBuild.Ready -> {
                         lastAssignment = assignmentOf(built.witness, live.backend, live.model)
                         lastCost = live.descent?.costs?.lastOrNull()
@@ -147,7 +139,7 @@ internal class SmtDeferredSession(
                 } while (state == SmtLiveState.Paused && !pause())
             }
             captureLatest()
-            val stats = solveStatsOf(live.counts - countsBefore, timedOut = params.timeout())
+            val stats = solveStatsOf(live.counts, timedOut = params.timeout())
             if (optimize) {
                 optimizeExecution(live, state, witnessRejected, params, stop, stats, lastAssignment, lastCost)
             } else {

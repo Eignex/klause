@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.execution
 
 import com.eignex.klause.engine.ResumableSolve
-import com.eignex.klause.engine.SearchAdvance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.VarRemap
@@ -39,7 +38,6 @@ internal class DerivedSourceArm(
     private val places: SourcePlaces? by lazy(placesOf)
 
     override val label: String get() = arm.label
-    override val advance: SearchAdvance? get() = arm.advance
     override val continuedShare: Boolean get() = arm.continuedShare
 
     override fun open(params: TheoryParams, completion: SourcePointCompletion): ResumableSolve =

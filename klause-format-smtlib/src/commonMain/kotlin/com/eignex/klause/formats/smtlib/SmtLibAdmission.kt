@@ -41,7 +41,6 @@ internal fun prepareSmtDocument(
     cancellation: ExecutionControl,
     boundCancellation: ExecutionControl,
     semantics: EffectiveSourceSemantics,
-    session: SmtLiveSession? = null,
 ): DeferredSourceOutcome {
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     return try {
@@ -53,7 +52,7 @@ internal fun prepareSmtDocument(
             if (semantics.relaxesFeasibility) {
                 smtUnsupported("a tolerance on reals beside functions, arrays or datatypes")
             }
-            val deferred = deferredSmtSessionProblem(polymorphic, settings, semantics, cancellation, opened = session)
+            val deferred = deferredSmtSessionProblem(polymorphic, settings, semantics, cancellation)
             return DeferredSourceOutcome.Ready(
                 attachment = deferred.source,
                 sense = deferred.source.embeddedObjectiveSense?.let { deferred.sense },
@@ -63,7 +62,7 @@ internal fun prepareSmtDocument(
         val lowered = try {
             exportSmtProblem(polymorphic, settings, cancellation, semantics, boundCancellation)
         } catch (exceeded: RecordedClauseLimitExceeded) {
-            if (session != null || semantics.hasOverrides) {
+            if (semantics.relaxesFeasibility) {
                 return DeferredSourceOutcome.Declined(TerminationReason.RepresentationDeclined, exceeded.message)
             }
             val deferred = deferredSmtSessionProblem(polymorphic, settings, semantics, cancellation)
@@ -73,7 +72,7 @@ internal fun prepareSmtDocument(
                 metadata = deferred,
             )
         }
-        val problem = lowered.withSessionArm(commands, session)
+        val problem = lowered.withSessionArm(commands)
         val linearObjective = problem.objective?.toLinearObjective()
         val hasObjective = linearObjective != null || problem.quadraticObjective != null
         DeferredSourceOutcome.Ready(

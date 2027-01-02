@@ -57,11 +57,9 @@ internal class CoveragePolicy(
     private var pendingIncompleteImproved = false
     private var incompleteEpochResetArm = -1
 
-    // The searches a source brings itself have one share together, which counts what one of them spent beforehand.
+    // The searches a source brings itself share one slice budget before a solution is found.
     private val leading = workers.indices.filter { workers[it].leads }
     private val leadingShare = if (leading.any { workers[it].continuedShare }) CONTINUED_SEARCH_SHARE else 0.0
-    private val advance = leading.firstNotNullOfOrNull { workers[it].advance }
-    private val nanosBefore = advance?.elapsedNanos() ?: 0L
 
     // Whether the best solution so far came from one of them.
     private var leaderImproved = false
@@ -261,12 +259,8 @@ internal class CoveragePolicy(
 
     private fun aheadOfShare(): Boolean {
         val own = leading.sumOf { elapsedNanos(it) }
-        return if (workScheduled) {
-            val before = advance?.work ?: 0L
-            own + before > leadingShare * (chargedWork.toDouble() + before)
-        } else {
-            own + (advance?.nanos ?: 0L) > leadingShare * (totalNanos.toDouble() + nanosBefore)
-        }
+        return if (workScheduled) own > leadingShare * chargedWork.toDouble()
+        else own > leadingShare * totalNanos.toDouble()
     }
 
     fun eligibleArms(improving: Boolean, feasibilityComplete: Boolean): List<Int> {

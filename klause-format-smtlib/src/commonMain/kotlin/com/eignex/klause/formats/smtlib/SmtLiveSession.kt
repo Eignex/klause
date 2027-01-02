@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.engine.SearchAdvance
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.solver.resources.NodeBudget
@@ -19,9 +18,6 @@ import com.eignex.klause.util.withBoundedPolling
 import com.eignex.klause.util.work.counting
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
-import kotlin.concurrent.Volatile
-import kotlin.concurrent.atomics.AtomicBoolean
-import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.coroutines.cancellation.CancellationException
 
 internal enum class SmtLiveState {
@@ -40,14 +36,12 @@ internal enum class SmtLiveState {
 //
 // Every model is checked against the script before it is handed out, so a mistake in lowering, search or model
 // reconstruction cannot pass for an answer.
-@OptIn(ExperimentalAtomicApi::class)
 internal class SmtLiveSession(
     private val script: SmtSessionScript,
     private val nodeBudget: NodeBudget? = null,
     // Stops what is asked of a model while no turn runs.
     private val idle: ExecutionControl = ExecutionControl.Never,
 ) : AutoCloseable {
-    private val claimed = AtomicBoolean(false)
     private val turn = MutableExecutionControl(idle)
     private var pausing: () -> Boolean = { false }
     private var cutting = ExecutionControl.Never
@@ -61,7 +55,6 @@ internal class SmtLiveSession(
     // propagation.
     val nodeWork: Long get() = saturatedAdd(decisions, work / PROPAGATION_WORK_PER_NODE)
     private val sessionStop = turn.counting { work = saturatedAdd(work, it) }.withBoundedPolling()
-    private var loweringWork = 0L
 
     private var state = SmtLiveState.Paused
     private var interrupted = false
@@ -70,7 +63,6 @@ internal class SmtLiveSession(
     private val context = ArrayList<SExpr.SList>()
     private var session: SmtTermSession? = null
     private var admission: SmtModelAdmission? = null
-    private var objective: SmtSessionObjective? = null
     private var query: SmtSessionChecks.SmtTermCheck? = null
     private var checked: SmtTermCheckResult? = null
 
@@ -87,23 +79,11 @@ internal class SmtLiveSession(
     var model: SmtTermModel? = null
         private set
 
-    // The cost of [model] under an objective.
-    private var cost: BigFraction? = null
-
-    // What this session spent before a portfolio took it over, if it ran by then.
-    var opening: SearchAdvance? = null
-
-    // Whether the session holds an answer of its own, which another thread may ask while a turn runs.
-    @Volatile
-    var isSettled = false
-        private set
-
     // The least cost known of a point from outside, below which the descent then looks.
     var standing: () -> BigFraction? = { null }
 
     val isClosed: Boolean get() = answer != null
     val isLowered: Boolean get() = session != null
-    val isResumable: Boolean get() = state == SmtLiveState.Paused && !isClosed
     val isRefuted: Boolean
         get() = descent?.let { it.end == SmtDescentEnd.Infeasible } ?: (checked is SmtTermCheckResult.Unsatisfiable)
 
@@ -117,13 +97,6 @@ internal class SmtLiveSession(
             val running = descent
             return if (running != null) running.decisions else session?.checks?.decisions ?: 0L
         }
-    val refinements: Int get() = descent?.refinements ?: session?.checks?.refinements ?: 0
-
-    // The part of [work] that came after the lowering.
-    val searchWork: Long get() = if (isLowered) work - loweringWork else 0L
-
-    // Whether the caller is the first to ask for the session, and so the one that runs it on and closes it.
-    fun claim(): Boolean = claimed.compareAndSet(expectedValue = false, newValue = true)
 
     // Runs until [pause] ends the turn, a cheaper model is found or the question is over. [pause] is asked before each
     // command of the script, each decision and each refinement of products. What follows a decision runs to its end
@@ -152,17 +125,7 @@ internal class SmtLiveSession(
             turn.delegate = idle
             cutting = ExecutionControl.Never
         }
-        if (state == SmtLiveState.Over) isSettled = settles()
         return state
-    }
-
-    // A descent that proves an outside point the best has no model of that cost to answer with.
-    private fun settles(): Boolean {
-        val running = descent ?: return model != null || isRefuted
-        return when (running.end) {
-            SmtDescentEnd.Infeasible, SmtDescentEnd.Optimal, SmtDescentEnd.Unbounded, SmtDescentEnd.Unattained -> true
-            SmtDescentEnd.Exhausted, SmtDescentEnd.Stopped -> false
-        }
     }
 
     private fun interrupt(): SmtLiveState {
@@ -206,14 +169,12 @@ internal class SmtLiveSession(
         remaining = null
         val live = checkNotNull(held.activeSession)
         admission = SmtModelAdmission(held, { asserted }, emptyList(), { context }, ExecutionControl.Never)
-        objective = held.objective
-        descent = objective?.let {
+        descent = held.objective?.let {
             SmtObjectiveDescent(
                 live, it.cost, controls = controls(), pauseBeforeDecision = { pausing() }, cut = cut,
                 standing = { standing() }, admits = ::admit,
             )
         }
-        loweringWork = work
         session = live
         return null
     }
@@ -224,7 +185,6 @@ internal class SmtLiveSession(
     private fun admit(found: SmtTermModel, cost: BigFraction?): Boolean {
         if (!checkNotNull(admission).admits(found, cost)) return false
         model = found
-        this.cost = cost
         return true
     }
 
@@ -235,34 +195,6 @@ internal class SmtLiveSession(
         val found = admission?.model
         val status = if (found != null) "sat" else if (isRefuted) "unsat" else "unknown"
         return held.resultOf(status, found, unknownReason().takeIf { status == "unknown" }, descent)
-    }
-
-    // Whether this answer goes further than [other], which another search gave the same script. A model checked against
-    // the script outweighs a refutation.
-    fun outdoes(other: SmtSessionResult): Boolean {
-        val own = result()
-        return when {
-            own.status == "unknown" -> false
-            other.status == "unknown" -> true
-            own.status != other.status -> own.status == "sat"
-            own.objectiveValue != null -> other.objectiveValue == null
-            else -> other.objectiveValue == null && undercuts(other.model)
-        }
-    }
-
-    // The model of a solve that ran out of time holds a stop that has fired, so it is evaluated without one.
-    private fun undercuts(other: SmtSessionModel?): Boolean {
-        val within = cost?.let { objective?.within(it) } ?: return false
-        return try {
-            ((other as? SmtFixedModel)?.under(ExecutionControl.Never) ?: other)?.evaluate(within) == "false"
-        } catch (_: UnsupportedSmtException) {
-            false
-        } catch (_: PolynomialSourceInterrupted) {
-            false
-        } catch (_: IllegalStateException) {
-            // An interruption, or an objective the other model gives no value.
-            false
-        }
     }
 
     private fun unknownReason(): String {

@@ -1,6 +1,5 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.engine.SearchAdvance
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.stats.LpPhaseStats
 import com.eignex.klause.stats.LpSchedulingStats
@@ -18,7 +17,6 @@ class PortfolioSchedulerTest {
     private val twoComplete = listOf(complete, complete)
 
     private fun leadingTurns(
-        advance: SearchAdvance?,
         count: Int,
         improvedBy: Int? = null,
         retirePeer: Boolean = false,
@@ -26,7 +24,7 @@ class PortfolioSchedulerTest {
         continuedShare: Boolean = true,
     ): List<PortfolioClaim> {
         val arm = SchedulingArm(
-            ArmFamily.Backtrack, emptySet(), leads = true, continuedShare = continuedShare, advance = advance,
+            ArmFamily.Backtrack, emptySet(), leads = true, continuedShare = continuedShare,
         )
         val scheduler = testScheduler(
             List(peers) { complete } + arm,
@@ -48,7 +46,7 @@ class PortfolioSchedulerTest {
     @Test
     fun `a leading arm should exceed its share only while holding the best solution`() {
         for (improvedBy in listOf(1, 0)) {
-            val turns = leadingTurns(advance = null, count = 40, improvedBy = improvedBy)
+            val turns = leadingTurns(count = 40, improvedBy = improvedBy)
             val own = turns.filter { it.arm == 1 }
             val share = CONTINUED_SEARCH_SHARE * turns.sumOf { it.sliceWork }
             val exceeded = own.sumOf { it.sliceWork } > share + own.maxOf { it.sliceWork }
@@ -58,7 +56,7 @@ class PortfolioSchedulerTest {
 
     @Test
     fun `a leading arm should get its share among more peers than an even split allows`() {
-        val turns = leadingTurns(advance = null, count = 200, peers = 6)
+        val turns = leadingTurns(count = 200, peers = 6)
 
         val own = turns.filter { it.arm == 6 }
         val share = CONTINUED_SEARCH_SHARE * turns.sumOf { it.sliceWork }
@@ -66,18 +64,9 @@ class PortfolioSchedulerTest {
     }
 
     @Test
-    fun `what a leading arm spent beforehand should count against its share until peers retire`() {
-        val advance = SearchAdvance(nanos = 0L, work = 1_000L, TestTimeSource().markNow())
-        assertTrue(leadingTurns(advance, count = 5, retirePeer = false).all { it.arm == 0 })
-        assertEquals(1, leadingTurns(advance, count = 1, retirePeer = true).single().arm)
-    }
-
-    @Test
-    fun `a leading arm without continued share should yield to peers after its opening`() {
-        val advance = SearchAdvance(nanos = 0L, work = 1L, TestTimeSource().markNow())
-        assertTrue(leadingTurns(advance, count = 40, peers = 2, continuedShare = false).all { it.arm < 2 })
-        assertEquals(1, leadingTurns(null, count = 40, peers = 2, continuedShare = false).count { it.arm == 2 })
-        val lone = leadingTurns(advance, count = 1, peers = 2, retirePeer = true, continuedShare = false)
+    fun `a leading arm without continued share should yield to peers after its initial probe`() {
+        assertEquals(1, leadingTurns(count = 40, peers = 2, continuedShare = false).count { it.arm == 2 })
+        val lone = leadingTurns(count = 1, peers = 2, retirePeer = true, continuedShare = false)
         assertEquals(2, lone.single().arm)
     }
 

@@ -107,7 +107,6 @@ object SmtLibMode : CliMode {
             queryContext.loadElapsedMs = nowMillis() - started
             val captured = output(context)
             SolveCore.solve(solvable, queryContext, captured.qualified(queryContext.sourceSemantics))
-            captured.onAllowanceStatistics(snapshot.openingStatistics)
             return captured.result()
         }
 
@@ -131,8 +130,7 @@ object SmtLibMode : CliMode {
                 return session
             }
             val queryControls: () -> SmtIncrementalQueryControls = {
-                // A session that goes on in the portfolio is part of the solve, whatever reads the source again.
-                if (use == SmtSessionUse.OPEN) checks.sourceRead() else checks.lowered()
+                checks.lowered()
                 val current = session
                 val queryContext = sessionQueryContext(context, current)
                 checks.incrementalBudget = queryContext.nodeBudget
@@ -157,11 +155,7 @@ object SmtLibMode : CliMode {
                     "parsed ${fileName(path)}: incremental ${incrementalResult.status}"
                 }
             }
-            session = if (use == SmtSessionUse.OPEN) SmtLibSession.forSingleQuery(
-                solve, ::respondLine, stop, context.diagnostic, ::openSmtSessionAppend, context.identity.version,
-                queryControls = queryControls, onIncrementalResult = onIncrementalResult, checks = checks,
-                enumerates = context.options.enumerate,
-            ) else SmtLibSession.forIncremental(
+            session = SmtLibSession.forIncremental(
                 solve, ::respondLine, stop, context.diagnostic, ::openSmtSessionAppend, context.identity.version,
                 queryControls = queryControls, onIncrementalResult = onIncrementalResult, checks = checks,
                 enumerates = context.options.allSolutions,
@@ -273,7 +267,7 @@ object SmtLibMode : CliMode {
             return RunContext(
                 options = queryOptions,
                 config = base.config,
-                deadline = snapshot?.settled?.let { base.invocationDeadline or it } ?: base.invocationDeadline,
+                deadline = base.invocationDeadline,
                 diagnostic = base.diagnostic,
                 commentPrefix = base.commentPrefix,
                 debugEnabledByEnv = base.debugStats != null,
@@ -307,9 +301,6 @@ enum class SmtSessionUse {
 
     // The session answers every check but those it cannot hold and those whose products it cannot settle.
     PERSIST,
-
-    // The session takes the first turn on the only check, and goes on in the portfolio with what it does not settle.
-    OPEN,
 }
 
 @InternalKlauseApi
@@ -347,17 +338,7 @@ internal fun canUseIncrementalSession(context: RunContext): Boolean {
 fun sessionUse(context: RunContext, prescan: SmtScriptPrescan?): SmtSessionUse = when {
     !canUseIncrementalSession(context) -> SmtSessionUse.NONE
     prescan == null || prescan.kind == SmtScriptSessionKind.INCREMENTAL -> SmtSessionUse.PERSIST
-    opensSession(context) -> SmtSessionUse.OPEN
     else -> SmtSessionUse.NONE
-}
-
-// Whether a session may answer before the portfolio runs. A caller who shapes the search wants that search.
-private fun opensSession(context: RunContext): Boolean {
-    val seated = context.options.engineParams.lastOrNull {
-        it.substringBefore('=') == ExecutionOption.sourceArm.id
-    }
-    return context.resolvedEngine() == FiniteEngine.MIXED && context.options.lp == null &&
-        seated?.substringAfter('=') != "false"
 }
 
 // Stdin cannot be pre-scanned without blocking interactive or piped multi-query sessions.
