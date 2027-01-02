@@ -43,17 +43,19 @@ has changed since, so later rounds are cheap. Edits that belong together are app
 transaction. If the budget runs out halfway through, the finished reductions are kept and
 the unfinished one is rolled back.
 
-Rounds stop when the model barely shrinks over consecutive rounds, after a round limit, or
-when the presolve share of the [budget](12-budgets-and-sessions.md) is spent. Within that
-share, each pass receives a slice of work and remembers where it stopped, so an
-interrupted pass resumes in the next round rather than losing deductions permanently. Costlier techniques run less often, and passes
-that find little enter a cooldown until something relevant changes. A presolve level
-chooses how ambitious to be, from off and conservative through the default (cheap and
-moderate techniques, plus bounded Boolean equivalence merging, variable elimination,
-blocked-clause elimination and probing on pure clausal models) to aggressive, which
-extends exhaustive probing and Boolean reductions to mixed models as well. When presolve
-makes no change beyond root propagation, the initial root state
-is reused directly instead of being built twice.
+Rounds escalate by cost tier: cheap reductions iterate to a fixpoint first, moderate
+reductions run once the cheap tier stalls and drop back to the cheap tier whenever they
+shrink the model, and exhaustive reductions run only after both cheaper tiers stall. Each
+technique carries its own deterministic work limit — bounded further by an optional overall
+presolve limit or the solve's deadline — so a dense pass interrupts cleanly and keeps its
+finished reductions without scaling presolve behavior to the solve's time limit. Rounds stop
+when the model barely shrinks over consecutive cycles or after a cycle limit. A presolve
+level chooses which tiers are enabled, from off and conservative through the default (cheap
+and moderate techniques, plus bounded Boolean equivalence merging, variable elimination,
+blocked-clause elimination and probing on pure clausal models) to aggressive, which extends
+exhaustive probing and Boolean reductions to mixed models as well. When presolve makes no
+change beyond root propagation, the initial root state is reused directly instead of being
+built twice.
 
 ## What the reductions do
 

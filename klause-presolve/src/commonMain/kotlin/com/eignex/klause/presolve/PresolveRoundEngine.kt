@@ -1,9 +1,6 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.stats.PresolveInvocationOutcome
-import com.eignex.klause.stats.PresolveInvocationStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.numeric.ceilDivLong
 
 internal enum class PassOutcome {
     UNCHANGED,
@@ -14,21 +11,18 @@ internal enum class PassOutcome {
     // Analysis stopped without a completed reduction.
     INTERRUPTED,
 
-    // The slice could not pay to start the pass.
-    UNFUNDED,
-
     CHANGED,
 
     INFEASIBLE,
 }
 
-// Bounded-fixpoint scheduler shared by the source and finite presolve lanes.
+// Fast-first tiered fixpoint scheduler shared by the source and finite presolve lanes.
 internal object PresolveRoundEngine {
 
     // A host owns its lane's model and change types, so the source lane runs over declarations and the
     // finite lane over root domains under one schedule.
     interface RoundHost {
-        // `slice` caps this pass's share of the phase budget; null leaves the host's cancellation in place.
+        // `slice` caps this pass invocation's work; null leaves the host's cancellation in place.
         fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome
 
         // Invoked whether or not the pass fired.
@@ -45,16 +39,14 @@ internal object PresolveRoundEngine {
 
         // Null parks the pass permanently.
         fun inputRevision(pass: PresolvePass): Long? = null
-
-        // Cheap applicability check used only to count passes sharing a round's budget slice.
-        fun isEligible(pass: PresolvePass): Boolean = true
     }
 
     class Result(val fired: List<PresolvePass>, val infeasible: Boolean)
 
-    // Any change re-enables every `PresolveTiming.FAST` pass. A costlier pass runs again only once the
-    // other passes have changed at least `rerunChangeFraction` of the model it last ran over and met its
-    // observed work per useful reduction. These are spending heuristics, not search-cost bounds.
+    // Escalates by cost tier: FAST passes loop to fixpoint first, then MEDIUM runs once, dropping back
+    // to FAST immediately when productive; EXHAUSTIVE runs only once both FAST and MEDIUM stall.
+    // Passes above FAST rerun only after other passes changed at least `rerunChangeFraction` of the model.
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
     fun run(
         passes: List<PresolvePass>,
         maxRounds: Int,
@@ -65,22 +57,21 @@ internal object PresolveRoundEngine {
         tuning: PresolveTuning = PresolveTuning.DEFAULT,
     ): Result {
         val rerunChangeFraction = tuning.rerunChangeFraction
-        val maxPassSliceDivisor = tuning.maxPassSliceDivisor
         val maxNonShrinkingRounds = tuning.maxNonShrinkingRounds
-        val fastPassCooldownDivisor = tuning.fastPassCooldownDivisor
+        val fastPasses = passes.filter { it.timing == PresolveTiming.FAST }
+        val mediumPasses = passes.filter { it.timing == PresolveTiming.MEDIUM }
+        val exhaustivePasses = passes.filter { it.timing == PresolveTiming.EXHAUSTIVE }
+        val hasHigherTiers = mediumPasses.isNotEmpty() || exhaustivePasses.isNotEmpty()
+
         var version = 0
         val ranAtVersion = HashMap<PresolvePass, Int>()
-        // The host's change counter just after an expensive pass last ran, so its own change never counts
+        // The host's change counter just after a non-FAST pass last ran, so its own change never counts
         // toward re-running it, and the model size it ran over.
         val unitsAfterRun = HashMap<PresolvePass, Long>()
         val sizeAtRun = HashMap<PresolvePass, Long>()
-        val changeForCost = HashMap<PresolvePass, Long>()
         val fired = LinkedHashSet<PresolvePass>()
         val exhausted = HashMap<PresolvePass, Long?>()
         var infeasible = false
-        var round = 0
-        var roundStartComplexity = host.complexity()
-        var nonShrinkingRounds = 0
 
         fun due(pass: PresolvePass): Boolean {
             if (ranAtVersion[pass] == version) return false
@@ -91,27 +82,21 @@ internal object PresolveRoundEngine {
             }
             val after = unitsAfterRun[pass] ?: return true
             val changedSince = host.changedUnits() - after
-            return changedSince > 0 && changedSince >= rerunChangeFraction * sizeAtRun.getValue(pass) &&
-                changedSince >= changeForCost.getValue(pass)
+            return changedSince > 0 && changedSince >= rerunChangeFraction * sizeAtRun.getValue(pass)
         }
 
-        while (round < maxRounds && !cancellation.presolveStopped()) {
-            budget?.recordRound()
+        // Returns bitmask: bit 0 = ran any pass, bit 1 = changed model.
+        fun runTier(tier: List<PresolvePass>): Int {
             var ranAny = false
-            val activeEligible = passes.count { due(it) && host.isEligible(it) }
-            val roundBudget = budget?.let {
-                roundSliceBudget(it, cancellation, maxRounds - round, passes.size, activeEligible, maxPassSliceDivisor)
-            }
-            for (pass in passes) {
+            var changedAny = false
+            for (pass in tier) {
                 if (cancellation.presolveStopped()) break
                 if (!due(pass)) continue
                 ranAtVersion[pass] = version
                 ranAny = true
-                val passShare = roundBudget?.nextShare(budget, cancellation) ?: 0L
-                val slice = budget?.let { it.slice(passShare) or cancellation }
+                val slice = budget?.let { it.slice(tuning.passWorkLimit(pass.timing)) or cancellation }
                 val size = host.modelSize()
                 budget?.recordPass(pass)
-                val before = budget?.lastInvocation
                 val outcome = host.runPass(pass, slice)
                 when (outcome) {
                     PassOutcome.INFEASIBLE -> {
@@ -122,30 +107,90 @@ internal object PresolveRoundEngine {
                     PassOutcome.CHANGED -> {
                         fired.add(pass)
                         version++
+                        changedAny = true
                     }
 
                     PassOutcome.UNCHANGED -> if (pass.skipAfterEmpty) exhausted[pass] = host.inputRevision(pass)
-                    PassOutcome.SKIPPED, PassOutcome.INTERRUPTED, -> Unit
-                    PassOutcome.UNFUNDED -> continue
+                    PassOutcome.SKIPPED, PassOutcome.INTERRUPTED -> Unit
                 }
                 if (infeasible) break
-                val observation = budget?.lastInvocation?.takeIf { it !== before && it.pass == pass.id }
-                if (shouldCooldown(pass, outcome, observation, passShare, fastPassCooldownDivisor)) {
+                if (pass.timing != PresolveTiming.FAST && outcome != PassOutcome.SKIPPED) {
                     unitsAfterRun[pass] = host.changedUnits()
                     sizeAtRun[pass] = size
-                    changeForCost[pass] = observation?.changeForCost(pass) ?: 0L
-                } else {
-                    unitsAfterRun.remove(pass)
-                    sizeAtRun.remove(pass)
-                    changeForCost.remove(pass)
                 }
                 host.afterPass(pass)
             }
+            return (if (ranAny) 1 else 0) or (if (changedAny) 2 else 0)
+        }
+
+        fun substantialReduction(before: Long, after: Long): Boolean {
+            val reduced = before - after
+            if (reduced <= 0L) return false
+            return abortFraction <= 0.0 || reduced.toDouble() >= abortFraction * before
+        }
+
+        var round = 0
+        var roundStartComplexity = host.complexity()
+        var nonShrinkingRounds = 0
+
+        while (round < maxRounds && !cancellation.presolveStopped()) {
+            budget?.recordRound()
+            var ranAny = false
+
+            if (fastPasses.isNotEmpty()) {
+                val fastLimit = if (hasHigherTiers && maxRounds > 1) tuning.maxFastRoundsPerCycle else 1
+                var fastRound = 0
+                var fastStart = host.complexity()
+                var fastNonShrinking = 0
+                while (fastRound < fastLimit && !infeasible && !cancellation.presolveStopped()) {
+                    val flags = runTier(fastPasses)
+                    if ((flags and 1) == 0) break
+                    ranAny = true
+                    fastRound++
+                    if (infeasible || (flags and 2) == 0 || fastLimit == 1) break
+                    val fastEnd = host.complexity()
+                    val fastReduced = fastStart - fastEnd
+                    if (fastReduced > 0L) {
+                        fastNonShrinking = 0
+                        if (abortFraction > 0.0 && fastReduced.toDouble() < abortFraction * fastStart) break
+                    } else if (abortFraction > 0.0 && fastStart > 0L) {
+                        fastNonShrinking++
+                        if (fastNonShrinking >= maxNonShrinkingRounds) break
+                    }
+                    fastStart = fastEnd
+                }
+            }
+            if (infeasible || cancellation.presolveStopped()) break
+
+            var droppedBackToFast = false
+            if (mediumPasses.isNotEmpty()) {
+                val beforeMedium = host.complexity()
+                val flags = runTier(mediumPasses)
+                if ((flags and 1) != 0) ranAny = true
+                if (infeasible || cancellation.presolveStopped()) break
+                val mediumChanged = (flags and 2) != 0
+                if (mediumChanged && fastPasses.isNotEmpty() && exhaustivePasses.isNotEmpty()) {
+                    if (substantialReduction(beforeMedium, host.complexity()) && round + 1 < maxRounds) {
+                        droppedBackToFast = true
+                    } else {
+                        val cleanup = runTier(fastPasses)
+                        if ((cleanup and 1) != 0) ranAny = true
+                        if (infeasible || cancellation.presolveStopped()) break
+                    }
+                }
+            }
+
+            if (!droppedBackToFast && exhaustivePasses.isNotEmpty()) {
+                val flags = runTier(exhaustivePasses)
+                if ((flags and 1) != 0) ranAny = true
+                if (infeasible) break
+            }
+
             if (infeasible || !ranAny) break
             round++
             val roundEndComplexity = host.complexity()
             val reduced = roundStartComplexity - roundEndComplexity
-            if (reduced > 0) {
+            if (reduced > 0L) {
                 nonShrinkingRounds = 0
                 if (abortFraction > 0.0 && reduced.toDouble() < abortFraction * roundStartComplexity) break
             } else if (abortFraction > 0.0 && roundStartComplexity > 0L) {
@@ -156,70 +201,4 @@ internal object PresolveRoundEngine {
         }
         return Result(fired.toList(), infeasible)
     }
-
-    private class RoundSliceBudget(
-        private val startSpent: Long,
-        private val allowance: Long,
-        private val fairPassShare: Long,
-    ) {
-        fun nextShare(budget: PresolveBudget, cancellation: ExecutionControl): Long {
-            val roundRemaining = (allowance - (budget.spent() - startSpent)).coerceAtLeast(0L)
-            val avail = minOf(remainingBudget(budget, cancellation), roundRemaining)
-            return minOf(avail, fairPassShare)
-        }
-    }
-
-    private fun roundSliceBudget(
-        budget: PresolveBudget,
-        cancellation: ExecutionControl,
-        roundsRemaining: Int,
-        totalPasses: Int,
-        activeEligible: Int,
-        maxPassSliceDivisor: Int,
-    ): RoundSliceBudget {
-        val left = remainingBudget(budget, cancellation)
-        val roundDivisor = if (roundsRemaining > 1 && totalPasses > 1) {
-            minOf(roundsRemaining, maxPassSliceDivisor)
-        } else {
-            1
-        }
-        val allowance = if (left <= 0L) 0L else maxOf(1L, left / roundDivisor)
-        val passDivisor = if (activeEligible > 1) maxOf(activeEligible, maxPassSliceDivisor) else 1
-        val fairPassShare = if (allowance <= 0L) 0L else maxOf(1L, allowance / passDivisor)
-        return RoundSliceBudget(budget.spent(), allowance, fairPassShare)
-    }
-
-    private fun shouldCooldown(
-        pass: PresolvePass,
-        outcome: PassOutcome,
-        observation: PresolveInvocationStats?,
-        passShare: Long,
-        fastPassCooldownDivisor: Int,
-    ): Boolean {
-        if (pass.timing != PresolveTiming.FAST) return true
-        return outcome == PassOutcome.INTERRUPTED ||
-            observation?.outcome == PresolveInvocationOutcome.INTERRUPTED ||
-            (outcome != PassOutcome.CHANGED && observation != null &&
-                passShare > 0L && observation.work >= passShare / fastPassCooldownDivisor)
-    }
-
-    private fun remainingBudget(budget: PresolveBudget, cancellation: ExecutionControl): Long {
-        val budgetLeft = budget.remaining()
-        val quotaLeft = cancellation.admission?.takeIf { it.quotaOwner === budget }?.quotaRemaining
-        return if (quotaLeft != null) minOf(budgetLeft, quotaLeft) else budgetLeft
-    }
-}
-
-private fun PresolveInvocationStats.changeForCost(pass: PresolvePass): Long {
-    val removedOccurrences = input.occurrences?.let { before -> output.occurrences?.let { before - it } } ?: 0L
-    // Added factors and replaced rows alone do not establish useful yield. Tightening and net
-    // representation reductions are proxies; neither promises better propagation or learning.
-    val yield = maxOf(
-        1L, removedOccurrences, (input.factors - output.factors).toLong(),
-        narrowedColumns.toLong(), fixedColumns.toLong(),
-    )
-    // Self-metered passes charge visits directly; other passes normalize by their entry weight.
-    // Ceiling divisions avoid overflow and make a costly empty or interrupted call require more change.
-    val entries = ceilDivLong(work, pass.baseWorkWeight().coerceAtLeast(1L))
-    return ceilDivLong(entries, yield)
 }

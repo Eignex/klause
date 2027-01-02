@@ -158,7 +158,7 @@ object PresolvePipeline {
         val sourceProjections = projections?.forEngineView(sourceProblem)
         val (wideCoupling, rootInfeasible) = presolveBudget.observePreparation(
             PresolvePreparationStage.PRE_BAKE_LP_FEASIBILITY, PresolveLane.SOURCE, sourceProblem,
-            preBakeSlice(cancellation, presolveBudget),
+            preBakeSlice(cancellation, presolveBudget, tuning),
         ) { token, observation ->
             val wide = needsWideDomainLp(sourceProblem)
             val result = if (!prepared.infeasible && wide) {
@@ -191,7 +191,7 @@ object PresolvePipeline {
         val rootBounds = if (wideCoupling) {
             presolveBudget.observePreparation(
                 PresolvePreparationStage.PRE_BAKE_LP_BOUNDS, PresolveLane.SOURCE, sourceProblem,
-                preBakeSlice(cancellation, presolveBudget), output = { it.problem },
+                preBakeSlice(cancellation, presolveBudget, tuning), output = { it.problem },
             ) { token, observation ->
                 lpRootBoundsReporting(
                     sourceProblem, objective, LpPlan(bounding = true, sourcePreparation = sourcePreparation), token,
@@ -444,8 +444,12 @@ private fun needsWideDomainLp(problem: Problem): Boolean {
     return false
 }
 
-// Half of what remains, like the round engine's per-pass policy: these LPs run before any pass, and one the
-// LP cannot close would otherwise spend the whole allowance and yield nothing when cancelled mid-solve.
-private fun preBakeSlice(cancellation: ExecutionControl, budget: PresolveBudget?): ExecutionControl = budget?.let {
-    it.slice(it.remaining() / 2) or cancellation
+// Deterministic per-stage work cap so a pre-bake LP the solver cannot close stops cleanly and falls
+// through to root baking without consuming an unbounded amount of work.
+private fun preBakeSlice(
+    cancellation: ExecutionControl,
+    budget: PresolveBudget?,
+    tuning: PresolveTuning,
+): ExecutionControl = budget?.let {
+    it.slice(tuning.preBakeLpWorkLimit) or cancellation
 } ?: cancellation

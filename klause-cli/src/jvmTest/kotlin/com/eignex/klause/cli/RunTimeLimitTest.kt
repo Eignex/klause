@@ -57,7 +57,6 @@ class RunTimeLimitTest(private val extension: String) {
         val time = TestTimeSource()
         val context = RunContext(
             CliOptions(engine = "cp", parallel = 1, timeLimitMs = 10L), clock = RunClock(time),
-            presolveTimeCancellationOverride = ExecutionControl.Never,
         )
         var points = 0
         val output = object : RecordingOutput() {

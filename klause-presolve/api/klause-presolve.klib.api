@@ -139,12 +139,14 @@ final class com.eignex.klause.presolve/BakeConfig { // com.eignex.klause.presolv
 }
 
 final class com.eignex.klause.presolve/PresolveBudget : com.eignex.klause.util/WorkMeter { // com.eignex.klause.presolve/PresolveBudget|null[0]
-    constructor <init>(kotlin/Long) // com.eignex.klause.presolve/PresolveBudget.<init>|<init>(kotlin.Long){}[0]
+    constructor <init>(kotlin/Long = ...) // com.eignex.klause.presolve/PresolveBudget.<init>|<init>(kotlin.Long){}[0]
 
     final val allowance // com.eignex.klause.presolve/PresolveBudget.allowance|{}allowance[0]
         final fun <get-allowance>(): kotlin/Long // com.eignex.klause.presolve/PresolveBudget.allowance.<get-allowance>|<get-allowance>(){}[0]
     final val invocations // com.eignex.klause.presolve/PresolveBudget.invocations|{}invocations[0]
         final fun <get-invocations>(): kotlin.collections/List<com.eignex.klause.stats/PresolveInvocationStats> // com.eignex.klause.presolve/PresolveBudget.invocations.<get-invocations>|<get-invocations>(){}[0]
+    final val isBounded // com.eignex.klause.presolve/PresolveBudget.isBounded|{}isBounded[0]
+        final fun <get-isBounded>(): kotlin/Boolean // com.eignex.klause.presolve/PresolveBudget.isBounded.<get-isBounded>|<get-isBounded>(){}[0]
     final val passCalls // com.eignex.klause.presolve/PresolveBudget.passCalls|{}passCalls[0]
         final fun <get-passCalls>(): kotlin.collections/Map<kotlin/String, kotlin/Int> // com.eignex.klause.presolve/PresolveBudget.passCalls.<get-passCalls>|<get-passCalls>(){}[0]
     final val preparationStages // com.eignex.klause.presolve/PresolveBudget.preparationStages|{}preparationStages[0]

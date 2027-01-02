@@ -280,11 +280,13 @@ class ExecutionOption<T> private constructor(
         )
 
         /**
-         * Work shared by routing and source preparation; null means unlimited. The application that calls the library
-         * owns this key and passes the allowance on as a budget: every library route refuses it as unknown.
+         * Optional outer work ceiling for routing and presolve; `auto` or `unlimited` leaves the outer ceiling
+         * unbounded while each presolve pass still enforces its per-tier deterministic work cap. The application
+         * that calls the library owns this key and passes the allowance on as a budget: every library route
+         * refuses it as unknown.
          */
         val presolveWorkLimit: ExecutionOption<Long?> = allowance(
-            "presolve-work-limit", CAT_PRESOLVE, "Shared presolve work allowance.", "auto",
+            "presolve-work-limit", CAT_PRESOLVE, "Optional outer presolve work limit.", "auto",
             CALLER,
         )
 

@@ -93,7 +93,7 @@ internal fun PresolveInvocation?.record(outcome: PassOutcome) {
     this?.outcome = when (outcome) {
         PassOutcome.UNCHANGED -> PresolveInvocationOutcome.COMPLETE_MISS
         PassOutcome.SKIPPED -> PresolveInvocationOutcome.ELIGIBILITY_SKIP
-        PassOutcome.INTERRUPTED, PassOutcome.UNFUNDED, -> PresolveInvocationOutcome.INTERRUPTED
+        PassOutcome.INTERRUPTED -> PresolveInvocationOutcome.INTERRUPTED
         PassOutcome.CHANGED -> PresolveInvocationOutcome.CHANGED
         PassOutcome.INFEASIBLE -> PresolveInvocationOutcome.REFUTED
     }

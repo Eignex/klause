@@ -49,7 +49,10 @@ internal fun SourceReport.solveCapturedSource(
             loadElapsedMs = null, constructionBakeElapsed = Duration.ZERO,
         )
         printErrorLine("  open sides closed: ${prepared.closedSides}")
-        controls.presolveBudget?.let { printErrorLine("  work: ${it.spent()} of ${it.allowance}") }
+        controls.presolveBudget?.let {
+            val ceiling = if (it.isBounded) " of ${it.allowance}" else ""
+            printErrorLine("  work: ${it.spent()}$ceiling")
+        }
         if (prepared.infeasible) printErrorLine("  preparation refuted the model")
         return
     }
@@ -75,7 +78,8 @@ internal fun SourceReport.solveCapturedSource(
 internal fun logPreparationWork(context: RunContext, budget: PresolveBudget?) {
     if (budget == null) return
     cliLogger(context.options.verbose, context.diagnostic, context.commentPrefix).v {
-        "presolve: work ${budget.spent()} of ${budget.allowance}"
+        val ceiling = if (budget.isBounded) " of ${budget.allowance}" else ""
+        "presolve: work ${budget.spent()}$ceiling"
     }
 }
 

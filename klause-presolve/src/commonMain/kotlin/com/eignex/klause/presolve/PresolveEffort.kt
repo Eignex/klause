@@ -13,7 +13,7 @@ fun PresolveConfig.effortStats(budget: PresolveBudget?, elapsed: Duration): Pres
         probeTotalBudget = probeTotalBudget(),
         elapsed = elapsed,
         work = budget?.spent(),
-        allowance = budget?.allowance,
+        allowance = budget?.allowance?.takeIf { it < Long.MAX_VALUE },
         rounds = budget?.rounds,
         passCalls = budget?.passCalls.orEmpty(),
         probeCalls = budget?.probeCalls,

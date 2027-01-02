@@ -80,19 +80,18 @@ object SolveCore {
         }
     }
 
-    // The elapsed ceiling reserves time for search when work underprices preparation.
     @InternalKlauseApi
     fun presolveAllowance(
         context: RunContext,
         solveCancel: ExecutionControl,
-    ): Pair<ExecutionControl, PresolveBudget?> {
+    ): Pair<ExecutionControl, PresolveBudget> {
         val budget = context.presolveBudget
-        val phaseStop = context.presolveTimeCancellation or solveCancel
-        return (budget?.orSpent(phaseStop) ?: phaseStop) to budget
+        return budget.orSpent(solveCancel) to budget
     }
 
     private fun presolveWorkText(budget: PresolveBudget?, before: Long, elapsed: Duration): String = budget?.let {
-        ", work ${it.spent() - before} in ${elapsed.inWholeMilliseconds}ms (${it.spent()} of ${it.allowance})"
+        val ceiling = if (it.isBounded) " (${it.spent()} of ${it.allowance})" else ""
+        ", work ${it.spent() - before} in ${elapsed.inWholeMilliseconds}ms$ceiling"
     }.orEmpty()
 
     private fun executionPolicy(context: RunContext, explicitPresolve: Boolean): SourceExecutionPolicy {

@@ -106,7 +106,7 @@ class PresolverTest {
     }
 
     @Test
-    fun `sparsification should consume late equalities after its measured cost backoff`() {
+    fun `fast structural reduction should expose equalities before medium sparsification runs`() {
         val problem = intProblem(
             arrayOf(IntDomain(1, 1), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 4)),
             NValue(0, IntArray(32) { 1 + it % 2 }),
@@ -131,7 +131,7 @@ class PresolverTest {
                     },
             )
             assertEquals(
-                listOf(PresolveInvocationOutcome.COMPLETE_MISS, PresolveInvocationOutcome.CHANGED),
+                listOf(PresolveInvocationOutcome.CHANGED),
                 budget.invocations.filter { it.pass == "sparsify" }.map { it.outcome },
             )
         }
