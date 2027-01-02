@@ -66,6 +66,23 @@ fun floatFarkasRay(
     return if (refutes && !cancellation()) LongArray(0) else null
 }
 
+// Whether `ray` refutes the unwidened `model` under binary64 rounding without constructing a citable integral ray.
+@Suppress("ReturnCount")
+@InternalKlauseApi
+fun floatRayRefutes(
+    model: LpModel,
+    ray: DoubleArray,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+    feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+): Boolean {
+    if (ray.size != model.m || !model.finiteExactInput(cancellation)) return false
+    val normalized = normalizedRay(ray) ?: return false
+    val view = FloatEvidenceModel(model)
+    val rows = lazy { RowView(view) }
+    return refutesUnderRounding(view, normalized, rows, floatEvidenceTolerance(feasibilityTolerance)) &&
+        !cancellation()
+}
+
 // Whether `ray` refutes under the margin of `floatFarkasRay`. No later check on an integral ray follows, so the
 // rounding of each column's combination counts against the refutation: a small term lost between two large ones would
 // otherwise pass for a cancelled column.
