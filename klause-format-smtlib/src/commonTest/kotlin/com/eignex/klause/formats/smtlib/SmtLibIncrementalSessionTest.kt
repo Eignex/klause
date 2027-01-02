@@ -666,4 +666,28 @@ class SmtLibIncrementalSessionTest {
         assertEquals(0, fallbackCalls)
         assertEquals(listOf("unsat"), replies)
     }
+
+    @Test
+    fun `nonlinear logic with datatypes and no products should not hand off on probe limits`() {
+        val script = "(set-logic QF_UFDTNIA) (declare-datatype Box ((box (val Int)))) " +
+            "${pigeonScript(pigeons = 4, holes = 3)} (check-sat)"
+        val (fallbackCalls, replies) = runSession(
+            script,
+            handoffLimits = SmtProbeLimits(maxDecisions = 1L, workLimit = 1L),
+        ) { error("snapshot fallback must not run for a product-free datatype script") }
+
+        assertEquals(0, fallbackCalls)
+        assertEquals(listOf("unsat"), replies)
+    }
+
+    @Test
+    fun `nonlinear logic with arrays should still hand off on probe limits`() {
+        val (fallbackCalls, replies) = runSession(
+            "(set-logic QF_ANIA) ${pigeonScript(pigeons = 4, holes = 3)} (check-sat)",
+            handoffLimits = SmtProbeLimits(maxDecisions = 1L, workLimit = 1L),
+        ) { SmtSessionResult("unsat") }
+
+        assertEquals(1, fallbackCalls)
+        assertEquals(listOf("unsat"), replies)
+    }
 }
