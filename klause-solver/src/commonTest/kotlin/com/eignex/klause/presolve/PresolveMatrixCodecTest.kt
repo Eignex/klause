@@ -381,6 +381,27 @@ class PresolveMatrixCodecTest {
     }
 
     @Test
+    fun `a repeated floating coefficient keeps a fixed value outside the excluded point`() {
+        val tiny = 1.0 / (1L shl 54).toDouble()
+        val comparison = Linear.reified(
+            Lit.make(0, true), intArrayOf(0, 0), doubleArrayOf(1.0, tiny),
+            emptyIntArray(), doubleArrayOf(), LinearOp.NE, 1.0,
+        )
+        val problem = Problem.of(
+            numBoolVars = 1,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(1, 1)),
+            factors = arrayOf(comparison),
+        )
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
+
+        matrix.propagateFixedColumns()
+
+        assertFalse(matrix.infeasible)
+        assertEquals(true, matrix.columns.boolValueOrNull(0))
+    }
+
+    @Test
     fun `exact ingestion should preserve a strict bound when complementing a large floating Boolean literal`() {
         val row = Linear.real(
             intVars = emptyIntArray(),
