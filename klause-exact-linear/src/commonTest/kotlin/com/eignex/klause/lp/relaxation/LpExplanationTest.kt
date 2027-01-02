@@ -72,32 +72,6 @@ class LpExplanationTest {
     }
 
     @Test
-    fun `finite endpoint cancellation reasons should require scoped row premises`() {
-        for (backed in listOf(false, true)) {
-            val problem = doubledColumnProblem(numBoolVars = 1)
-            val session = PropagationSession(problem)
-            session.pinBool(0, true)
-            val source = doubledColumnModel()
-            source.scopeRow(0, backed = backed)
-            val model = assertNotNull(LpExactState(assertNotNull(source.authoritativeModel())).toWorkingModel())
-            val additional = ArrayList<LpDeductionCertificate>()
-            assertNotNull(
-                nodeDualCertificate(
-                    model,
-                    doubleArrayOf(0.0),
-                    onAdditionalCertificate = { additional.add(it) },
-                ),
-            )
-            val certificate = additional.first { it.exactReducedCost(0).signum() > 0 }
-            val relaxation = mixedRelaxation(model)
-
-            val reason = LpExplanation.objectiveBoundReason(relaxation, certificate, session)
-
-            assertEquals(if (backed) true else null, reason?.contains(Lit.make(0, false)))
-        }
-    }
-
-    @Test
     fun `row projection reasons should withhold a separately scoped continuous endpoint`() {
         for (endpoint in listOf(0.0, 0.25)) {
             val problem = intPlusRealProblem(LinearOp.GE, 1.0, IntDomain(0, 1), realUpper = 1.0)

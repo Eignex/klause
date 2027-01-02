@@ -605,9 +605,6 @@ fun LpEngine.sparseSafePrune(
                     { additionalCertificates.add(it) }
                 } else null,
                 sharedMeter = rowMeter,
-                preferredColumns = if (rowMeter != null && canFix && session.decisionLevel > 0) {
-                    narrowedRowColumns(boundRel, session, cancellation)
-                } else null,
                 requireIntegerPrimary = isLpTree && problem.numRealVars == 0,
                 tuning = solveContext.tuning,
             ),
