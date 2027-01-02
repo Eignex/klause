@@ -38,7 +38,7 @@ internal class PortfolioScheduler(
     private val continuations = ContinuationPolicy(roster, settings)
     private val trials = AuxiliaryTrialPolicy(workers.size, settings)
     private val rewards = RewardSettlement(roster, bandit, settings)
-    private val ladder = SliceLadder(roster, settings)
+    private val ladder = SliceLadder(roster, settings, ::isStandbyInactive)
     private val hasRetirableLp = workers.indices.any { arm ->
         workers[arm].backtrackArm?.role == ArmRole.LpBounding && workers.indices.any { other ->
             other != arm && workers[other].isPrimaryComplete() && !workers[other].standbyForLp &&

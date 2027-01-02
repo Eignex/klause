@@ -261,6 +261,12 @@ const val WCNF_SWEEP_MAX_BOOLS: Int = 1_000_000
 @InternalKlauseApi
 const val DEFAULT_PORTFOLIO_SLICE_WORK: Long = 5_000L
 
+// Fraction of the ordinary work ladder granted to an active learning-proof arm when another active learning-proof
+// peer shares the roster (2,000 work at the default 5,000 base). Shorter alternating slices flush and import learned
+// glue clauses more frequently between peer CDCL arms while leaving LP startup probes and lone learning-proof arms
+// on the full ladder; mature timed segments still scale to cover their time slice once the ladder reaches `maxWork`.
+internal const val PEER_LEARNING_SLICE_WORK_SHARE: Double = 0.4
+
 // Internal portfolio scheduling and companion tuning overrides parsed from `--tune portfolio.<key>=<value>`.
 @InternalKlauseApi
 data class PortfolioTuning(

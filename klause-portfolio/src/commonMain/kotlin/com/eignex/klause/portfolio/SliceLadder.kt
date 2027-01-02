@@ -16,7 +16,11 @@ internal class SliceLimits(
     val explicitMaxWork: Boolean = maxWork != DEFAULT_MAX_SLICE_WORK,
 )
 
-internal class SliceLadder(private val roster: SchedulingRoster, settings: SchedulerSettings) {
+internal class SliceLadder(
+    private val roster: SchedulingRoster,
+    settings: SchedulerSettings,
+    private val isStandbyInactive: (Int) -> Boolean = { false },
+) {
     private val limits = settings.slices
     private val workScheduled = settings.workScheduled
     private val nodeBudget = settings.nodeBudget
@@ -153,7 +157,7 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
         funded: Boolean,
         timeMillis: Long,
     ): Long {
-        val ordinary = when {
+        val rawOrdinary = when {
             continuingCore -> {
                 val twiceBase = saturatedAdd(limits.baseWork, limits.baseWork)
                 val continuationWork = minOf(limits.maxWork, saturatedAdd(twiceBase, twiceBase))
@@ -164,8 +168,13 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
             else -> work
         }
         val worker = roster.workers[arm]
+        val ordinary = if (!continuingCore && hasPeerLearningProof(arm, worker)) {
+            (rawOrdinary * PEER_LEARNING_SLICE_WORK_SHARE).toLong().coerceAtLeast(1L)
+        } else {
+            rawOrdinary
+        }
         val isLpArm = worker.backtrackArm?.role == ArmRole.LpBounding || worker.lpTree
-        val matureForScaling = ordinary >= limits.maxWork &&
+        val matureForScaling = rawOrdinary >= limits.maxWork &&
             completedSegments[arm] >= TIMED_BACKTRACK_SCALE_MIN_SEGMENTS &&
             (!isLpArm || lpProved[arm]) &&
             !observedSpatialBnb[arm]
@@ -200,6 +209,14 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
         strideProgress = 0
         millis = grow(millis, limits.maxMillis)
         work = resumptionWork
+    }
+
+    private fun hasPeerLearningProof(arm: Int, worker: SchedulingArm): Boolean {
+        if (worker.backtrackArm?.role != ArmRole.LearningProof) return false
+        return roster.workers.indices.any { other ->
+            other != arm && !roster.retired(other) && !isStandbyInactive(other) &&
+                roster.workers[other].backtrackArm?.role == ArmRole.LearningProof
+        }
     }
 
     private fun grow(current: Long, cap: Long): Long = (current * limits.growth).toLong().coerceAtMost(cap)

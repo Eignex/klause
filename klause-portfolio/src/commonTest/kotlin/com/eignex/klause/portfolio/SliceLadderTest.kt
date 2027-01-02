@@ -60,4 +60,30 @@ class SliceLadderTest {
         assertTrue(allowanceFor(advances = 2) < DEFAULT_MAX_SLICE_WORK)
         assertEquals(MAX_TIMED_BACKTRACK_WORK, allowanceFor(advances = 10, timeMillis = 60_000L))
     }
+
+    @Test
+    fun `learning proof peers should take shorter ladder slices while lp and lone arms keep full slices`() {
+        val arms = listOf(
+            SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS, backtrackArm = BacktrackArm.SatOptimized),
+            SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS, backtrackArm = BacktrackArm.ClausalBalanced),
+            SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS, backtrackArm = BacktrackArm.LpDefault),
+        )
+        val retired = BooleanArray(arms.size)
+        val standby = booleanArrayOf(false, true, false)
+        val roster = SchedulingRoster(
+            arms, Array(arms.size) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
+            BooleanArray(arms.size), retired,
+        )
+        val ladder = SliceLadder(roster, SchedulerSettings(defaultLimits, TestTimeSource(), 1, false)) { standby[it] }
+        assertEquals(defaultLimits.baseWork, ladder.workAllowance(0, base = true, false, false, 2_000L))
+
+        standby[1] = false
+        val expectedPeerBase = (defaultLimits.baseWork * PEER_LEARNING_SLICE_WORK_SHARE).toLong()
+        assertEquals(expectedPeerBase, ladder.workAllowance(0, base = true, false, false, 2_000L))
+        assertEquals(expectedPeerBase, ladder.workAllowance(1, base = true, false, false, 2_000L))
+        assertEquals(defaultLimits.baseWork, ladder.workAllowance(2, base = true, false, false, 2_000L))
+
+        retired[1] = true
+        assertEquals(defaultLimits.baseWork, ladder.workAllowance(0, base = true, false, false, 2_000L))
+    }
 }
