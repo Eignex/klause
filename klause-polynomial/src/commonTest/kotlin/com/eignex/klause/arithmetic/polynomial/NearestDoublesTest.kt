@@ -2,6 +2,7 @@ package com.eignex.klause.arithmetic.polynomial
 
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.numeric.narrowToNearestDoubles
 import com.eignex.klause.util.numeric.nearestBinary64
 import com.eignex.klause.util.numeric.nearestDouble
 import com.eignex.klause.util.real.RationalInterval
@@ -30,6 +31,7 @@ class NearestDoublesTest {
         RationalPolynomial(listOf(value.negated(), BigFraction.ZERO, BigFraction.ONE)),
         1,
         RationalInterval(lower, upper),
+        arithmeticFactory = PolynomialAlgebraicFactory,
     )
 
     // `root` of (x - `root`)(x - 1) given an isolating interval, keeping coefficients near the root's own size.
@@ -37,6 +39,7 @@ class NearestDoublesTest {
         RationalPolynomial(listOf(root, (root + BigFraction.ONE).negated(), BigFraction.ONE)),
         1,
         RationalInterval(lower, upper),
+        arithmeticFactory = PolynomialAlgebraicFactory,
     )
 
     private fun tenTo(exponent: Int) = parseBigInt("1" + "0".repeat(exponent))

@@ -3,7 +3,6 @@ package com.eignex.klause.solver.validation
 import com.eignex.klause.arithmetic.nonlinear.RationalEnclosure
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.narrowToNearestDoubles
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
 import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
 import com.eignex.klause.arithmetic.real.RealDomainInvalid
@@ -14,6 +13,7 @@ import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.numeric.narrowToNearestDouble
 import com.eignex.klause.util.real.CircularFunction
 import com.eignex.util.numbers.BigFraction
 
@@ -123,7 +123,7 @@ internal class GraphSourceArithmetic(private val stop: ExecutionControl) {
     }
 
     fun narrow(value: ExactRealValue): AlgebraicReal? =
-        value.algebraic?.let { narrowToNearestDoubles(listOf(it), stop).single() }
+        value.algebraic?.narrowToNearestDouble(stop)
 
     fun bounds(value: ExactRealValue): RationalEnclosure {
         value.algebraic?.let { return RationalEnclosure(it.lowerBound, it.upperBound) }

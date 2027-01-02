@@ -1,8 +1,6 @@
 package com.eignex.klause.solver.open
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
-import com.eignex.klause.arithmetic.polynomial.narrowToNearestDoubles
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
@@ -14,6 +12,8 @@ import com.eignex.klause.solver.result.withIncumbent
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.numeric.approximateDouble
+import com.eignex.klause.util.numeric.narrowToNearestDouble
+import com.eignex.klause.util.numeric.narrowToNearestDoubles
 
 // This point with each algebraic real coordinate narrowed under `control` toward its nearest binary64 value, which
 // becomes its approximate coordinate; see `narrowToNearestDoubles`. The narrowed intervals are kept, so every reader
@@ -26,10 +26,9 @@ fun Sample.withNearestReals(): Sample = withNearestReals(publicationNarrowing())
 
 internal fun Sample.withNearestReals(
     control: ExecutionControl,
-    limits: PolynomialLimits = PolynomialLimits(),
 ): Sample {
     val original = algebraicReals ?: return this
-    val narrowed = narrowToNearestDoubles(original, control, limits)
+    val narrowed = narrowToNearestDoubles(original, control)
     val exact = exactReals
     val reals = DoubleArray(numRealVars) { exact?.get(it)?.toDouble() ?: narrowed[it].approximateDouble }
     if (narrowed === original && reals.indices.all { reals[it].toBits() == approximateRealValue(it).toBits() }) {
@@ -46,14 +45,13 @@ internal fun Sample.withNearestReals(
 }
 
 internal fun AlgebraicReal.publishedDouble(): Double =
-    narrowToNearestDoubles(listOf(this), publicationNarrowing()).single().approximateDouble
+    narrowToNearestDouble(publicationNarrowing()).approximateDouble
 
 // This incumbent over its narrowed sample, whose quadratic publication names the narrowed point when it named this one.
 internal fun QuadraticIncumbent.withNearestReals(
     control: ExecutionControl = publicationNarrowing(),
-    limits: PolynomialLimits = PolynomialLimits(),
 ): QuadraticIncumbent {
-    val narrowed = sample.withNearestReals(control, limits)
+    val narrowed = sample.withNearestReals(control)
     if (narrowed === sample) return this
     val point = copy(sample = narrowed)
     val certificate = sample.witnessCertificate
