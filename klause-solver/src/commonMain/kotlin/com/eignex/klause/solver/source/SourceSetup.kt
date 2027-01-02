@@ -11,6 +11,7 @@ import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.bindNumberedObjective
@@ -50,6 +51,8 @@ class SourceSetupRequest private constructor(
     val callerObjective: Objective? = null,
     // Coordinate frame of the samples the score reads, for a caller holding a compiled schema.
     internal val scoreFrame: Any? = null,
+    // Exact discrete assumptions applied after linear source tolerance lowering.
+    internal val linearAssumptions: Assumptions = Assumptions.None,
 ) {
     /** Bind an affine operation or the objective already embedded in a native formula. */
     constructor(
@@ -182,7 +185,13 @@ class SourceSetupRequest private constructor(
     internal fun withSource(updated: SourceAttachment): SourceSetupRequest = SourceSetupRequest(
         updated, operation, engine, objective, maximize, providers,
         cancellation, boundCancellation, quadraticObjective, requiresQuadraticCompletion, linearToleranceEnvelope,
-        callerObjective, scoreFrame,
+        callerObjective, scoreFrame, linearAssumptions,
+    )
+
+    internal fun withLinearAssumptions(assumptions: Assumptions): SourceSetupRequest = SourceSetupRequest(
+        source, operation, engine, objective, maximize, providers,
+        cancellation, boundCancellation, quadraticObjective, requiresQuadraticCompletion, linearToleranceEnvelope,
+        callerObjective, scoreFrame, linearAssumptions.mergedWith(assumptions),
     )
 
     internal fun withCertifiedProblem(problem: Problem): SourceSetupRequest =

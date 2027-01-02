@@ -160,12 +160,6 @@ class SourceAttachment private constructor(
         deferredSource,
         if (keepSolveArms) solveArms else emptyList(),
     )
-
-    @InternalKlauseApi
-    fun withFormula(updated: AttachedSourceFormula): SourceAttachment = SourceAttachment(
-        factorSource, updated, definitions, search, settings, definitionReferences, witnessValidators,
-        weightedClauses, deferredSource, emptyList(),
-    )
 }
 
 private fun SearchHints.captured(): SearchHints = copy(

@@ -10,6 +10,9 @@ import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -229,6 +232,40 @@ class SourceSessionTest {
             )
             assertEquals(SourceValue.Rational(BigFraction.of(-1L, 1L)), pinnedOne.value)
             assertEquals(SourceAnswer.Infeasible, session.solve(Assumptions(ints = mapOf(xCol to 2L))).answer)
+        }
+    }
+
+    @Test
+    fun `numerical mps source session enforces integer assumption pins exactly even under unit tolerance`() {
+        val mps = Mps.parse(
+            """
+            NAME UNIT_TOL
+            ROWS
+             N OBJ
+            COLUMNS
+             MARKER 'MARKER' 'INTORG'
+             x OBJ 1
+             MARKER 'MARKER' 'INTEND'
+            BOUNDS
+             LO BND x 0
+             UP BND x 10
+            ENDATA
+            """.trimIndent(),
+            SemanticOverrides(feasibilityTolerance = SourceTolerance(absolute = SemanticRational.ONE)),
+        )
+        val xCol = mps.variables.indexOfFirst { it.name == "x" }
+        val setup = SourceSetupRequest(
+            SourceAttachment(mps, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.MIXED,
+            maximize = mps.sense == ObjectiveSense.MAXIMIZE,
+        )
+
+        SourceSetup.openSession(setup).use { session ->
+            val pinnedFive = assertIs<SourceAnswer.Optimal>(
+                session.solve(Assumptions(ints = mapOf(xCol to 5L))).answer,
+            )
+            assertEquals(SourceValue.Rational(BigFraction.of(5L, 1L)), pinnedFive.value)
         }
     }
 }

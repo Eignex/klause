@@ -4,19 +4,16 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.QuadraticSourceProblem
-import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.semantic
+import com.eignex.klause.ir.Term
+import com.eignex.klause.lowering.LinearSourceView
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.NumberedBooleanScope
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.pipeline.execute
-import com.eignex.util.numbers.BigFraction
 
 /**
  * Incremental assumption stack over a [SourceSetupRequest] executed through [SourceSetup].
@@ -120,18 +117,87 @@ private fun SourceSetupRequest.withAssumptions(assumptions: Assumptions): Source
         val conditioned = factorProblem.withAssumptions(assumptions) ?: return null
         return withSource(source.withFactorProblem(conditioned, keepSolveArms = false))
     }
-    val linear = source.formula as? AttachedSourceFormula.Linear ?: return this
-    val conditionedProblem = linear.problem.withAssumptions(assumptions) ?: return null
-    val conditionedQuad = linear.quadratic?.let { quad ->
-        val affine = quad.affine.withAssumptions(assumptions) ?: return null
-        val working = if (quad.working === quad.linearized) conditionedProblem else {
-            quad.working.withAssumptions(assumptions) ?: return null
-        }
-        QuadraticSourceProblem(
-            affine, conditionedProblem, quad.definitions, working, quad.functions, quad.hardRows, quad.functionResults,
-        )
+    if (source.formula is AttachedSourceFormula.Linear) return withLinearAssumptions(assumptions)
+    return this
+}
+
+internal fun LinearSourceView.withLinearAssumptions(assumptions: Assumptions): LinearSourceView? {
+    if (assumptions.isEmpty && assumptions.deductions.isEmpty) return this
+    val d = assumptions.deductions
+    require(d.intSetKeys.isEmpty()) { "linear sources do not support integer set deductions" }
+    val boolPins = LinkedHashMap<Int, Boolean>()
+    var translated = Assumptions.None
+    fun pinBoolRef(ref: Int, value: Boolean): Boolean {
+        val lit = Term.lit(ref)
+        val pinned = if (Lit.isPositive(lit)) value else !value
+        val previous = boolPins.put(Lit.variable(lit), pinned)
+        return previous == null || previous == pinned
     }
-    return withSource(source.withFormula(AttachedSourceFormula.Linear(conditionedProblem, conditionedQuad)))
+    fun discreteRef(col: Int): Int {
+        require(col in columns.indices) { "linear column assumption $col out of bounds for ${columns.size} columns" }
+        val ref = columns[col]
+        require(!Term.isReal(ref)) { "column $col is continuous and cannot take a discrete assumption" }
+        return ref
+    }
+    assumptions.forEachBool { col, value ->
+        val ref = discreteRef(col)
+        if (Term.isBool(ref)) {
+            if (!pinBoolRef(ref, value)) return null
+        } else {
+            val id = Term.intVar(ref)
+            val bounds = model.intBounds
+            require(
+                col in source.binaryColumns ||
+                    (bounds.hasLower(id) && bounds.hasUpper(id) && bounds.lower(id) == 0L && bounds.upper(id) == 1L),
+            ) { "Boolean assumption $col requires a binary linear column" }
+            translated = translated.withInt(id, if (value) 1L else 0L)
+        }
+    }
+    assumptions.forEachInt { col, value ->
+        val ref = discreteRef(col)
+        if (Term.isBool(ref)) {
+            if (value != 0L && value != 1L) return null
+            if (!pinBoolRef(ref, value == 1L)) return null
+        } else {
+            translated = translated.withInt(Term.intVar(ref), value)
+        }
+    }
+    for (i in d.intMinKeys.indices) {
+        val ref = discreteRef(d.intMinKeys[i])
+        val lo = d.intMinValues[i]
+        if (Term.isBool(ref)) {
+            if (lo > 1L || (lo == 1L && !pinBoolRef(ref, true))) return null
+        } else {
+            translated = translated.withTightenedMin(Term.intVar(ref), lo)
+        }
+    }
+    for (i in d.intMaxKeys.indices) {
+        val ref = discreteRef(d.intMaxKeys[i])
+        val hi = d.intMaxValues[i]
+        if (Term.isBool(ref)) {
+            if (hi < 0L || (hi == 0L && !pinBoolRef(ref, false))) return null
+        } else {
+            translated = translated.withTightenedMax(Term.intVar(ref), hi)
+        }
+    }
+    for (i in d.intHoleVarIds.indices) {
+        val ref = discreteRef(d.intHoleVarIds[i])
+        val hole = d.intHoleValues[i]
+        if (Term.isBool(ref)) {
+            if (hole == 0L && !pinBoolRef(ref, true)) return null
+            if (hole == 1L && !pinBoolRef(ref, false)) return null
+        } else {
+            translated = translated.withIntHole(Term.intVar(ref), hole)
+        }
+    }
+    for ((id, value) in boolPins) translated = translated.withBool(id, value)
+    val conditioned = model.withAssumptions(translated) ?: return null
+    return LinearSourceView(
+        source, conditioned, objective, columns, sourceIntegerCoordinates, sourceRealCoordinates,
+        exact, constraintsExact, objectiveScale, constraintFactorCount, exponentialCoordinates,
+        circularCoordinates, atan2Coordinates, elementaryCoordinates, sourceRowByFactor,
+        sourceRowScaleByFactor, fixedConstantAuxIndex, fixedConstantAuxValue,
+    )
 }
 
 private fun Problem.withAssumptions(assumptions: Assumptions): Problem? {
@@ -153,7 +219,7 @@ private fun Problem.withAssumptions(assumptions: Assumptions): Problem? {
     val tight = intBounds.tightening()
     fun requireInt(id: Int) =
         require(id in 0 until numIntVars) { "integer assumption $id out of bounds for $numIntVars variables" }
-    assumptions.forEachInt { id, value ->
+    scoped.forEachInt { id, value ->
         requireInt(id)
         tight.atLeast(id, value)
         tight.atMost(id, value)
@@ -184,77 +250,4 @@ private fun Problem.withAssumptions(assumptions: Assumptions): Problem? {
         numBoolVars, numIntVars, rebounded, allFactors, mask, hasSymmetryBreaking,
         numRealVars, realLower, realUpper, settings, semantics, sourceLayout = sourceLayout,
     )
-}
-
-private fun LinearSourceProblem.withAssumptions(assumptions: Assumptions): LinearSourceProblem? {
-    val d = assumptions.deductions
-    require(d.intHoleVarIds.isEmpty() && d.intSetKeys.isEmpty()) { "linear sources require bound assumptions" }
-    val tolerance = semantics.effective.feasibilityTolerance?.takeUnless { it.isExact }
-    val absolute = tolerance?.absolute?.fraction() ?: BigFraction.ZERO
-    val relative = tolerance?.relative?.fraction() ?: BigFraction.ZERO
-    val vars = variableValues.toMutableList()
-    fun acceptedRange(col: Int): Pair<BigFraction?, BigFraction?> {
-        val v = vars[col]
-        fun widened(side: SemanticRational?, upper: Boolean): BigFraction? = side?.fraction()?.let {
-            if (tolerance == null) return@let it
-            val slack = maxOf(absolute, relative * it.abs())
-            val relaxed = if (upper) it + slack else it - slack
-            if (!v.integer) relaxed else if (upper) relaxed.floor() else relaxed.ceil()
-        }
-        var lo = widened(v.lower, upper = false)
-        var hi = widened(v.upper, upper = true)
-        if (col in binaryColumns) {
-            lo = maxOf(lo ?: BigFraction.ZERO, BigFraction.ZERO)
-            hi = minOf(hi ?: BigFraction.ONE, BigFraction.ONE)
-        }
-        return lo to hi
-    }
-    fun tighten(col: Int, lo: SemanticRational?, hi: SemanticRational?): Boolean {
-        require(col in vars.indices) { "linear column assumption $col out of bounds for ${vars.size} columns" }
-        val v = vars[col]
-        require(v.integer) { "column $col is continuous and cannot take a discrete assumption" }
-        val (accLo, accHi) = acceptedRange(col)
-        val loFrac = lo?.fraction()
-        val hiFrac = hi?.fraction()
-        if (loFrac != null && accHi != null && loFrac > accHi) return false
-        if (hiFrac != null && accLo != null && hiFrac < accLo) return false
-        if (loFrac != null && hiFrac != null && loFrac > hiFrac) return false
-        val curLo = v.lower
-        val curHi = v.upper
-        var nextLo = if (lo != null && (curLo == null || lo > curLo)) lo else curLo
-        var nextHi = if (hi != null && (curHi == null || hi < curHi)) hi else curHi
-        if (nextLo != null && nextHi != null && nextLo > nextHi) {
-            // Preserve a tolerance-admitted integer bound whose unrelaxed declaration sits slightly inside the pin.
-            if (lo != null && accHi != null && lo.fraction() <= accHi) {
-                nextHi = hi?.let { minOf(it, accHi.semantic()) } ?: accHi.semantic()
-            }
-            if (hi != null && accLo != null && hi.fraction() >= accLo) {
-                nextLo = lo?.let { maxOf(it, accLo.semantic()) } ?: accLo.semantic()
-            }
-            if (nextLo > nextHi) return false
-        }
-        vars[col] = v.copy(lower = nextLo, upper = nextHi)
-        return true
-    }
-    assumptions.forEachBool { col, value ->
-        require(col in vars.indices) { "Boolean assumption $col out of bounds for ${vars.size} columns" }
-        val v = vars[col]
-        val (accLo, accHi) = acceptedRange(col)
-        require(
-            col in binaryColumns || (v.integer && accLo == BigFraction.ZERO && accHi == BigFraction.ONE),
-        ) { "Boolean assumption $col requires a binary linear column" }
-        val rat = SemanticRational.ofLong(if (value) 1L else 0L)
-        if (!tighten(col, rat, rat)) return null
-    }
-    assumptions.forEachInt { col, value ->
-        val rat = SemanticRational.ofLong(value)
-        if (!tighten(col, rat, rat)) return null
-    }
-    for (i in d.intMinKeys.indices) {
-        if (!tighten(d.intMinKeys[i], SemanticRational.ofLong(d.intMinValues[i]), null)) return null
-    }
-    for (i in d.intMaxKeys.indices) {
-        if (!tighten(d.intMaxKeys[i], null, SemanticRational.ofLong(d.intMaxValues[i]))) return null
-    }
-    return LinearSourceProblem(vars, rowValues, objective, semantics, binaryColumns, extensions)
 }
