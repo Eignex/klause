@@ -114,6 +114,14 @@ class SourceScoreLiftTest {
     }
 
     @Test
+    fun `a clamped projection should keep its declared range for scoring`() {
+        val projected = mapping(RebuildStep.AffineValue(0, 0, intArrayOf(2), longArrayOf(1), 1,
+            RebuildStep.Division.CEIL, clamp = 4))
+
+        assertEquals(listOf(0L, 6L), projected.rangeOf(0, 1L..1L))
+    }
+
+    @Test
     fun `a column two steps write should keep its declared range`() {
         val shared = mapping(
             RebuildStep.IntegerFromLiteral(0, Lit.make(0, true)),

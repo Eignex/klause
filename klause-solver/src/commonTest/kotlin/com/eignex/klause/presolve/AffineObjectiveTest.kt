@@ -146,7 +146,7 @@ class AffineObjectiveTest {
         val outcome = PresolvePipeline.run(prepared, objective, PresolveConfig.parse("affine"), false)
         val transformed = assertNotNull(outcome.objective)
 
-        assertEquals(2, outcome.mapping.rebuild.steps.filterIsInstance<RebuildStep.AffineValue>().size)
+        assertEquals(2, outcome.mapping.rebuild.steps.count { it is RebuildStep.AffineValue && it.isEquality })
         val assignments = originals(outcome, objective, transformed).map { it.ints.toList() }.toSet()
         assertEquals(setOf(listOf(2L, 1L, 0L), listOf(3L, 2L, 1L), listOf(4L, 3L, 2L)), assignments)
         assertEquals(listOf(2L, -2L, 3L), objective.intCoefficients.toList())
@@ -212,7 +212,7 @@ class AffineObjectiveTest {
 
         val assignments = originals(outcome, cost, assertNotNull(outcome.objective)).map { it.ints.toList() }.toSet()
 
-        assertTrue(outcome.mapping.rebuild.steps.any { it is RebuildStep.AffineValue })
+        assertTrue(outcome.mapping.rebuild.steps.any { it is RebuildStep.AffineValue && it.isEquality })
         assertEquals(setOf(listOf(1L, 0L), listOf(4L, 3L)), assignments)
     }
 
@@ -255,7 +255,7 @@ class AffineObjectiveTest {
         val outcome = PresolvePipeline.run(model, cost, PresolveConfig.parse("affine"), false)
         val assignments = originals(outcome, cost, outcome.objective ?: cost).map { it.ints.toList() }.toSet()
 
-        assertTrue(outcome.mapping.rebuild.steps.any { it is RebuildStep.AffineValue })
+        assertTrue(outcome.mapping.rebuild.steps.any { it is RebuildStep.AffineValue && it.isEquality })
         assertEquals(setOf(listOf(1L, 0L), listOf(2L, 1L)), assignments)
     }
 
@@ -271,7 +271,7 @@ class AffineObjectiveTest {
         val values = originals(outcome, cost, assertNotNull(outcome.objective)).map { cost.evaluateLong(it) }.toSet()
 
         assertEquals(setOf(1L, 2L), values)
-        assertTrue(outcome.mapping.rebuild.steps.any { it is RebuildStep.AffineValue })
+        assertTrue(outcome.mapping.rebuild.steps.any { it is RebuildStep.AffineValue && it.isEquality })
     }
 
     @Test
@@ -298,7 +298,7 @@ class AffineObjectiveTest {
         val values = originals(outcome, objective, assertNotNull(outcome.objective))
             .map { objective.evaluateLong(it) }.toSet()
 
-        assertTrue(outcome.mapping.rebuild.steps.any { it is RebuildStep.AffineValue })
+        assertTrue(outcome.mapping.rebuild.steps.any { it is RebuildStep.AffineValue && it.isEquality })
         assertEquals(setOf(7L, 10L, 13L), values)
     }
 

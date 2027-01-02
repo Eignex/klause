@@ -7,9 +7,10 @@ import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.ir.ValueSelection
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.VariableSelection
-import com.eignex.klause.presolve.RebuildStep
+import com.eignex.klause.presolve.RebuildStep.AffineValue
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.retainedCoordinates
+import com.eignex.klause.presolve.writtenInt
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
@@ -73,7 +74,7 @@ private fun SourceMapping.translatedCoordinates(cancellation: ExecutionControl):
         val ints = IntArray(retained.intCount) { retained.int(it) }
         for (step in stage.rebuild.steps) {
             if (cancellation.stoppedAfter()) return null
-            if (step is RebuildStep.AffineValue && step.termVars.size == 1 &&
+            if (step is AffineValue && step.isEquality && step.termVars.size == 1 &&
                 step.termCoeffs.single() == step.divisor && step.divisor != 0L &&
                 step.constTerm % step.divisor == 0L
             ) {
@@ -116,52 +117,42 @@ private fun mappedRoles(ids: IntArray, count: Int, rename: (Int) -> Int, cancell
     return result.toIntArray()
 }
 
-// Exact integer reconstruction `(constTerm + Σ coefficients·terms) / divisor` over retained columns.
-internal class AffineReconstruction(
-    val constTerm: Long,
-    val terms: IntArray,
-    val coefficients: LongArray,
-    val divisor: Long,
-)
-
 // An affine reconstruction can read only columns in this mapping's retained coordinates. Presolve preserves
 // their slots, so the terms are direct target coordinates. An output written more than once has no direct
 // reconstruction.
 internal fun SourceMapping.affineReconstructions(
     retained: VarRemap,
     cancellation: ExecutionControl,
-): Map<Int, AffineReconstruction>? {
+): Map<Int, AffineValue>? {
     if (cancellation()) return null
     val writes = MutableIntIntMap()
-    val affine = HashMap<Int, RebuildStep.AffineValue>()
+    val affine = HashMap<Int, AffineValue>()
     for (stage in stages) {
         for (step in stage.rebuild.steps) {
             if (cancellation.stoppedAfter()) return null
-            val written = when (step) {
-                is RebuildStep.AffineValue -> step.variable.also { affine[it] = step }
-                is RebuildStep.IntegerFromLiteral -> step.variable
-                is RebuildStep.QuotientValue -> step.variable
-                else -> continue
-            }
+            val written = step.writtenInt
+            if (written < 0) continue
+            if (step is AffineValue && step.isEquality) affine[written] = step
             writes.addTo(written, 1)
         }
     }
-    val reconstructions = HashMap<Int, AffineReconstruction>()
-    for ((variable, step) in affine) {
+    val entries = affine.entries.iterator()
+    while (entries.hasNext()) {
         if (cancellation.stoppedAfter()) return null
-        if (writes.getOrDefault(variable, 0) != 1) continue
-        if (step.termVars.any { it == variable || it !in 0 until retained.intCount || retained.int(it) < 0 }) continue
-        reconstructions[variable] = AffineReconstruction(step.constTerm, step.termVars, step.termCoeffs, step.divisor)
+        val (variable, step) = entries.next()
+        if (writes.getOrDefault(variable, 0) != 1 ||
+            step.termVars.any { it == variable || it !in 0 until retained.intCount || retained.int(it) < 0 }
+        ) entries.remove()
     }
-    return if (cancellation()) null else reconstructions
+    return if (cancellation()) null else affine
 }
 
 // `this` with every reconstructed column that equals one retained column exactly renamed onto it.
-internal fun VarRemap.withAliases(reconstructions: Map<Int, AffineReconstruction>): VarRemap {
+internal fun VarRemap.withAliases(reconstructions: Map<Int, AffineValue>): VarRemap {
     val ints = IntArray(intCount) { int(it) }
     for ((variable, reconstruction) in reconstructions) {
-        if (variable !in ints.indices || reconstruction.constTerm != 0L || reconstruction.terms.size != 1) continue
-        if (reconstruction.coefficients[0] == reconstruction.divisor) ints[variable] = int(reconstruction.terms[0])
+        if (variable !in ints.indices || reconstruction.constTerm != 0L || reconstruction.termVars.size != 1) continue
+        if (reconstruction.termCoeffs[0] == reconstruction.divisor) ints[variable] = int(reconstruction.termVars[0])
     }
     return VarRemap(IntArray(boolCount) { bool(it) }, ints)
 }
@@ -171,7 +162,7 @@ internal fun VarRemap.withAliases(reconstructions: Map<Int, AffineReconstruction
 // reconstruction's single term, the column presolve kept in its place. A row whose output cancels, an
 // output reconstructed from several terms, or an overflowing coefficient declines.
 internal fun DefinitionHint.Linear.reconstructed(
-    reconstructions: Map<Int, AffineReconstruction>,
+    reconstructions: Map<Int, AffineValue>,
 ): DefinitionHint.Linear? = try {
     val terms = LinkedHashMap<Int, Long>()
     var rhs = bound
@@ -187,12 +178,12 @@ internal fun DefinitionHint.Linear.reconstructed(
         terms.remove(variable)
         for (entry in terms.entries) entry.setValue(mulExact(entry.value, reconstruction.divisor))
         rhs = subExact(mulExact(rhs, reconstruction.divisor), mulExact(coefficient, reconstruction.constTerm))
-        for (j in reconstruction.terms.indices) {
-            val term = reconstruction.terms[j]
-            terms[term] = addExact(terms[term] ?: 0L, mulExact(coefficient, reconstruction.coefficients[j]))
+        for (j in reconstruction.termVars.indices) {
+            val term = reconstruction.termVars[j]
+            terms[term] = addExact(terms[term] ?: 0L, mulExact(coefficient, reconstruction.termCoeffs[j]))
         }
     }
-    val target = reconstructions[output]?.terms?.singleOrNull() ?: output.takeIf { it !in reconstructions }
+    val target = reconstructions[output]?.termVars?.singleOrNull() ?: output.takeIf { it !in reconstructions }
     val kept = terms.filterValues { it != 0L }
     if (target == null || target !in kept) {
         null
@@ -207,7 +198,7 @@ internal fun DefinitionHint.Linear.reconstructed(
 }
 
 internal fun DefinitionHint.Comparison.reconstructed(
-    reconstructions: Map<Int, AffineReconstruction>,
+    reconstructions: Map<Int, AffineValue>,
     cancellation: ExecutionControl,
 ): DefinitionHint.Comparison? {
     if (coefficients.size != inputs.size || cancellation()) return null
@@ -226,10 +217,10 @@ internal fun DefinitionHint.Comparison.reconstructed(
                     } else {
                         if (reconstruction.divisor != 1L) return null
                         rhs = subExact(rhs, mulExact(coefficient, reconstruction.constTerm))
-                        for (j in reconstruction.terms.indices) {
+                        for (j in reconstruction.termVars.indices) {
                             if (cancellation.stoppedAfter()) return null
-                            val term = reconstruction.terms[j]
-                            val added = mulExact(coefficient, reconstruction.coefficients[j])
+                            val term = reconstruction.termVars[j]
+                            val added = mulExact(coefficient, reconstruction.termCoeffs[j])
                             terms[term] = addExact(terms[term] ?: 0L, added)
                         }
                     }

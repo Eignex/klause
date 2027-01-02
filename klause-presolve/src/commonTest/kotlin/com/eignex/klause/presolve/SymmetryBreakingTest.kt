@@ -183,7 +183,7 @@ class SymmetryBreakingTest {
         val symmetry = Presolver.run(residual, symConfig)
 
         val rebuilt = affine.mapping.rebuild.steps.filterIsInstance<RebuildStep.AffineValue>()
-            .map { it.variable }.toSet()
+            .filter { it.isEquality }.map { it.variable }.toSet()
         assertEquals(setOf(0, 1), rebuilt)
         assertTrue(residual.factors.all { factor -> factor.intVars.all { it == 2 } })
         val added = symmetry.problem.factors.drop(residual.factors.size)

@@ -102,9 +102,11 @@ class SourceRebuildTest {
 
     private fun bools(vararg values: Boolean) = booleanArrayOf(*values)
 
-    private fun quotient(divisor: Long, roundDown: Boolean, clamp: Long? = null) = SourceRebuilds(
-        listOf(RebuildStep.QuotientValue(0, 3, intArrayOf(1), longArrayOf(-1), divisor, roundDown, clamp)),
-    )
+    private fun quotient(divisor: Long, roundDown: Boolean, clamp: Long? = null): SourceRebuilds {
+        val division = if (roundDown) RebuildStep.Division.FLOOR else RebuildStep.Division.CEIL
+        val step = RebuildStep.AffineValue(0, 3, intArrayOf(1), longArrayOf(-1), divisor, division, clamp)
+        return SourceRebuilds(listOf(step))
+    }
 
     @Test
     fun `a quotient rounded down should take the floor of a negative fraction`() {
@@ -319,8 +321,8 @@ class SourceRebuildTest {
     fun `direction lift should clear integer denominators from quotient elimination`() {
         val rebuild = SourceRebuilds(
             listOf(
-                RebuildStep.QuotientValue(
-                    1, 2L, intArrayOf(0), longArrayOf(-3L), 7L, roundDown = false, clamp = 0L,
+                RebuildStep.AffineValue(
+                    1, 2L, intArrayOf(0), longArrayOf(-3L), 7L, RebuildStep.Division.CEIL, clamp = 0L,
                 ),
             ),
         )
@@ -343,8 +345,7 @@ class SourceRebuildTest {
         val rebuild = SourceRebuilds(
             listOf(
                 RebuildStep.AffineValue(1, 0L, intArrayOf(0), longArrayOf(3L), divisor = 4L),
-                RebuildStep.QuotientValue(2, 0L, intArrayOf(0), longArrayOf(5L), divisor = 6L,
-                    roundDown = false, clamp = null),
+                RebuildStep.AffineValue(2, 0L, intArrayOf(0), longArrayOf(5L), 6L, RebuildStep.Division.CEIL),
             ),
         )
 
