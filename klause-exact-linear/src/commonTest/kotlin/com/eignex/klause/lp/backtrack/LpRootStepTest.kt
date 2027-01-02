@@ -273,6 +273,44 @@ class LpRootStepTest {
         }
     }
 
+    @Test
+    fun `the feasibility pump should stop after consecutive infeasible completions and keep live factors`() {
+        val problem = realProblem(
+            Linear(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.5),
+            Linear(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), intArrayOf(1), doubleArrayOf(-1.0), LinearOp.LE, 0.5),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.LE, 0.3),
+            intDomains = Array(2) { IntDomain(0, 1) },
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(0.2, 0.2),
+        )
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 2), realCoefficients = doubleArrayOf(1.0, 1.0))
+        val sink = SolveStatsSink(backend = "pump-infeasible-cap")
+        LpEngine(
+            problem, objective, LpParams(lpPlan = LpPlan(bounding = true, cuts = false, probe = true)), sink,
+            LpSolveContext(numericalDeductions = true),
+        ).use { engine ->
+            assertNotNull(LpRootStep.open(engine, ExecutionControl.Never)).use { step ->
+                step.advance(ExecutionControl.Never, null) { null }
+                var proposals = 0
+                var refactorsAfterFirst = 0.0
+                val tuning = BacktrackTuning(pumpRounds = 10, pumpMaxConsecutiveInfeasible = 3)
+                RootFeasibilityPump(engine, objective, tuning = tuning, rootStep = step).use { pump ->
+                    assertNull(pump.advance(ExecutionControl.Never) { proposal ->
+                        proposals++
+                        step.completeReals(proposal, ExecutionControl.Never).also {
+                            if (proposals == 1) {
+                                refactorsAfterFirst = sink.snapshot().lp.rootRoute.warmStartRefactorizations.sum
+                            }
+                        }
+                    })
+                    assertFalse(pump.pending)
+                }
+                assertEquals(3, proposals)
+                assertEquals(refactorsAfterFirst, sink.snapshot().lp.rootRoute.warmStartRefactorizations.sum)
+            }
+        }
+    }
+
     // Minimizes x + 3y over x + y >= 2.5 with x integer: the relaxation allows 2.5, the best point is x = 3.
     private fun withEngine(check: (LpEngine) -> Unit) {
         val problem = realProblem(

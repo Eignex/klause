@@ -2,6 +2,7 @@ package com.eignex.klause.lp.backtrack
 
 import com.eignex.klause.bnb.BnbBoundChange
 import com.eignex.klause.lp.bnb.BnbNodeLpDriver
+import com.eignex.klause.lp.bnb.BnbPrimalLpScope
 import com.eignex.klause.lp.bnb.bnbObjectiveClosureTolerance
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpNodeOverhead
@@ -80,6 +81,9 @@ internal class LpRootStep private constructor(
 
     // The relaxation or its cuts admit no point.
     var refuted = false
+        private set
+
+    var infeasibleCompletions = 0
         private set
 
     // Leaves out what is left of the step; its LP still completes proposals.
@@ -308,26 +312,47 @@ internal class LpRootStep private constructor(
     }
 
     // A proposal that fixes every discrete column, with the continuous values the root LP gives it. The point as it
-    // came when it has them already or the LP does not decide; null when the LP admits no values.
+    // came when it has them already or the LP does not decide; null when the LP admits no values. Keeps any active pump
+    // objective and live LU factors intact on infeasible completions, restoring the original objective only when a
+    // feasible point needs continuous re-optimization.
     fun completeReals(proposal: Sample, stop: ExecutionControl): Sample? {
         val problem = engine.problem
         val basis = point?.basis
         if (proposal.numRealVars == problem.numRealVars || basis == null || stop()) return proposal
-        savedObjective?.let { saved ->
-            if (!solver.replaceObjective(saved, stop)) return proposal
-            savedObjective = null
-        }
-        livePumpBasis = false
         val bounds = tightenedBounds(proposal::boolValue) { proposal.intValue(it).let { v -> v..v } }
-        val solved = driver.withPrimalScope(basis, stop) {
-            it.assertBoundsAndSolve(bounds, engine.effectiveRootWorkLimit(), Int.MAX_VALUE, stop)
+        val warm = if (livePumpBasis && solver.hasRetainedFactors) null else (pumpBasis ?: basis)
+        val solved = driver.withPrimalScope(warm, stop) { scope ->
+            val first = scope.assertBoundsAndSolve(bounds, engine.effectiveRootWorkLimit(), Int.MAX_VALUE, stop)
+            engine.observeRootWork(solver.lastMetrics)
+            reoptimizeCompletion(scope, first, stop)
         }
-        engine.observeRootWork(solver.lastMetrics)
+        livePumpBasis = (solved is LpDiveStep.Optimal || solved == LpDiveStep.Infeasible) && solver.hasRetainedFactors
         return when (solved) {
             is LpDiveStep.Optimal -> proposal.copy(reals = relaxation.floatReals(solved.result.primal, problem))
-            LpDiveStep.Infeasible -> proposal.takeIf { open }
+            LpDiveStep.Infeasible -> proposal.takeIf { open } ?: null.also { infeasibleCompletions++ }
             LpDiveStep.Stopped, null -> proposal
         }
+    }
+
+    private fun reoptimizeCompletion(scope: BnbPrimalLpScope, first: LpDiveStep, stop: ExecutionControl): LpDiveStep {
+        val saved = savedObjective
+        if (first !is LpDiveStep.Optimal || saved == null || !hasUnfixedObjectiveCost(saved) ||
+            !solver.replaceObjective(saved, stop)
+        ) return first
+        savedObjective = null
+        val refined = scope.assertBoundsAndSolve(emptyList(), engine.effectiveRootWorkLimit(), Int.MAX_VALUE, stop)
+        engine.observeRootWork(solver.lastMetrics)
+        return if (refined is LpDiveStep.Stopped) first else refined
+    }
+
+    private fun hasUnfixedObjectiveCost(objective: ExactLpObjective): Boolean =
+        (0 until relaxation.model.n).any { col ->
+            (relaxation.colVarId[col] < 0 || relaxation.colRealId[col] >= 0) && !objective.cost(col).value.isZero
+        }
+
+    fun restorePumpObjective() {
+        val saved = savedObjective ?: return
+        if (solver.replaceObjective(saved, ExecutionControl.Never)) savedObjective = null
     }
 
     private fun sessionBounds(): List<BnbBoundChange> =

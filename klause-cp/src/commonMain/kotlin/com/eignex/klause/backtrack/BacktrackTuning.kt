@@ -85,10 +85,13 @@ data class BacktrackTuning(
     // checked-history probing and keeps baseline variable/value order.
     val checkedHistoryWorkShare: Long = 32L,
     val checkedHistoryMinWork: Long = 16_384L,
-    // Feasibility pump: exceeding rounds or restarts ends the pump and returns null; exceeding storage caps declines
-    // caching/reusing pump relaxation preparation and rebuilds per step.
+    // Feasibility pump: exceeding rounds, restarts, or consecutive LP-infeasible continuous completions ends the pump
+    // and returns null; exceeding storage caps declines caching/reusing pump relaxation preparation and rebuilds per
+    // step. Three consecutive infeasible completions allow the initial rounding plus two distance-LP steps (including
+    // one perturbation) before yielding root time to search on tightly coupled mixed models.
     val pumpRounds: Int = 20,
     val pumpMaxRestarts: Int = 8,
+    val pumpMaxConsecutiveInfeasible: Int = 3,
     // Flips per perturbation are this plus a random amount up to it.
     val pumpMinFlip: Int = 3,
     val pumpAssemblyMaxStorageUnits: Long = 262_144L,
@@ -124,6 +127,7 @@ data class BacktrackTuning(
         TuningBounds.nonNegative(checkedHistoryMinWork, "checkedHistoryMinWork")
         TuningBounds.nonNegative(pumpRounds, "pumpRounds")
         TuningBounds.nonNegative(pumpMaxRestarts, "pumpMaxRestarts")
+        TuningBounds.positive(pumpMaxConsecutiveInfeasible, "pumpMaxConsecutiveInfeasible")
         TuningBounds.positive(pumpMinFlip, "pumpMinFlip")
         TuningBounds.nonNegative(pumpAssemblyMaxStorageUnits, "pumpAssemblyMaxStorageUnits")
         TuningBounds.nonNegative(pumpComponentStorageBytes, "pumpComponentStorageBytes")
