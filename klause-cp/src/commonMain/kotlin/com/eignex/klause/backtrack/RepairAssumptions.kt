@@ -16,25 +16,13 @@ private fun assumptionsToDecisions(assumptions: Assumptions): List<SearchDecisio
     val decisions = ArrayList<SearchDecision>(total)
     assumptions.forEachBool { id, value -> decisions.add(SearchDecision.Bool(Lit.make(id, value))) }
     assumptions.forEachInt { id, value -> decisions.add(SearchDecision.IntEqual(id, value)) }
-    for (i in deductions.intMinKeys.indices) {
-        decisions.add(SearchDecision.IntAtLeast(deductions.intMinKeys[i], deductions.intMinValues[i]))
+    deductions.forEachIntMin { id, value -> decisions.add(SearchDecision.IntAtLeast(id, value)) }
+    deductions.forEachIntMax { id, value -> decisions.add(SearchDecision.IntAtMost(id, value)) }
+    deductions.forEachIntHole { id, value ->
+        decisions.add(SearchDecision.Theory(CpRestrictionDecision.ExcludeValue(id, value)))
     }
-    for (i in deductions.intMaxKeys.indices) {
-        decisions.add(SearchDecision.IntAtMost(deductions.intMaxKeys[i], deductions.intMaxValues[i]))
-    }
-    for (i in deductions.intHoleVarIds.indices) {
-        decisions.add(
-            SearchDecision.Theory(
-                CpRestrictionDecision.ExcludeValue(deductions.intHoleVarIds[i], deductions.intHoleValues[i]),
-            ),
-        )
-    }
-    for (i in deductions.intSetKeys.indices) {
-        decisions.add(
-            SearchDecision.Theory(
-                CpRestrictionDecision.RestrictSurvivors(deductions.intSetKeys[i], deductions.intSetSurvivorsAt(i)),
-            ),
-        )
+    deductions.forEachIntSet { id, values ->
+        decisions.add(SearchDecision.Theory(CpRestrictionDecision.RestrictSurvivors(id, values)))
     }
     return decisions
 }

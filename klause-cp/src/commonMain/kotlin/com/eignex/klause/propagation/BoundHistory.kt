@@ -233,21 +233,18 @@ internal class BoundHistory private constructor(
     }
 
     companion object {
-        fun preparation(size: Int): Sequence<BoundHistory?> = sequence {
-            val holeHistAnt = paused(arrayOfNulls<ArrayList<IntArray?>>(size))
-            val boundMoves = paused(arrayOfNulls<IntArrayList>(size))
-            val boundMovePriorMin = paused(arrayOfNulls<LongArrayList>(size))
-            val boundMovePriorMax = paused(arrayOfNulls<LongArrayList>(size))
-            val holeHistVal = paused(arrayOfNulls<LongArrayList>(size))
-            val holeHistIndex = paused(arrayOfNulls<MutableLongIntMap>(size))
-            val holeHistLvl = paused(arrayOfNulls<IntArrayList>(size))
-            val holeHistPos = paused(arrayOfNulls<IntArrayList>(size))
-            val rootHoleHist = arrayOfNulls<RootHoleHistory>(size)
-            yield(BoundHistory(
-                holeHistAnt, boundMoves, boundMovePriorMin, boundMovePriorMax, holeHistVal,
-                holeHistIndex, holeHistLvl, holeHistPos, rootHoleHist,
+        suspend fun <T> SequenceScope<T?>.prepareBoundHistory(size: Int): BoundHistory =
+            paused(BoundHistory(
+                holeHistAnt = paused(arrayOfNulls(size)),
+                boundMoves = paused(arrayOfNulls(size)),
+                boundMovePriorMin = paused(arrayOfNulls(size)),
+                boundMovePriorMax = paused(arrayOfNulls(size)),
+                holeHistVal = paused(arrayOfNulls(size)),
+                holeHistIndex = paused(arrayOfNulls(size)),
+                holeHistLvl = paused(arrayOfNulls(size)),
+                holeHistPos = paused(arrayOfNulls(size)),
+                rootHoleHist = arrayOfNulls(size),
             ))
-        }
     }
 }
 

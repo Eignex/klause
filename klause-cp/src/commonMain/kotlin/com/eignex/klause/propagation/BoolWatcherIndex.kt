@@ -102,11 +102,4 @@ internal class BoolWatcherIndex(
             rootPostings.forEach(literal, charge, visit)
         }
     }
-
-    companion object {
-        fun preparation(numBoolVars: Int, baseFactorCount: Int): Sequence<BoolWatcherIndex?> = sequence {
-            yield(null)
-            yield(BoolWatcherIndex(numBoolVars, baseFactorCount = baseFactorCount, staged = true))
-        }
-    }
 }

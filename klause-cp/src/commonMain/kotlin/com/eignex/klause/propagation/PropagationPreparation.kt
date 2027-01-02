@@ -2,7 +2,10 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.PropagationSession.Companion.prepareSession
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.work.awaitResult
+import com.eignex.klause.util.work.paused
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.concurrent.Mutex
 
@@ -51,27 +54,19 @@ internal class MixedClausePreparation {
 internal class PropagationPreparation(
     problem: Problem,
     private val cancellation: ExecutionControl,
-    private val propagationCancelFloor: Int,
-    private val pbLearning: Boolean,
-    private val cumulativeUnarySubsets: Boolean = false,
-    private val costAware: Boolean = false,
-    private val retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
+    propagationCancelFloor: Int,
+    pbLearning: Boolean,
+    cumulativeUnarySubsets: Boolean = false,
+    costAware: Boolean = false,
+    retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
     sharedIndexes: SharedPropagationIndexes? = null,
     allowMixedClauseWatches: Boolean = false,
-    private val nativeWatchProjection: PropagationProblem? = null,
+    nativeWatchProjection: PropagationProblem? = null,
 ) {
     private val mixedClauses = if (allowMixedClauseWatches) MixedClausePreparation() else null
-    private val projections = PropagationProblem.preparation(
-        problem, sharedIndexes = sharedIndexes, mixedClauses = mixedClauses,
-    )
-    private var projection: PropagationProblem? = null
     private var state: PropagationState? = null
-    private var states: Iterator<PropagationState?>? = null
-    private var rootQueue: Iterator<Unit>? = null
     internal var rootStarted = false
         private set
-    private var bakedRootBoolsInstalled = false
-    private var sessions: Iterator<PropagationSession?>? = null
     private var result: PropagationSession? = null
 
     var isUnsat: Boolean = false
@@ -82,62 +77,58 @@ internal class PropagationPreparation(
     fun learning(): Map<String, Long> = state?.factorQueue?.schedule?.snapshot() ?: emptyMap()
     fun preparationStatistics(): Map<String, Long> = state?.preparationStatistics() ?: emptyMap()
 
+    private var steps: Iterator<PropagationSession?>? = iterator {
+        val projections = PropagationProblem.preparation(
+            problem, sharedIndexes = sharedIndexes, mixedClauses = mixedClauses,
+        )
+        val projected = paused(awaitResult(projections))
+        val live = awaitResult(PropagationState.preparation(projected, pbLearning, mixedClauses, nativeWatchProjection))
+        live.cancelFloor = propagationCancelFloor
+        live.cumulativeUnarySubsets = cumulativeUnarySubsets
+        if (costAware) live.factorQueue.schedule = PropagationSchedule()
+        if (live.seeded) live.installRetainedRootClauses(retainedRootClauses)
+        state = live
+        yield(null)
+
+        for (step in live.beginRootFixpoint()) yield(null)
+        rootStarted = true
+        yield(null)
+        var conflict = settleFixpoint(live, cancellation)
+        if (conflict == null && !live.runCancelled) {
+            val installed = live.installBakedRootBools()
+            if (installed < 0) conflict = live.conflictLevels ?: emptyIntArray()
+            if (installed > 0) {
+                val queue = if (live.nativeBaseClauses == null) live.beginSeedFixpoint(includeLearned = true) else null
+                yield(null)
+                if (queue != null) {
+                    for (step in queue) yield(null)
+                    yield(null)
+                }
+                conflict = settleFixpoint(live, cancellation)
+            }
+        }
+        isUnsat = conflict != null
+        yield(prepareSession(live, cancellation, conflict))
+    }
+
     fun advance(): PropagationSession? {
         result?.let { return it }
         if (cancellation()) return null
-        val projected = projection ?: run {
-            projection = projections.next()
-            return null
-        }
-        val live = state ?: run {
-            val builder = states ?: PropagationState.preparation(
-                projected, pbLearning, mixedClauses, nativeWatchProjection,
-            ).also { states = it }
-            state = builder.next()?.also {
-                it.cancelFloor = propagationCancelFloor
-                it.cumulativeUnarySubsets = cumulativeUnarySubsets
-                if (costAware) it.factorQueue.schedule = PropagationSchedule()
-                if (it.seeded) it.installRetainedRootClauses(retainedRootClauses)
-                states = null
-            }
-            return null
-        }
-        if (!rootStarted) {
-            val queue = rootQueue ?: live.beginRootFixpoint().also { rootQueue = it }
-            if (queue.hasNext()) queue.next() else {
-                rootStarted = true
-                rootQueue = null
-            }
-            return null
-        }
-        rootQueue?.let { queue ->
-            if (queue.hasNext()) queue.next() else rootQueue = null
-            return null
-        }
-        val builder = sessions ?: run {
-            var conflict = live.advanceRootFixpoint(cancellation)
-            if (conflict == null && live.rootFixpointPending) return null
-            if (conflict == null && !bakedRootBoolsInstalled) {
-                bakedRootBoolsInstalled = true
-                if (!live.runCancelled) {
-                    val installed = live.installBakedRootBools()
-                    if (installed < 0) {
-                        conflict = live.conflictLevels ?: emptyIntArray()
-                    } else if (installed > 0) {
-                        if (live.nativeBaseClauses == null) {
-                            rootQueue = live.beginSeedFixpoint(includeLearned = true)
-                        }
-                        return null
-                    }
-                }
-            }
-            isUnsat = conflict != null
-            PropagationSession.preparation(live, cancellation, conflict).also { sessions = it }
-        }
-        return builder.next()?.also {
+        return checkNotNull(steps).next()?.also {
             result = it
-            sessions = null
+            steps = null
         }
+    }
+}
+
+internal suspend inline fun <T> SequenceScope<T?>.settleFixpoint(
+    state: PropagationState,
+    cancellation: ExecutionControl,
+): IntArray? {
+    while (true) {
+        state.advanceRootFixpoint(cancellation)?.let { return it }
+        if (!state.rootFixpointPending) return null
+        yield(null)
     }
 }
 

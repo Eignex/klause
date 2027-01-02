@@ -936,7 +936,7 @@ class PropagationState private constructor(
             mixedClauses: MixedClausePreparation? = null,
             nativeWatchProjection: PropagationProblem? = null,
         ): Iterator<PropagationState?> = sequence {
-            val buffers = prepared(PropagationBuffers.preparation(projection))
+            val buffers = prepareBuffers(projection)
             val state = PropagationState(projection, Assumptions.None, false, pbLearning, buffers)
             yield(null)
             if (projection.mixedClauseWatches) {

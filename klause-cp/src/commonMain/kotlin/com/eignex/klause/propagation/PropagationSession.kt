@@ -20,7 +20,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.work.awaitResult
-import com.eignex.klause.util.work.prepared
+import com.eignex.klause.util.work.paused
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
@@ -641,18 +641,24 @@ class PropagationSession private constructor(
             initialAssumptions = point, pointCheckRoot = true, onPropagationWork = onPropagationWork,
         )
 
-        fun preparation(
+        internal suspend fun SequenceScope<PropagationSession?>.prepareSession(
             state: PropagationState,
             cancellation: ExecutionControl,
             conflict: IntArray?,
-        ): Iterator<PropagationSession?> = sequence<PropagationSession?> {
-            val buffers = prepared(PropagationSessionBuffers.preparation(state.problem))
-            val mark = awaitResult(state.prepareMark())
-            yield(PropagationSession(
-                state.problem, cancellation, state.cancelFloor, state.nativeSat, state.pbLearning,
-                state.projection, state, conflict, buffers, mark,
+        ): PropagationSession {
+            val problem = state.problem
+            val buffers = paused(PropagationSessionBuffers(
+                prepareAbsentColumn(problem.numBoolVars),
+                paused(BooleanArray(problem.numIntVars)),
+                paused(LongArray(problem.numIntVars)),
+                prepareAbsentColumn(problem.numIntVars),
             ))
-        }.iterator()
+            val mark = awaitResult(state.prepareMark())
+            return PropagationSession(
+                problem, cancellation, state.cancelFloor, state.nativeSat, state.pbLearning,
+                state.projection, state, conflict, buffers, mark,
+            )
+        }
 
         fun prepared(state: PropagationState, cancellation: ExecutionControl, conflict: IntArray?): PropagationSession =
             PropagationSession(
@@ -667,26 +673,7 @@ class PropagationSession private constructor(
             return@sequence
         }
         check(trail.size == 0 && levelTop == 1)
-        seededRestrictions = assumptions.deductions
-        for (i in assumptions.boolKeys.indices) {
-            for (result in preparePin(true, assumptions.boolKeys[i], if (assumptions.boolValues[i]) 1L else 0L)) {
-                if (result is PropagationResult.Unsat) {
-                    yield(result.withConflictLevels(IntArray(i + 1) { it + 1 }))
-                    return@sequence
-                }
-                yield(null)
-            }
-        }
-        for (i in assumptions.intKeys.indices) {
-            for (result in preparePin(false, assumptions.intKeys[i], assumptions.intValues[i])) {
-                if (result is PropagationResult.Unsat) {
-                    yield(result.withConflictLevels(IntArray(assumptions.numBools + i + 1) { it + 1 }))
-                    return@sequence
-                }
-                yield(null)
-            }
-        }
-        for (result in seedRestrictions(assumptions.deductions)) {
+        seedAssumptions(assumptions, { bool, variable, value -> preparePin(bool, variable, value) }) { result ->
             if (result is PropagationResult.Unsat) {
                 yield(result)
                 return@sequence
@@ -696,51 +683,29 @@ class PropagationSession private constructor(
         yield(PropagationResult.Implied.EMPTY)
     }.iterator()
 
-    private fun preparePin(boolean: Boolean, v: Int, value: Long): Sequence<PropagationResult?> = sequence {
+    private suspend fun SequenceScope<PropagationResult?>.preparePin(
+        boolean: Boolean,
+        v: Int,
+        value: Long,
+    ): PropagationResult {
         val alreadyPinned = if (boolean) {
             decisionBoolPin(v) == if (value != 0L) 1 else 0
         } else {
             intPinnedSet[v] && intPinnedVal[v] == value
         }
-        if (alreadyPinned) {
-            yield(null)
-            return@sequence
-        }
+        if (alreadyPinned) return PropagationResult.Implied.EMPTY
         val pinned = if (boolean) state.pinBoolAsDecision(v, value != 0L) else state.setIntAsDecision(v, value)
-        if (!pinned) {
-            yield(revertAndUnsat(state.conflictLevels ?: emptyIntArray()))
-            return@sequence
-        }
-        val conflict = settleSeeds(includeLearned = false)
-        if (conflict != null) {
-            yield(revertAndUnsat(conflict))
-            return@sequence
-        }
-        if (boolean) {
-            setDecisionBoolPin(v, if (value != 0L) 1 else 0)
-            trail.add(encBool(v))
-        } else {
-            intPinnedSet[v] = true
-            intPinnedVal[v] = value
-            intPinnedLevel[v] = trail.size + 1
-            trail.add(encInt(v))
-        }
+        if (!pinned) return revertAndUnsat(state.conflictLevels ?: emptyIntArray())
+        settleSeeds(includeLearned = false)?.let { return revertAndUnsat(it) }
+        if (boolean) recordBoolPin(v, if (value != 0L) 1 else 0) else recordIntPin(v, value)
         levelPush(awaitResult(state.prepareMark()))
-        yield(null)
+        return PropagationResult.Implied.EMPTY
     }
 
     // Runs the seeded fixpoint a batch per step and returns the levels in conflict, or null once it settles.
     private suspend inline fun SequenceScope<PropagationResult?>.settleSeeds(includeLearned: Boolean): IntArray? {
-        val queue = state.beginSeedFixpoint(includeLearned)
-        while (queue.hasNext()) {
-            queue.next()
-            yield(null)
-        }
-        do {
-            state.advanceRootFixpoint(cancellation)?.let { return it }
-            if (state.rootFixpointPending) yield(null)
-        } while (state.rootFixpointPending)
-        return null
+        for (step in state.beginSeedFixpoint(includeLearned)) yield(null)
+        return settleFixpoint(state, cancellation)
     }
 
     internal val pendingClauseAttachments: Int
@@ -878,60 +843,51 @@ class PropagationSession private constructor(
         state.undoTo(requireNotNull(levelStates[0]))
         if (levelTop > 1) levelTruncateAfterRoot()
         clearPins()
-        seededRestrictions = assumptions.deductions
-
-        // Iterating the primitive arrays directly (vs. forEachBool / forEachInt) lets the first
-        // Unsat `return` without a captured flag.
-        val bk = assumptions.boolKeys
-        val bv = assumptions.boolValues
-        for (i in bk.indices) {
-            if (state.runCancelled || cancellation()) {
-                state.runCancelled = true
-                return computeImplied()
-            }
-            val r = pushBool(bk[i], bv[i])
-            if (r is PropagationResult.Unsat) return r.withConflictLevels(IntArray(i + 1) { it + 1 })
-        }
-        val ik = assumptions.intKeys
-        val iv = assumptions.intValues
-        for (i in ik.indices) {
-            if (state.runCancelled || cancellation()) {
-                state.runCancelled = true
-                return computeImplied()
-            }
-            val r = pushInt(ik[i], iv[i])
-            if (r is PropagationResult.Unsat) {
-                return r.withConflictLevels(IntArray(bk.size + i + 1) { it + 1 })
-            }
-        }
-        for (result in seedRestrictions(assumptions.deductions)) {
-            if (result is PropagationResult.Unsat) return result
-        }
+        seedAssumptions(assumptions, { bool, variable, value ->
+            if (seedCancelled()) return computeImplied()
+            if (bool) pushBool(variable, value != 0L) else pushInt(variable, value)
+        }) { if (it is PropagationResult.Unsat) return it }
         return computeImplied()
     }
 
-    private fun seedRestrictions(restrictions: DeducedRestrictions): Sequence<PropagationResult> = sequence {
-        for (i in restrictions.intMinKeys.indices) {
-            if (seedCancelled()) return@sequence
-            yield(pinIntAtLeast(restrictions.intMinKeys[i], restrictions.intMinValues[i]))
+    private inline fun seedAssumptions(
+        assumptions: Assumptions,
+        pin: (Boolean, Int, Long) -> PropagationResult,
+        applied: (PropagationResult) -> Unit,
+    ) {
+        val restrictions = assumptions.deductions
+        seededRestrictions = restrictions
+        for (i in assumptions.boolKeys.indices) {
+            val result = pin(true, assumptions.boolKeys[i], if (assumptions.boolValues[i]) 1L else 0L)
+            applied(result.withSeedPrefix(i + 1))
         }
-        for (i in restrictions.intMaxKeys.indices) {
-            if (seedCancelled()) return@sequence
-            yield(pinIntAtMost(restrictions.intMaxKeys[i], restrictions.intMaxValues[i]))
+        for (i in assumptions.intKeys.indices) {
+            val result = pin(false, assumptions.intKeys[i], assumptions.intValues[i])
+            applied(result.withSeedPrefix(assumptions.numBools + i + 1))
         }
-        for (i in restrictions.intHoleVarIds.indices) {
-            if (seedCancelled()) return@sequence
-            val variable = restrictions.intHoleVarIds[i]
-            yield(pushRestriction(variable) { state.excludeIntValue(variable, restrictions.intHoleValues[i]) })
+        restrictions.forEachIntMin { variable, value ->
+            if (seedCancelled()) return
+            applied(pinIntAtLeast(variable, value))
+        }
+        restrictions.forEachIntMax { variable, value ->
+            if (seedCancelled()) return
+            applied(pinIntAtMost(variable, value))
+        }
+        restrictions.forEachIntHole { variable, value ->
+            if (seedCancelled()) return
+            applied(pushRestriction(variable) { state.excludeIntValue(variable, value) })
         }
         for (i in restrictions.intSetKeys.indices) {
-            if (seedCancelled()) return@sequence
+            if (seedCancelled()) return
             val variable = restrictions.intSetKeys[i]
-            yield(pushRestriction(variable) {
+            applied(pushRestriction(variable) {
                 state.restrictIntToSurvivors(variable, restrictions.intSetSurvivorsAt(i))
             })
         }
     }
+
+    private fun PropagationResult.withSeedPrefix(size: Int): PropagationResult =
+        if (this is PropagationResult.Unsat) withConflictLevels(IntArray(size) { it + 1 }) else this
 
     private fun seedCancelled(): Boolean {
         if (state.runCancelled) return true
@@ -1788,8 +1744,7 @@ class PropagationSession private constructor(
         if (decisionBoolPin(v) == want) return PropagationResult.Implied.EMPTY
         val base = state.undoTop
         refuteDecision { state.pinBoolAsDecision(v, value) }?.let { return it }
-        setDecisionBoolPin(v, want)
-        trail.add(encBool(v))
+        recordBoolPin(v, want)
         levelPush(state.mark())
         return if (reportImplied) impliedSince(base) else PropagationResult.Implied.EMPTY
     }
@@ -1798,12 +1753,21 @@ class PropagationSession private constructor(
         if (intPinnedSet[v] && intPinnedVal[v] == value) return PropagationResult.Implied.EMPTY
         val base = state.undoTop
         refuteDecision(integerProbe) { state.setIntAsDecision(v, value) }?.let { return it }
+        recordIntPin(v, value)
+        levelPush(state.mark())
+        return if (integerProbe) PropagationResult.Implied.EMPTY else impliedSince(base)
+    }
+
+    private fun recordBoolPin(v: Int, value: Int) {
+        setDecisionBoolPin(v, value)
+        trail.add(encBool(v))
+    }
+
+    private fun recordIntPin(v: Int, value: Long) {
         intPinnedSet[v] = true
         intPinnedVal[v] = value
         intPinnedLevel[v] = trail.size + 1
         trail.add(encInt(v))
-        levelPush(state.mark())
-        return if (integerProbe) PropagationResult.Implied.EMPTY else impliedSince(base)
     }
 
     // Applies one decision and runs its fixpoint. Null when the decision stands or was interrupted.

@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.util.work.paused
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.ContiguousColumnPromotion
 import com.eignex.util.collections.PagedByteColumn
@@ -163,11 +164,7 @@ internal class BooleanAssignments private constructor(
     }
 
     companion object {
-        fun preparation(size: Int, mirror: Boolean): Sequence<BooleanAssignments?> = sequence {
-            val assigned = Bits(size)
-            yield(null)
-            val values = Bits(size)
-            yield(BooleanAssignments(assigned, values, if (mirror) PagedByteColumn(size) else null))
-        }
+        suspend fun <T> SequenceScope<T?>.prepareAssignments(size: Int, mirror: Boolean): BooleanAssignments =
+            paused(BooleanAssignments(paused(Bits(size)), Bits(size), if (mirror) PagedByteColumn(size) else null))
     }
 }
