@@ -19,7 +19,6 @@ class SliceBudget(
     private val nodeCount: () -> Long,
     private val lpWork: () -> Long,
     private val propagationWork: () -> Long = { 0L },
-    preparation: SliceBudget? = null,
     // A containing budget already charges cumulative work and repays overspend for private searches.
     private val ownsWorkDebt: Boolean = true,
     private val lpWorkPerNode: Long = LP_WORK_PER_NODE,
@@ -43,25 +42,18 @@ class SliceBudget(
 
     // LP work already turned into slice nodes. It runs across slices, so work done between two slices, the root LP
     // included, is charged to the next one.
-    private var lpWorkMark: Long = preparation?.lpWorkMark ?: 0L
-    private var propagationWorkMark: Long = preparation?.propagationWorkMark ?: 0L
-    private var theoryWorkMark: Long = preparation?.theoryWorkMark ?: 0L
+    private var lpWorkMark: Long = 0L
+    private var propagationWorkMark: Long = 0L
+    private var theoryWorkMark: Long = 0L
 
     // Atomic LP setup, factorization and certification can overrun a slice even when numerical iterations yield.
     // Untimed and work-scheduled slices repay the excess from the slices that follow; wall-clock slices pay it on the
     // clock instead of stalling later turns on zero-work repayment.
-    private var nodeDebt: Long = preparation?.nodeDebt ?: 0L
+    private var nodeDebt: Long = 0L
     private var carriesWorkDebt = false
 
     var repaidWork: Long = 0L
         private set
-
-    fun inheritPreparation(preparation: SliceBudget) {
-        lpWorkMark = preparation.lpWorkMark
-        propagationWorkMark = preparation.propagationWorkMark
-        theoryWorkMark = preparation.theoryWorkMark
-        nodeDebt = preparation.nodeDebt
-    }
 
     // False when debt from earlier slices consumes the whole allowance, so the caller pauses without searching.
     fun begin(
@@ -127,6 +119,23 @@ class SliceBudget(
     fun expired(): Boolean {
         charge()
         return workExpired() || (!(clockHeld && workBounded) && timeExpired())
+    }
+
+    // A preparation step can yield only at its boundary. Let the component finish under global cancellation,
+    // then charge everything it did before another step can start.
+    fun advancePreparation(step: () -> Boolean): Boolean {
+        val bounded = workBounded
+        val clock = timeExpired
+        workBounded = false
+        timeExpired = Cancellation.Never
+        val ready = try {
+            step()
+        } finally {
+            workBounded = bounded
+            timeExpired = clock
+        }
+        charge()
+        return ready
     }
 
     // Runs work that no later slice repeats. In a counted slice only work ends it, since a clock would leave a slow

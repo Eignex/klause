@@ -12,12 +12,15 @@ import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SlicePausableSearch
+import com.eignex.klause.engine.SlicePreparation
 import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.engine.terminationReason
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.CpSearchComponent
+import com.eignex.klause.propagation.PropagationPreparation
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.baked
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.UnsatCore
@@ -59,8 +62,10 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.numeric.floorDouble
 import com.eignex.klause.util.numeric.toLongOrNull
+import com.eignex.klause.util.orFailureOf
 import com.eignex.klause.util.runAll
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -111,18 +116,19 @@ class ResumableMinimize(
     // A containing search charges private work and owns its overspend debt.
     private val ownsWorkDebt: Boolean = true,
     initialCandidate: Sample? = null,
-    preparedSession: PropagationSession? = null,
-    preparationBudget: SliceBudget? = null,
-    private val sink: SolveStatsSink = SolveStatsSink(backend = "backtrack"),
     private val deferredInstallation: Boolean = false,
-) : SlicePausableSearch, ReseedGuard, SliceWorkAccounting, GapBoundedSearch {
+) : SlicePausableSearch, ReseedGuard, SliceWorkAccounting, SlicePreparation, GapBoundedSearch {
     private val problem: BakedProblem = solver.problem
-    override val repaidWork: Long get() = control.repaidWork
+    private val sink = SolveStatsSink(backend = "backtrack")
+    private val slicedOpening = deferredInstallation && !rebindable
+    private var openingRepayment = 0L
+    override val repaidWork: Long get() = saturatedAdd(openingRepayment, control.repaidWork)
+    override var slicePreparationOnly: Boolean = false
+        private set
 
     init {
-        params0.requireClosableGap(problem)
+        if (!slicedOpening) params0.requireClosableGap(problem)
     }
-    private val hasPreparation = preparationBudget != null
     override val canReseed: Boolean
         get() = !preparationPending && !clausePrimalPaused && !rootPaused && !realLeaf.pending &&
             (!::run.isInitialized || !(run.learnedPropagationPending || traversal.restartImports.pending))
@@ -167,15 +173,14 @@ class ResumableMinimize(
         get() = (relaxation?.totalSolveWork() ?: 0L) +
             (relaxationProvider?.standaloneWork(sink) ?: 0L) + realLeaf.work
     private val propagationWork: () -> Long = {
-        (if (::finite.isInitialized) session.work else preparedSession?.work ?: installationPropagationWork) +
+        (if (::finite.isInitialized) session.work else installationPropagationWork) +
             (relaxation?.primalPropagationWork ?: 0L) + stripEnergyWork
     }
-    internal fun componentWork(): Long = if (::finite.isInitialized) finite.componentWork() else 0L
+    private fun componentWork(): Long = if (::finite.isInitialized) finite.componentWork() else 0L
     private val slice = SliceBudget(
         { sink.search.nodeCount + (clausePrimal?.work ?: 0L) },
         { lpWork },
         propagationWork,
-        preparationBudget,
         ownsWorkDebt = ownsWorkDebt,
         theoryWork = if (params0.componentFactory == null) null else ::componentWork,
     )
@@ -250,7 +255,9 @@ class ResumableMinimize(
         owner.own(AutoCloseable { sink.stop() })
     }
 
-    private val realLeaf: BacktrackRealLeaf = if (problem.numRealVars == 0) {
+    private var realLeaf = if (slicedOpening) NoOpBacktrackRealLeaf else openRealLeaf()
+
+    private fun openRealLeaf(): BacktrackRealLeaf = if (problem.numRealVars == 0) {
         NoOpBacktrackRealLeaf
     } else {
         relaxationProvider?.openRealLeaf(
@@ -319,7 +326,8 @@ class ResumableMinimize(
     override val isDone: Boolean get() = done != null
 
     // The sink's snapshot reads elapsed time without stopping it, so this is meaningful mid-search.
-    override val stats: SolveStats get() = sink.snapshot()
+    private var closedOpeningStats: SolveStats? = null
+    override val stats: SolveStats get() = closedOpeningStats ?: sink.snapshot()
 
     override val work: Long get() = saturatedAdd(slice.spent(), repairBindingSteps)
 
@@ -329,7 +337,39 @@ class ResumableMinimize(
     override var initialWork: Long = 0L
         private set
 
+    // The session outlives each slice. It polls the run stop directly, independently of traversal's polling cursor.
+    private var sessionStop = params0.cancellation
+    private var opening = if (slicedOpening) {
+        val stop = cancelledWhen({ sessionStop.deadline() }, { sessionStop.workScheduled }) { sessionStop() }
+        params.propagationPreparation(problem, stop, sharedIndexes = solver.sharedPropagationIndexes)
+    } else null
+
+    private suspend fun SequenceScope<Unit>.prepareRoot(root: PropagationPreparation): PropagationSession? {
+        while (true) {
+            val ready = root.advance()
+            installationPropagationWork = root.work
+            if (slicedOpening && root.isUnsat) {
+                sink.stop()
+                done = if (params.objectiveBoundSupplier != null) {
+                    MinimizeResult.Unknown(TerminationReason.SearchExhausted, stats)
+                } else {
+                    MinimizeResult.Infeasible((problem.baked as? PropagationResult.Unsat)?.let(::coreOf), stats)
+                }
+                return null
+            }
+            if (ready != null) return ready
+            yield(Unit)
+        }
+    }
+
     private var installation: Iterator<Unit>? = sequence {
+        val prepared = opening?.let { root ->
+            val ready = prepareRoot(root) ?: return@sequence
+            params.requireClosableGap(problem)
+            realLeaf = openRealLeaf()
+            yield(Unit)
+            ready
+        }
         var boolWeighted = false
         var intWeighted = false
         var single = -1
@@ -367,16 +407,9 @@ class ResumableMinimize(
         if (params.objectiveGuidedValues && (boolWeighted || intWeighted)) {
             params = params.copy(valueSelector = SolutionGuided(IndomainBest(objective)))
         }
-        val preparedRoot = if (rebindable && deferredInstallation && preparedSession == null) {
-            val preparation = params.propagationPreparation(problem, control.runEnd)
-            var root: PropagationSession? = null
-            while (root == null) {
-                root = preparation.advance()
-                installationPropagationWork = preparation.work
-                if (root == null) yield(Unit)
-            }
-            root
-        } else preparedSession
+        val preparedRoot = if (scopedSearch) {
+            checkNotNull(prepareRoot(params.propagationPreparation(problem, control.runEnd)))
+        } else prepared
         finite = FiniteTraversal(
             problem,
             params,
@@ -400,6 +433,7 @@ class ResumableMinimize(
         })
         resources.own(AutoCloseable { params.clauseExchange?.onSearchClose(session) })
         finite.reportTo(sink, firstQuery = true)
+        opening = null
         yield(Unit)
         relaxation = relaxationProvider?.let { provider ->
             val opened = resources.own(
@@ -503,13 +537,8 @@ class ResumableMinimize(
         }
         val learning = sink.search.learning
         sink.search.learning = { learning() + run.learningAccounting() }
-        initialWork = slice.spent()
+        if (!slicedOpening) initialWork = slice.spent()
     }.iterator()
-
-    internal fun inheritPreparationBudget(preparation: SliceBudget) {
-        check(installation == null)
-        slice.inheritPreparation(preparation)
-    }
 
     override val preparationPending: Boolean
         get() = !closed && (installation != null || rootStage == RootStage.LayoutPending)
@@ -536,7 +565,7 @@ class ResumableMinimize(
         return steps
     }
 
-    internal fun advanceInstallation(): Boolean {
+    private fun advanceInstallation(): Boolean {
         check(!closed) { "search is closed" }
         val pending = installation ?: return true
         try {
@@ -549,7 +578,14 @@ class ResumableMinimize(
     }
 
     init {
-        if (!deferredInstallation) {
+        if (slicedOpening) {
+            sink.start()
+            sink.search.learning = { opening?.learning() ?: emptyMap() }
+            sink.search.propagationWork = { installationPropagationWork }
+            sink.search.rootPropagationWork = sink.search.propagationWork
+            sink.search.propagationNanos = { opening?.propagationNanos ?: 0L }
+            sink.search.rootPropagationNanos = sink.search.propagationNanos
+        } else if (!deferredInstallation) {
             try {
                 while (!advanceInstallation()) checkInitialization()
             } catch (failure: Throwable) {
@@ -569,9 +605,60 @@ class ResumableMinimize(
         allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
+        openingRepayment = 0L
+        slicePreparationOnly = false
         control.resetRepaidWork()
         done?.let { return it }
         check(!closed) { "search is closed" }
+        if (slicedOpening) sessionStop = control.lifetime or allowance.global
+        if (slicedOpening && installation != null) {
+            val rest = try {
+                prepareSlice(allowance)
+            } catch (failure: Throwable) {
+                closeAfter(failure)
+                throw failure
+            }
+            if (rest == null) {
+                slicePreparationOnly = done == null
+                return done
+            }
+            return searchSlice(rest, onIncumbent).also {
+                slicePreparationOnly = it == null && (rest.millis == 0L || rest.nodes == 0L)
+            }
+        }
+        return searchSlice(allowance, onIncumbent)
+    }
+
+    // Installation may stop between any two steps. The same budget carries fractional work and debt into traversal.
+    private fun prepareSlice(allowance: SliceAllowance): SliceAllowance? {
+        val global = sessionStop
+        control.setGlobal(global)
+        val admitted = slice.begin(allowance.millis, allowance.nodes,
+            carryDebt = allowance.millis == Long.MAX_VALUE || global.workScheduled)
+        openingRepayment = slice.repaidWork
+        if (!admitted) return null
+        val before = work
+        val step = ::advanceInstallation
+        while (!global() && !allowance.pause.isCancelled() && !slice.expired()) {
+            if (slice.advancePreparation(step)) break
+        }
+        slice.noteOverspend()
+        if (done != null) {
+            close()
+            return null
+        }
+        if (installation != null || global() || allowance.pause.isCancelled() || slice.expired()) return null
+        val millis = slice.deadline?.let {
+            (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
+        } ?: allowance.millis
+        val nodes = if (allowance.nodes < 0L) -1L else (allowance.nodes - (work - before)).coerceAtLeast(0L)
+        return SliceAllowance(allowance.global, millis, nodes, pause = allowance.pause)
+    }
+
+    private fun searchSlice(
+        allowance: SliceAllowance,
+        onIncumbent: (MinimizeResult.WithSample) -> Unit,
+    ): MinimizeResult? {
         val sliceNodes = allowance.nodes
         val skipBudget = finite.rootOutcome?.refutes == true
         if (!control.beginSlice(allowance.global, allowance.millis, sliceNodes, allowance.pause, skipBudget)) {
@@ -624,13 +711,7 @@ class ResumableMinimize(
         return minOf(remaining, (scopedLpWorkEnd - lpWork).coerceAtLeast(0L))
     }
 
-    override fun close() {
-        if (closed) return
-        closed = true
-        installation = null
-        repairBinding = null
-        resources.close()
-    }
+    override fun close() = closeAfter(null)
 
     // A lazy sequence can be abandoned while suspended, so it must not carry native factors across a yield.
     internal fun releaseForSequenceYield() {
@@ -638,12 +719,17 @@ class ResumableMinimize(
         runAll({ relaxation?.releasePersistentSolvers() }, { realLeaf.releaseSolvers() })
     }
 
-    private fun closeAfter(failure: Throwable) {
+    private fun closeAfter(failure: Throwable?) {
         if (closed) return
         closed = true
+        val primary = failure.orFailureOf {
+            if (slicedOpening && (installation != null || opening != null)) closedOpeningStats = sink.snapshot()
+        }
+        opening = null
         installation = null
         repairBinding = null
-        resources.closeAfter(failure)
+        resources.closeAfter(primary)
+        if (failure == null && primary != null) throw primary
     }
 
     // LNS repair: asserts new fragment assumptions above the stable root and resets the fragment incumbent, while
@@ -1210,7 +1296,7 @@ class ResumableMinimize(
     // on the first engine step so the live cancellation gates the LP solves; rootLpBudget bounds the root LP by counted
     // work. Interrupted rounding retains its basis for later slices.
     private fun firstRunWork(): MinimizeResult.WithSample? {
-        if (!hasPreparation && rootStage != RootStage.LayoutPending) sink.start()
+        if (!slicedOpening && rootStage != RootStage.LayoutPending) sink.start()
         return slice.untilWorkExpires { firstRunWorkBody() }
     }
 
