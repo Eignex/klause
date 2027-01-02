@@ -20,6 +20,7 @@ import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.saturatedAdd
@@ -53,6 +54,70 @@ internal fun Factor.symmetryKeyWeight(degree: Long = symmetryDegree()): Long =
 // and sort term buffers or materialize structural keys inside remapStructuralHash and charge full key weight.
 internal fun Factor.symmetryPortHashWeight(): Long =
     if (this is Clause) SYMMETRY_PORT_HASH_WORK_WEIGHT else SYMMETRY_KEY_WORK_WEIGHT
+
+private inline fun Factor.forEachCacheablePort(action: (space: Long, localVar: Int, portKey: Long) -> Unit): Boolean {
+    when (this) {
+        is Linear -> if (reification == Linear.Reification.NONE && boolLits.isEmpty()) {
+            when (val s = storage) {
+                is LinearStorage.Int64 -> {
+                    for (i in vars.indices) action(SPACE_INT, vars[i], s.coefficients.at(i))
+                    for (i in realVars.indices) action(SPACE_REAL, realVars[i], s.coefficients.at(vars.size + i))
+                    return true
+                }
+                is LinearStorage.Float64 -> {
+                    for (i in vars.indices) action(SPACE_INT, vars[i], normalizeZeroBits(s.discreteCoefficients.at(i)))
+                    for (i in realVars.indices) {
+                        action(SPACE_REAL, realVars[i], normalizeZeroBits(s.realCoefficients.at(i)))
+                    }
+                    return true
+                }
+                else -> Unit
+            }
+        }
+        is Clause, is Cardinality -> {
+            val lits = if (this is Clause) literals else (this as Cardinality).literals
+            for (lit in lits) action(SPACE_BOOL, Lit.variable(lit), if (Lit.isPositive(lit)) 1L else 0L)
+            return true
+        }
+        else -> Unit
+    }
+    return false
+}
+
+// Cacheable factors reuse portHashCache per distinct (space, portKey) and pay 1 work per hit;
+// non-cacheable factors hash every incident port.
+@Suppress("ReturnCount")
+internal fun Factor.symmetryPortHashRoundWork(remainingCap: Long): Long {
+    val d = symmetryDegree()
+    if (d == 0L) return 0L
+    val perMiss = saturatedMul(symmetryKeyWeight(d), symmetryPortHashWeight())
+    val minWork = saturatedAdd(perMiss, d - 1L)
+    if (d == 1L || minWork > remainingCap) return minWork
+    fun work(misses: Long): Long = saturatedAdd(saturatedMul(misses, perMiss), d - misses)
+    val missLimit = minOf(d, (remainingCap - d) / (perMiss - 1L) + 1L)
+    var total = 0L
+    var curSpace = -1L
+    var first = 0L
+    var seen: LongHashSet? = null
+    val cacheable = forEachCacheablePort { space, _, key ->
+        if (space != curSpace) {
+            if (curSpace >= 0L) total += seen?.size ?: 1
+            curSpace = space
+            first = key
+            seen = null
+        } else if (key != first) {
+            if (space == SPACE_BOOL) return work(2L)
+            val set = seen ?: LongHashSet().also {
+                it.add(first)
+                seen = it
+            }
+            set.add(key)
+        }
+        if (total + (seen?.size ?: 1) >= missLimit) return work(missLimit)
+    }
+    val distinct = if (curSpace >= 0L) total + (seen?.size ?: 1) else 0L
+    return work(if (cacheable) minOf(distinct, d) else d)
+}
 
 // The columns that no symmetry may move, because an objective or no live factor reads them.
 internal class HeldColumns(val ints: Set<Int>, val bools: Set<Int>, val reals: Set<Int>)
@@ -332,40 +397,11 @@ internal class SymmetryIncidence private constructor(val problem: Problem) {
     }
 
     private inline fun forEachVertexWithPortKey(factor: Factor, action: (vertex: Int, portKey: Long) -> Unit): Boolean {
-        when (factor) {
-            is Linear -> if (factor.reification == Linear.Reification.NONE && factor.boolLits.isEmpty()) {
-                when (val s = factor.storage) {
-                    is LinearStorage.Int64 -> {
-                        val vars = factor.vars
-                        val reals = factor.realVars
-                        for (i in vars.indices) action(vars[i], s.coefficients.at(i))
-                        val realBase = vars.size
-                        for (i in reals.indices) action(discreteCount + reals[i], s.coefficients.at(realBase + i))
-                        return true
-                    }
-
-                    is LinearStorage.Float64 -> {
-                        val vars = factor.vars
-                        val reals = factor.realVars
-                        for (i in vars.indices) action(vars[i], normalizeZeroBits(s.discreteCoefficients.at(i)))
-                        for (i in reals.indices) {
-                            action(discreteCount + reals[i], normalizeZeroBits(s.realCoefficients.at(i)))
-                        }
-                        return true
-                    }
-
-                    else -> Unit
-                }
-            }
-
-            is Clause, is Cardinality -> {
-                val lits = if (factor is Clause) factor.literals else (factor as Cardinality).literals
-                for (lit in lits) action(nInt + Lit.variable(lit), if (Lit.isPositive(lit)) 1L else 0L)
-                return true
-            }
-
-            else -> Unit
+        val cacheable = factor.forEachCacheablePort { space, v, portKey ->
+            val g = if (space == SPACE_INT) v else if (space == SPACE_BOOL) nInt + v else discreteCount + v
+            action(g, portKey)
         }
+        if (cacheable) return true
         forEachVertex(factor) { g -> action(g, 0L) }
         return false
     }

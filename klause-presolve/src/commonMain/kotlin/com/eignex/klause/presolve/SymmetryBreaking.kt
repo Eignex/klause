@@ -60,11 +60,6 @@ object SymmetryBreaking {
         (matrix.numBoolVars > 0 || matrix.numIntVars > 0) &&
             (matrix.numRealVars > 0 || (0 until matrix.numIntVars).any { !matrix.columns.isIntClosed(it) })
 
-    private fun factorPortHashRoundWork(f: Factor): Long {
-        val d = f.symmetryDegree()
-        return saturatedMul(saturatedMul(d, f.symmetryKeyWeight(d)), f.symmetryPortHashWeight())
-    }
-
     private fun initialRoundWorkCap(control: ExecutionControl, tuning: PresolveTuning): Long {
         val remaining = control.admission?.quotaAvailable ?: return Long.MAX_VALUE
         return if (remaining == Long.MAX_VALUE) Long.MAX_VALUE else remaining / tuning.symmetryInitialRoundDivisor
@@ -83,7 +78,7 @@ object SymmetryBreaking {
             control.charge(1L)
             val f = problem.factors[i]
             if (f is SymmetryHandling) return false
-            roundWork = saturatedAdd(roundWork, factorPortHashRoundWork(f))
+            roundWork = saturatedAdd(roundWork, f.symmetryPortHashRoundWork(cap - roundWork))
             if (roundWork > cap || ((i and SYMMETRY_SCAN_POLL_MASK) == 0 && control())) return true
         }
         return false
@@ -94,20 +89,24 @@ object SymmetryBreaking {
         val cap = initialRoundWorkCap(control, control.presolveBudget()?.tuning ?: PresolveTuning.DEFAULT)
         val liveFactors = ArrayList<Factor>()
         var roundWork = 0L
+        fun accept(f: Factor): Boolean {
+            if (cap != Long.MAX_VALUE) {
+                roundWork = saturatedAdd(roundWork, f.symmetryPortHashRoundWork(cap - roundWork))
+                if (roundWork > cap) return false
+            }
+            liveFactors.add(f)
+            return true
+        }
         for (slot in 0 until matrix.slotCount) {
             if (!matrix.isLive(slot)) continue
             control.charge(1L)
             if ((slot and SYMMETRY_SCAN_POLL_MASK) == 0 && control()) return null
             val f = matrix.factorOrNull(slot) ?: matrix.originOrNull(slot)
             if (f != null) {
-                roundWork = saturatedAdd(roundWork, factorPortHashRoundWork(f))
-                if (roundWork > cap) return null
-                liveFactors.add(f)
+                if (!accept(f)) return null
             } else {
                 for (emitted in PresolveMatrixCodec.materializeRow(matrix.rowOrNull(slot) ?: continue)) {
-                    roundWork = saturatedAdd(roundWork, factorPortHashRoundWork(emitted))
-                    if (roundWork > cap) return null
-                    liveFactors.add(emitted)
+                    if (!accept(emitted)) return null
                 }
             }
         }
