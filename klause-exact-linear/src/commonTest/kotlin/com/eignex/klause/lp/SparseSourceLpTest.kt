@@ -84,6 +84,8 @@ class SparseSourceLpTest {
         assertEquals(BigFraction.ONE, model.rhs(0).value)
         assertEquals(third, model.objective.cost(0).value)
         assertEquals(third, model.objective.constant.value)
+        assertSame(model.entries(0).single().number, model.objective.cost(0))
+        assertSame(model.entries(0).single().number, model.objective.constant)
     }
 
     @Test

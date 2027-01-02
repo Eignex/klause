@@ -5,6 +5,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
@@ -12,16 +13,25 @@ import kotlin.concurrent.atomics.ExperimentalAtomicApi
 class ExactLpNumber private constructor(
     val value: BigFraction,
     val ieeeBits: Long?,
-    private val integer: Long?,
+    initialApproximation: Double = Double.NaN,
 ) {
-    val approximation: Double by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        ieeeBits?.let { Double.fromBits(it) } ?: value.toDouble()
-    }
+    @Volatile
+    private var cachedApproximation: Double = initialApproximation
+
+    // Finite rationals and IEEE inputs never approximate to NaN, so NaN marks an uncomputed cache slot without boxing.
+    val approximation: Double
+        get() {
+            val cached = cachedApproximation
+            if (!cached.isNaN()) return cached
+            val computed = ieeeBits?.let { Double.fromBits(it) } ?: value.toDouble()
+            cachedApproximation = computed
+            return computed
+        }
 
     // An integer LpModel has no binary64 provenance, so a value carrying IEEE input bits has no form there.
     fun integerModelLong(): Long? = if (ieeeBits == null) exactLong() else null
 
-    fun exactLong(): Long? = integer
+    fun exactLong(): Long? = value.toLongExactOrNull()
 
     override fun equals(other: Any?): Boolean =
         other is ExactLpNumber && value == other.value && ieeeBits == other.ieeeBits
@@ -29,30 +39,27 @@ class ExactLpNumber private constructor(
 
     @InternalKlauseApi
     companion object {
-        private val zero = ExactLpNumber(BigFraction.ZERO, null, 0L)
-        private val one = ExactLpNumber(BigFraction.ONE, null, 1L)
-        private val negativeOne = ExactLpNumber(BigFraction.MINUS_ONE, null, -1L)
+        private val zero = ExactLpNumber(BigFraction.ZERO, null, 0.0)
+        private val one = ExactLpNumber(BigFraction.ONE, null, 1.0)
+        private val negativeOne = ExactLpNumber(BigFraction.MINUS_ONE, null, -1.0)
 
         fun of(value: Long): ExactLpNumber = when (value) {
             0L -> zero
             1L -> one
             -1L -> negativeOne
-            else -> ExactLpNumber(BigFraction.ofLong(value), null, value)
+            else -> ExactLpNumber(BigFraction.ofLong(value), null, value.toDouble())
         }
 
-        fun of(value: BigFraction): ExactLpNumber {
-            val integer = value.toLongExactOrNull()
-            return when (integer) {
-                0L -> zero
-                1L -> one
-                -1L -> negativeOne
-                else -> ExactLpNumber(value, null, integer)
-            }
+        fun of(value: BigFraction): ExactLpNumber = when (value.toLongExactOrNull()) {
+            0L -> zero
+            1L -> one
+            -1L -> negativeOne
+            else -> ExactLpNumber(value, null)
         }
 
         fun ofIeee(value: Double): ExactLpNumber {
             val exact = requireNotNull(BigFraction.ofDouble(value)) { "exact input must be finite" }
-            return ExactLpNumber(exact, value.toRawBits(), exact.toLongExactOrNull())
+            return ExactLpNumber(exact, value.toRawBits(), value)
         }
     }
 }
