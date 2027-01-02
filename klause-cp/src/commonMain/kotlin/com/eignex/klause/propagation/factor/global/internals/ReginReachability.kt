@@ -179,82 +179,42 @@ internal class ReginHallCuts private constructor(
             inc: ReginIncrementalState,
             valuesPerVar: Array<IntArray>,
             dirtyNodes: IntArrayList?,
-            rawRank: IntArray,
-            sccCount: Int,
-            reached: ReginReachability?,
-            premises: IntArray,
-        ): ReginHallCuts = if (dirtyNodes == null) {
-            buildFull(state, cache, inc, valuesPerVar, rawRank, sccCount, reached, premises)
-        } else {
-            buildDirty(state, cache, inc, valuesPerVar, dirtyNodes, rawRank, sccCount, premises)
-        }
-
-        // Bucket 0 until sccCount holds variables unreachable from free values in Tarjan completion order;
-        // bucket sccCount holds free-reachable variables so they prune only after every Hall component closes.
-        @Suppress("LongParameterList")
-        private fun buildFull(
-            state: PropagationState,
-            cache: ReginCache,
-            inc: ReginIncrementalState,
-            valuesPerVar: Array<IntArray>,
-            rawRank: IntArray,
-            sccCount: Int,
+            components: ReginTarjanScratch,
             reached: ReginReachability?,
             premises: IntArray,
         ): ReginHallCuts {
             val n = inc.n
+            val rawRank = components.sccId
+            val sccCount = components.count
+
+            // Free-reachable variables prune last, after the Hall components close in Tarjan completion order.
+            fun bucket(c: Int, node: Int) = if (reached != null && reached[node]) sccCount else rawRank[c]
+
+            val size = dirtyNodes?.size ?: n
             val compStart = IntArray(sccCount + 2)
-            for (i in 0 until n) {
-                val bucket = if (reached != null && reached[i]) sccCount else rawRank[i]
-                compStart[bucket + 1]++
+            for (c in 0 until size) {
+                val node = if (dirtyNodes == null) c else dirtyNodes[c]
+                if (node < n) compStart[bucket(c, node) + 1]++
             }
             for (b in 0..sccCount) compStart[b + 1] += compStart[b]
             val order = IntArray(compStart[sccCount + 1])
             val write = compStart.copyOf(sccCount + 1)
-            for (i in 0 until n) {
-                val bucket = if (reached != null && reached[i]) sccCount else rawRank[i]
-                order[write[bucket]++] = i
+            val dirtyValRank = if (dirtyNodes == null) null else MutableIntIntMap(size - order.size)
+            for (c in 0 until size) {
+                val node = if (dirtyNodes == null) c else dirtyNodes[c]
+                if (node < n) {
+                    order[write[bucket(c, node)]++] = node
+                } else {
+                    checkNotNull(dirtyValRank).put(node - n, rawRank[c])
+                }
             }
-            val valRank = IntArray(inc.valueCap) { vid ->
+            // Cuts can pause past the next traversal, which reuses the component scratch.
+            val valRank = if (dirtyNodes != null) null else IntArray(inc.valueCap) { vid ->
                 val vNode = n + vid
                 if (reached != null && reached[vNode]) -1 else rawRank[vNode]
             }
             return ReginHallCuts(
-                inc, cache, valuesPerVar, order, compStart, valRank, null, premises, state.currentLevel,
-            )
-        }
-
-        @Suppress("LongParameterList")
-        private fun buildDirty(
-            state: PropagationState,
-            cache: ReginCache,
-            inc: ReginIncrementalState,
-            valuesPerVar: Array<IntArray>,
-            dirtyNodes: IntArrayList,
-            rawRank: IntArray,
-            sccCount: Int,
-            premises: IntArray,
-        ): ReginHallCuts {
-            val n = inc.n
-            val compStart = IntArray(sccCount + 2)
-            for (c in 0 until dirtyNodes.size) {
-                val node = dirtyNodes[c]
-                if (node < n) compStart[rawRank[c] + 1]++
-            }
-            for (b in 0..sccCount) compStart[b + 1] += compStart[b]
-            val order = IntArray(compStart[sccCount + 1])
-            val write = compStart.copyOf(sccCount + 1)
-            val dirtyValRank = MutableIntIntMap(dirtyNodes.size - order.size)
-            for (c in 0 until dirtyNodes.size) {
-                val node = dirtyNodes[c]
-                if (node < n) {
-                    order[write[rawRank[c]]++] = node
-                } else {
-                    dirtyValRank.put(node - n, rawRank[c])
-                }
-            }
-            return ReginHallCuts(
-                inc, cache, valuesPerVar, order, compStart, null, dirtyValRank, premises, state.currentLevel,
+                inc, cache, valuesPerVar, order, compStart, valRank, dirtyValRank, premises, state.currentLevel,
             )
         }
     }
