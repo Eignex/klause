@@ -169,14 +169,6 @@ data class LpEngineTuning(
     // Maximum projected matrix cells admitted by open-pivot dual reconstruction; larger blocks return null and fall
     // back to rational vector reconstruction.
     val openPivotMaxCells: Int = 16384,
-    // Exact point repair caps; exceeding declines with CANDIDATE and falls through to refinement, exact basis
-    // verification, and exact continuation.
-    val maxPointRepairs: Int = 4,
-    val maxPointRepairCandidates: Int = 32,
-    // Row count above which requested sparse exact-point recovery runs before exact basis factorization in refinement.
-    // Below it, direct basis verification is cheap enough that scanning for a point first adds overhead; exceeding it
-    // only changes certification order and falls back to refinement when point recovery declines.
-    val sparsePointRecoveryMinRows: Int = 128,
     // Integer dual bounds: the power of two that scales the multipliers. The default is fine enough to keep rounding
     // loss negligible; `chooseScale` caps it. If rounding fails or 128-bit arithmetic overflows, callers fall back to
     // exact rational Lagrangian bounds or refinement.
@@ -243,9 +235,6 @@ data class LpEngineTuning(
         TuningBounds.positive(reconstructionMaxDenominator, "reconstructionMaxDenominator")
         require(reconstructionFloorBits in 1..60) { "reconstructionFloorBits must be in [1, 60]" }
         TuningBounds.nonNegative(openPivotMaxCells, "openPivotMaxCells")
-        TuningBounds.nonNegative(maxPointRepairs, "maxPointRepairs")
-        TuningBounds.nonNegative(maxPointRepairCandidates, "maxPointRepairCandidates")
-        TuningBounds.nonNegative(sparsePointRecoveryMinRows, "sparsePointRecoveryMinRows")
         require(defaultDualScaleBits in 0..MAX_DUAL_SCALE_BITS) {
             "defaultDualScaleBits must be in [0, $MAX_DUAL_SCALE_BITS]"
         }

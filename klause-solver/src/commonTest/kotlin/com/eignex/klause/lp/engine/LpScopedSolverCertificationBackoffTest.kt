@@ -242,12 +242,12 @@ class LpScopedSolverCertificationBackoffTest {
                 if (certifier == LpCertifier.EXACT_POINT) exactPointCalls++
             }
         }
-        val tuning = LpEngineTuning(sparsePointRecoveryMinRows = 0)
-        LpScopedSolver(LpExactState(source), context = LpSolveContext(tuning = tuning)).use { owner ->
+        val limits = LpRefinementLimits(maxBasisDimension = 0)
+        LpScopedSolver(LpExactState(source)).use { owner ->
             val first = assertNotNull(
                 owner.solve(
                     claim = LpClaim.FEASIBLE_COMPLETION,
-                    sparsePointRecovery = true,
+                    refinementLimits = limits,
                     observer = observer,
                 ),
             )
@@ -261,7 +261,7 @@ class LpScopedSolverCertificationBackoffTest {
             val second = assertNotNull(
                 owner.solve(
                     claim = LpClaim.FEASIBLE_COMPLETION,
-                    sparsePointRecovery = true,
+                    refinementLimits = limits,
                     observer = observer,
                 ),
             )

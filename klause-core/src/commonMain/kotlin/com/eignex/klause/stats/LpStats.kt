@@ -420,20 +420,18 @@ data class LpStats(
 @InternalKlauseApi
 class LpSchedulingStats(
     val variableCommits: Long,
-    val standalonePointWork: Long,
 ) {
     val hasVariableCommit: Boolean get() = variableCommits > 0L
 
     fun mergedWith(other: LpSchedulingStats): LpSchedulingStats = when {
         this === Empty -> other
         other === Empty -> this
-        else -> LpSchedulingStats(variableCommits + other.variableCommits,
-            standalonePointWork + other.standalonePointWork)
+        else -> LpSchedulingStats(variableCommits + other.variableCommits)
     }
 
     @InternalKlauseApi
     companion object {
-        val Empty = LpSchedulingStats(0, 0)
+        val Empty = LpSchedulingStats(0)
     }
 }
 

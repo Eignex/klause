@@ -221,7 +221,7 @@ class PortfolioSchedulerTest {
             SchedulingArm(ArmFamily.LocalSearch, emptySet()),
         )
         val scheduler = testScheduler(arms, lanes = 2, workScheduled = false, pickArm = 1)
-        val lpCommitted = LpStats().apply { recordScheduling(LpSchedulingStats(1L, 0L)) }
+        val lpCommitted = LpStats().apply { recordScheduling(LpSchedulingStats(1L)) }
         repeat(3) {
             val c = checkNotNull(scheduler.claim(0))
             scheduler.settle(c, if (c.arm == 0) SolveStats(lp = lpCommitted) else null, true, 10L, false, false)

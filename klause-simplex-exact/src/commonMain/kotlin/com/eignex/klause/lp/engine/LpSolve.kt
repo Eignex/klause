@@ -101,7 +101,6 @@ class CertifiedLpResult(
     val basisVerification: ExactBasisMetrics? = null,
     val continuation: ExactContinuationMetrics? = null,
     val refinement: LpRefinementMetrics? = null,
-    val exactPoint: ExactPointRecovery? = null,
     // A float optimum accepted under tolerance semantics in place of exact evidence; its primal is not exact.
     val floatOptimum: FloatLpResult? = null,
     val certificationReused: Boolean = false,
@@ -312,7 +311,6 @@ fun certifyLpResult(
     continuationLimits: ExactContinuationLimits = ExactContinuationLimits(),
     fullContinuation: Boolean = true,
     refinement: LpRefinementRequest? = null,
-    sparsePointRecovery: Boolean = false,
     claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
     reconstructionLimits: ReconstructionLimits? = null,
     basisLimits: ExactBasisLimits = ExactBasisLimits(),
@@ -334,7 +332,7 @@ fun certifyLpResult(
     val certified = certifyLpResultWithin(
         model, solver, result, cancellation, observation, policy, counterResults, continuationCache,
         continuationLimits.fundedFor(certWork, cache = continuationCache), fullContinuation, refinement,
-        sparsePointRecovery, claim, effectiveLimits, basisLimits.fundedFor(certWork), certificationGrant,
+        claim, effectiveLimits, basisLimits.fundedFor(certWork), certificationGrant,
         boundTarget, allowBoundReconstruction, tuning, strictEndpointBasisBackoff, allowContinuation,
     )
     if (observer !is LpClaimObservation) observation?.finish(certified, certified.certificationReused)
@@ -353,7 +351,6 @@ private fun certifyLpResultWithin(
     continuationLimits: ExactContinuationLimits = ExactContinuationLimits(),
     fullContinuation: Boolean = true,
     refinement: LpRefinementRequest? = null,
-    sparsePointRecovery: Boolean = false,
     claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
     reconstructionLimits: ReconstructionLimits = ReconstructionLimits(),
     basisLimits: ExactBasisLimits = ExactBasisLimits(),
@@ -502,7 +499,6 @@ private fun certifyLpResultWithin(
     var refined: LpRefinementResult? = null
     // Both refinement calls a node can make, so the reported work is what certification spent.
     var refinementMetrics: LpRefinementMetrics? = null
-    var pointRecovery: ExactPointRecovery? = null
     var numericalWitness = earlyContinuation?.witness ?: witness
     var numericalBound = bound
     var numericalConflict: BigRationalConflict? = null
@@ -514,8 +510,7 @@ private fun certifyLpResultWithin(
     var chargedWork = 0L
     var chargedAllocation = 0L
     var chargedElapsed = Duration.ZERO
-    fun directElapsed(): Duration =
-        (certificationStarted?.elapsedNow() ?: Duration.ZERO) - (pointRecovery?.elapsed ?: Duration.ZERO)
+    fun directElapsed(): Duration = certificationStarted?.elapsedNow() ?: Duration.ZERO
     var skipStrictBasisCheck = false
     fun keepPoint(point: ExactLpWitness?) {
         val current = witness
@@ -552,7 +547,6 @@ private fun certifyLpResultWithin(
             preferredBasisCache = solver.exactBasisCache.takeIf {
                 result != null && policy === ProductionLpCertificationPolicy
             },
-            additionalSourceWork = pointRecovery?.work ?: 0L,
             claim = claim,
             grant = remainingGrant(),
             tuning = tuning,
@@ -622,39 +616,11 @@ private fun certifyLpResultWithin(
     }
     val strictEndpointRejected = reconstruction?.pointRejection?.isStrictEndpoint == true
     if (!meteredProofs && result != null && numericalWitness == null && refinement != null &&
-        !strictEndpointRejected &&
-        (model.m > refinement.limits.maxBasisDimension ||
-            (sparsePointRecovery && model.m > tuning.sparsePointRecoveryMinRows)) &&
+        !strictEndpointRejected && model.m > refinement.limits.maxBasisDimension &&
         policy === ProductionLpCertificationPolicy && !stopped()
     ) {
         pointAttempted = true
-        val ordinaryScans = LpScanCount(model)
-        val ordinary = exactPointWitness(
-            model,
-            result.primal,
-            observer.takeUnless { sparsePointRecovery },
-            ordinaryScans,
-            tuning,
-        )
-        val point = if (ordinary != null || !sparsePointRecovery) {
-            if (sparsePointRecovery) observer?.observe(LpCertifier.EXACT_POINT, true, ordinaryScans.cost())
-            ordinary
-        } else {
-            val recovered = recoverExactPointWitness(
-                model,
-                result.primal,
-                refinement,
-                cancellation,
-                observer,
-                tuning,
-            )
-            observer?.observePhase(LpPhaseMetrics(
-                LpSolvePhase.EXACT_POINT_RECOVERY, recovered.decline?.name ?: "WITNESS",
-                recovered.elapsed.inWholeNanoseconds, work = recovered.work, steps = recovered.repairs,
-            ))
-            pointRecovery = recovered
-            recovered.witness
-        }
+        val point = exactPointWitness(model, result.primal, observer, tuning = tuning)
         numericalWitness = point
         witness = policy.acceptNullable(LpCertifier.EXACT_POINT, point)
     }
@@ -881,7 +847,6 @@ private fun certifyLpResultWithin(
         reconstruction = reconstruction?.metrics,
         basisVerification = exactBasis?.metrics,
         continuation = continued?.metrics ?: capturedTarget?.metrics,
-        exactPoint = pointRecovery,
         conflictSupport =
         refined?.support?.takeIf { conflict === refined.conflict }
             ?: continued?.support?.takeIf { conflict === continued.conflict }
