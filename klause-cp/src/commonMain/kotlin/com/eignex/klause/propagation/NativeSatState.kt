@@ -56,6 +56,7 @@ class NativeSatState internal constructor(
 
     // Learned handles remain stable while each payload can release independently of other rows.
     private val learnedPayloads = ClausePages()
+    private var plannedSlabLiterals: IntArray = emptyIntArray()
     private var incrementalClauseCount = 0
     private var capPendingReplayCalls = 0L
 
@@ -745,6 +746,7 @@ class NativeSatState internal constructor(
         retained: BooleanArray,
         keep: (Int, Int) -> Boolean,
     ) {
+        plannedSlabLiterals = emptyIntArray()
         for (i in 0 until learnedCount) {
             budget.visit()
             retained[i] = retained[i] || (!retiredOf(i) &&
@@ -754,11 +756,14 @@ class NativeSatState internal constructor(
             val index = fid - baseCount
             if (!retiredOf(index) && !policy.hasStage(index, LearnedRowStage.CONSUMED)) retained[index] = true
         }
-        learnedPayloads.prepareRetainedRemap(budget, retained)
+        val planned = learnedPayloads.prepareRetainedRemap(budget, retained)
         budget.ready()
+        plannedSlabLiterals = planned
     }
 
     fun forget(retained: BooleanArray) {
+        val planned = plannedSlabLiterals
+        plannedSlabLiterals = emptyIntArray()
         // old learned index -> new learned index, or -1 if dropped.
         val remap = IntArray(learnedCount)
         state.work += learnedCount
@@ -825,7 +830,7 @@ class NativeSatState internal constructor(
             state.work++
             val target = remap[i]
             if (target < 0) continue
-            state.work += learnedPayloads.move(i, target)
+            state.work += learnedPayloads.move(i, target, planned.getOrElse(target ushr ClausePages.PAGE_SHIFT) { 0 })
             state.work += metadata.move(i, target)
             if (policy.hasStage(target, LearnedRowStage.MISMATCHED_LEVEL_PIN)) {
                 rechecks.mismatchedLevelPins++

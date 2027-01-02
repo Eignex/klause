@@ -464,7 +464,7 @@ class ConflictAnalyzer internal constructor(private val state: PropagationState)
             if (state.generalLearnedClauses?.hasClauseAntecedent(fid) == true) return true
             return state.nativeBaseClauseAt(fid) && (state.problem.factors[fid] as Clause).literals.size > 1
         }
-        return antecedentsOf(v) != null
+        return reasonSliceOf(v, pivotSlice)
     }
 
     // Runs `ClauseResolvent`, returning null immediately if a resolved pivot is forced by a loadable PB row.
@@ -509,10 +509,24 @@ class ConflictAnalyzer internal constructor(private val state: PropagationState)
                 return finishAtLeaf(clauseResolvent, pivot, currentLevel)
             }
             noteResolvedClauseUse(pivot, pivotSlice)
-            clauseResolvent.resolveSlice(pivotSlice.data, pivotSlice.start, pivotSlice.end, currentLevel)
+            resolvePivotSlice(pivotSlice, currentLevel)
         }
         clauseResolvent.drainFrontier()
         return clauseResolvent.finalizeResult(currentLevel)
+    }
+
+    private fun resolvePivotSlice(slice: ReasonSlice, currentLevel: Int) {
+        val excluded = slice.excludedVar
+        var segEnd = slice.end
+        if (excluded >= 0) {
+            for (i in slice.end - 1 downTo slice.start) {
+                if (Lit.variable(slice.data[i]) == excluded) {
+                    if (i + 1 < segEnd) clauseResolvent.resolveSlice(slice.data, i + 1, segEnd, currentLevel)
+                    segEnd = i
+                }
+            }
+        }
+        if (slice.start < segEnd) clauseResolvent.resolveSlice(slice.data, slice.start, segEnd, currentLevel)
     }
 
     // Dedicated pure-Boolean native-SAT 1UIP walk: resolves each pivot with one clause lookup instead of checking
@@ -733,9 +747,9 @@ class ConflictAnalyzer internal constructor(private val state: PropagationState)
         for (k in 0 until offTrail.size) {
             val v = offTrail[k]
             if (!resolvent.isFrontier(v) || cachedAtomLevel(v - numBoolVars) != currentLevel) continue
-            val ant = antecedentsOf(v)
+            val hasReason = reasonSliceOf(v, pivotSlice)
             if (state.cutoffReasonDeclined) return -1
-            if (ant != null) return v
+            if (hasReason) return v
         }
         return -1
     }
@@ -773,7 +787,44 @@ class ConflictAnalyzer internal constructor(private val state: PropagationState)
             }
             return false
         }
-        return out.cover(antecedentsOf(v) ?: return false)
+        return fillAtomReasonSlice(v - numBoolVars, out)
+    }
+
+    private fun fillAtomReasonSlice(atomId: Int, out: ReasonSlice): Boolean {
+        val atoms = state.atoms
+        if (atomId !in 0 until atoms.intVar.size) return false
+        val onTrail = atoms.lvl[atomId] >= 0
+        val raw = if (onTrail) atoms.ant[atomId] else inheritedFlatClauseReason(atomId)
+        if (raw != null && isFlatClauseLazyReason(raw)) {
+            return state.generalLearnedClauses?.fillClauseSlice(
+                flatClauseLazyIndex(raw), out, excludedVar = flatClauseLazyForcedVar(raw),
+            ) == true
+        }
+        val antecedents = if (onTrail) state.reasonOf(raw) else state.atomAntecedentsDerived(atomId)
+        return antecedents != null && out.cover(antecedents)
+    }
+
+    private fun inheritedFlatClauseReason(atomId: Int): IntArray? {
+        val atoms = state.atoms
+        val v = atoms.intVar[atomId]
+        val k = atoms.threshold[atomId]
+        val truth = state.atomCurrentTruth(atomId) ?: return null
+        val kind = atoms.kind[atomId]
+        return if (kind == AtomKind.EQ) {
+            val d = state.intDomains[v]
+            if (!truth && (state.holeHistHas(v, k) || k in d.min..d.max)) state.holeReasonFor(v, k) else null
+        } else {
+            val lower = if (kind == AtomKind.GE) truth else !truth
+            val bound = if (kind == AtomKind.GE) (if (truth) k else k - 1) else (if (truth) k else k + 1)
+            val next = if (state.undoLogging) state.boundHistory.movesBefore(v, bound, lower) else 0
+            val i = if (next == 0) -1 else state.boundHistory.movePosition(v, next)
+            when {
+                next == 0 -> null
+                i >= 0 -> if (lower) state.undo.minAnt[i] else state.undo.maxAnt[i]
+                lower -> state.intMinAntecedents[v]
+                else -> state.intMaxAntecedents[v]
+            }
+        }
     }
 
     override val denseLevels: IntArray?
@@ -808,7 +859,8 @@ class ConflictAnalyzer internal constructor(private val state: PropagationState)
             if (isFlatClauseLazyReason(raw)) {
                 val fid = state.baseFactorCount + flatClauseLazyIndex(checkNotNull(raw))
                 state.noteLearnedUse(fid)
-                recomputeLearnedLbd(fid, slice.data, slice.start, slice.end, extraLevel = levelOf(pivot))
+                val extraLevel = if (slice.excludedVar >= 0) 0 else levelOf(pivot)
+                recomputeLearnedLbd(fid, slice.data, slice.start, slice.end, extraLevel = extraLevel)
             }
         }
     }

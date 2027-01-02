@@ -159,6 +159,8 @@ internal fun isFlatClauseLazyReason(reason: IntArray?): Boolean =
 
 internal fun flatClauseLazyIndex(reason: IntArray): Int = reason[LAZY_PAYLOAD]
 
+internal fun flatClauseLazyForcedVar(reason: IntArray): Int = reason[LAZY_PAYLOAD + 1]
+
 internal fun learnedRowIndexOfLazyMarker(reason: IntArray?, baseFactorCount: Int): Int {
     if (!isLazyReason(reason)) return -1
     val marker = requireNotNull(reason)
