@@ -143,7 +143,7 @@ class NumericalPolynomialExecutionTest {
             SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.DEFAULT),
         )
         val withoutPresolve = SourceSetup.execute(
-            SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.NONE),
+            SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.OFF),
         )
 
         val optWith = assertIs<SourceAnswer.Optimal>(withPresolve.answer)
@@ -338,7 +338,7 @@ class NumericalPolynomialExecutionTest {
             SourceExecutionRequest(invocation, polynomial = params, presolveConfig = PresolveConfig.DEFAULT),
         )
         val disabled = SourceSetup.execute(
-            SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.NONE),
+            SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.OFF),
         )
 
         val incAssumed = assertIs<SourceAnswer.Incumbent>(assumed.answer)

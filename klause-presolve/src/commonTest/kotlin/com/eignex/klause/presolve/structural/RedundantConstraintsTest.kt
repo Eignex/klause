@@ -9,32 +9,25 @@ import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.linear.ExactWitness
-import com.eignex.klause.ir.linear.exactComparison
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.presolve.MatrixParallelRows
 import com.eignex.klause.presolve.PresolveBudget
-import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveMatrixCodec
-import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.presolve.boolPoint
 import com.eignex.klause.presolve.countFeasible
 import com.eignex.klause.presolve.isFeasible
 import com.eignex.klause.presolve.pos
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.times
@@ -70,10 +63,10 @@ class RedundantConstraintsTest {
         val p12 = MatrixParallelRows().reconcile(matrix, control)
         if (p12.infeasible) return SubsumeOutcome(matrix, changed = true, infeasible = true)
         if (p12.interrupted) return SubsumeOutcome(matrix, changed = p12.changed, infeasible = false)
-        val p35 = RedundantConstraints.applyPhases3To5OnMatrix(
-            matrix, SubsetDomination(), matrix.newCursor(), matrix.newCursor(), control,
+        val p34 = RedundantConstraints.applyPhases3To4OnMatrix(
+            matrix, matrix.newCursor(), matrix.newCursor(), control,
         )
-        return SubsumeOutcome(matrix, changed = p12.changed || p35.changed, infeasible = matrix.infeasible)
+        return SubsumeOutcome(matrix, changed = p12.changed || p34.changed, infeasible = matrix.infeasible)
     }
 
     private fun checkPreserved(name: String, problem: Problem, expectDrop: Boolean): Problem {
@@ -320,114 +313,6 @@ class RedundantConstraintsTest {
     }
 
     @Test
-    fun `unsafe subset activity arithmetic should preserve every source assignment`() {
-        val large = 1L shl 62
-        val cases = listOf(
-            Triple(arrayOf(IntDomain(0, 1), IntDomain(0, 4)),
-                listOf(Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, 0L),
-                    Linear(longArrayOf(1, large), intArrayOf(0, 1), LinearOp.LE, 0L)), 1),
-            Triple(arrayOf(IntDomain(0, 2), IntDomain(0, 1)),
-                listOf(Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, large),
-                    Linear(longArrayOf(4, 1), intArrayOf(0, 1), LinearOp.LE, 1L)), 2),
-            Triple(arrayOf(IntDomain(0, 1), IntDomain(-4, 0)),
-                listOf(Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, 0L),
-                    Linear(longArrayOf(1, -large), intArrayOf(0, 1), LinearOp.LE, 0L)), 1),
-            Triple(arrayOf(IntDomain(0, 1), IntDomain(Long.MIN_VALUE, Long.MIN_VALUE + 1)),
-                listOf(Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, 0L),
-                    Linear(longArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0L)), 0),
-            Triple(arrayOf(IntDomain(0, 1), IntDomain(0, 4)),
-                listOf(Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, Long.MAX_VALUE - 2),
-                    Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1L)), 3),
-            Triple(arrayOf(IntDomain(-2, 0), IntDomain(0, 1)),
-                listOf(Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, -large),
-                    Linear(longArrayOf(4, 1), intArrayOf(0, 1), LinearOp.LE, 1L)), 0),
-            Triple(arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1)),
-                listOf(Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, 0L),
-                    Linear(longArrayOf(1, large, large), intArrayOf(0, 1, 2), LinearOp.LE, 0L)), 1),
-            Triple(arrayOf(IntDomain(0, 1), IntDomain(1, 1), IntDomain(1, 1)),
-                listOf(Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, 0L),
-                    Linear(longArrayOf(1, -large - 1, -large - 1), intArrayOf(0, 1, 2), LinearOp.LE, 0L)), 1),
-        )
-        for ((domains, factors, expectedCount) in cases) {
-            val problem = Problem(0, domains.size, domains, factors)
-
-            val res = runSubsume(problem)
-            val reduced = Presolver.runSource(problem, PresolveConfig.parse("off,+subsume")).problem
-
-            assertTrue(res.isEmpty)
-            assertEquals(expectedCount, checkExactSubsetAssignments(problem, reduced))
-        }
-    }
-
-    @Test
-    fun `safe extreme subset activity should remove a genuinely dominated row`() {
-        val large = 1L shl 62
-        for (coefficient in listOf(large, -large)) {
-            val domains = arrayOf(IntDomain(0, 1), if (coefficient > 0) IntDomain(-2, -1) else IntDomain(1, 2))
-            val problem = Problem(0, 2, domains, listOf(
-                Linear(longArrayOf(1), intArrayOf(0), LinearOp.LE, 0L),
-                Linear(longArrayOf(1, coefficient), intArrayOf(0, 1), LinearOp.LE, 0L),
-            ))
-
-            val res = runSubsume(problem)
-            val reduced = Presolver.runSource(problem, PresolveConfig.parse("off,+subsume")).problem
-
-            assertTrue(res.changed)
-            assertFalse(res.matrix.isLive(1))
-            assertEquals(1, res.matrix.liveSlotCount)
-            assertEquals(2, checkExactSubsetAssignments(problem, reduced))
-        }
-    }
-
-    private fun checkExactSubsetAssignments(source: Problem, reduced: Problem): Int {
-        var count = 0
-        val assignments = (0 until source.numIntVars).fold(listOf(emptyList<Long>())) { points, v ->
-            val domain = source.finiteIntDomain(v)
-            points.flatMap { point -> (domain.min..domain.max).map { point + it } }
-        }
-        for (values in assignments) {
-            val witness = object : ExactWitness {
-                override fun truth(boolVar: Int): Boolean = error("no Boolean columns")
-                override fun at(column: Int): BigFraction = BigFraction.ofLong(values[column])
-            }
-            val before = source.factors.all { factor ->
-                factor.linearRows.all { it.exactComparison(0, true, witness::truth).holdsAt(witness) }
-            }
-            val after = (0 until source.numIntVars).all { v ->
-                (!reduced.intBounds.hasLower(v) || values[v] >= reduced.intBounds.lower(v)) &&
-                    (!reduced.intBounds.hasUpper(v) || values[v] <= reduced.intBounds.upper(v))
-            } && reduced.factors.all { factor ->
-                factor.linearRows.all { it.exactComparison(0, true, witness::truth).holdsAt(witness) }
-            }
-            assertEquals(before, after, "values=$values")
-            if (before) count++
-        }
-        return count
-    }
-
-    @Test
-    fun `a row whose extra term is open should not be dominated`() {
-        val openHi = Bits(3).also { it.set(2) }
-        val problem = intProblem(
-            IntBounds.fromModelBounds(longArrayOf(0, 0, 0), longArrayOf(3, 3, 0), null, openHi),
-            le(2, 0, 1, 1, 1),
-            le(5, 0, 1, 1, 1, 2, 1),
-        )
-
-        val res = runSubsume(problem)
-
-        assertTrue(res.isEmpty)
-    }
-
-    @Test
-    fun `a zero coefficient should carry no support`() {
-        // A zero coefficient in the support map would make the dominance ratio check divide by zero.
-        val problem = Problem(0, 2, dom(2, 3), listOf(le(2, 0, 0, 1, 1), le(5, 0, 1, 1, 1)))
-        val out = checkPreserved("zero-coeff-subset", problem, expectDrop = true)
-        assertEquals(1, out.factors.size)
-    }
-
-    @Test
     fun `a weighted knapsack implied by a partial clique cover should be dropped`() {
         // Clique-aware activity is 5 + max(2, 2) = 7.
         val problem = boolProblem(
@@ -476,10 +361,8 @@ class RedundantConstraintsTest {
         val tightCliqueCursor = tightMatrix.newCursor()
         // Enough to collect base cliques (~7_342 work) while declining conflict-graph funding (+2_880 work).
         val tightBudget = PresolveBudget(8_500L)
-        val tightResult = RedundantConstraints.applyPhases3To5OnMatrix(
+        val tightResult = RedundantConstraints.applyPhases3To4OnMatrix(
             tightMatrix,
-            SubsetDomination(),
-            tightMatrix.newCursor(),
             tightCliqueCursor,
             tightMatrix.newCursor(),
             tightBudget.orSpent(ExecutionControl.Never),
@@ -489,10 +372,8 @@ class RedundantConstraintsTest {
         assertTrue(tightBudget.spent() <= tightBudget.allowance)
 
         // Because the cursor was not synchronized on funding refusal, a funded retry drops the knapsack.
-        val retryResult = RedundantConstraints.applyPhases3To5OnMatrix(
+        val retryResult = RedundantConstraints.applyPhases3To4OnMatrix(
             tightMatrix,
-            SubsetDomination(),
-            tightMatrix.newCursor(),
             tightCliqueCursor,
             tightMatrix.newCursor(),
             ExecutionControl.Never,
@@ -505,12 +386,11 @@ class RedundantConstraintsTest {
     fun `clique implied knapsack check should skip a round that changed no clique`() {
         val fullMatrix = assertNotNull(PresolveMatrixCodec.load(cliqueImpliedKnapsack()))
         val cliqueCursor = fullMatrix.newCursor()
-        val subsetCursor = fullMatrix.newCursor()
         val globalCursor = fullMatrix.newCursor()
         val fullBudget = PresolveBudget(1_000_000L)
         val token = fullBudget.orSpent(ExecutionControl.Never)
-        val first = RedundantConstraints.applyPhases3To5OnMatrix(
-            fullMatrix, SubsetDomination(), subsetCursor, cliqueCursor, globalCursor, token,
+        val first = RedundantConstraints.applyPhases3To4OnMatrix(
+            fullMatrix, cliqueCursor, globalCursor, token,
         )
         assertTrue(first.changed)
         assertFalse(first.interrupted)
@@ -519,8 +399,8 @@ class RedundantConstraintsTest {
         fullMatrix.tightenIntUpper(0, 5L, ExecutionControl.Never)
         val tinyBudget = PresolveBudget(16L)
         val tinyToken = tinyBudget.orSpent(ExecutionControl.Never)
-        val second = RedundantConstraints.applyPhases3To5OnMatrix(
-            fullMatrix, SubsetDomination(), subsetCursor, cliqueCursor, globalCursor, tinyToken,
+        val second = RedundantConstraints.applyPhases3To4OnMatrix(
+            fullMatrix, cliqueCursor, globalCursor, tinyToken,
         )
         assertFalse(second.changed)
         assertFalse(second.interrupted)

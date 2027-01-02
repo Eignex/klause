@@ -49,7 +49,7 @@ class PresolvePassTest {
     fun `SAT passes should retain typed reconstruction under the same source and finite currency`() {
         val source = boolProblem(2, Clause(intArrayOf(0, 2)), Clause(intArrayOf(1, 3)))
         val finite = source.bake()
-        for (pass in listOf(PresolvePass.ELIMINATE_BOOL_VARS, PresolvePass.ELIMINATE_BLOCKED_CLAUSES)) {
+        for (pass in listOf(PresolvePass.ELIMINATE_BOOL_VARS)) {
             val sourceBudget = PresolveBudget(10_000L)
             val finiteBudget = PresolveBudget(10_000L)
 
@@ -92,9 +92,9 @@ class PresolvePassTest {
                 intDomains = Array(integers) { IntDomain(0, 2) },
             )
 
-            val prepared = Presolver.runSource(problem, PresolveConfig.parse("off,+probe-open"))
+            val prepared = Presolver.runSource(problem, PresolveConfig.parse("off,+probe"))
 
-            assertEquals(listOf(PresolvePass.PROBE_OPEN_RANGES), prepared.passesFired)
+            assertEquals(listOf(PresolvePass.PROBE), prepared.passesFired)
             assertTrue(prepared.problem.factors.filterIsInstance<Clause>().any {
                 it.literals.contentEquals(intArrayOf(Lit.make(0, true)))
             })

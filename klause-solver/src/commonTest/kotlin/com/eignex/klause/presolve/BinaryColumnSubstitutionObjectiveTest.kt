@@ -84,7 +84,7 @@ class BinaryColumnSubstitutionObjectiveTest {
             listOf(Linear(longArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 1)),
         )
         val original = LinearObjective(intCoefficients = longArrayOf(-3, -3, -3), constant = 7)
-        val config = PresolveConfig.parse("off,+binary-columns,+objective-symmetry")
+        val config = PresolveConfig.parse("off,+binary-columns,+symmetry")
 
         val prepared = PresolvePipeline.run(source, original, config, false)
         val objective = checkNotNull(prepared.objective)

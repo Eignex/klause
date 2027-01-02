@@ -101,7 +101,7 @@ class MatrixRowSweepStrengtheningTest {
         val budget = PresolveBudget(20L)
 
         Presolver.run(
-            model, PresolveConfig.parse("off,+strengthen,+bce"), PresolveContext(presolveBudget = budget),
+            model, PresolveConfig.parse("off,+strengthen"), PresolveContext(presolveBudget = budget),
             budget.orSpent(ExecutionControl.Never),
         )
 

@@ -8,6 +8,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.openBounds
+import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
@@ -81,7 +82,8 @@ class OpenTheorySolverHintTest {
                 ),
             )
 
-            val result = OpenTheoryEngine(OpenTheoryRequest(model)).solve(TheoryParams())
+            val request = OpenTheoryRequest(model).withPresolve(PresolveConfig.OFF)
+            val result = OpenTheoryEngine(request).solve(TheoryParams())
 
             val sat = assertIs<OpenTheoryResult.Sat>(result)
             assertEquals(false, sat.assignment.boolValue(0))

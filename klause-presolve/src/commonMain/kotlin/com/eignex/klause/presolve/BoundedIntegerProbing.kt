@@ -23,8 +23,7 @@ internal class IntProbeMode(
     )
 }
 
-// Unified persistent-session root probing kernel for failed-literal Boolean probing and integer SAC
-// (both bounded credit-gated probing and explicit bound/hole SAC tiers from RootBaker).
+// Unified persistent-session root probing kernel for bounded credit-gated integer SAC.
 internal object BoundedIntegerProbing {
     fun bakeWithStatus(
         problem: BakedProblem,
@@ -33,37 +32,33 @@ internal object BoundedIntegerProbing {
         cancellation: ExecutionControl,
         tuning: PresolveTuning = PresolveTuning.DEFAULT,
     ): RootBakeOutcome {
-        val budget = cancellation.presolveBudget() ?: return RootBakeOutcome(base, complete = true)
-        val token = budget.passSlice(
-            tuning.integerProbeWorkLimit, PresolveTuning.DEFAULT.integerProbeWorkLimit, cancellation,
-        )
+        val budget = cancellation.presolveBudget()
+        val token = budget?.passSlice(
+            tuning.scaledWork(tuning.integerProbeWorkLimit, config.effortScale),
+            cancellation,
+        ) ?: cancellation
         val mode = IntProbeMode(
             includeBounds = true, includeHoles = true,
-            initialCredit = tuning.integerProbeInitialCredit,
+            initialCredit = tuning.scaledCount(tuning.integerProbeInitialCredit, config.effortScale),
             creditPerRefutation = tuning.integerProbeCreditPerRefutation,
             factorWeights = DoubleArray(problem.numFactors) { 1.0 },
             rng = Random(config.probeSeed),
         )
-        return bakeIntWithStatus(problem, base, config, token, mode)
+        return bakeIntWithStatus(problem, base, token, mode)
     }
 
     @Suppress("ReturnCount")
     fun bakeIntWithStatus(
         problem: BakedProblem,
         base: PropagationResult.Implied,
-        config: BakeConfig,
         cancellation: ExecutionControl,
         mode: IntProbeMode,
     ): RootBakeOutcome {
         if (problem.numIntVars == 0) return RootBakeOutcome(base, complete = true)
-        if (config.probeTotalBudget == 0 || config.probeBudgetPerVar == 0) {
-            cancellation.interruptPresolveInvocation()
-            return RootBakeOutcome(base, complete = true)
-        }
         if (cancellation()) return RootBakeOutcome(base, complete = true)
         return when (val projection = ComponentRootBake.projectUnfixedIntComponents(problem, base, cancellation)) {
             ProbeComponentProjection.NoneToProbe -> RootBakeOutcome(base, complete = true)
-            ProbeComponentProjection.WholeModel -> bakeIntDirect(problem, base, config, cancellation, mode)
+            ProbeComponentProjection.WholeModel -> bakeIntDirect(problem, base, cancellation, mode)
             is ProbeComponentProjection.Subset -> {
                 val sub = projection.projected
                 val subBase = ComponentRootBake.projectProbeSeed(
@@ -78,7 +73,7 @@ internal object BoundedIntegerProbing {
                     cancellation = cancellation,
                 )
                 val subOutcome = bakeIntDirect(
-                    subBaked, subBase, config, cancellation, mode.forSubset(sub.problem.numFactors),
+                    subBaked, subBase, cancellation, mode.forSubset(sub.problem.numFactors),
                 )
                 val lifted = if (subOutcome.result === subBase) base
                 else ComponentRootBake.liftProbeResult(subOutcome.result, base, sub.bools, sub.ints)
@@ -87,60 +82,10 @@ internal object BoundedIntegerProbing {
         }
     }
 
-    @Suppress("CyclomaticComplexMethod", "ReturnCount")
-    fun bakeBools(
-        problem: BakedProblem,
-        base: PropagationResult.Implied,
-        cancellation: ExecutionControl,
-    ): PropagationResult {
-        if (problem.numBoolVars == 0 || cancellation()) return base
-        return problem.withRootProbeSession(base.toAssumptions(), cancellation) { opened ->
-            if (opened !is RootProbeSession.Ready) {
-                return@withRootProbeSession (opened as? RootProbeSession.Refuted)?.result ?: base
-            }
-            val session = opened.session
-            val control = opened.accounting
-            var acc: PropagationResult.Implied = base
-            fun commitBool(v: Int, value: Boolean): PropagationResult? {
-                val pinned = acc.merge(PropagationResult.Implied(mapOf(v to value), emptyMap()))
-                if (pinned !is PropagationResult.Implied) return pinned
-                acc = pinned
-                if (control()) return acc
-                val repair = session.pinBoolAtRoot(v, value).also { control.recordPresolveProbe() }
-                if (repair !is PropagationResult.Implied) return repair
-                val merged = acc.merge(repair)
-                if (merged !is PropagationResult.Implied) return merged
-                acc = merged
-                return if (session.fixpointCancelled || control()) acc else null
-            }
-            var changed = true
-            while (changed && !control()) {
-                changed = false
-                for (v in 0 until problem.numBoolVars) {
-                    if (control()) return@withRootProbeSession acc
-                    if (session.boolValue(v) != null) continue
-                    for (branch in booleanArrayOf(true, false)) {
-                        if (control()) return@withRootProbeSession acc
-                        val probe = session.probeBool(v, branch) ?: return@withRootProbeSession acc
-                        control.recordPresolveProbe()
-                        if (probe is PropagationResult.Unsat) {
-                            commitBool(v, !branch)?.let { return@withRootProbeSession it }
-                            changed = true
-                            break
-                        }
-                        session.popLast()
-                    }
-                }
-            }
-            acc
-        }
-    }
-
     @Suppress("ReturnCount")
     private fun bakeIntDirect(
         problem: BakedProblem,
         base: PropagationResult.Implied,
-        config: BakeConfig,
         token: ExecutionControl,
         mode: IntProbeMode,
     ): RootBakeOutcome {
@@ -156,7 +101,7 @@ internal object BoundedIntegerProbing {
             }
             val session = opened.session
             val accounting = opened.accounting
-            val run = ProbeRun(problem, base, config, session, accounting, mode)
+            val run = ProbeRun(problem, base, session, accounting, mode)
             val result = run.run()
             if (result is PropagationResult.Unsat) return@withRootProbeSession RootBakeOutcome(result, complete = true)
             accounting.charge(problem.numBoolVars.toLong() + problem.numIntVars)
@@ -170,13 +115,10 @@ internal object BoundedIntegerProbing {
     private class ProbeRun(
         private val problem: BakedProblem,
         private var acc: PropagationResult.Implied,
-        private val config: BakeConfig,
         private val session: PropagationSession,
         private val cancellation: ExecutionControl,
         private val mode: IntProbeMode,
     ) {
-        private val perVar = IntArray(problem.numIntVars)
-        private var calls = 0
         private var credit = mode.initialCredit ?: Int.MAX_VALUE
         private val creditLimited = mode.initialCredit != null
         private var stopped = false
@@ -196,10 +138,6 @@ internal object BoundedIntegerProbing {
                 for (interior in phases) {
                     for (v in order) {
                         if (cancellation.stoppedAfter()) return acc
-                        if (perVar[v] >= config.probeBudgetPerVar) {
-                            cancellation.interruptPresolveInvocation()
-                            continue
-                        }
                         val domain = session.intDomain(v)
                         if (domain.isFixed) continue
                         if (!interior) {
@@ -217,7 +155,6 @@ internal object BoundedIntegerProbing {
                                 if (value !in session.intDomain(v)) continue
                                 probe(v, value)?.let { return it }
                                 if (stopped) return acc
-                                if (perVar[v] >= config.probeBudgetPerVar) break
                             }
                         }
                         if (stopped) return acc
@@ -228,24 +165,18 @@ internal object BoundedIntegerProbing {
             return acc
         }
 
-        private fun takeCall(variable: Int): Boolean {
-            if (perVar[variable] >= config.probeBudgetPerVar) {
-                cancellation.interruptPresolveInvocation()
-                return false
-            }
-            if (calls >= config.probeTotalBudget || (creditLimited && credit == 0) || cancellation()) {
+        private fun takeCall(): Boolean {
+            if ((creditLimited && credit == 0) || cancellation()) {
                 cancellation.interruptPresolveInvocation()
                 stopped = true
                 return false
             }
-            perVar[variable]++
-            calls++
             if (creditLimited) credit--
             return true
         }
 
         private fun probe(variable: Int, value: Long): PropagationResult.Unsat? {
-            if (!takeCall(variable)) return null
+            if (!takeCall()) return null
             val domainBefore = session.intDomain(variable)
             val result = session.probeInt(variable, value)
             if (result == null) {
@@ -257,17 +188,14 @@ internal object BoundedIntegerProbing {
                     if (factor in mode.factorWeights.indices) mode.factorWeights[factor] += 1.0
                 }
                 if (creditLimited) {
-                    credit = minOf(
-                        config.probeTotalBudget.toLong() - calls,
-                        credit.toLong() + mode.creditPerRefutation,
-                    ).toInt()
+                    credit = minOf(Int.MAX_VALUE.toLong(), credit.toLong() + mode.creditPerRefutation).toInt()
                 }
                 acc = when (value) {
                     domainBefore.min -> acc.withMin(variable, value + 1L)
                     domainBefore.max -> acc.withMax(variable, value - 1L)
                     else -> acc.withHole(variable, value)
                 }
-                if (!takeCall(variable)) {
+                if (!takeCall()) {
                     pendingUnpropagated = true
                     stopped = true
                     return null

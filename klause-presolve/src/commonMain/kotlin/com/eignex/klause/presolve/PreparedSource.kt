@@ -27,7 +27,7 @@ class PreparedSource(
     // Lifts a witness of `problem` to one of `source` by recovering the eliminated columns.
     val rebuild: SourceRebuilds,
     val budget: PresolveBudget?,
-    private val config: PresolveConfig = PresolveConfig.NONE,
+    private val config: PresolveConfig = PresolveConfig.OFF,
     var elapsed: Duration = Duration.ZERO,
     val transformObjective: Boolean = false,
     // Whether the passes ran under PresolveContext.solutionCoverage, which the next phase must keep.

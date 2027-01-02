@@ -94,7 +94,7 @@ class PolynomialSourceArmsTest {
         val request = SourceExecutionRequest(
             prepareSource(source, engine = FiniteEngine.MIXED),
             executionOptions = ExecutionOptions(*settings),
-            presolveConfig = PresolveConfig.NONE,
+            presolveConfig = PresolveConfig.OFF,
         )
         val result = assertPolynomial(SourceSetup.execute(request))
         return assertIs<OpenTheoryResult.Sat>(result).stats.portfolio.arms.size

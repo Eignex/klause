@@ -89,7 +89,7 @@ internal class OpenTheoryMinimizer(
 
     // The descent on a cost with real or Boolean terms reaches better solutions on the source as stated: with
     // presolve it ended 50 times worse on neos-3046615-murg, and worse on three more of 17 MIPLIB models.
-    private val preparation = if (integral && !weighsBooleans) request.presolveConfig else PresolveConfig.NONE
+    private val preparation = if (integral && !weighsBooleans) request.presolveConfig else PresolveConfig.OFF
 
     // The route of the model under an objective row. Read from the untransformed model: it is the contract a
     // caller can check up front, and the route the descent runs is selected again from what preparation produced.

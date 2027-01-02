@@ -129,7 +129,7 @@ class PresolveSharedTest {
 
         val rebuilt = RootBaker.rebuild(
             problem,
-            bakeConfig = BakeConfig(probeIntBounds = true),
+            bakeConfig = BakeConfig(probeInt = true),
         )
 
         assertEquals(0L, rebuilt.rootIntDomain(0).min)

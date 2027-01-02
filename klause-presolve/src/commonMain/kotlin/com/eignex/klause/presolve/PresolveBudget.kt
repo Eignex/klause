@@ -33,19 +33,46 @@ class PresolveBudget(
     val isBounded: Boolean get() = allowance < Long.MAX_VALUE
     private var spent = 0L
     private var reserved = 0L
+    private var automaticOuterCap: Boolean = allowance == Long.MAX_VALUE
+    private var outerSafetyLimit: Long = Long.MAX_VALUE
 
     @InternalKlauseApi
     var tuning: PresolveTuning = PresolveTuning.DEFAULT
-
-    // Default automatic budgets enforce per-tier pass caps; `-P presolve-work-limit=unlimited` clears this so
-    // passes run to completion under the solve cancellation/deadline instead of hitting a fixed tier ceiling.
-    @InternalKlauseApi
-    var enforceTierWorkLimits: Boolean = true
 
     @InternalKlauseApi
     var activeInvocation: PresolveInvocation? = null
     private val observations = ArrayList<PresolveInvocationStats>()
     private val preparation = ArrayList<PresolvePreparationStats>()
+
+    /** Effective outer work cap in force (explicit allowance or armed automatic safety net), or null if unlimited. */
+    internal val effectiveOuterLimit: Long?
+        get() = when {
+            isBounded -> allowance
+            outerSafetyLimit < Long.MAX_VALUE -> outerSafetyLimit
+            else -> null
+        }
+
+    // Arms the O(1) outer safety net once on automatic budgets; explicit bounded and unlimited budgets ignore it.
+    @InternalKlauseApi
+    fun armOuterSafetyLimit(entries: Long, effortScale: Double, tuning: PresolveTuning) {
+        if (!automaticOuterCap || isBounded || effortScale <= 0.0 || outerSafetyLimit < Long.MAX_VALUE) return
+        outerSafetyLimit = tuning.outerSafetyLimit(entries, effortScale)
+    }
+
+    @InternalKlauseApi
+    fun outerSafetyExhausted(): Boolean = remainingOptionalWork() <= 0L
+
+    private fun remainingOptionalWork(): Long = when {
+        isBounded -> remaining()
+        outerSafetyLimit < Long.MAX_VALUE -> (outerSafetyLimit - spent).coerceAtLeast(0L)
+        else -> Long.MAX_VALUE
+    }
+
+    /** Factory for budgets with no outer safety ceiling (per-pass effort caps still apply). */
+    companion object {
+        /** Create a budget with no outer safety limit; per-pass effort caps remain in effect. */
+        fun unlimited(): PresolveBudget = PresolveBudget(Long.MAX_VALUE).apply { automaticOuterCap = false }
+    }
 
     /** Invocation observations in completion order, including nested construction stages. */
     val invocations: List<PresolveInvocationStats> get() = observations.toList()
@@ -198,12 +225,11 @@ class PresolveBudget(
         Metered((remaining() - share.coerceAtLeast(0L)).coerceAtLeast(0L)),
     )
 
-    // Enforces [tierCap] for automatic budgets, lets an explicit larger [allowance] fund passes beyond
-    // [defaultTierCap], and removes the tier ceiling when [enforceTierWorkLimits] is false (unlimited mode).
+    // Enforces [cap] bounded by the remaining outer safety limit (explicit allowance, armed automatic safety
+    // net, or unbounded under unlimited()), so one pass can never starve the remaining passes.
     @InternalKlauseApi
-    fun passSlice(tierCap: Long, defaultTierCap: Long, outer: ExecutionControl): ExecutionControl {
-        if (!enforceTierWorkLimits) return orSpent(outer)
-        val effectiveCap = if (isBounded && tierCap >= defaultTierCap && allowance > tierCap) allowance else tierCap
+    fun passSlice(cap: Long, outer: ExecutionControl): ExecutionControl {
+        val effectiveCap = minOf(cap.coerceAtLeast(0L), remainingOptionalWork())
         return slice(effectiveCap) or outer
     }
 

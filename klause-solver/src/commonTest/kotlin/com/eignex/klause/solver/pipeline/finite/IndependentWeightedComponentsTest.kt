@@ -58,7 +58,7 @@ class IndependentWeightedComponentsTest {
             7 3 0
         """.trimIndent() + "\n"
 
-        val run = solveWcnf(wcnf, engine, presolve = PresolveConfig.NONE)
+        val run = solveWcnf(wcnf, engine, presolve = PresolveConfig.OFF)
 
         val optimal = assertIs<SourceAnswer.Optimal>(run.answer)
         assertEquals(BigFraction.ZERO, rationalValue(optimal.value))
@@ -87,7 +87,7 @@ class IndependentWeightedComponentsTest {
         }
         val budget = NodeBudget(250L)
 
-        val run = solveWcnf(lines.toString(), FiniteEngine.FIXED, presolve = PresolveConfig.NONE, nodeBudget = budget)
+        val run = solveWcnf(lines.toString(), FiniteEngine.FIXED, presolve = PresolveConfig.OFF, nodeBudget = budget)
 
         val optimal = assertIs<SourceAnswer.Optimal>(run.answer)
         assertTrue(budget.spent <= budget.limit)
@@ -126,7 +126,7 @@ class IndependentWeightedComponentsTest {
             9 8 0
         """.trimIndent() + "\n"
 
-        val run = solveWcnf(wcnf, engine, presolve = PresolveConfig.NONE)
+        val run = solveWcnf(wcnf, engine, presolve = PresolveConfig.OFF)
 
         val optimal = assertIs<SourceAnswer.Optimal>(run.answer)
         assertTrue(run.decomposed)
@@ -149,7 +149,7 @@ class IndependentWeightedComponentsTest {
             6 4 5 0
         """.trimIndent() + "\n"
 
-        val run = solveWcnf(wcnf, FiniteEngine.FIXED, presolve = PresolveConfig.NONE)
+        val run = solveWcnf(wcnf, FiniteEngine.FIXED, presolve = PresolveConfig.OFF)
 
         val optimal = assertIs<SourceAnswer.Optimal>(run.answer)
         assertTrue(run.decomposed)
@@ -176,7 +176,7 @@ class IndependentWeightedComponentsTest {
             7 -6 0
         """.trimIndent() + "\n"
 
-        val run = solveWcnf(wcnf, FiniteEngine.FIXED, presolve = PresolveConfig.NONE)
+        val run = solveWcnf(wcnf, FiniteEngine.FIXED, presolve = PresolveConfig.OFF)
 
         val optimal = assertIs<SourceAnswer.Optimal>(run.answer)
         assertEquals(BigFraction.ofLong(110L), rationalValue(optimal.value))
@@ -203,7 +203,7 @@ class IndependentWeightedComponentsTest {
         val run = solveWcnf(
             wcnf,
             FiniteEngine.BACKTRACK,
-            presolve = PresolveConfig.NONE,
+            presolve = PresolveConfig.OFF,
             onWitness = { published++ },
         )
 
@@ -222,7 +222,7 @@ class IndependentWeightedComponentsTest {
             2 2 4 0
         """.trimIndent() + "\n"
 
-        val run = solveWcnf(wcnf, FiniteEngine.FIXED, presolve = PresolveConfig.NONE)
+        val run = solveWcnf(wcnf, FiniteEngine.FIXED, presolve = PresolveConfig.OFF)
 
         val optimal = assertIs<SourceAnswer.Optimal>(run.answer)
         assertFalse(run.decomposed)
@@ -247,7 +247,7 @@ class IndependentWeightedComponentsTest {
         """.trimIndent() + "\n"
         val expected = BigFraction.ofInteger(parseBigInt("12000000000000000000"))
 
-        val run = solveWcnf(wcnf, FiniteEngine.FIXED, presolve = PresolveConfig.NONE)
+        val run = solveWcnf(wcnf, FiniteEngine.FIXED, presolve = PresolveConfig.OFF)
 
         val optimal = assertIs<SourceAnswer.Optimal>(run.answer)
         assertEquals(expected, rationalValue(optimal.value))
@@ -271,7 +271,7 @@ class IndependentWeightedComponentsTest {
             5 -6 0
         """.trimIndent() + "\n"
 
-        val run = solveWcnf(wcnf, FiniteEngine.FIXED, presolve = PresolveConfig.AUTO)
+        val run = solveWcnf(wcnf, FiniteEngine.FIXED, presolve = PresolveConfig.DEFAULT)
 
         val optimal = assertIs<SourceAnswer.Optimal>(run.answer)
         assertEquals(BigFraction.ofLong(11L), rationalValue(optimal.value))
@@ -298,7 +298,7 @@ class IndependentWeightedComponentsTest {
         val run = solveWcnf(
             wcnf,
             FiniteEngine.BACKTRACK,
-            presolve = PresolveConfig.NONE,
+            presolve = PresolveConfig.OFF,
             options = ExecutionOptions.parse(listOf("bt-arm=core-guided")),
         )
 
@@ -329,7 +329,7 @@ class IndependentWeightedComponentsTest {
         }
         val budget = NodeBudget(150L)
 
-        val run = solveWcnf(lines.toString(), FiniteEngine.FIXED, presolve = PresolveConfig.NONE, nodeBudget = budget)
+        val run = solveWcnf(lines.toString(), FiniteEngine.FIXED, presolve = PresolveConfig.OFF, nodeBudget = budget)
 
         assertTrue(budget.spent <= budget.limit)
         val incumbent = assertIs<SourceAnswer.Incumbent>(run.answer)

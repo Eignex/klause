@@ -43,19 +43,17 @@ has changed since, so later rounds are cheap. Edits that belong together are app
 transaction. If the budget runs out halfway through, the finished reductions are kept and
 the unfinished one is rolled back.
 
-Rounds escalate by cost tier: cheap reductions iterate to a fixpoint first, moderate
-reductions run once the cheap tier stalls and drop back to the cheap tier whenever they
-shrink the model, and exhaustive reductions run only after both cheaper tiers stall. Each
-technique carries its own deterministic work limit — bounded further by an optional overall
-presolve limit or the solve's deadline — so a dense pass interrupts cleanly and keeps its
-finished reductions without scaling presolve behavior to the solve's time limit. Rounds stop
-when the model barely shrinks over consecutive cycles or after a cycle limit. A presolve
-level chooses which tiers are enabled, from off and conservative through the default (cheap
-and moderate techniques, plus bounded Boolean equivalence merging, variable elimination,
-blocked-clause elimination and probing on pure clausal models) to aggressive, which extends
-exhaustive probing and Boolean reductions to mixed models as well. When presolve makes no
-change beyond root propagation, the initial root state is reused directly instead of being
-built twice.
+Rounds escalate across two cost tiers: fast reductions iterate to a fixpoint first, and
+moderate reductions run once the fast tier stalls, dropping back to the fast tier whenever
+they shrink the model. Each technique carries its own deterministic work limit, and an
+automatic outer safety ceiling bounds total optional presolve work so dense models cannot
+stall before search — both scale with the chosen presolve level, while mandatory
+construction continues under the solve's deadline. Rounds stop when the model barely shrinks
+over consecutive cycles or after a cycle limit. Presolve levels run from off through fast
+(cheap reductions once at reduced effort) and default (the full fast and moderate suite to a
+fixpoint) to aggressive (higher per-pass limits, deeper rounds, and root LP harvest). When
+presolve makes no change beyond root propagation, the initial root state is reused directly
+instead of being built twice.
 
 ## What the reductions do
 
@@ -87,12 +85,10 @@ the number of new entries low (Markowitz, 1957).
 easy to satisfy when it is small. Then its lower bound is a safe choice. This is known as
 dual fixing. Other solutions may exist, but some best one looks like this.
 
-**Simplify the logic.** A clause contained in another makes the longer one redundant. On
-pure clausal models at the default level, and on mixed models at the aggressive level,
+**Simplify the logic.** A clause contained in another makes the longer one redundant.
 Booleans that imply each other in both directions — with the same or opposite polarity —
-are merged, blocked clauses are dropped, and a Boolean that occurs only in clauses and
-carries no cost can be eliminated by combining those clauses, if the result is no larger
-than what it replaces.
+are merged, and a Boolean that occurs only in clauses and carries no cost can be eliminated
+by combining those clauses, if the result is no larger than what it replaces.
 
 **Break symmetry.** If two pumps were identical, every plan would have a mirror image with
 the pumps swapped, and search would explore both. Presolve looks for such swaps, verifies
@@ -104,16 +100,15 @@ symmetry breaking, because two orderings can contradict each other.
 false. Whatever follows from both values holds regardless, and single-branch implications can
 be lifted into implied binary conflict constraints and variable-bound rows that tighten the
 linear relaxation and feed clique extraction. Probing finds facts that no single constraint
-shows, but it costs one propagation per guess. Pure clausal models run bounded probing at the
-default level; on mixed models general Boolean probing belongs to the aggressive level. By
-default a limited number of integer bounds is probed when there is no objective, and binary
-variables are probed when the model has reals or open integers.
+shows, but it costs one propagation per guess, so each probing pass runs under a tight
+work cap. On satisfaction models, a credit-bounded integer probe also tests integer bounds
+and interior values at the root; on optimization models that pass runs at the aggressive
+level.
 
-**Recover structure.** Some models arrive with their structure already flattened. A
-complete set of pairwise disequalities is recognized as an "all different", and an integer
-that only takes the values 0 and 1 becomes a Boolean when its constraints are linear rows
-over such integers. Clause learning works better there. The original rows are dropped only
-when the recovered constraint covers them completely.
+**Recover structure.** Some models arrive with binary choices encoded as integers. An
+integer that only takes the values 0 and 1 becomes a Boolean when its constraints are linear
+rows over such integers, where clause learning works better. The original rows are dropped
+only when the Boolean form covers them completely.
 
 ## Preserving the question
 

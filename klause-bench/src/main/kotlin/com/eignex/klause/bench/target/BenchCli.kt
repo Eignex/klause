@@ -279,7 +279,7 @@ object BenchCli {
             |           tag=… name=<glob>[,…] (comma=OR) per-family=N max=N seed=N balance=format
             |           files=true (model/data/includeDirs) features=true (structure/logic/themes)
             |solve-one: engine=${engineLabels()} processors=N solver-seed=N timeout=<ms>
-            |           lp=off|conservative|default|aggressive[±id] presolve=off|conservative|default|aggressive[,±pass]
+            |           lp=off|conservative|default|aggressive[±id] presolve=off|fast|default|aggressive[,±pass]
             |           param=key=value (repeatable CLI setting) exact=true (klause-cli --exact)
             |
             |Experiments, comparisons, references, witness checks and profiling run through klause-lab.

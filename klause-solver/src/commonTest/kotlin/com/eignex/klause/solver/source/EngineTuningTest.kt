@@ -105,6 +105,7 @@ class EngineTuningTest {
             listOf("lp.ladder-reprobe-base=128", "lp.ladder-reprobe-max=64"),
             listOf("lp.max-root-cuts=16", "lp.max-root-cuts-per-round=32"),
             listOf("portfolio.slice-work=10000", "portfolio.slice-max-work=5000"),
+            listOf("presolve.outer-safety-min-work=100000", "presolve.outer-safety-max-work=50000"),
         )
         for (pair in invalidPairs) {
             assertFailsWith<PipelineConfigException>("expected failure for $pair") {
@@ -181,7 +182,8 @@ class EngineTuningTest {
             "presolve.max-non-shrinking-rounds=0",
             "presolve.fast-pass-work-limit=0",
             "presolve.medium-pass-work-limit=0",
-            "presolve.exhaustive-pass-work-limit=0",
+            "presolve.probe-pass-work-limit=0",
+            "presolve.integer-probe-work-limit=0",
             "presolve.pre-bake-lp-work-limit=0",
             "presolve.domain-carve-span-cap=-1",
             "presolve.sub-sum-max-scale=0",

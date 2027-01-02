@@ -6764,25 +6764,23 @@ public final class com/eignex/klause/stats/PortfolioStats {
 }
 
 public final class com/eignex/klause/stats/PresolveEffortStats {
-	public synthetic fun <init> (Ljava/lang/String;DIIIJLjava/lang/Long;Ljava/lang/Long;Ljava/lang/Integer;Ljava/util/Map;Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Ljava/util/List;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
-	public synthetic fun <init> (Ljava/lang/String;DIIIJLjava/lang/Long;Ljava/lang/Long;Ljava/lang/Integer;Ljava/util/Map;Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;DIJLjava/lang/Long;Ljava/lang/Long;Ljava/lang/Integer;Ljava/util/Map;Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Ljava/util/List;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;DIJLjava/lang/Long;Ljava/lang/Long;Ljava/lang/Integer;Ljava/util/Map;Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Ljava/util/List;Ljava/util/List;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
-	public final fun component10 ()Ljava/util/Map;
+	public final fun component10 ()Ljava/lang/Long;
 	public final fun component11 ()Ljava/lang/Long;
-	public final fun component12 ()Ljava/lang/Long;
-	public final fun component13 ()Ljava/lang/Long;
-	public final fun component14 ()Ljava/util/List;
-	public final fun component15 ()Ljava/util/List;
+	public final fun component12 ()Ljava/util/List;
+	public final fun component13 ()Ljava/util/List;
 	public final fun component2 ()D
 	public final fun component3 ()I
-	public final fun component4 ()I
-	public final fun component5 ()I
-	public final fun component6-UwyO8pc ()J
-	public final fun component7 ()Ljava/lang/Long;
-	public final fun component8 ()Ljava/lang/Long;
-	public final fun component9 ()Ljava/lang/Integer;
-	public final fun copy-jdxqeXg (Ljava/lang/String;DIIIJLjava/lang/Long;Ljava/lang/Long;Ljava/lang/Integer;Ljava/util/Map;Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Ljava/util/List;Ljava/util/List;)Lcom/eignex/klause/stats/PresolveEffortStats;
-	public static synthetic fun copy-jdxqeXg$default (Lcom/eignex/klause/stats/PresolveEffortStats;Ljava/lang/String;DIIIJLjava/lang/Long;Ljava/lang/Long;Ljava/lang/Integer;Ljava/util/Map;Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Lcom/eignex/klause/stats/PresolveEffortStats;
+	public final fun component4-UwyO8pc ()J
+	public final fun component5 ()Ljava/lang/Long;
+	public final fun component6 ()Ljava/lang/Long;
+	public final fun component7 ()Ljava/lang/Integer;
+	public final fun component8 ()Ljava/util/Map;
+	public final fun component9 ()Ljava/lang/Long;
+	public final fun copy-ZwUjHZI (Ljava/lang/String;DIJLjava/lang/Long;Ljava/lang/Long;Ljava/lang/Integer;Ljava/util/Map;Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Ljava/util/List;Ljava/util/List;)Lcom/eignex/klause/stats/PresolveEffortStats;
+	public static synthetic fun copy-ZwUjHZI$default (Lcom/eignex/klause/stats/PresolveEffortStats;Ljava/lang/String;DIJLjava/lang/Long;Ljava/lang/Long;Ljava/lang/Integer;Ljava/util/Map;Ljava/lang/Long;Ljava/lang/Long;Ljava/lang/Long;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Lcom/eignex/klause/stats/PresolveEffortStats;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAbortFraction ()D
 	public final fun getAllowance ()Ljava/lang/Long;
@@ -6792,9 +6790,7 @@ public final class com/eignex/klause/stats/PresolveEffortStats {
 	public final fun getMaxRounds ()I
 	public final fun getPassCalls ()Ljava/util/Map;
 	public final fun getPreparationStages ()Ljava/util/List;
-	public final fun getProbeBudgetPerVar ()I
 	public final fun getProbeCalls ()Ljava/lang/Long;
-	public final fun getProbeTotalBudget ()I
 	public final fun getRootConstructionEntries ()Ljava/lang/Long;
 	public final fun getRootPropagationWork ()Ljava/lang/Long;
 	public final fun getRounds ()Ljava/lang/Integer;

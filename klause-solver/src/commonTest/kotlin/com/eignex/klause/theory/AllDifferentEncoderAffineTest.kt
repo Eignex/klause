@@ -52,7 +52,7 @@ class AllDifferentEncoderAffineTest {
             })
             val plan = source.prepareExecutionPlan(providers)
             val request = OpenTheoryRequest(source, componentPlan = assertNotNull(plan.componentPlan),
-                preparedPlan = plan).withPresolve(PresolveConfig.NONE)
+                preparedPlan = plan).withPresolve(PresolveConfig.OFF)
 
             val execution = OpenTheoryPipeline.execute(request, TheoryParams(), FiniteEngine.BACKTRACK)
             val result = assertIs<OpenTheoryExecution.Satisfy>(execution).result

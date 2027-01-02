@@ -10,9 +10,6 @@ enum class ExecutionOptionCategory(
     /** Seeds, shared allowances and run modes. */
     GENERAL("general", "General & allowances"),
 
-    /** Source and finite presolve. */
-    PRESOLVE("presolve", "Presolve"),
-
     /** Arm pools and their scheduling. */
     PORTFOLIO("portfolio", "Portfolio & parallelism"),
 

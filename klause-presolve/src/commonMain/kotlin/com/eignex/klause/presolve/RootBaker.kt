@@ -37,42 +37,31 @@ import kotlin.random.Random
 object RootBaker {
 
     /**
-     * [problem] re-baked with the deductions of the [config]-enabled probing tiers. Returns [problem]
-     * unchanged when no tier is enabled, it is an already-folded pass view, or its base bake is `Unsat`.
+     * [problem] re-baked with the deductions of [config]-enabled probing. Returns [problem]
+     * unchanged when disabled, it is an already-folded pass view, or its base bake is `Unsat`.
      */
     fun reseed(problem: BakedProblem, config: BakeConfig): BakedProblem =
-        reseed(problem, config, problem.cancellation, tuning = null)
+        reseed(problem, config, problem.cancellation, tuning = PresolveTuning.DEFAULT)
 
     @InternalKlauseApi
     fun reseed(
         problem: BakedProblem,
         config: BakeConfig,
         cancellation: ExecutionControl,
-        tuning: PresolveTuning? = PresolveTuning.DEFAULT,
-    ): BakedProblem {
-        if (!config.anyEnabled || problem.alreadyFolded) return problem
-        val extra = bakeInternal(problem, config, cancellation, tuning)
-        return fold(problem, extra, cancellation)
-    }
-
-    @InternalKlauseApi
-    fun reseedBounded(
-        problem: BakedProblem,
-        config: BakeConfig,
-        cancellation: ExecutionControl = problem.cancellation,
         tuning: PresolveTuning = PresolveTuning.DEFAULT,
     ): BakedProblem {
+        if (!config.anyEnabled || problem.alreadyFolded) return problem
         val base = problem.baked
         if (base !is PropagationResult.Implied) return problem
         var fixpointComplete = true
-        val extra = observeTier(problem, PresolvePass.PROBE_INT_HOLES, base, cancellation) { initial, token ->
+        val extra = observeTier(problem, PresolvePass.PROBE_INT, base, cancellation) { initial, token ->
             val outcome = BoundedIntegerProbing.bakeWithStatus(problem, initial, config, token, tuning)
             fixpointComplete = outcome.complete
             outcome.result
         }
         if (extra === problem.baked) return problem
         // Bounded integer probing propagates every refuted value to fixpoint inside its live session, so folding
-        // `extra` directly into `problem` avoids running a redundant third full-model root bake unless an exclusion
+        // `extra` directly into `problem` avoids running a redundant full-model root bake unless an exclusion
         // went unpropagated at the probe cap or cancellation.
         return if (extra !is PropagationResult.Unsat && !fixpointComplete) {
             fold(problem, extra, cancellation)
@@ -90,14 +79,14 @@ object RootBaker {
         }
     }
 
-    // Re-bakes [problem] over its columns with updated factors/domains and optional probing tiers.
+    // Re-bakes [problem] over its columns with updated factors/domains and optional probing.
     @Suppress("LongParameterList")
     @InternalKlauseApi
     fun rebuild(
         problem: BakedProblem,
         factors: Array<Factor> = problem.factors,
         intDomains: Array<IntDomain> = problem.rootIntDomains(),
-        bakeConfig: BakeConfig = BakeConfig.NONE,
+        bakeConfig: BakeConfig = BakeConfig.OFF,
         numBoolVars: Int = problem.numBoolVars,
         seedDeductions: PropagationResult = PropagationResult.Implied.EMPTY,
         impliedFactorMask: BooleanArray? = null,
@@ -138,63 +127,15 @@ object RootBaker {
     }
 
     /**
-     * The base bake of [problem] merged with every finding of the [config]-enabled probing tiers. A fired
+     * The base bake of [problem] merged with every finding of [config]-enabled probing. A fired
      * deadline yields a sound partial bake, since probing only ever tightens.
      */
-    fun bake(problem: BakedProblem, config: BakeConfig): PropagationResult =
-        bakeInternal(problem, config, problem.cancellation, tuning = null)
-
-    private fun bakeInternal(
-        problem: BakedProblem,
-        config: BakeConfig,
-        cancellation: ExecutionControl,
-        tuning: PresolveTuning?,
-    ): PropagationResult {
+    fun bake(problem: BakedProblem, config: BakeConfig): PropagationResult {
         val base = problem.baked
-        if (base !is PropagationResult.Implied) return base
-        if (!config.anyEnabled) return base
-        var result: PropagationResult = base
-        if (config.probeFailedLiterals) {
-            result = observeTier(problem, PresolvePass.PROBE_FAILED_LITERALS, result, cancellation) { initial, token ->
-                BoundedIntegerProbing.bakeBools(problem, initial, token)
-            }
-            if (result is PropagationResult.Unsat) return result
+        if (base !is PropagationResult.Implied || !config.anyEnabled) return base
+        return observeTier(problem, PresolvePass.PROBE_INT, base, problem.cancellation) { initial, token ->
+            BoundedIntegerProbing.bakeWithStatus(problem, initial, config, token, PresolveTuning.DEFAULT).result
         }
-        if (config.probeIntBounds || config.probeIntHoles) {
-            // Both tiers share weights so a failed probe steers subsequent integer candidates.
-            val factorWeights by lazy { DoubleArray(problem.numFactors) { 1.0 } }
-            val rng by lazy { Random(config.probeSeed) }
-            result = observeTier(problem, PresolvePass.PROBE_INT_BOUNDS, result, cancellation) { initial, token ->
-                val mode = IntProbeMode(
-                    includeBounds = true, includeHoles = false, factorWeights = factorWeights, rng = rng,
-                )
-                BoundedIntegerProbing.bakeIntWithStatus(
-                    problem, initial, config, sacBudgetSlice(token, tuning), mode,
-                ).result
-            }
-            if (result is PropagationResult.Unsat) return result
-            if (config.probeIntHoles) {
-                result = observeTier(problem, PresolvePass.PROBE_INT_HOLES, result, cancellation) { initial, token ->
-                    val mode = IntProbeMode(
-                        includeBounds = false, includeHoles = true, factorWeights = factorWeights, rng = rng,
-                    )
-                    BoundedIntegerProbing.bakeIntWithStatus(
-                        problem, initial, config, sacBudgetSlice(token, tuning), mode,
-                    ).result
-                }
-            }
-        }
-        return result
-    }
-
-    private fun sacBudgetSlice(token: ExecutionControl, tuning: PresolveTuning?): ExecutionControl {
-        if (tuning == null) return token
-        val budget = token.presolveBudget() ?: return token
-        return budget.passSlice(
-            tuning.exhaustivePassWorkLimit,
-            PresolveTuning.DEFAULT.exhaustivePassWorkLimit,
-            token,
-        )
     }
 
     private fun observeTier(

@@ -20,6 +20,8 @@ class ExecutionOption<T> private constructor(
     val description: String,
     /** Human-readable default value shown in CLI parameter listings. */
     val defaultValue: String,
+    /** Whether this development option is omitted from CLI parameter listings. */
+    val hidden: Boolean = false,
     internal vararg val scopes: ExecutionOptionScope,
 ) {
     init {
@@ -51,7 +53,8 @@ class ExecutionOption<T> private constructor(
         operator fun invoke(
             id: String, category: ExecutionOptionCategory, description: String, default: String,
             vararg scopes: ExecutionOptionScope,
-        ): ExecutionOption<V> = ExecutionOption(id, this, category, description, default, *scopes)
+            hidden: Boolean = false,
+        ): ExecutionOption<V> = ExecutionOption(id, this, category, description, default, hidden, *scopes)
     }
 
     internal val allowance: Boolean get() = declaration === Companion.allowance
@@ -62,7 +65,6 @@ class ExecutionOption<T> private constructor(
         private val declared = linkedMapOf<String, ExecutionOption<*>>()
 
         private val CAT_GENERAL = ExecutionOptionCategory.GENERAL
-        private val CAT_PRESOLVE = ExecutionOptionCategory.PRESOLVE
         private val CAT_PORTFOLIO = ExecutionOptionCategory.PORTFOLIO
         private val CAT_BACKTRACK = ExecutionOptionCategory.BACKTRACK
         private val CAT_LP = ExecutionOptionCategory.LP
@@ -95,6 +97,7 @@ class ExecutionOption<T> private constructor(
             "dry-run-presolve", CAT_GENERAL,
             "Stop after preparation and print a presolve summary without solving.", "false",
             SOURCE_BOUNDARY,
+            hidden = true,
         )
 
         /** Shared decision and heuristic instruction allowance; null means unlimited. */
@@ -280,14 +283,15 @@ class ExecutionOption<T> private constructor(
         )
 
         /**
-         * Optional outer work limit for routing and presolve; `auto` uses per-tier deterministic pass caps,
-         * `unlimited` removes both the outer and per-tier ceilings, and an explicit value caps total work
-         * while funding passes up to that limit. The application that calls the library owns this key and
-         * passes the allowance on as a budget: every library route refuses it as unknown.
+         * Hidden outer safety work limit for routing and presolve; `auto` uses the emphasis-scaled O(1)
+         * safety limit, `unlimited` removes the outer safety ceiling, and an explicit value overrides only
+         * the outer ceiling while per-pass effort caps stay in effect. The application that calls the library
+         * owns this key and passes the allowance on as a budget: every library route refuses it as unknown.
          */
         val presolveWorkLimit: ExecutionOption<Long?> = allowance(
-            "presolve-work-limit", CAT_PRESOLVE, "Optional outer presolve work limit.", "auto",
+            "presolve-work-limit", CAT_GENERAL, "Optional outer presolve work safety limit.", "auto",
             CALLER,
+            hidden = true,
         )
 
         /** All registered execution options in declaration order, with those only the calling application reads. */

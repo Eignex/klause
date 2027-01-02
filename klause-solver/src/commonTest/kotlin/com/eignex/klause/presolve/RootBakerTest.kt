@@ -1,8 +1,5 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Table
@@ -10,14 +7,12 @@ import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationResult
-import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
@@ -27,7 +22,6 @@ import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
-import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.plan.FactorProjectionProviders
 import com.eignex.klause.util.ExecutionControl
@@ -125,9 +119,11 @@ class RootBakerTest {
         val ties = IntArray(4) { rng.nextInt() }
         val order = listOf(1) + listOf(0, 2).sortedBy { ties[it] }
 
-        val result = RootBaker.bake(problem, BakeConfig(probeIntBounds = true, probeSeed = 42L))
+        val result = RootBaker.bake(problem, BakeConfig(probeInt = true, probeSeed = 42L))
 
-        assertEquals(order.flatMap { listOf(it to if (it == 1) 2L else 0L, it to 3L) }, pins)
+        val expectedPins = order.flatMap { listOf(it to if (it == 1) 2L else 0L, it to 3L) } +
+            order.filter { it != 1 }.flatMap { listOf(it to 1L, it to 2L) }
+        assertEquals(expectedPins, pins)
         assertEquals(problem.baked, result)
     }
 
@@ -174,7 +170,8 @@ class RootBakerTest {
                 polls = 0
 
                 val result = RootBaker.bake(
-                    problem, BakeConfig(probeIntHoles = true, probeBudgetPerVar = 4),
+                    problem,
+                    BakeConfig(probeInt = true, effortScale = 6.0 / PresolveTuning.DEFAULT.integerProbeInitialCredit),
                 )
 
                 val expectedPins = expected.filter { !excluded || it != expected[2] }.take(6)
@@ -195,43 +192,12 @@ class RootBakerTest {
         )
         val source = Problem(1, 0, emptyArray(), arrayOf(Clause(intArrayOf(0)))).bake(providers)
 
-        val result = RootBaker.provenInfeasible(source, BakeConfig.NONE)
+        val result = RootBaker.provenInfeasible(source, BakeConfig.OFF)
 
         assertIs<PropagationResult.Unsat>(result.baked)
     }
 
     private fun bake(problem: Problem, config: BakeConfig): PropagationResult = RootBaker.bake(problem.bake(), config)
-
-    @Test
-    fun `failed literal exhaustion should keep the forcing without entering repair`() {
-        val source = boolProblem(
-            3,
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-        )
-        val reference = PresolveBudget(Long.MAX_VALUE)
-        val root = source.bake(reference.orSpent(ExecutionControl.Never))
-        assertIs<PropagationResult.Unsat>(root.propagate(Assumptions.None.withBool(0, true), root.cancellation))
-        val budget = PresolveBudget(reference.spent())
-        val problem = source.bake(budget.orSpent(ExecutionControl.Never))
-
-        val result = assertIs<PropagationResult.Implied>(
-            RootBaker.bake(
-                problem,
-                BakeConfig(
-                    probeFailedLiterals = true,
-                    probeIntBounds = true,
-                    probeIntHoles = true,
-                ),
-            ),
-        )
-
-        assertEquals(false, result.boolValueOrNull(0))
-        assertEquals(null, result.boolValueOrNull(1))
-        assertEquals(null, result.boolValueOrNull(2))
-        assertEquals(0L, budget.remaining())
-    }
 
     @Test
     fun `bound probe exhaustion should keep the exclusion without entering repair`() {
@@ -247,13 +213,7 @@ class RootBakerTest {
             val problem = source.bake(token)
 
             val result = assertIs<PropagationResult.Implied>(
-                RootBaker.bake(
-                    problem,
-                    BakeConfig(
-                        probeIntBounds = true,
-                        probeIntHoles = true,
-                    ),
-                ),
+                RootBaker.bake(problem, BakeConfig(probeInt = true)),
             )
 
             val bounds = (0..1).map {
@@ -271,15 +231,13 @@ class RootBakerTest {
             arrayOf(IntDomain(0, 3), IntDomain(0, 1)),
             Linear(intArrayOf(1, -3), intArrayOf(0, 1), LinearOp.EQ, 0),
         )
-        val reference = PresolveBudget(Long.MAX_VALUE)
-        val root = source.bake(reference.orSpent(ExecutionControl.Never))
-        RootBaker.bake(root, BakeConfig(probeIntBounds = true))
-        val stopAfter = reference.probeCalls + 1L
+        // Four endpoint probes across both variables precede the first interior hole probe on x0 = 1.
+        val stopAfter = 5L
         val budget = PresolveBudget(Long.MAX_VALUE)
         val token = budget.orSpent(ExecutionControl { budget.probeCalls >= stopAfter })
         val problem = source.bake(token)
 
-        val result = assertIs<PropagationResult.Implied>(RootBaker.bake(problem, BakeConfig(probeIntHoles = true)))
+        val result = assertIs<PropagationResult.Implied>(RootBaker.bake(problem, BakeConfig(probeInt = true)))
 
         assertEquals(listOf(1L), result.deductions.intHoleValues.toList())
         assertEquals(stopAfter, budget.probeCalls)
@@ -319,34 +277,14 @@ class RootBakerTest {
         val problem = source.bake(budget.orSpent(ExecutionControl.Never))
 
         val complete = PresolveBudget(Long.MAX_VALUE)
-        RootBaker.bake(source.bake(complete.orSpent(ExecutionControl.Never)), BakeConfig(probeIntHoles = true))
+        RootBaker.bake(source.bake(complete.orSpent(ExecutionControl.Never)), BakeConfig(probeInt = true))
 
-        val result = assertIs<PropagationResult.Implied>(RootBaker.bake(problem, BakeConfig(probeIntHoles = true)))
+        val result = assertIs<PropagationResult.Implied>(RootBaker.bake(problem, BakeConfig(probeInt = true)))
 
         assertEquals(1L, result.deductions.intMinOrNull(0))
         assertEquals(1L, result.deductions.intMinOrNull(1))
         assertTrue(budget.probeCalls < complete.probeCalls)
         assertEquals(0L, budget.remaining())
-    }
-
-    @Test
-    fun `stopping Boolean probing should retain incoming integer bounds`() {
-        val source = intProblem(
-            arrayOf(IntDomain(0, 3)),
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
-            numBoolVars = 1,
-        )
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val token = budget.orSpent(ExecutionControl { budget.probeCalls >= 1L })
-        val problem = source.bake(token)
-
-        val result = assertIs<PropagationResult.Implied>(
-            RootBaker.bake(problem, BakeConfig(probeFailedLiterals = true)),
-        )
-
-        assertEquals(1L, result.deductions.intMinOrNull(0))
-        assertEquals(null, result.boolValueOrNull(0))
-        assertEquals(1L, budget.probeCalls)
     }
 
     @Test
@@ -356,37 +294,11 @@ class RootBakerTest {
 
         val root = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyList())
             .bake(budget.orSpent(ExecutionControl.Never))
-        RootBaker.bake(root, BakeConfig(probeIntHoles = true))
+        RootBaker.bake(root, BakeConfig(probeInt = true))
 
         assertEquals(Long.MAX_VALUE, budget.spent())
         assertEquals(0L, budget.remaining())
         assertEquals(0L, budget.probeCalls)
-    }
-
-    @Test
-    fun `outer cancellation after a failed probe should retain the proven exclusion`() {
-        val source = boolProblem(
-            3,
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true))),
-        )
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val reference = PresolveBudget(Long.MAX_VALUE)
-        val control = source.bake(reference.orSpent(ExecutionControl.Never))
-        control.propagate(Assumptions.None.withBool(0, true), control.cancellation)
-        val root = source.bake(
-            budget.orSpent(
-                ExecutionControl {
-                    budget.rootPropagationWork >= reference.rootPropagationWork
-                },
-            ),
-        )
-
-        val result = assertIs<PropagationResult.Implied>(RootBaker.bake(root, BakeConfig(probeFailedLiterals = true)))
-
-        assertEquals(false, result.boolValueOrNull(0))
-        assertEquals(null, result.boolValueOrNull(2))
     }
 
     @Test
@@ -396,7 +308,7 @@ class RootBakerTest {
             Linear(coeffs = intArrayOf(1, -1), vars = intArrayOf(0, 1), op = LinearOp.EQ, bound = 0),
             Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.GE, bound = 2),
         )
-        val baked = assertIs<PropagationResult.Implied>(bake(p, BakeConfig(probeIntBounds = true)))
+        val baked = assertIs<PropagationResult.Implied>(bake(p, BakeConfig(probeInt = true)))
         assertEquals(1L, baked.deductions.intMinOrNull(0))
         assertEquals(1L, baked.deductions.intMinOrNull(1))
     }
@@ -408,7 +320,7 @@ class RootBakerTest {
             IntDomain(0, 3), IntDomain(0, 3),
         )
         val baked = assertIs<PropagationResult.Implied>(
-            bake(p, BakeConfig(probeIntBounds = true, probeIntHoles = true)),
+            bake(p, BakeConfig(probeInt = true)),
         )
         val deductions = baked.toAssumptions().deductions
         assertTrue(deductions.admitsInt(0, 0L))
@@ -426,7 +338,7 @@ class RootBakerTest {
             intDomainFromSurvivors(longArrayOf(0, 10, 20, 30)),
         )
 
-        val deductions = assertIs<PropagationResult.Implied>(bake(p, BakeConfig(probeIntHoles = true))).deductions
+        val deductions = assertIs<PropagationResult.Implied>(bake(p, BakeConfig(probeInt = true))).deductions
 
         assertEquals(listOf(0L, 400L), (0L..400L step 100).filter { deductions.admitsInt(0, it) })
         assertEquals(listOf(0L, 20L, 30L), (0L..30L step 10).filter { deductions.admitsInt(1, it) })
@@ -443,7 +355,7 @@ class RootBakerTest {
             packedOpenIntHi = open,
         ).bake()
 
-        val refuted = RootBaker.provenInfeasible(p, BakeConfig.NONE)
+        val refuted = RootBaker.provenInfeasible(p, BakeConfig.OFF)
 
         assertIs<PropagationResult.Unsat>(refuted.baked)
         assertFalse(refuted.intBounds.hasUpper(0))
@@ -463,7 +375,7 @@ class RootBakerTest {
             val baked = source.bake()
             assertIs<PropagationResult.Implied>(baked.baked)
 
-            val refuted = RootBaker.provenInfeasible(baked, BakeConfig.NONE)
+            val refuted = RootBaker.provenInfeasible(baked, BakeConfig.OFF)
 
             assertIs<PropagationResult.Unsat>(refuted.baked)
             assertEquals(source.numBoolVars, refuted.numBoolVars)
@@ -483,52 +395,6 @@ class RootBakerTest {
     }
 
     @Test
-    fun `reseed proving unsat by failed literal probing should make session and zero decision solve unsat`() {
-        val baked = boolProblem(
-            3,
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
-        ).bake()
-        assertIs<PropagationResult.Implied>(baked.baked)
-
-        val reseeded = RootBaker.reseed(baked, BakeConfig(probeFailedLiterals = true))
-
-        assertIs<PropagationResult.Unsat>(reseeded.baked)
-        assertTrue(PropagationSession(reseeded).isUnsatAtRoot)
-        assertTrue(PropagationSession(reseeded, nativeSat = true).isUnsatAtRoot)
-        assertIs<SolveResult.Unsat>(BacktrackSolver(reseeded).solve(BacktrackParams(randomSeed = 0L, maxDecisions = 0)))
-    }
-
-    @Test
-    fun `reseed pinning a Boolean by failed literal probing should pin it in a session without extra assumptions`() {
-        val baked = boolProblem(
-            3,
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
-        ).bake()
-        assertIs<PropagationResult.Implied>(baked.baked)
-
-        val reseeded = RootBaker.reseed(baked, BakeConfig(probeFailedLiterals = true))
-
-        for (nativeSat in listOf(false, true)) {
-            val session = PropagationSession(reseeded, nativeSat = nativeSat)
-            assertFalse(session.isUnsatAtRoot)
-            assertEquals(0, session.decisionLevel)
-            assertEquals(true, session.boolValue(0))
-            assertEquals(true, session.boolValue(2))
-        }
-        val solved = assertIs<SolveResult.Sat>(BacktrackSolver(reseeded).solve(BacktrackParams(
-            randomSeed = 0L,
-            maxDecisions = 1,
-        )))
-        assertEquals(true, solved.assignment.bools[0])
-        assertEquals(true, solved.assignment.bools[2])
-    }
-
-    @Test
     fun `pipeline reseed should fund SAC from a presolve budget slice and leave remaining budget`() {
         val domains = Array(12) { IntDomain(0, 3) }
         val problem = intProblem(
@@ -542,9 +408,9 @@ class RootBakerTest {
 
         val reseeded = RootBaker.reseed(
             root,
-            BakeConfig(probeIntBounds = true),
+            BakeConfig(probeInt = true),
             token,
-            PresolveTuning.DEFAULT.copy(exhaustivePassWorkLimit = 4_000L),
+            PresolveTuning.DEFAULT.copy(integerProbeWorkLimit = 4_000L),
         )
 
         assertTrue(reseeded.rootIntDomain(0).min >= 1L)

@@ -20,7 +20,7 @@ import com.eignex.klause.util.ExecutionControl
 internal fun finiteRequest(
     shape: FiniteSolveShape,
     engine: FiniteEngine = FiniteEngine.FIXED,
-    presolveConfig: PresolveConfig = PresolveConfig.NONE,
+    presolveConfig: PresolveConfig = PresolveConfig.OFF,
     explicitPresolveConfig: Boolean = false,
     presolveBudget: PresolveBudget? = null,
     randomSeed: Long = 17L,

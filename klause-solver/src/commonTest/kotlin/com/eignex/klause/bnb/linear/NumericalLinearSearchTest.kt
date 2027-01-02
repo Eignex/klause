@@ -180,7 +180,7 @@ class NumericalLinearSearchTest {
             problem,
             LinearObjective(realCoefficients = doubleArrayOf(0.0, 1.0)),
             maximize = true,
-            presolve = PresolveConfig.NONE,
+            presolve = PresolveConfig.OFF,
         )
 
         assertIs<OpenTheoryOptimum.Unbounded>(result)
@@ -212,7 +212,7 @@ class NumericalLinearSearchTest {
             problem,
             LinearObjective(realCoefficients = doubleArrayOf(0.0, 1.0)),
             maximize = true,
-            presolve = PresolveConfig.NONE,
+            presolve = PresolveConfig.OFF,
         )
 
         val optimal = assertIs<OpenTheoryOptimum.Optimal>(result)
@@ -243,7 +243,7 @@ class NumericalLinearSearchTest {
         val result = optimize(
             problem,
             LinearObjective(realCoefficients = doubleArrayOf(1.0)),
-            presolve = PresolveConfig.NONE,
+            presolve = PresolveConfig.OFF,
         )
 
         val optimal = assertIs<OpenTheoryOptimum.Optimal>(result)
@@ -269,9 +269,9 @@ class NumericalLinearSearchTest {
         )
 
         assertIs<OpenTheoryOptimum.Infeasible>(
-            optimize(problem, LinearObjective(realCoefficients = doubleArrayOf(1.0)), presolve = PresolveConfig.NONE),
+            optimize(problem, LinearObjective(realCoefficients = doubleArrayOf(1.0)), presolve = PresolveConfig.OFF),
         )
-        assertIs<OpenTheoryResult.Unsat>(satisfy(problem, presolve = PresolveConfig.NONE))
+        assertIs<OpenTheoryResult.Unsat>(satisfy(problem, presolve = PresolveConfig.OFF))
     }
 
     @Test
@@ -296,7 +296,7 @@ class NumericalLinearSearchTest {
         val result = optimize(
             problem,
             LinearObjective(realCoefficients = doubleArrayOf(1.0, 1e-16)),
-            presolve = PresolveConfig.NONE,
+            presolve = PresolveConfig.OFF,
         )
 
         assertIs<OpenTheoryOptimum.Optimal>(result)
@@ -323,7 +323,7 @@ class NumericalLinearSearchTest {
         val result = optimize(
             problem,
             LinearObjective(realCoefficients = doubleArrayOf(1.0)),
-            presolve = PresolveConfig.NONE,
+            presolve = PresolveConfig.OFF,
         )
 
         val optimal = assertIs<OpenTheoryOptimum.Optimal>(result)

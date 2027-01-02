@@ -16,7 +16,7 @@ class SourceExecutionPolicyTest {
 
         assertFailsWith<PipelineConfigException> {
             SourceExecutionRequest(invocation, ExecutionOptions(),
-                presolveConfig = PresolveConfig.parse("off,+probe-open"))
+                presolveConfig = PresolveConfig.parse("off,+probe"))
         }
         SourceExecutionRequest(invocation, ExecutionOptions(), presolveConfig = PresolveConfig.parse("off"))
     }

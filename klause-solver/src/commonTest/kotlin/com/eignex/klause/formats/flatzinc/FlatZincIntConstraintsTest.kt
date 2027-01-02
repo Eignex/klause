@@ -4,12 +4,9 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.DivMod
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.localsearch.LocalSearchModel
-import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
@@ -20,8 +17,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 
 class FlatZincIntConstraintsTest {
-    private val recovery = PresolveConfig.parse("integer-structure")
-
     @Test
     fun `a shared division is implied only when all its uses are classified`() {
         val declarations = "var 0..8: a; var 1..3: b; var 0..8: q; var 0..2: r;"
@@ -97,125 +92,6 @@ class FlatZincIntConstraintsTest {
             assertEquals(3, relation.vars.size)
             assertEquals(if (predicate == "all_different_int") emptyList() else listOf(0L), relation.exceptSet.toList())
         }
-    }
-
-    @Test
-    fun `negative bounds should make nonnegative channel sums false without restricting their inputs`() {
-        for (op in listOf("le", "eq")) {
-            for (bound in listOf(-1L, Long.MIN_VALUE)) {
-                val assignments = channelledAssignments(
-                    "constraint int_lin_${op}_reif([${Long.MAX_VALUE}, 2, 0], [x, x, y], $bound, r);",
-                )
-
-                assertEquals(
-                    setOf(
-                        listOf(false, false, false),
-                        listOf(false, true, false),
-                        listOf(true, false, false),
-                        listOf(true, true, false),
-                    ),
-                    assignments,
-                )
-            }
-        }
-    }
-
-    @Test
-    fun `zero sum recovery should find channels on either side of the row`() {
-        val sum = "constraint int_lin_le_reif([2, 3], [x, y], 0, r);"
-        val channels = "constraint bool2int(a, x); constraint bool2int(b, y);"
-        for (constraints in listOf("$sum $channels", "$channels $sum")) {
-            val source = parseFlatZinc(
-                """
-                var bool: a;
-                var bool: b;
-                var bool: r;
-                var 0..1: x;
-                var 0..1: y;
-                $constraints
-                solve satisfy;
-                """.trimIndent(),
-            ).problem
-
-            val prepared = Presolver.runSource(source, recovery).problem
-
-            assertEquals(3, source.factors.count { it is Linear && it.isEquivalent })
-            assertEquals(2, prepared.factors.count { it is Linear && it.isEquivalent })
-        }
-    }
-
-    @Test
-    fun `reified nonnegative zero sums should preserve every Boolean assignment`() {
-        for (op in listOf("le", "eq")) {
-            val assignments = channelledAssignments("constraint int_lin_${op}_reif([2, 3, 0], [x, x, y], 0, r);")
-
-            assertEquals(
-                setOf(
-                    listOf(false, false, true),
-                    listOf(false, true, true),
-                    listOf(true, false, false),
-                    listOf(true, true, false),
-                ),
-                assignments,
-            )
-        }
-    }
-
-    @Test
-    fun `a zero sum should respect oppositely oriented channels of one Boolean`() {
-        val assignments = presolvedAssignments(
-            """
-            var bool: a;
-            var bool: r;
-            var 0..1: x;
-            var 0..1: y;
-            constraint int_lin_eq_reif([1], [x], 0, a);
-            constraint bool2int(a, y);
-            constraint int_lin_eq_reif([1, 1], [x, y], 0, r);
-            solve satisfy;
-            """.trimIndent(),
-            "a", "r",
-        )
-
-        assertEquals(setOf(listOf(false, false), listOf(true, false)), assignments)
-    }
-
-    @Test
-    fun `signed sums should preserve cancellation between Boolean channels`() {
-        val assignments = presolvedAssignments(
-            """
-            var bool: a;
-            var bool: b;
-            var 0..1: x;
-            var 0..1: y;
-            constraint bool2int(a, x);
-            constraint bool2int(b, y);
-            constraint int_lin_eq([1, -1], [x, y], 0);
-            solve satisfy;
-            """.trimIndent(),
-            "a", "b",
-        )
-
-        assertEquals(setOf(listOf(false, false), listOf(true, true)), assignments)
-    }
-
-    @Test
-    fun `unreified zero sums should pin only nonzero weighted channels`() {
-        val assignments = presolvedAssignments(
-            """
-            var bool: a;
-            var bool: b;
-            var 0..1: x;
-            var 0..1: y;
-            constraint int_lin_le([3, 0], [x, y], 0);
-            constraint bool2int(a, x);
-            constraint bool2int(b, y);
-            solve satisfy;
-            """.trimIndent(),
-            "a", "b",
-        )
-
-        assertEquals(setOf(listOf(false, false), listOf(false, true)), assignments)
     }
 
     @Test
@@ -455,29 +331,4 @@ class FlatZincIntConstraintsTest {
             if (expectSat) assertIs<SolveResult.Sat>(result, source) else assertIs<SolveResult.Unsat>(result, source)
         }
     }
-
-    // The values that the solutions of the presolved model give the named Boolean variables.
-    private fun presolvedAssignments(source: String, vararg names: String): Set<List<Boolean>> {
-        val program = parseFlatZinc(source)
-        val prepared = Presolver.runSource(program.problem, recovery).problem
-        return BacktrackSolver(prepared.bake()).enumerate(BacktrackParams(randomSeed = 0L))
-            .map { sample -> names.map { sample.bools[program.boolVarsByName.getValue(it)] } }
-            .toSet()
-    }
-
-    // The values of a, b and the reified row r, where the integers x and y channel a and b.
-    private fun channelledAssignments(row: String) = presolvedAssignments(
-        """
-        var bool: a;
-        var bool: b;
-        var bool: r;
-        var 0..1: x;
-        var 0..1: y;
-        $row
-        constraint bool2int(a, x);
-        constraint bool2int(b, y);
-        solve satisfy;
-        """.trimIndent(),
-        "a", "b", "r",
-    )
 }

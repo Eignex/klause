@@ -157,7 +157,7 @@ class LpTerminalDeclineTest {
             val request = FiniteSolveRequest(
                 shape = shape,
                 engine = FiniteEngine.FIXED,
-                presolveConfig = PresolveConfig.NONE,
+                presolveConfig = PresolveConfig.OFF,
                 explicitPresolveConfig = true,
                 solutionSetSensitive = allSolutions,
                 cancellation = cancellation,

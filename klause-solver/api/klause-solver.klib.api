@@ -219,7 +219,6 @@ final enum class com.eignex.klause.solver.source/ExecutionOptionCategory : kotli
     enum entry LOCAL_SEARCH // com.eignex.klause.solver.source/ExecutionOptionCategory.LOCAL_SEARCH|null[0]
     enum entry LP // com.eignex.klause.solver.source/ExecutionOptionCategory.LP|null[0]
     enum entry PORTFOLIO // com.eignex.klause.solver.source/ExecutionOptionCategory.PORTFOLIO|null[0]
-    enum entry PRESOLVE // com.eignex.klause.solver.source/ExecutionOptionCategory.PRESOLVE|null[0]
 
     final val entries // com.eignex.klause.solver.source/ExecutionOptionCategory.entries|#static{}entries[0]
         final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.solver.source/ExecutionOptionCategory> // com.eignex.klause.solver.source/ExecutionOptionCategory.entries.<get-entries>|<get-entries>#static(){}[0]
@@ -588,6 +587,8 @@ final class <#A: kotlin/Any?> com.eignex.klause.solver.source/ExecutionOption { 
         final fun <get-defaultValue>(): kotlin/String // com.eignex.klause.solver.source/ExecutionOption.defaultValue.<get-defaultValue>|<get-defaultValue>(){}[0]
     final val description // com.eignex.klause.solver.source/ExecutionOption.description|{}description[0]
         final fun <get-description>(): kotlin/String // com.eignex.klause.solver.source/ExecutionOption.description.<get-description>|<get-description>(){}[0]
+    final val hidden // com.eignex.klause.solver.source/ExecutionOption.hidden|{}hidden[0]
+        final fun <get-hidden>(): kotlin/Boolean // com.eignex.klause.solver.source/ExecutionOption.hidden.<get-hidden>|<get-hidden>(){}[0]
     final val id // com.eignex.klause.solver.source/ExecutionOption.id|{}id[0]
         final fun <get-id>(): kotlin/String // com.eignex.klause.solver.source/ExecutionOption.id.<get-id>|<get-id>(){}[0]
     final val valueType // com.eignex.klause.solver.source/ExecutionOption.valueType|{}valueType[0]

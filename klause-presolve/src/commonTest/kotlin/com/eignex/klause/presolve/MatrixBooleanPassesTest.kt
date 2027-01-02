@@ -53,12 +53,9 @@ class MatrixBooleanPassesTest {
 
         val structuralCursor = matrix.newCursor()
         val compCursor = matrix.newCursor()
-        val xorCursor = matrix.newCursor()
         val subsumeCursor = matrix.newCursor()
-        val amoCursor = matrix.newCursor()
         val implCursor = matrix.newCursor()
         val bveCursor = matrix.newCursor()
-        val bceCursor = matrix.newCursor()
         val probeOpenCursor = matrix.newCursor()
         val probeCursor = matrix.newCursor()
         val symCursor = matrix.newCursor()
@@ -66,14 +63,11 @@ class MatrixBooleanPassesTest {
         repeat(2) {
             StructuralReduction.reduceOnMatrix(matrix, structuralCursor, isFinite = true, control = token)
             ComparisonClauseFold.foldOnMatrix(matrix, compCursor, protectedBools, control = token)
-            XorUnits.deriveOnMatrix(matrix, xorCursor, token)
             OriginalClauseSubsumption.simplifyOnMatrix(matrix, subsumeCursor, token)
-            AmoCliqueMerge.mergeOnMatrix(matrix, amoCursor, source = false, control = token)
             ImplicationGraph.reduceOnMatrix(
                 matrix, implCursor, isFinite = false, objectiveBoolVars = protectedBools, control = token,
             )
             BoundedVariableElimination.eliminateOnMatrix(matrix, bveCursor, protectedBools, token)
-            BlockedClauseElimination.eliminateOnMatrix(matrix, bceCursor, protectedBools, token)
             Probing.probeIntervalOnMatrix(matrix, probeOpenCursor, control = token)
             Probing.probeFiniteOnMatrix(matrix, probeCursor, baked, control = token)
             SymmetryBreaking.breakOnMatrix(
@@ -95,9 +89,7 @@ class MatrixBooleanPassesTest {
         assertZeroWork("comp-2") {
             ComparisonClauseFold.foldOnMatrix(matrix, compCursor, protectedBools, control = token)
         }
-        assertZeroWork("xor-2") { XorUnits.deriveOnMatrix(matrix, xorCursor, token) }
         assertZeroWork("subsume-2") { OriginalClauseSubsumption.simplifyOnMatrix(matrix, subsumeCursor, token) }
-        assertZeroWork("amo-2") { AmoCliqueMerge.mergeOnMatrix(matrix, amoCursor, source = false, control = token) }
         assertZeroWork("impl-2") {
             ImplicationGraph.reduceOnMatrix(
                 matrix, implCursor, isFinite = false, objectiveBoolVars = protectedBools, control = token,
@@ -106,7 +98,6 @@ class MatrixBooleanPassesTest {
         assertZeroWork("bve-2") {
             BoundedVariableElimination.eliminateOnMatrix(matrix, bveCursor, protectedBools, token)
         }
-        assertZeroWork("bce-2") { BlockedClauseElimination.eliminateOnMatrix(matrix, bceCursor, protectedBools, token) }
         assertZeroWork("probe-open-2") {
             Probing.probeIntervalOnMatrix(matrix, probeOpenCursor, control = token)
         }
@@ -194,7 +185,7 @@ class MatrixBooleanPassesTest {
     }
 
     @Test
-    fun `comparison clause fold impl graph bve and bce reconstruct valid original witnesses on matrix`() {
+    fun `comparison clause fold impl graph and bve reconstruct valid original witnesses on matrix`() {
         val problem = intProblem(
             arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
             // Comparison-clause pair over b0, b1 -> ComparisonClause(x0 <= 2 || x1 >= 3)
@@ -204,7 +195,7 @@ class MatrixBooleanPassesTest {
             // Equivalence b2 <-> b3 -> merges b3 into b2
             Clause(intArrayOf(neg(2), pos(3))),
             Clause(intArrayOf(neg(3), pos(2))),
-            // Pure-SAT chain over b2, b4, b5 for BVE & BCE (ternary clause stays outside the binary SCC)
+            // Pure-SAT chain over b2, b4, b5 for BVE (ternary clause stays outside the binary SCC)
             Clause(intArrayOf(pos(2), pos(4), pos(5))),
             Clause(intArrayOf(neg(4), pos(5))),
             Clause(intArrayOf(neg(2), neg(5))),
@@ -217,7 +208,6 @@ class MatrixBooleanPassesTest {
             ImplicationGraph.reduceOnMatrix(matrix, matrix.newCursor(), isFinite = false).changed,
         )
         assertTrue(BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor()).changed)
-        BlockedClauseElimination.eliminateOnMatrix(matrix, matrix.newCursor())
 
         val mat = assertNotNull(PresolveMatrixCodec.materialize(matrix))
         assertTrue(mat.factors.any { it is ComparisonClause })

@@ -2,7 +2,6 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.bool.isClausal
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.linear.ExactEqualityEchelon
@@ -30,11 +29,8 @@ enum class PresolveTiming {
     /** Cheap, run every round (bound/coefficient reductions, substitution). */
     FAST,
 
-    /** Moderate cost (symmetry detection); run from the default level up. */
+    /** Moderate cost (symmetry, probing, clause/variable elimination); run from the default level up. */
     MEDIUM,
-
-    /** Expensive; run only at the aggressive level. */
-    EXHAUSTIVE,
 }
 
 private fun modelSizeOf(liveFactors: Int, numBoolVars: Int, numIntVars: Int): Long =
@@ -59,22 +55,14 @@ internal fun matrixComplexity(matrix: PresolveMatrix): Long {
     return complexity
 }
 
-private fun preservesClausalLane(config: PresolveConfig): Boolean =
-    config.emphasis != PresolveEmphasis.AGGRESSIVE &&
-        PresolvePass.MERGE_AMO_CLIQUES !in config.overrides
-
 private fun isPureClausalNoOpPass(pass: PresolvePass): Boolean = when (pass) {
     PresolvePass.STRENGTHEN_COEFFICIENTS,
     PresolvePass.REDUCE_DIOPHANTINE,
     PresolvePass.REDUCE_STRUCTURAL,
     PresolvePass.FOLD_COMPARISON_CLAUSES,
-    PresolvePass.DERIVE_XOR_UNITS,
     -> true
     else -> false
 }
-
-private fun isUnconditionalExactIntegralEquality(row: MatrixRow): Boolean =
-    isUnconditionalIntegralRow(row) && row.isPoint
 
 private fun isUnconditionalIntegralRow(row: MatrixRow): Boolean =
     row.isUnconditional && !row.excluded && !row.hasReals && !row.hasBools &&
@@ -100,12 +88,12 @@ private class MatrixRoundHost(
     initialCtx: PresolveContext,
     private val stop: ExecutionControl,
     private val finiteBase: BakedProblem? = null,
-    config: PresolveConfig = PresolveConfig.DEFAULT,
+    private val config: PresolveConfig = PresolveConfig.DEFAULT,
     exactEqualityEchelon: ExactEqualityEchelon? = null,
     private val deferSourceSymmetry: Boolean = false,
 ) : PresolveRoundEngine.RoundHost {
     private val tuning: PresolveTuning = config.tuning
-    private val preserveClauses: Boolean = preservesClausalLane(config)
+    private val effortScale: Double = config.effortScale
     var ctx: PresolveContext = initialCtx
     var matrix: PresolveMatrix? = null
         private set
@@ -127,8 +115,6 @@ private class MatrixRoundHost(
     // Change-log watch cursors driving inputRevision() for skipAfterEmpty passes without private indexes.
     private val strengthenWatchCursor = MatrixChangeCursor()
     private var strengthenRevision = 0L
-    private val parityWatchCursor = MatrixChangeCursor()
-    private var parityRevision = 0L
     private val sparsifyWatchCursor = MatrixChangeCursor()
     private var sparsifyRevision = 0L
 
@@ -176,7 +162,6 @@ private class MatrixRoundHost(
             for (r in 0 until cols.numRealVars) if (cols.isRealFixed(r)) set(r)
         }
         loaded.syncCursor(strengthenWatchCursor)
-        loaded.syncCursor(parityWatchCursor)
         loaded.syncCursor(sparsifyWatchCursor)
         return loaded
     }
@@ -264,17 +249,12 @@ private class MatrixRoundHost(
         val m = matrix ?: return when (pass) {
             PresolvePass.STRENGTHEN_COEFFICIENTS,
             PresolvePass.SPARSIFY_LINEAR_ROWS,
-            PresolvePass.DERIVE_XOR_UNITS,
             -> 0L
             else -> null
         }
         return when (pass) {
             PresolvePass.STRENGTHEN_COEFFICIENTS -> updateStrengthenRevision(m)
-
             PresolvePass.SPARSIFY_LINEAR_ROWS -> updateSparsifyRevision(m)
-
-            PresolvePass.DERIVE_XOR_UNITS -> updateParityRevision(m)
-
             else -> null
         }
     }
@@ -346,29 +326,20 @@ private class MatrixRoundHost(
         return sparsifyRevision
     }
 
-    private fun updateParityRevision(m: PresolveMatrix): Long {
-        val cursor = parityWatchCursor
-        if (m.changeLog.unchangedSince(cursor, bools = true, ints = true)) return parityRevision
-        fun isParityRow(slot: Int): Boolean =
-            m.rowOrNull(slot)?.let { isUnconditionalExactIntegralEquality(it) } == true
-        val relevant = anyTouchedSlot(m, cursor) { m.factorOrNull(it) is Xor || isParityRow(it) } ||
-            anySlotOfTouchedBools(m, cursor) { m.factorOrNull(it) is Xor } ||
-            anySlotOfTouchedInts(m, cursor) { isParityRow(it) }
-        m.syncCursor(cursor)
-        if (relevant) parityRevision++
-        return parityRevision
-    }
-
-    private fun skipsClausalAmoMerge(): Boolean = preserveClauses && matrix?.isClausal == true
-
     private fun hasDependentEqualitiesWork(): Boolean =
         state.exactEqualityEchelon != null || problem.semantics.relaxesRows(problem.numRealVars)
 
     private fun skipsUnloadedSymmetry(pass: PresolvePass, token: ExecutionControl): Boolean =
         matrix == null && !ctx.solutionSetSensitive &&
-            (pass == PresolvePass.BREAK_SYMMETRIES ||
-                (pass == PresolvePass.BREAK_OBJECTIVE_SYMMETRIES && !ctx.modelBreaksSymmetry)) &&
+            pass == PresolvePass.BREAK_SYMMETRIES &&
             SymmetryBreaking.exceedsInitialRoundBudget(problem, tuning, token)
+
+    private fun skipsFiniteClausalProbePass(pass: PresolvePass): Boolean =
+        isFinite &&
+            config.overrides[pass] != true &&
+            (pass == PresolvePass.PROBE || pass == PresolvePass.IMPLICATION_GRAPH) &&
+            (matrix?.isClausal ?: isPureClausal()) &&
+            ctx.presolveBudget?.invocations?.any { it.lane == PresolveLane.SOURCE && it.pass == pass.id } == true
 
     override fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome {
         val budget = ctx.presolveBudget
@@ -384,8 +355,8 @@ private class MatrixRoundHost(
                     (isFinite || (pass.sourceEligible(problem) &&
                         !(deferSourceSymmetry && pass == PresolvePass.BREAK_SYMMETRIES))) &&
                     (pass != PresolvePass.ELIMINATE_AFFINE_SINGLETONS || state.hasAffineWork(matrix, token)) &&
-                    (pass != PresolvePass.MERGE_AMO_CLIQUES || !skipsClausalAmoMerge()) &&
-                    (pass != PresolvePass.DROP_DEPENDENT_EQUALITIES || hasDependentEqualitiesWork())
+                    (pass != PresolvePass.DROP_DEPENDENT_EQUALITIES || hasDependentEqualitiesWork()) &&
+                    !skipsFiniteClausalProbePass(pass)
             },
         ) { invocation ->
             if (matrix == null && isPureClausalNoOpPass(pass)) {
@@ -417,11 +388,7 @@ private class MatrixRoundHost(
             val passToken = if (hadMatrix || slice == null || budget == null) {
                 token
             } else {
-                wrap(
-                    budget.passSlice(
-                        tuning.passWorkLimit(pass.timing), PresolveTuning.DEFAULT.passWorkLimit(pass.timing), stop,
-                    ),
-                )
+                wrap(budget.passSlice(tuning.passWorkLimit(pass, effortScale), stop))
             }
 
             val result = pass.applyMatrix(m, state, ctx, passToken)
@@ -433,7 +400,6 @@ private class MatrixRoundHost(
                 }
                 invocation?.interrupted = false
                 if (pass == PresolvePass.STRENGTHEN_COEFFICIENTS) m.syncCursor(strengthenWatchCursor)
-                if (pass == PresolvePass.DERIVE_XOR_UNITS) m.syncCursor(parityWatchCursor)
                 if (pass == PresolvePass.SPARSIFY_LINEAR_ROWS) m.syncCursor(sparsifyWatchCursor)
                 return@observeRoundPass PassOutcome.UNCHANGED
             }
@@ -542,6 +508,11 @@ object Presolver {
         }
         val tuning = config.tuning
         presolveBudget?.tuning = tuning
+        presolveBudget?.armOuterSafetyLimit(
+            modelSizeOf(problem.factors.size, problem.numBoolVars, problem.numIntVars) + problem.numRealVars,
+            config.effortScale,
+            tuning,
+        )
         val mark = TimeSource.Monotonic.markNow()
         val context = PresolveContext.of(
             linearObjective,
@@ -596,13 +567,20 @@ object Presolver {
         exactEqualityEchelon: ExactEqualityEchelon? = null,
         deferSymmetry: Boolean = false,
     ): SourcePresolved {
-        val passes = problemPasses(problem, config, context, PresolvePass.Capability.SOURCE)
+        val passes = config.problemPasses(context, PresolvePass.Capability.SOURCE)
         if (passes.isEmpty() || config.maxRounds == 0) return SourcePresolved(problem)
         if (cancellation()) return SourcePresolved(problem)
         val stop = cancellation.ensureBoundedPolling()
+        val tuning = config.tuning
+        context.presolveBudget?.armOuterSafetyLimit(
+            modelSizeOf(problem.factors.size, problem.numBoolVars, problem.numIntVars) + problem.numRealVars,
+            config.effortScale,
+            tuning,
+        )
         val ctx = context.withCancellation(stop)
             .withPresolveBudget(context.presolveBudget)
-        val tuning = config.tuning
+            .withObjectiveSymmetry(config.usesObjectiveSymmetry(context))
+            .withEffortScale(config.effortScale)
         val host = MatrixRoundHost(
             problem = problem,
             isFinite = false,
@@ -621,6 +599,7 @@ object Presolver {
             host,
             config.abortFraction,
             tuning,
+            config.effortScale,
         )
         val m = host.matrix
         val folded = if (rounds.infeasible || m == null) null else foldLeftoverRows(m, passes, stop)
@@ -661,45 +640,6 @@ object Presolver {
         return owner.takeIf { matrix.foldAllSingleVarRows(pollOnly) }
     }
 
-    private val defaultClausalPasses = listOf(
-        PresolvePass.PROBE,
-        PresolvePass.IMPLICATION_GRAPH,
-        PresolvePass.ELIMINATE_BOOL_VARS,
-        PresolvePass.ELIMINATE_BLOCKED_CLAUSES,
-    )
-
-    private fun problemPasses(
-        problem: Problem,
-        config: PresolveConfig,
-        context: PresolveContext,
-        capability: PresolvePass.Capability,
-    ): List<PresolvePass> {
-        val base = config.problemPasses(context, capability)
-        val passes = if (config.emphasis == PresolveEmphasis.DEFAULT && problem.isClausal() &&
-            context.linearObjective == null && context.objectiveBoolVars.isEmpty()
-        ) {
-            val promoted = defaultClausalPasses.filter { pass ->
-                pass !in config.overrides &&
-                    capability.supports(pass.capability) &&
-                    (!context.solutionSetSensitive || pass.guarantees.bijection) &&
-                    (!context.solutionCoverage || pass.guaranteesUnder(context).coversSource)
-            }
-            if (promoted.isEmpty()) {
-                base
-            } else {
-                val combined = PresolvePass.entries.filter { it in base || it in promoted }
-                if (PresolvePass.PROBE in combined) combined - PresolvePass.PROBE_OPEN_RANGES else combined
-            }
-        } else {
-            base
-        }
-        // Cardinality conversion displaces native clause propagation, learning, and clausal local
-        // search. Keep clausal problems in that lane unless the caller selects the stronger
-        // preparation policy.
-        val preserveClauses = problem.isClausal() && preservesClausalLane(config)
-        return if (preserveClauses) passes - PresolvePass.MERGE_AMO_CLIQUES else passes
-    }
-
     /**
      * Apply [config]'s passes to [problem] under [context]. A fired [cancellation] returns the partial
      * result, which stays sound because every pass is. Standalone calls run without an exact
@@ -724,7 +664,7 @@ object Presolver {
         admitMaterialization: Boolean = true,
         exactEqualityEchelon: ExactEqualityEchelon? = null,
     ): Presolved {
-        val passes = problemPasses(problem, config, context, PresolvePass.Capability.FINITE)
+        val passes = config.problemPasses(context, PresolvePass.Capability.FINITE)
         val maxRounds = config.maxRounds
         if ((!runBinarySubstitution && (passes.isEmpty() || maxRounds == 0)) ||
             problem.baked is PropagationResult.Unsat ||
@@ -736,6 +676,11 @@ object Presolver {
         }
         val stop = cancellation.ensureBoundedPolling()
         val tuning = config.tuning
+        context.presolveBudget?.armOuterSafetyLimit(
+            modelSizeOf(problem.factors.size, problem.numBoolVars, problem.numIntVars) + problem.numRealVars,
+            config.effortScale,
+            tuning,
+        )
         // Derive the underdetermined flag once from the original problem — later rounds shrink the factor
         // set, so a per-round ratio would spuriously read as underdetermined.
         val underdetermined = problem.factors.isNotEmpty() &&
@@ -743,6 +688,8 @@ object Presolver {
         val ctx = context.withCancellation(stop)
             .withAffineUnderdetermined(underdetermined)
             .withPresolveBudget(context.presolveBudget)
+            .withObjectiveSymmetry(config.usesObjectiveSymmetry(context))
+            .withEffortScale(config.effortScale)
         val host = MatrixRoundHost(
             problem = problem,
             isFinite = true,
@@ -774,9 +721,11 @@ object Presolver {
                 }
             }
         }
-        if (!infeasible && passes.isNotEmpty() && maxRounds > 0 && !stop()) {
+        if (!infeasible && passes.isNotEmpty() && maxRounds > 0 && !stop() &&
+            ctx.presolveBudget?.outerSafetyExhausted() != true
+        ) {
             val rounds = PresolveRoundEngine.run(
-                passes, maxRounds, stop, ctx.presolveBudget, host, config.abortFraction, tuning,
+                passes, maxRounds, stop, ctx.presolveBudget, host, config.abortFraction, tuning, config.effortScale,
             )
             fired.addAll(rounds.fired)
             infeasible = infeasible || rounds.infeasible || host.matrix?.infeasible == true

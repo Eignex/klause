@@ -14,7 +14,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 internal val symConfig = PresolveConfig.parse("off,+symmetry").withEffort(maxRounds = 1)
-internal val objSymConfig = PresolveConfig.parse("off,+objective-symmetry").withEffort(maxRounds = 1)
+internal val objSymConfig = symConfig
 
 // Whether propagation accepts the pinned point. Booleans stay free when `bools` is null.
 internal fun isFeasible(problem: Problem, ints: LongArray, bools: BooleanArray? = null): Boolean {

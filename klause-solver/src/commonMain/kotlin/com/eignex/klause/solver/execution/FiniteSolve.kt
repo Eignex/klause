@@ -72,7 +72,7 @@ class FiniteSolveRequest(
     ) : this(
         shape = shape,
         engine = controls.engine,
-        presolveConfig = PresolveConfig.NONE,
+        presolveConfig = PresolveConfig.OFF,
         explicitPresolveConfig = true,
         solutionSetSensitive = true,
         cancellation = controls.cancellation,

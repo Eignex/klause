@@ -284,7 +284,7 @@ class PolynomialBlockExecutionTest {
         )
 
         val execution = assertPolynomial(
-            SourceSetup.execute(SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.NONE)),
+            SourceSetup.execute(SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.OFF)),
         )
 
         val assignment = assertIs<OpenTheoryResult.Sat>(execution).assignment
@@ -332,7 +332,7 @@ class PolynomialBlockExecutionTest {
         )
 
         val result = assertPolynomial(
-            SourceSetup.execute(SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.NONE)),
+            SourceSetup.execute(SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.OFF)),
         )
 
         assertIs<OpenTheoryResult.Unsat>(result)
@@ -370,7 +370,7 @@ class PolynomialBlockExecutionTest {
         )
 
         val result = assertPolynomial(
-            SourceSetup.execute(SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.NONE)),
+            SourceSetup.execute(SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.OFF)),
         )
 
         assertIs<OpenTheoryResult.Unsat>(result)
@@ -396,7 +396,7 @@ class PolynomialBlockExecutionTest {
         )
 
         val execution = assertPolynomial(
-            SourceSetup.execute(SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.NONE)),
+            SourceSetup.execute(SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.OFF)),
         )
 
         val assignment = assertIs<OpenTheoryResult.Sat>(execution).assignment
@@ -430,7 +430,7 @@ class PolynomialBlockExecutionTest {
                 SourceExecutionRequest(
                     invocation,
                     polynomial = PolynomialTheoryParams(cancellation = cancelEarly),
-                    presolveConfig = PresolveConfig.NONE,
+                    presolveConfig = PresolveConfig.OFF,
                 ),
             ),
         )

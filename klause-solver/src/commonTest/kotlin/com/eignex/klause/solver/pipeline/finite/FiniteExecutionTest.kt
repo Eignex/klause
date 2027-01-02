@@ -60,7 +60,7 @@ class FiniteExecutionTest {
             val shape = FiniteSolveShape(Problem.of(2, 0, emptyArray(),
                 arrayOf(Clause(intArrayOf(0, 2)))), false, false, null)
             val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
-                shape, engine, presolveConfig = PresolveConfig.NONE,
+                shape, engine, presolveConfig = PresolveConfig.OFF,
                 randomSeed = 17L, nodeBudget = NodeBudget(0L),
             )
 
@@ -80,7 +80,7 @@ class FiniteExecutionTest {
         val shape = FiniteSolveShape(program.problem, true, false, program.linearObjective(),
             searchHints = assertNotNull(program.searchHints))
         val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-            shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.NONE,
+            shape, FiniteEngine.FIXED, presolveConfig = PresolveConfig.OFF,
         )
         val points = ArrayList<List<Long>>()
 

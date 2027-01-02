@@ -87,7 +87,7 @@ internal fun SmtLibProblem.solveThroughSetup(
         SourceExecutionRequest(
             prepareSource(source),
             finiteRequest = { FiniteSolveRequest(it, SourceFiniteControls.Backtrack(params)) },
-            presolveConfig = PresolveConfig.NONE,
+            presolveConfig = PresolveConfig.OFF,
         ),
         SourceExecutionCallbacks(finite = FiniteSolveCallbacks({ sample = it }, { sample = it.sample })),
     )

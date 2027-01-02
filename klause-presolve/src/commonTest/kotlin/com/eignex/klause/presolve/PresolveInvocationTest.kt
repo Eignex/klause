@@ -84,22 +84,20 @@ class PresolveInvocationTest {
     }
 
     @Test
-    fun `Boolean cover pins should count as fixed columns in source and both finite hosts`() {
+    fun `Boolean cover pins should count as fixed columns in source and finite lanes`() {
         val pairs = 8
         val problem = Problem(2 * pairs, 0, emptyArray(), List(pairs) { Clause(intArrayOf(4 * it, 4 * it + 2)) })
         val costs = (0 until 2 * pairs).associateWith { if (it % 2 == 0) 2L else 1L }
         for (lane in PresolveLane.entries) {
-            for (config in listOf("off,+dual-fix", "off,+dual-fix,+bce")) {
-                val budget = PresolveBudget(Long.MAX_VALUE)
+            val budget = PresolveBudget(Long.MAX_VALUE)
 
-                budget.presolveIn(lane, problem, config, PresolveContext(objectiveBoolCoeffs = costs))
+            budget.presolveIn(lane, problem, "off,+dual-fix", PresolveContext(objectiveBoolCoeffs = costs))
 
-                val call = budget.invocations.first { it.pass == "dual-fix" }
-                assertEquals(pairs, call.fixedColumns, "$lane $config")
-                assertEquals(0, call.narrowedColumns)
-                assertEquals(call.input.factors, call.output.factors)
-                assertEquals(call.input.occurrences, call.output.occurrences)
-            }
+            val call = budget.invocations.first { it.pass == "dual-fix" }
+            assertEquals(pairs, call.fixedColumns, "$lane")
+            assertEquals(0, call.narrowedColumns)
+            assertEquals(call.input.factors, call.output.factors)
+            assertEquals(call.input.occurrences, call.output.occurrences)
         }
     }
 

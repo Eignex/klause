@@ -20,7 +20,7 @@ class PresolveContext(
     /** Cooperative cancellation polled by expensive passes. */
     val cancellation: ExecutionControl = ExecutionControl.Never,
     /** Root-bake probing policy for transformed problems. */
-    val bakeConfig: BakeConfig = BakeConfig.NONE,
+    val bakeConfig: BakeConfig = BakeConfig.OFF,
     /** Whether affine elimination should cap wide folds. */
     val affineUnderdetermined: Boolean = false,
     /** The presolve phase's shared work allowance. */
@@ -40,6 +40,12 @@ class PresolveContext(
         private set
 
     internal var allowRealColumnReductions: Boolean = false
+        private set
+
+    internal var useObjectiveSymmetry: Boolean = true
+        private set
+
+    internal var effortScale: Double = 1.0
         private set
 
     @InternalKlauseApi
@@ -63,6 +69,14 @@ class PresolveContext(
     ): PresolveContext = copy().apply {
         allowRealColumnReductions = allow
         objectiveRealCoeffs = realCoeffs
+    }
+
+    internal fun withObjectiveSymmetry(use: Boolean): PresolveContext = copy().apply {
+        useObjectiveSymmetry = use
+    }
+
+    internal fun withEffortScale(scale: Double): PresolveContext = copy().apply {
+        effortScale = scale
     }
 
     /** Integer variables read by the objective. */
@@ -125,6 +139,8 @@ class PresolveContext(
             it.objectiveRealCoeffs = this.objectiveRealCoeffs
         }
         it.allowRealColumnReductions = this.allowRealColumnReductions
+        it.useObjectiveSymmetry = this.useObjectiveSymmetry
+        it.effortScale = this.effortScale
     }
 
     /** Common presolve contexts. */

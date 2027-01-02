@@ -85,7 +85,7 @@ class OpenPresolveResultTest {
             row(0 to 1L, 1 to -1L, 2 to -2L, op = LinearOp.EQ, bound = 0L),
             row(1 to 1L, 2 to 2L, op = LinearOp.LE, bound = 4L),
         )
-        val aggregateOnly = PresolveConfig.parse("default,-symmetry,-probe-open")
+        val aggregateOnly = PresolveConfig.parse("default,-symmetry,-probe")
 
         val source = PresolvePipeline.prepareSource(spec, aggregateOnly)
         val result = assertIs<OpenPresolveResult.Tightened>(source.problem.closeOpenBounds())

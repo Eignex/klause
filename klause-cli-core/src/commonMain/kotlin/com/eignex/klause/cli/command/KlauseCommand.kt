@@ -326,7 +326,8 @@ internal class ParamsCommand(private val onAction: (CliAction) -> Unit) : CliktC
 
         val allParams = ExecutionOption.entries
             .filter { entry ->
-                (selectedCategory == null || entry.category.id == selectedCategory) && matches(
+                !entry.hidden &&
+                    (selectedCategory == null || entry.category.id == selectedCategory) && matches(
                     entry.id, entry.valueType, entry.defaultValue, entry.category.id, entry.description,
                 )
             }

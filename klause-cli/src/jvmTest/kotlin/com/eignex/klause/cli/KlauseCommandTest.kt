@@ -22,14 +22,18 @@ class KlauseCommandTest {
             full,
             "node-limit", "KLAUSE_ENGINE", "Backtrack / CP-SAT", "(default: auto)",
         )
+        assertFalse("presolve-work-limit" in full, full)
+        assertFalse("dry-run-presolve" in full, full)
 
         val filtered = acceptedCli("params", "pb-learning")
         assertMentions(filtered, "pb-learning", "(default: auto)")
         assertFalse("KLAUSE_ENGINE" in filtered, filtered)
 
-        val presolveOnly = acceptedCli("params", "--category", "presolve")
-        assertMentions(presolveOnly, "presolve-work-limit", "(default: auto)")
-        assertFalse("pb-learning" in presolveOnly, presolveOnly)
+        val generalOnly = acceptedCli("params", "--category", "general")
+        assertMentions(generalOnly, "node-limit", "(default: unlimited)")
+        assertFalse("pb-learning" in generalOnly, generalOnly)
+        assertFalse("presolve-work-limit" in generalOnly, generalOnly)
+        assertFalse("dry-run-presolve" in generalOnly, generalOnly)
 
         val badErr = refusedCli("params", "--category", "bogus")
         assertTrue("--category" in badErr, badErr)

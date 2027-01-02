@@ -168,7 +168,7 @@ class PreparedSourcePlanTest {
 
         val prepared = assertIs<OpenSourcePreparation.Planned>(
             source.prepareOpenSource(
-                config = com.eignex.klause.presolve.PresolveConfig.NONE,
+                config = com.eignex.klause.presolve.PresolveConfig.OFF,
                 projections = providers.prepare(source),
             ),
         )

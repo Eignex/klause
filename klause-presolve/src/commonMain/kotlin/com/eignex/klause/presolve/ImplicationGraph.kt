@@ -42,26 +42,33 @@ internal object ImplicationGraph {
         val work = GraphWork(control, DEFAULT_PASS_WORK_WEIGHT)
         if (!work.check()) return MatrixPassResult.INTERRUPTED
 
+        var fallbackBinary = false
         val implications = if (isFinite && finiteProblem != null && hasLiveUnfixedBool(matrix) &&
             (!matrix.modified || hasNonBinaryBoolFactor(matrix))
         ) {
-            val probeProblem = when (val view = buildLocalProbeProblem(finiteProblem, matrix, control)) {
-                is LocalProbeView.Ready -> view.problem
+            when (val view = buildLocalProbeProblem(finiteProblem, matrix, control)) {
+                is LocalProbeView.Ready -> {
+                    val probeProblem = view.problem
+                    val adj = Adjacency(2 * probeProblem.numBoolVars)
+                    val stoppedVar = probeProblem.forEachPropagatedImplication(
+                        cancellation = control,
+                        startVar = 0,
+                        wrap = false,
+                        addEdge = adj::addEdge,
+                    )
+                    if (stoppedVar >= 0) return MatrixPassResult.INTERRUPTED
+                    adj
+                }
                 LocalProbeView.Refuted -> {
                     matrix.syncCursor(cursor)
                     return MatrixPassResult.REFUTED
                 }
-                LocalProbeView.Interrupted -> return MatrixPassResult.INTERRUPTED
+                LocalProbeView.Interrupted -> {
+                    if (control()) return MatrixPassResult.INTERRUPTED
+                    fallbackBinary = true
+                    binaryMatrixImplications(matrix, work) ?: return MatrixPassResult.INTERRUPTED
+                }
             }
-            val adj = Adjacency(2 * probeProblem.numBoolVars)
-            val stoppedVar = probeProblem.forEachPropagatedImplication(
-                cancellation = control,
-                startVar = 0,
-                wrap = false,
-                addEdge = adj::addEdge,
-            )
-            if (stoppedVar >= 0) return MatrixPassResult.INTERRUPTED
-            adj
         } else {
             binaryMatrixImplications(matrix, work)
                 ?: return MatrixPassResult.INTERRUPTED
@@ -93,7 +100,7 @@ internal object ImplicationGraph {
 
         val droppedTransitive = dropTransitivelyRedundantMatrixBinaries(matrix, work, control)
         if (droppedTransitive) changed = true
-        val interrupted = !work.check()
+        val interrupted = fallbackBinary || !work.check()
         if (!interrupted) matrix.syncCursor(cursor)
         return MatrixPassResult(changed = changed, infeasible = matrix.infeasible, interrupted = interrupted)
     }

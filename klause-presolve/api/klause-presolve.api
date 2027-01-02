@@ -1,24 +1,22 @@
 public final class com/eignex/klause/presolve/BakeConfig {
 	public static final field Companion Lcom/eignex/klause/presolve/BakeConfig$Companion;
 	public fun <init> ()V
-	public fun <init> (ZZZIIJ)V
-	public synthetic fun <init> (ZZZIIJILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (ZDJ)V
+	public synthetic fun <init> (ZDJILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getAnyEnabled ()Z
-	public final fun getProbeBudgetPerVar ()I
-	public final fun getProbeFailedLiterals ()Z
-	public final fun getProbeIntBounds ()Z
-	public final fun getProbeIntHoles ()Z
+	public final fun getEffortScale ()D
+	public final fun getProbeInt ()Z
 	public final fun getProbeSeed ()J
-	public final fun getProbeTotalBudget ()I
 }
 
 public final class com/eignex/klause/presolve/BakeConfig$Companion {
 	public final fun from (Lcom/eignex/klause/presolve/PresolveConfig;Lcom/eignex/klause/presolve/PresolveContext;)Lcom/eignex/klause/presolve/BakeConfig;
 	public static synthetic fun from$default (Lcom/eignex/klause/presolve/BakeConfig$Companion;Lcom/eignex/klause/presolve/PresolveConfig;Lcom/eignex/klause/presolve/PresolveContext;ILjava/lang/Object;)Lcom/eignex/klause/presolve/BakeConfig;
-	public final fun getNONE ()Lcom/eignex/klause/presolve/BakeConfig;
+	public final fun getOFF ()Lcom/eignex/klause/presolve/BakeConfig;
 }
 
 public final class com/eignex/klause/presolve/PresolveBudget : com/eignex/klause/util/WorkMeter {
+	public static final field Companion Lcom/eignex/klause/presolve/PresolveBudget$Companion;
 	public fun <init> ()V
 	public fun <init> (J)V
 	public synthetic fun <init> (JILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -38,28 +36,30 @@ public final class com/eignex/klause/presolve/PresolveBudget : com/eignex/klause
 	public final fun spent ()J
 }
 
+public final class com/eignex/klause/presolve/PresolveBudget$Companion {
+	public final fun unlimited ()Lcom/eignex/klause/presolve/PresolveBudget;
+}
+
 public final class com/eignex/klause/presolve/PresolveConfig {
 	public static final field Companion Lcom/eignex/klause/presolve/PresolveConfig$Companion;
 	public fun <init> ()V
-	public fun <init> (Lcom/eignex/klause/presolve/PresolveEmphasis;Ljava/util/Map;Ljava/lang/Integer;Ljava/lang/Integer;DI)V
-	public synthetic fun <init> (Lcom/eignex/klause/presolve/PresolveEmphasis;Ljava/util/Map;Ljava/lang/Integer;Ljava/lang/Integer;DIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lcom/eignex/klause/presolve/PresolveEmphasis;Ljava/util/Map;DI)V
+	public synthetic fun <init> (Lcom/eignex/klause/presolve/PresolveEmphasis;Ljava/util/Map;DIILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun forLocalSearch ()Lcom/eignex/klause/presolve/PresolveConfig;
 	public final fun getAbortFraction ()D
+	public final fun getEffortScale ()D
 	public final fun getEmphasis ()Lcom/eignex/klause/presolve/PresolveEmphasis;
 	public final fun getMaxRounds ()I
 	public final fun getOverrides ()Ljava/util/Map;
-	public final fun probeBudgetPerVar ()I
-	public final fun probeTotalBudget ()I
 	public final fun problemPasses (Lcom/eignex/klause/presolve/PresolveContext;)Ljava/util/List;
 	public final fun resolved (Lcom/eignex/klause/presolve/PresolvePass;Lcom/eignex/klause/presolve/PresolveContext;)Z
-	public final fun withEffort (DILjava/lang/Integer;Ljava/lang/Integer;)Lcom/eignex/klause/presolve/PresolveConfig;
-	public static synthetic fun withEffort$default (Lcom/eignex/klause/presolve/PresolveConfig;DILjava/lang/Integer;Ljava/lang/Integer;ILjava/lang/Object;)Lcom/eignex/klause/presolve/PresolveConfig;
+	public final fun withEffort (DI)Lcom/eignex/klause/presolve/PresolveConfig;
+	public static synthetic fun withEffort$default (Lcom/eignex/klause/presolve/PresolveConfig;DIILjava/lang/Object;)Lcom/eignex/klause/presolve/PresolveConfig;
 }
 
 public final class com/eignex/klause/presolve/PresolveConfig$Companion {
-	public final fun getAUTO ()Lcom/eignex/klause/presolve/PresolveConfig;
 	public final fun getDEFAULT ()Lcom/eignex/klause/presolve/PresolveConfig;
-	public final fun getNONE ()Lcom/eignex/klause/presolve/PresolveConfig;
+	public final fun getOFF ()Lcom/eignex/klause/presolve/PresolveConfig;
 	public final fun parse (Ljava/lang/String;)Lcom/eignex/klause/presolve/PresolveConfig;
 }
 
@@ -102,15 +102,15 @@ public final class com/eignex/klause/presolve/PresolveEffortKt {
 
 public final class com/eignex/klause/presolve/PresolveEmphasis : java/lang/Enum {
 	public static final field AGGRESSIVE Lcom/eignex/klause/presolve/PresolveEmphasis;
-	public static final field CONSERVATIVE Lcom/eignex/klause/presolve/PresolveEmphasis;
 	public static final field Companion Lcom/eignex/klause/presolve/PresolveEmphasis$Companion;
 	public static final field DEFAULT Lcom/eignex/klause/presolve/PresolveEmphasis;
+	public static final field FAST Lcom/eignex/klause/presolve/PresolveEmphasis;
 	public static final field OFF Lcom/eignex/klause/presolve/PresolveEmphasis;
+	public final fun getAbortFraction ()D
+	public final fun getEffortScale ()D
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public final fun getId ()Ljava/lang/String;
 	public final fun getMaxRounds ()I
-	public final fun getProbeBudgetPerVar ()I
-	public final fun getProbeTotalBudget ()I
 	public final fun getTimings ()Ljava/util/Set;
 	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/presolve/PresolveEmphasis;
 	public static fun values ()[Lcom/eignex/klause/presolve/PresolveEmphasis;
@@ -123,27 +123,19 @@ public final class com/eignex/klause/presolve/PresolveEmphasis$Companion {
 
 public final class com/eignex/klause/presolve/PresolvePass : java/lang/Enum {
 	public static final field AGGREGATE_SUB_SUMS Lcom/eignex/klause/presolve/PresolvePass;
-	public static final field BREAK_OBJECTIVE_SYMMETRIES Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field BREAK_SYMMETRIES Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field Companion Lcom/eignex/klause/presolve/PresolvePass$Companion;
-	public static final field DERIVE_XOR_UNITS Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field DROP_DEPENDENT_EQUALITIES Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field DUAL_FIX Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field ELIMINATE_AFFINE_SINGLETONS Lcom/eignex/klause/presolve/PresolvePass;
-	public static final field ELIMINATE_BLOCKED_CLAUSES Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field ELIMINATE_BOOL_VARS Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field FOLD_COMPARISON_CLAUSES Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field IMPLICATION_GRAPH Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field LP_HARVEST Lcom/eignex/klause/presolve/PresolvePass;
-	public static final field MERGE_AMO_CLIQUES Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field MERGE_DUPLICATE_COLUMNS Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field PROBE Lcom/eignex/klause/presolve/PresolvePass;
-	public static final field PROBE_FAILED_LITERALS Lcom/eignex/klause/presolve/PresolvePass;
-	public static final field PROBE_INT_BOUNDS Lcom/eignex/klause/presolve/PresolvePass;
-	public static final field PROBE_INT_HOLES Lcom/eignex/klause/presolve/PresolvePass;
-	public static final field PROBE_OPEN_RANGES Lcom/eignex/klause/presolve/PresolvePass;
+	public static final field PROBE_INT Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field PROJECT_SINGLETON_INEQUALITIES Lcom/eignex/klause/presolve/PresolvePass;
-	public static final field RECOVER_INTEGER_STRUCTURE Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field REDUCE_DIOPHANTINE Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field REDUCE_STRUCTURAL Lcom/eignex/klause/presolve/PresolvePass;
 	public static final field REMOVE_REDUNDANT Lcom/eignex/klause/presolve/PresolvePass;
@@ -177,7 +169,6 @@ public final class com/eignex/klause/presolve/PresolvePass$Stage : java/lang/Enu
 }
 
 public final class com/eignex/klause/presolve/PresolveTiming : java/lang/Enum {
-	public static final field EXHAUSTIVE Lcom/eignex/klause/presolve/PresolveTiming;
 	public static final field FAST Lcom/eignex/klause/presolve/PresolveTiming;
 	public static final field MEDIUM Lcom/eignex/klause/presolve/PresolveTiming;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;

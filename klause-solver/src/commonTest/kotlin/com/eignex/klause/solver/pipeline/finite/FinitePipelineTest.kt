@@ -115,7 +115,7 @@ class FinitePipelineTest {
                 source, FiniteEngine.BACKTRACK, LinearObjective(intCoefficients = longArrayOf(1, 1, 1)),
             )
 
-            assertTrue("objective-symmetry" in assertNotNull(prepared.presolve).passes)
+            assertTrue("symmetry" in assertNotNull(prepared.presolve).passes)
             assertTrue(prepared.problem.factors.any { it is SymmetryHandling })
         }
     }
@@ -154,7 +154,7 @@ class FinitePipelineTest {
     fun `incomplete routes should apply an explicitly requested objective symmetry`() {
         val source = Problem(0, 3, Array(3) { IntDomain(0, 3) }, listOf(AllDifferent(intArrayOf(0, 1, 2))))
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
-        val config = PresolveConfig.parse("default,+objective-symmetry")
+        val config = PresolveConfig.parse("default,+symmetry")
 
         for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.MIXED, FiniteEngine.ALNS)) {
             val prepared = FinitePipeline.prepare(
@@ -203,7 +203,7 @@ class FinitePipelineTest {
     fun `completed root SAC refutations should survive finite projection and optional stops`() {
         val source = oddCycle()
         val specs = listOf(
-            "default", "off,+probe-int-holes", "off,+probe-int-holes,+strengthen", "default,+probe-int-holes",
+            "default", "off,+probe-int", "off,+probe-int,+strengthen", "default,+probe-int",
         )
         for (spec in specs) {
             for (stopAfterRefutation in listOf(false, true)) {
@@ -228,7 +228,7 @@ class FinitePipelineTest {
     @Test
     fun `interrupted root SAC should leave finite preparation indeterminate`() {
         val source = oddCycle()
-        for (spec in listOf("default", "off,+probe-int-holes")) {
+        for (spec in listOf("default", "off,+probe-int")) {
             val budget = PresolveBudget(Long.MAX_VALUE)
 
             val preparation = FinitePipeline.prepare(
@@ -471,7 +471,7 @@ class FinitePipelineTest {
         val probe = PresolveBudget(Long.MAX_VALUE)
         FinitePipeline.prepare(
             problem, FiniteEngine.BACKTRACK,
-            presolveConfig = PresolveConfig.NONE,
+            presolveConfig = PresolveConfig.OFF,
             presolveBudget = probe,
         )
         val oneBakeBudget = PresolveBudget(probe.spent())
@@ -479,7 +479,7 @@ class FinitePipelineTest {
 
         val preparation = FinitePipeline.prepare(
             problem, FiniteEngine.BACKTRACK,
-            presolveConfig = PresolveConfig.NONE,
+            presolveConfig = PresolveConfig.OFF,
             solveCancellation = token,
             presolveBudget = oneBakeBudget,
             optionalEngineBake = true,
@@ -498,7 +498,7 @@ class FinitePipelineTest {
     })
 
     // Presolve stops with `budget`, while the engine bake keeps running.
-    private fun prepareWithin(budget: PresolveBudget, problem: Problem, config: PresolveConfig = PresolveConfig.NONE) =
+    private fun prepareWithin(budget: PresolveBudget, problem: Problem, config: PresolveConfig = PresolveConfig.OFF) =
         FinitePipeline.prepare(
             problem, FiniteEngine.BACKTRACK, presolveConfig = config,
             cancellation = budget.orSpent(ExecutionControl.Never), solveCancellation = ExecutionControl.Never,
@@ -508,6 +508,6 @@ class FinitePipelineTest {
     private fun prepareSelected(
         source: Problem,
         plan: PreparedSourcePlan,
-        config: PresolveConfig = PresolveConfig.NONE,
+        config: PresolveConfig = PresolveConfig.OFF,
     ) = FinitePipeline.prepare(source, FiniteEngine.BACKTRACK, presolveConfig = config, preparedPlan = plan)
 }
