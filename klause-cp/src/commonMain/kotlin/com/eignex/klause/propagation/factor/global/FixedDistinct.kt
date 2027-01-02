@@ -3,7 +3,7 @@ package com.eignex.klause.propagation.factor.global
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factor.global.internals.fixedHallReason
-import com.eignex.klause.propagation.factor.global.internals.hallReason
+import com.eignex.klause.propagation.factor.global.internals.fixedOwnerReason
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
@@ -11,10 +11,10 @@ import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.checkedSub
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.subExactOrNull
 import com.eignex.util.numbers.toLongExact
 
 private val NO_FIXED_REASON = IntArray(0)
@@ -50,7 +50,7 @@ internal fun PropagationState.filterFixedDistinct(
     }
 
     fun record(row: Int, value: Long): IntArray? {
-        if (!batch || (except != null && value in except)) return null
+        if (except != null && value in except) return null
         val other = if (wide != null) {
             wide.put(bigIntOf(value) + checkNotNull(offsets)[row], row) ?: -1
         } else {
@@ -65,7 +65,7 @@ internal fun PropagationState.filterFixedDistinct(
     fun enqueueFixed(row: Int): IntArray? {
         val domain = intDomains[vars[row]]
         if (!domain.isFixed) return null
-        record(row, domain.min)?.let { return it }
+        if (batch) record(row, domain.min)?.let { return it }
         singles.add(row)
         return null
     }
@@ -80,18 +80,12 @@ internal fun PropagationState.filterFixedDistinct(
         val cached = reasons?.get(key)
         if (cached != null) return if (cached === NO_FIXED_REASON) null else cached
         val built = if (offsets == null) {
-            hallReason(this, intArrayOf(variable), premises)
+            fixedOwnerReason(variable, premises)
         } else {
             fixedHallReason(variable, intDomains[variable].min, undo.size, currentLevel).takeIf { it.isNotEmpty() }
         }
         reasons?.put(key, built ?: NO_FIXED_REASON)
         return built
-    }
-
-    fun translated(raw: Long, owner: Int, row: Int): Long? {
-        if (shifts != null) return subExactOrNull(raw + shifts[owner], shifts[row])
-        val value = bigIntOf(raw) + checkNotNull(offsets)[owner] - offsets[row]
-        return if (value.fitsLong()) value.toLongExact() else null
     }
 
     if (batch) {
@@ -124,7 +118,7 @@ internal fun PropagationState.filterFixedDistinct(
                     if (i == owner) continue
                     val raw = intDomains[vars[owner]].min
                     if (except != null && raw in except) continue
-                    val value = if (offsets == null) raw else translated(raw, owner, i) ?: continue
+                    val value = translated(raw, owner, i, offsets, shifts) { continue }
                     val current = intDomains[target]
                     if (value !in current) continue
                     val fixed = current.isFixed
@@ -147,7 +141,7 @@ internal fun PropagationState.filterFixedDistinct(
             checkFiniteWork()
             if (i == owner) continue
             val target = vars[i]
-            val value = if (offsets == null) raw else translated(raw, owner, i) ?: continue
+            val value = translated(raw, owner, i, offsets, shifts) { continue }
             val domain = intDomains[target]
             if (value !in domain) continue
             if (domain.isFixed || !excludeIntValue(target, value, why)) return conflict(owner, i)
@@ -155,4 +149,18 @@ internal fun PropagationState.filterFixedDistinct(
         }
     }
     return null
+}
+
+private inline fun translated(
+    raw: Long,
+    owner: Int,
+    target: Int,
+    offsets: List<BigInt>?,
+    shifts: LongArray?,
+    outside: () -> Nothing,
+): Long {
+    if (offsets == null) return raw
+    if (shifts != null) return checkedSub(raw + shifts[owner], shifts[target], outside)
+    val value = bigIntOf(raw) + offsets[owner] - offsets[target]
+    return if (value.fitsLong()) value.toLongExact() else outside()
 }
