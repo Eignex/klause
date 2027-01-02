@@ -445,11 +445,13 @@ private fun needsWideDomainLp(problem: Problem): Boolean {
 }
 
 // Deterministic per-stage work cap so a pre-bake LP the solver cannot close stops cleanly and falls
-// through to root baking without consuming an unbounded amount of work.
+// through to root baking; explicit large or unlimited presolve-work-limit lifts this default.
 private fun preBakeSlice(
     cancellation: ExecutionControl,
     budget: PresolveBudget?,
     tuning: PresolveTuning,
-): ExecutionControl = budget?.let {
-    it.slice(tuning.preBakeLpWorkLimit) or cancellation
-} ?: cancellation
+): ExecutionControl = budget?.passSlice(
+    tuning.preBakeLpWorkLimit,
+    PresolveTuning.DEFAULT.preBakeLpWorkLimit,
+    cancellation,
+) ?: cancellation

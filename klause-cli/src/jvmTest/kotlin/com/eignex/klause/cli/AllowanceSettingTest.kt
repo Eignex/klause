@@ -63,6 +63,7 @@ class AllowanceSettingTest {
         val (stop, budget) = SolveCore.presolveAllowance(context, ExecutionControl.Never)
 
         assertFalse(budget.isBounded)
+        assertFalse(budget.enforceTierWorkLimits)
         assertFalse(stop())
         assertNull(stop.deadline())
     }

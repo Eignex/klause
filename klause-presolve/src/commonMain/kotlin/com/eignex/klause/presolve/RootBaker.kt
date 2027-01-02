@@ -184,7 +184,11 @@ object RootBaker {
     private fun sacBudgetSlice(token: ExecutionControl, tuning: PresolveTuning?): ExecutionControl {
         if (tuning == null) return token
         val budget = token.presolveBudget() ?: return token
-        return token or budget.slice(tuning.exhaustivePassWorkLimit)
+        return budget.passSlice(
+            tuning.exhaustivePassWorkLimit,
+            PresolveTuning.DEFAULT.exhaustivePassWorkLimit,
+            token,
+        )
     }
 
     private fun observeTier(

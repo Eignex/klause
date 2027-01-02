@@ -35,7 +35,11 @@ internal object BoundedIntegerProbing {
             return RootBakeOutcome(base, complete = true)
         }
         val budget = cancellation.presolveBudget() ?: return RootBakeOutcome(base, complete = true)
-        val token = cancellation or budget.slice(tuning.exhaustivePassWorkLimit)
+        val token = budget.passSlice(
+            tuning.exhaustivePassWorkLimit,
+            PresolveTuning.DEFAULT.exhaustivePassWorkLimit,
+            cancellation,
+        )
         if (token()) return RootBakeOutcome(base, complete = true)
         return when (val projection = ComponentRootBake.projectUnfixedIntComponents(problem, base, token)) {
             ProbeComponentProjection.NoneToProbe -> RootBakeOutcome(base, complete = true)

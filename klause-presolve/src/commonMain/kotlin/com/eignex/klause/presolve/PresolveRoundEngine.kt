@@ -94,7 +94,11 @@ internal object PresolveRoundEngine {
                 if (!due(pass)) continue
                 ranAtVersion[pass] = version
                 ranAny = true
-                val slice = budget?.let { it.slice(tuning.passWorkLimit(pass.timing)) or cancellation }
+                val slice = budget?.passSlice(
+                    tuning.passWorkLimit(pass.timing),
+                    PresolveTuning.DEFAULT.passWorkLimit(pass.timing),
+                    cancellation,
+                )
                 val size = host.modelSize()
                 budget?.recordPass(pass)
                 val outcome = host.runPass(pass, slice)
