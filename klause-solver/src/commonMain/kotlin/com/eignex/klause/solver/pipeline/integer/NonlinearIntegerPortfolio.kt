@@ -100,7 +100,7 @@ internal class NonlinearIntegerPortfolio(
                 nodeBudget = budget, reseedStaleThreshold = 0),
         )
         val result = invocation.use { it.solve(scope.polynomial) }
-        val published = result.openResult(::nonlinearIntegerAssignment) { reason -> polynomial.stopReason(reason) }
+        val published = result.openResult(::nonlinearIntegerAssignment) { reason -> polynomial.stopReason { reason } }
         return PolynomialTheoryExecution(published, scope.polynomialStats, workers.firstNotNullOfOrNull { it.resource })
     }
 }
