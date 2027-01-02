@@ -49,6 +49,7 @@ class WorkerSite(
     val onEvent: ((worker: String, event: SearchEvent) -> Unit)? = null,
     val pools: SharedPools? = null,
     val realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::ExactRationalArithmetic,
+    val relaxation: PortfolioRelaxationSupport = PortfolioRelaxationSupport.None,
 ) {
     fun poolsFor(model: ModelIdentity): SharedPools? = pools?.takeIf { it.identity?.matches(model) != false }
 

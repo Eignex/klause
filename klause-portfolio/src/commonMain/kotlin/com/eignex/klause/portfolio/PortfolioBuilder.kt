@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.config.pipelineConfigError
@@ -11,7 +12,6 @@ import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
-import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
@@ -26,8 +26,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.plan.ExecutionStrategy
-import com.eignex.klause.solver.plan.prepareExecutionPlan
-import com.eignex.klause.solver.resources.NodeBudget
+import com.eignex.klause.solver.plan.SourcePlanView
 import com.eignex.klause.solver.search.SharedRootLpPoint
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.stats.ProblemClass
@@ -64,8 +63,8 @@ object PortfolioBuilder {
     ): List<PortfolioWorker> {
         val scorer = scorerOf(objective, lsObjective, scenario.kind)
         val binding = runtimeBinding(problem, scorer?.objective ?: objective)
-        val factories = factories(
-            problem, scenario, objective as? LinearObjective, lsObjective, definitionalSweep, onEvent, profile,
+        val factories = armFactories(
+            problem, scenario, binding, objective as? LinearObjective, lsObjective, definitionalSweep, onEvent, profile,
             scorer = scorer,
         )
         val primary = factories.filter { it.descriptor?.standbyForLp != true }
@@ -78,9 +77,19 @@ object PortfolioBuilder {
             primary.size == 1
         val primaryCount = if (single) 1 else maxOf(primary.size, scenario.cores)
         val totalCount = primaryCount + standby.size
-        return materializeBound(totalCount, binding) { index ->
-            val factory = if (index < primaryCount) primary[index % primary.size] else standby[index - primaryCount]
-            factory.materialize(index, scenario.seed, scenario.nodeBudget)
+        val workers = ArrayList<PortfolioWorker>(totalCount)
+        try {
+            repeat(totalCount) { index ->
+                val factory = if (index < primaryCount) primary[index % primary.size] else standby[index - primaryCount]
+                val slot = PortfolioWorkerSlot(
+                    index, scenario.seed, ExecutionControl.Never, scenario.nodeBudget, totalCount, emptySet(),
+                )
+                workers += factory.materialize(binding.preparedPlan, slot)
+            }
+            return workers
+        } catch (failure: Throwable) {
+            for (worker in workers.asReversed()) failure.suppressing { worker.close() }
+            throw failure
         }
     }
 
@@ -104,31 +113,35 @@ object PortfolioBuilder {
         return ObjectiveScorer.of(objective)
     }
 
-    internal fun factories(
+    @InternalKlauseApi
+    @Suppress("LongParameterList")
+    fun armFactories(
         problem: BakedProblem,
         scenario: PortfolioScenario,
+        binding: EngineInvocation,
         objective: LinearObjective?,
-        lsObjective: IncrementalObjective?,
-        definitionalSweep: DefinitionalSweep?,
-        onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
-        profile: ProblemProfile,
+        lsObjective: IncrementalObjective? = null,
+        definitionalSweep: DefinitionalSweep? = null,
+        onEvent: ((worker: String, event: SearchEvent) -> Unit)? = null,
+        profile: ProblemProfile = problemProfileOf(problem, scenario.kind == Kind.COP),
         sourceHints: ((Set<ExecutionStrategy>) -> PreparedSourceHints?)? = null,
         weightedSource: WeightedClauseSource? = null,
         weightedCancellation: ExecutionControl = ExecutionControl.Never,
         scorer: ObjectiveScorer? = null,
         localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
         backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-        lpTuning: LpTuning = LpTuning.DEFAULT,
         realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::ExactRationalArithmetic,
-    ): List<FinitePortfolioFactory> {
+    ): List<PortfolioArmFactory> {
         val observe: (String, WorkerEligibility) -> Unit = { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
                 eligibility.requirements.toString(), eligibility.declines))
         }
+        val effectiveScenario = scenario.inArithmeticOf(problem)
+        val relaxation = effectiveScenario.relaxation
         val facts = ProblemFacts.of(
-            problem, profile, scenario.lpCeiling, objective, weightedSource, scorer, observe, lpTuning,
+            problem, profile, relaxation, objective, weightedSource, scorer, observe,
         )
-        val plan = PortfolioComposition.plan(scenario.inArithmeticOf(problem), facts)
+        val plan = PortfolioComposition.plan(effectiveScenario, facts)
         if (weightedSource == null && scenario.btPool != null &&
             plan.arms.any { it is BacktrackWorkerConfig && it.arm == BacktrackArm.CoreGuided } &&
             (objective == null || !CoreGuidedSearch.admits(problem, objective))
@@ -169,13 +182,13 @@ object PortfolioBuilder {
         }
         val weighted = weightedSource?.let { source ->
             WeightedClauseWorkers(
-                source, problem, scenario, hasCompletePeers, weightedCancellation, realArithmetic,
+                source, problem, effectiveScenario, hasCompletePeers, weightedCancellation, realArithmetic,
             ) { view ->
-                poolsFor(scenario, view.problem, { null }, view.objective, clausePeers, localSearchTuning)
+                poolsFor(effectiveScenario, view.problem, { null }, view.objective, clausePeers, localSearchTuning)
             }
         }
         val pools = if (weighted == null) poolsFor(
-            scenario,
+            effectiveScenario,
             problem,
             ::selectedSweep,
             objective,
@@ -200,7 +213,7 @@ object PortfolioBuilder {
             }
             val descriptor = descriptorFor(
                 config, armId, family, allSeats[armId], problem, objective, scorer, weighted, pools, identity,
-                scenario, auxiliaryProof, earlyCoreTrial, improvementOnly, standbyForLp,
+                effectiveScenario, auxiliaryProof, earlyCoreTrial, improvementOnly, standbyForLp,
             )
             onEvent?.let { observe ->
                 val authority = when {
@@ -218,7 +231,19 @@ object PortfolioBuilder {
                 observe("portfolio", SearchEvent.WorkerAdmission(config.label, true,
                     requirements.toString(), emptyList(), selected = true, role = allSeats[armId]))
             }
-            FinitePortfolioFactory(armId, family, descriptor) { index, seed, budget ->
+            PortfolioArmFactory(
+                binding.preparedPlan, armId, family,
+                binding = { worker ->
+                    SourceWorkerBinding(
+                        EngineInvocation(
+                            binding.preparedPlan, binding.model, binding.executionObjective,
+                            executionAssumptions = worker.executionAssumptions ?: Assumptions.None,
+                        ),
+                        sharingInvocation = binding, provesResults = worker.permitsSourceProofs,
+                    )
+                },
+                descriptor = descriptor,
+            ) { slot ->
                 val admitted = when {
                     config is CoreGuidedWorkerConfig && auxiliaryProof -> when {
                         scenario.diagnosticWorkLimit != null -> config.withWorkLimit(scenario.diagnosticWorkLimit)
@@ -231,32 +256,34 @@ object PortfolioBuilder {
                 }
                 val configured = when (admitted) {
                     is BacktrackWorkerConfig -> admitted.copy(
-                        recipe = admitted.recipe.withOverrides(budget = budget),
+                        recipe = admitted.recipe.withOverrides(budget = slot.nodeBudget),
                         coreRefinement = scenario.coreRefinement,
-                        backtrackTuning = backtrackTuning, lpTuning = lpTuning,
+                        backtrackTuning = backtrackTuning,
                     )
                     is CoreGuidedWorkerConfig -> admitted.copy(
-                        nodeBudget = budget ?: admitted.nodeBudget, coreRefinement = scenario.coreRefinement,
-                        backtrackTuning = backtrackTuning, lpTuning = lpTuning,
+                        nodeBudget = slot.nodeBudget ?: admitted.nodeBudget,
+                        coreRefinement = scenario.coreRefinement,
+                        backtrackTuning = backtrackTuning,
                     )
                     is LocalSearchWorkerConfig -> admitted.copy(
-                        nodeBudget = budget ?: admitted.nodeBudget,
-                        localSearchTuning = localSearchTuning, lpEngineTuning = lpTuning.engine,
+                        nodeBudget = slot.nodeBudget ?: admitted.nodeBudget,
+                        localSearchTuning = localSearchTuning,
                     )
                     is AlnsWorkerConfig -> admitted.copy(
-                        nodeBudget = budget ?: admitted.nodeBudget, localSearchTuning = localSearchTuning,
-                        backtrackTuning = backtrackTuning, lpTuning = lpTuning,
+                        nodeBudget = slot.nodeBudget ?: admitted.nodeBudget,
+                        localSearchTuning = localSearchTuning,
+                        backtrackTuning = backtrackTuning,
                     )
                     else -> error("unsupported worker config: $admitted")
                 }
                 val worker = if (weighted != null) {
-                    weighted.materialize(configured, index, armId, seed, onEvent)
+                    weighted.materialize(configured, slot.index, armId, slot.baseSeed, onEvent)
                 } else {
                     val usesHints = family != ArmFamily.Backtrack
                     val site = WorkerSite(
-                        problem, index, armId, seed,
+                        problem, slot.index, armId, slot.baseSeed,
                         if (usesHints) selectedSweep() else definitionalSweep,
-                        onEvent, pools, realArithmetic,
+                        onEvent, pools, realArithmetic, relaxation,
                     )
                     if (scorer != null) configured.materializeScored(site, scorer)
                     else configured.materialize(site, objective, if (usesHints) selectedObjective() else lsObjective)
@@ -274,13 +301,20 @@ object PortfolioBuilder {
         }
     }
 
-    private fun runtimeBinding(problem: BakedProblem, objective: Objective?): EngineInvocation = EngineInvocation(
-        problem.prepareExecutionPlan(objective as? LinearObjective, preferFinite = true),
+    @InternalKlauseApi
+    fun runtimeBinding(problem: BakedProblem, objective: Objective?): EngineInvocation = EngineInvocation(
+        SourcePlanView(
+            Any(), problem, problem, objective as? LinearObjective,
+            sourceBoolCount = problem.numBoolVars,
+            sourceIntCount = problem.numIntVars,
+            sourceRealCount = problem.numRealVars,
+        ),
         ModelIdentity.of(problem, objective),
         objective,
     )
 
-    internal fun bindRuntime(worker: PortfolioWorker, binding: EngineInvocation): PortfolioWorker = worker.bindSource(
+    @InternalKlauseApi
+    fun bindRuntime(worker: PortfolioWorker, binding: EngineInvocation): PortfolioWorker = worker.bindSource(
         SourceWorkerBinding(
             EngineInvocation(
                 binding.preparedPlan,
@@ -292,26 +326,6 @@ object PortfolioBuilder {
             provesResults = worker.permitsSourceProofs,
         ),
     )
-
-    @Suppress("TooGenericExceptionCaught")
-    private fun materializeBound(
-        count: Int,
-        binding: EngineInvocation,
-        create: (Int) -> PortfolioWorker,
-    ): List<PortfolioWorker> {
-        val workers = ArrayList<PortfolioWorker>(count)
-        try {
-            repeat(count) { index ->
-                val worker = create(index)
-                workers += worker
-                bindRuntime(worker, binding)
-            }
-            return workers
-        } catch (failure: Throwable) {
-            for (worker in workers.asReversed()) failure.suppressing { worker.close() }
-            throw failure
-        }
-    }
 
     // The lock is a no-op on one lane, where the clause pool is only cross-segment memory.
     private fun poolsFor(
@@ -328,7 +342,7 @@ object PortfolioBuilder {
         val concurrent = scenario.cores != 1
         // A caller's score has no row to bound or cut, and what its searches learn rests on their own incumbents.
         val linear = scorer == null
-        val cuts = if (linear && scenario.shareCuts) SharedCutPool(Mutex(concurrent)) else null
+        val cuts = if (linear && scenario.shareCuts) scenario.relaxation.createCutStore(concurrent) else null
         val nativeProjection = PropagationProblem.forNativeWorkers(problem)
         val builtInPropagation = problem.factorProjections?.nativePropagation != false
         val propagationIndexes = if (nativeProjection == null && builtInPropagation) {
@@ -423,6 +437,7 @@ object PortfolioBuilder {
                 pools?.takeIf { it.identity?.matches(identity) != false },
                 objective,
                 sampleParams.takeIf { (config as? BacktrackWorkerConfig)?.arm != BacktrackArm.CoreGuided },
+                scenario.relaxation,
             ),
             sharedPools = pools,
             optimalityGap = scenario.optimalityGap?.takeIf { objective != null && pools?.identity != null },
@@ -440,12 +455,3 @@ private val WorkerConfig.strategy: ExecutionStrategy
         is AlnsWorkerConfig -> ExecutionStrategy.ALNS
         else -> error("unsupported worker config: $this")
     }
-
-internal class FinitePortfolioFactory(
-    val armId: Int,
-    val family: ArmFamily,
-    val descriptor: PortfolioWorkerDescriptor? = null,
-    private val create: (Int, Long, NodeBudget?) -> PortfolioWorker,
-) {
-    fun materialize(index: Int, seed: Long, nodeBudget: NodeBudget?): PortfolioWorker = create(index, seed, nodeBudget)
-}

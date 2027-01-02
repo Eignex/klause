@@ -77,7 +77,7 @@ class PortfolioScoredObjectiveTest {
             numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(10.0),
         ).bake()
         val workers = PortfolioBuilder.build(mixed,
-            PortfolioScenario.sequential(Kind.COP, EngineMix.BACKTRACK, arms = 1),
+            PortfolioScenario.sequential(Kind.COP, EngineMix.BACKTRACK, arms = 1).withLp(),
             Objective { it.intValue(0) - it.reals[0] })
 
         val result = Portfolio.thompson(workers).use { it.minimize(ExecutionControl.Never) }

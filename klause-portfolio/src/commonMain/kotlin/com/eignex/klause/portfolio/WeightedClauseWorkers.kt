@@ -1,5 +1,6 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.WeightedClauseSource
@@ -13,11 +14,11 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.WeightedClauseObjective
-import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.Mutex
 
-internal class WeightedClauseWorkers(
+@InternalKlauseApi
+class WeightedClauseWorkers(
     private val source: WeightedClauseSource,
     private val hard: BakedProblem,
     private val scenario: PortfolioScenario,
@@ -35,10 +36,7 @@ internal class WeightedClauseWorkers(
     private val privatePools by lazy { complete?.let(completePools) }
     private val privateInvocation by lazy {
         complete?.let { view ->
-            val plan = view.problem.prepareExecutionPlan(
-                view.objective, preferFinite = true, cancellation = cancellation,
-            )
-            if (cancellation()) null else EngineInvocation(plan, ModelIdentity.of(view.problem, view.objective))
+            if (cancellation()) null else PortfolioBuilder.runtimeBinding(view.problem, view.objective)
         }
     }
 
@@ -49,8 +47,16 @@ internal class WeightedClauseWorkers(
         seed: Long,
         onEvent: ((String, SearchEvent) -> Unit)?,
     ): PortfolioWorker {
-        fun site(problem: BakedProblem, pools: SharedPools?) =
-            WorkerSite(problem, index, armId, seed, onEvent = onEvent, pools = pools, realArithmetic = realArithmetic)
+        fun site(problem: BakedProblem, pools: SharedPools?) = WorkerSite(
+            problem,
+            index,
+            armId,
+            seed,
+            onEvent = onEvent,
+            pools = pools,
+            realArithmetic = realArithmetic,
+            relaxation = scenario.relaxation,
+        )
         if (config is LocalSearchWorkerConfig && config.recipe.feasibleDescent != FeasibleDescent.RatchetAsConstraint) {
             val occurrences = scorer ?: return cancelled(config, armId)
             val share = scenario.engine != EngineMix.LOCAL_SEARCH && hasCompletePeers

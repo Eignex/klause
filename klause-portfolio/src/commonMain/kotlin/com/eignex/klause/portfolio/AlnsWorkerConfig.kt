@@ -1,25 +1,16 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackRelaxationConfig
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.localsearch.CostShaping
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.WeightedClauseOccurrences
-import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.bounding.LpBacktrackConfig
-import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.bounding.LpTechnique
-import com.eignex.klause.lp.bounding.withLp
-import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
 import com.eignex.klause.meta.alns.DestroyOperator
@@ -37,8 +28,6 @@ import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.resources.NodeBudget
-import com.eignex.klause.theory.completion.DefaultContinuousLocalSupport
-import com.eignex.klause.theory.completion.LeafRealCompletion
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 
@@ -48,21 +37,19 @@ import kotlin.random.Random
 // nodeBudget must be passed explicitly because this arm builds its repair BacktrackParams itself; without it
 // the bootstrap and repair searches neither count against the node cap nor stop at it. Each outer iteration
 // also charges its flip allowance as LS moves, so a run whose repairs never search still stops at the cap.
-internal data class AlnsWorkerConfig(
+@InternalKlauseApi
+data class AlnsWorkerConfig(
     val profile: AlnsProfile = AlnsProfile.Default,
     val nodeBudget: NodeBudget? = null,
     private val toleranceCheck: ((Sample) -> Boolean)? = null,
-    private val connectedRepairLp: LpConfig? = null,
-    private val repairLpCeiling: LpConfig = LpConfig.AUTO,
+    private val connectedRepairRelaxation: BacktrackRelaxationConfig? = null,
     private val numericalLp: Boolean = false,
     private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) : WorkerConfig {
 
-    fun withConnectedRepairLp(ceiling: LpConfig): AlnsWorkerConfig = copy(
-        connectedRepairLp = LpConfig.AUTO.cappedUnder(ceiling).takeIf { it.resolved(LpTechnique.BOUNDING) },
-        repairLpCeiling = ceiling,
+    fun withConnectedRepairRelaxation(relaxation: PortfolioRelaxationSupport): AlnsWorkerConfig = copy(
+        connectedRepairRelaxation = relaxation.repairRelaxation(),
     )
 
     override val label: String get() = "alns-${profile.label}"
@@ -91,18 +78,16 @@ internal data class AlnsWorkerConfig(
         // Scored searches keep the real values they graded and learn clauses conditioned on their incumbent.
         val meter = if (scorer == null) SharingMeter() else null
         val completion = if (scorer == null && problem.numRealVars > 0) {
-            LeafRealCompletion(
-                problem, objective, toleranceCheck, numericalLp, lpTuning.engine,
-                realArithmetic = site.realArithmetic,
-            )
+            site.relaxation.createLeafCompletion(problem, objective, toleranceCheck, numericalLp, site.realArithmetic)
         } else null
         val local = LocalSearchSolver(
             problem, definitionalSweep = sweep, perMoveInvariants = sweep != null, completion = completion,
-        ).withTuning(localSearchTuning)
-            .withContinuousSupport(DefaultContinuousLocalSupport(site.realArithmetic)).apply {
-                if (scorer == null) engine.sharedRootLpPoint = pools?.rootLpPoint
-                reuse(pools?.localSearchProjection, pools?.localSearchInvariants)
-            }
+        ).withTuning(localSearchTuning).let { solver ->
+            site.relaxation.continuousLocalSupport(site.realArithmetic)?.let(solver::withContinuousSupport) ?: solver
+        }.apply {
+            if (scorer == null) engine.sharedRootLpPoint = pools?.rootLpPoint
+            reuse(pools?.localSearchProjection, pools?.localSearchInvariants)
+        }
         val scored = scorer?.let { ScoredAlns(it, problem, sweep) }
         val alns = Alns(
             inner = local,
@@ -112,26 +97,29 @@ internal data class AlnsWorkerConfig(
                 pools?.rootLpPoint?.let { add(DestroyOperator.rins(it)) }
             },
             repairOperators = BacktrackRepair.Defaults,
-            backtrack = repairSolver(problem, pools, site.realArithmetic),
+            backtrack = repairSolver(site, problem, pools, numericalLp),
             backtrackParams = if (meter == null) {
                 BacktrackParams(randomSeed = seed, nodeBudget = nodeBudget, toleranceCheck = toleranceCheck)
             } else {
-                repairParams(seed, meter, toleranceCheck, pools, site.index, mipRepairLp(problem, objective))
+                repairParams(
+                    seed, meter, toleranceCheck, pools, site.index,
+                    site.relaxation.repairRelaxation(problem, objective),
+                )
             },
             minDestroyFraction = profile.minDestroyFraction,
             maxDestroyFraction = profile.maxDestroyFraction,
             pooledIncumbents = pools?.solutions,
             literalSweep = sweep,
             scored = scored,
-            connectedRepairRelaxation = connectedRepairLp?.takeIf {
+            connectedRepairRelaxation = connectedRepairRelaxation?.takeIf {
                 objective != null && problem.numRealVars == 0 &&
                     DiffnOrderScope.hasMultipleVariableFactors(problem.factors)
-            }?.let { LpBacktrackConfig(lpConfig = it) },
+            },
             rng = Random(seed),
             realArithmetic = site.realArithmetic,
         )
         return worker(alns, site, scorer ?: objective, lsObjective)
-            .alsoClose(completion)
+            .alsoClose(completion as? AutoCloseable)
             .bindEvidence(evidenceModel).also {
                 it.nativeProjection = pools?.nativeProjection
                 it.sharedPropagationIndexes = pools?.propagationIndexes
@@ -139,7 +127,7 @@ internal data class AlnsWorkerConfig(
             }
     }
 
-    internal fun materializeWeighted(
+    fun materializeWeighted(
         site: WorkerSite,
         sourceObjective: WeightedClauseObjective,
         occurrences: WeightedClauseOccurrences,
@@ -151,15 +139,7 @@ internal data class AlnsWorkerConfig(
         val seed = site.seed + site.index
         val meter = SharingMeter()
         val local = LocalSearchSolver(site.problem).withTuning(localSearchTuning).apply { reuse(projection) }
-        val repair = BacktrackSolver.withLp(
-            relaxation.problem,
-            LpSolveContext.finite(false, tuning = lpTuning.engine),
-            pools?.nativeProjection,
-            backtrackTuning,
-            lpTuning,
-            clauseEliminator = PresolveClauseEliminator,
-            realArithmetic = site.realArithmetic,
-        )
+        val repair = repairSolver(site, relaxation.problem, pools, numerical = false)
         val context = WeightedAlns(sourceObjective, occurrences, relaxation, local, repair, cancellation)
         val alns = Alns(
             inner = context.inner,
@@ -191,39 +171,15 @@ internal data class AlnsWorkerConfig(
         nodeBudget = nodeBudget,
     )
 
-    private fun mipRepairLp(problem: BakedProblem, objective: LinearObjective?): LpConfig? {
-        if (objective == null) return null
-        if (problem.numRealVars == 0 && !isLinearMip(problem)) return null
-        return LpConfig.AUTO.cappedUnder(repairLpCeiling).takeIf { it.resolved(LpTechnique.BOUNDING) }
-    }
-
-    private fun isLinearMip(problem: BakedProblem): Boolean {
-        var hasLinear = false
-        for (factor in problem.factors) {
-            when (factor) {
-                is Linear, is PseudoBoolean -> hasLinear = true
-                is Clause -> Unit
-                else -> return false
-            }
-        }
-        return hasLinear
-    }
-
     private fun repairSolver(
-        problem: BakedProblem,
-        pools: SharedPools?,
-        realArithmetic: (ExecutionControl) -> ExactRationalArithmetic,
-    ): BacktrackSolver = BacktrackSolver.withLp(
+        site: WorkerSite, problem: BakedProblem, pools: SharedPools?, numerical: Boolean,
+    ): BacktrackSolver = BacktrackSolver(
         problem,
-        LpSolveContext.forProblem(problem, numericalLp, tuning = lpTuning.engine),
-        pools?.nativeProjection,
-        backtrackTuning,
-        lpTuning,
+        nativeProjection = pools?.nativeProjection,
+        tuning = backtrackTuning,
+        relaxation = site.relaxation.relaxationProvider(problem, numerical, realArithmetic = site.realArithmetic),
         clauseEliminator = PresolveClauseEliminator,
-        realArithmetic = realArithmetic,
-    ).apply {
-        sharedPropagationIndexes = pools?.propagationIndexes
-    }
+    ).apply { sharedPropagationIndexes = pools?.propagationIndexes }
 
     private fun repairParams(
         seed: Long,
@@ -231,7 +187,7 @@ internal data class AlnsWorkerConfig(
         tolerance: ((Sample) -> Boolean)?,
         pools: SharedPools? = null,
         origin: Int = SharedClausePool.NO_ORIGIN,
-        lpConfig: LpConfig? = null,
+        repairRelaxation: BacktrackRelaxationConfig? = null,
     ): BacktrackParams {
         // Fragment pins and incumbent bounds stay local to each repair; a matched portfolio pool supplies a bounded
         // set of peer unit clauses while conditioned sharing withholds permanent assertions and Farkas nogoods.
@@ -251,7 +207,8 @@ internal data class AlnsWorkerConfig(
             clauseExchange = exchange,
             nodeBudget = nodeBudget,
             toleranceCheck = tolerance,
-        ).withLp(lpConfig = lpConfig)
+            relaxation = repairRelaxation,
+        )
     }
 
     private fun worker(
@@ -269,6 +226,7 @@ internal data class AlnsWorkerConfig(
         it.family = ArmFamily.Lns
     }
 
+    @InternalKlauseApi
     companion object {
         val NEEDS: Set<ArmNeed> = setOf(ArmNeed.Objective)
 

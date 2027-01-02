@@ -310,12 +310,13 @@ class AlnsWorkerConfigTest {
             solutions = solutions,
             identity = ModelIdentity.of(problem, objective),
         )
+        val lpSupport = LpPortfolioSupport(LpConfig.AGGRESSIVE)
         val worker = AlnsWorkerConfig(
             AlnsProfile("wide", 0.5, 1.0),
             numericalLp = true,
             toleranceCheck = { sample -> sample.ints[0] + sample.ints[1] + sample.reals[0] >= 2.0 - 1e-6 },
-        ).withConnectedRepairLp(LpConfig.AGGRESSIVE).materialize(
-            WorkerSite(problem, index = 0, armId = 0, seed = 1L, pools = pools),
+        ).withConnectedRepairRelaxation(lpSupport).materialize(
+            WorkerSite(problem, index = 0, armId = 0, seed = 1L, pools = pools, relaxation = lpSupport),
             objective,
             lsObjective = null,
         )

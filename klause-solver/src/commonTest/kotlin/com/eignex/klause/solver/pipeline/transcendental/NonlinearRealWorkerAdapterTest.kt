@@ -14,9 +14,9 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.portfolio.nativeWitnessVerifier
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
-import com.eignex.klause.solver.pipeline.polynomial.polynomialWitnessVerifier
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.prepareTranscendentalExecutionPlan
 import com.eignex.klause.theory.transcendental.TranscendentalWitness
@@ -103,8 +103,8 @@ class NonlinearRealWorkerAdapterTest {
         adapter.close()
         val foreign = EngineInvocation(source.prepareTranscendentalExecutionPlan(), identity)
 
-        val accepted = polynomialWitnessVerifier(binding, ExecutionControl.Never).verify(Candidate(sample, null))
-        val rejected = polynomialWitnessVerifier(foreign, ExecutionControl.Never).verify(Candidate(sample, null))
+        val accepted = nativeWitnessVerifier(binding, ExecutionControl.Never).verify(Candidate(sample, null))
+        val rejected = nativeWitnessVerifier(foreign, ExecutionControl.Never).verify(Candidate(sample, null))
 
         assertIs<Verification.Accepted<*, *>>(accepted)
         assertIs<Verification.Rejected>(rejected)

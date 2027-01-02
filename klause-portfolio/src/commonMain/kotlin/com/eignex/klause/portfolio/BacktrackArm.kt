@@ -28,4 +28,13 @@ enum class BacktrackArm(val label: String, val role: ArmRole, val needs: Set<Arm
         ArmRole.SelectorDiversity,
         setOf(ArmNeed.Objective, ArmNeed.LinearObjective),
     ),
+    ;
+
+    val relaxationTier: RelaxationTier?
+        get() = when (this) {
+            LpAggressive -> RelaxationTier.AGGRESSIVE
+            LpDefault -> RelaxationTier.DEFAULT
+            LpConservative -> RelaxationTier.CONSERVATIVE
+            else -> null
+        }
 }

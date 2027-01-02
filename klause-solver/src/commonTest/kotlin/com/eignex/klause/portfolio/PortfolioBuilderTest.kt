@@ -48,15 +48,25 @@ class PortfolioBuilderTest {
         realUpper = doubleArrayOf(3.0),
     ).bake()
 
-    private fun numericalFactory(problem: BakedProblem, scenario: PortfolioScenario): FinitePortfolioFactory =
-        PortfolioBuilder.factories(problem, scenario, null, null, null, null, problemProfileOf(problem, false))
-            .single()
+    private fun numericalWorker(
+        problem: BakedProblem,
+        scenario: PortfolioScenario,
+        seed: Long = 3L,
+        budget: NodeBudget? = null,
+    ): PortfolioWorker {
+        val binding = PortfolioBuilder.runtimeBinding(problem, null)
+        val factory = PortfolioBuilder.armFactories(
+            problem, scenario.withLp(), binding, null, profile = problemProfileOf(problem, false),
+        ).single()
+        val slot = PortfolioWorkerSlot(0, seed, ExecutionControl.Never, budget, 1, emptySet())
+        return factory.materialize(binding.preparedPlan, slot)
+    }
 
     @Test
     fun `automatic and early core admission should preserve ordinary roster while toggling early trial`() {
         val problem = Problem(2, 0, emptyArray(), emptyArray()).bake()
         val objective = LinearObjective(longArrayOf(1, 2))
-        val scenario = PortfolioScenario.sequential(Kind.COP)
+        val scenario = PortfolioScenario.sequential(Kind.COP).withLp()
         val baseline = PortfolioBuilder.build(problem, scenario, objective)
         val early = PortfolioBuilder.build(problem, scenario.copy(earlyCoreAdmission = true), objective)
         (baseline + early).useAll {
@@ -85,8 +95,9 @@ class PortfolioBuilderTest {
                 ExecutionOptions.parse(params).reader(), 3L, 1, Kind.CSP, engine, 1, LpConfig.OFF,
             )
             var views = 0
-            val factories = PortfolioBuilder.factories(
-                problem, scenario, null, null, null, null, problemProfileOf(problem, false),
+            val factories = PortfolioBuilder.armFactories(
+                problem, scenario, PortfolioBuilder.runtimeBinding(problem, null), null,
+                profile = problemProfileOf(problem, false),
                 sourceHints = {
                     views++
                     null
@@ -102,9 +113,10 @@ class PortfolioBuilderTest {
         )) {
             var views = 0
             var selected = emptySet<ExecutionStrategy>()
-            val factories = PortfolioBuilder.factories(
-                problem, PortfolioScenario(1, 2, Kind.CSP, engine), null, null, null, null,
-                problemProfileOf(problem, false), sourceHints = { s ->
+            val factories = PortfolioBuilder.armFactories(
+                problem, PortfolioScenario(1, 2, Kind.CSP, engine).withLp(),
+                PortfolioBuilder.runtimeBinding(problem, null), null, profile = problemProfileOf(problem, false),
+                sourceHints = { s ->
                     views++
                     selected = s
                     null
@@ -116,15 +128,17 @@ class PortfolioBuilderTest {
         }
 
         var deferredViews = 0
-        val parallel = PortfolioBuilder.factories(
-            problem, PortfolioScenario.parallel(4, Kind.COP), null, null, null, null,
-            problemProfileOf(problem, true), sourceHints = {
+        val parallelBinding = PortfolioBuilder.runtimeBinding(problem, null)
+        val parallel = PortfolioBuilder.armFactories(
+            problem, PortfolioScenario.parallel(4, Kind.COP).withLp(), parallelBinding, null,
+            profile = problemProfileOf(problem, true), sourceHints = {
                 deferredViews++
                 null
             },
         )
         assertEquals(0, deferredViews)
-        parallel.first { it.family != ArmFamily.Backtrack }.materialize(0, 0L, null).close()
+        val slot = PortfolioWorkerSlot(0, 0L, ExecutionControl.Never, null, 1, emptySet())
+        parallel.first { it.family != ArmFamily.Backtrack }.materialize(parallelBinding.preparedPlan, slot).close()
         assertEquals(1, deferredViews)
     }
 
@@ -136,7 +150,7 @@ class PortfolioBuilderTest {
                 SearchGroup(intArrayOf(), intArrayOf(3), VariableSelection.InputOrder),
             ),
         ).toBacktrackParams(0, 4)
-        val scenario = PortfolioScenario.sequential(Kind.COP).copy(annotationArm = annotation)
+        val scenario = PortfolioScenario.sequential(Kind.COP).withLp().copy(annotationArm = annotation)
         val objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 0L, 1L))
         for (subcircuit in listOf(false, true)) {
             val problem = intProblem(
@@ -160,13 +174,14 @@ class PortfolioBuilderTest {
         val singleAnn = SearchHints(listOf(SearchGroup(intArrayOf(), intArrayOf(0), VariableSelection.InputOrder)))
             .toBacktrackParams(0, 1)
         val realObj = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-        val singleFactories = PortfolioBuilder.factories(
-            continuous, PortfolioScenario.sequential(Kind.COP).copy(annotationArm = singleAnn),
-            realObj, null, null, null, problemProfileOf(continuous, true),
+        val realBinding = PortfolioBuilder.runtimeBinding(continuous, realObj)
+        val singleFactories = PortfolioBuilder.armFactories(
+            continuous, PortfolioScenario.sequential(Kind.COP).withLp().copy(annotationArm = singleAnn),
+            realBinding, realObj, profile = problemProfileOf(continuous, true),
         )
-        val parallelFactories = PortfolioBuilder.factories(
-            continuous, PortfolioScenario.parallel(4, Kind.COP).copy(annotationArm = singleAnn),
-            realObj, null, null, null, problemProfileOf(continuous, true),
+        val parallelFactories = PortfolioBuilder.armFactories(
+            continuous, PortfolioScenario.parallel(4, Kind.COP).withLp().copy(annotationArm = singleAnn),
+            realBinding, realObj, profile = problemProfileOf(continuous, true),
         )
         assertTrue(singleFactories.none { it.descriptor?.standbyForLp == true })
         assertTrue(parallelFactories.any { it.descriptor?.standbyForLp == true })
@@ -176,8 +191,7 @@ class PortfolioBuilderTest {
     fun `numerical heuristic workers should materialize exact witnesses`() {
         val problem = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         for (engine in listOf(EngineMix.LOCAL_SEARCH, EngineMix.ALNS)) {
-            val exactWorker =
-                numericalFactory(problem, PortfolioScenario(1, 1, Kind.CSP, engine)).materialize(0, 3L, null)
+            val exactWorker = numericalWorker(problem, PortfolioScenario(1, 1, Kind.CSP, engine))
             exactWorker.use {
                 val result = it.solve(ExecutionControl.Never, maxInstructions = 10_000)
                 assertFalse("exact-neighborhood" in it.label)
@@ -194,7 +208,7 @@ class PortfolioBuilderTest {
                 1, 1, Kind.CSP, engine, reportLsResiduals = true, reportLsPhaseTimes = true, numericalLp = true,
                 toleranceCheck = { s -> s.reals.size == 1 && s.reals[0] in 0.0..1.0 },
             )
-            val tolerantWorker = numericalFactory(problem, tolerantScenario).materialize(0, 3L, NodeBudget(10_000))
+            val tolerantWorker = numericalWorker(problem, tolerantScenario, budget = NodeBudget(10_000))
             tolerantWorker.use {
                 val sample =
                     assertIs<SolveResult.Sat>(it.solve(ExecutionControl.Never, maxInstructions = 10_000)).assignment
@@ -212,7 +226,7 @@ class PortfolioBuilderTest {
             checks++
             true
         })
-        numericalFactory(problem, exhausted).materialize(0, 3L, NodeBudget(0)).use {
+        numericalWorker(problem, exhausted, budget = NodeBudget(0)).use {
             assertIs<SolveResult.Unknown>(it.solve(ExecutionControl.Never, maxInstructions = 10_000))
             assertEquals(0, checks)
         }
@@ -241,7 +255,7 @@ class PortfolioBuilderTest {
     fun `continuous models should omit lp arms when bounding ceiling is disabled`() {
         for (ceiling in listOf(LpConfig.OFF, LpConfig(overrides = mapOf(LpTechnique.BOUNDING to false)))) {
             val workers =
-                PortfolioBuilder.build(continuous, PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = ceiling))
+                PortfolioBuilder.build(continuous, PortfolioScenario.sequential(Kind.COP).withLp(ceiling))
             workers.useAll {
                 assertEquals(
                     listOf("bt/satOptimized", "bt/conflictDriven"),
@@ -255,7 +269,8 @@ class PortfolioBuilderTest {
     @Test
     fun `continuous local search worker should produce exact real witness`() {
         val lsWorker =
-            PortfolioBuilder.build(continuous, PortfolioScenario(1, 1, Kind.CSP, EngineMix.LOCAL_SEARCH)).single()
+            PortfolioBuilder.build(continuous, PortfolioScenario(1, 1, Kind.CSP, EngineMix.LOCAL_SEARCH).withLp())
+                .single()
         val lsSat = assertIs<SolveResult.Sat>(lsWorker.solve(ExecutionControl.Never, maxInstructions = 10_000))
         assertNotNull(lsSat.assignment.exactReals)
     }
@@ -269,7 +284,7 @@ class PortfolioBuilderTest {
             doubleArrayOf(0.0), doubleArrayOf(2.0),
         ).bake()
         for (engine in listOf(EngineMix.LOCAL_SEARCH, EngineMix.BACKTRACK)) {
-            val res = PortfolioBuilder.build(tolerant, PortfolioScenario(1, 1, Kind.CSP, engine)).single()
+            val res = PortfolioBuilder.build(tolerant, PortfolioScenario(1, 1, Kind.CSP, engine).withLp()).single()
                 .use { it.solve(ExecutionControl.Never, maxInstructions = 10_000) }
             assertIs<SolveResult.Sat>(res, "$engine")
         }
@@ -282,7 +297,7 @@ class PortfolioBuilderTest {
             intDomains = arrayOf(IntDomain(0, 2)), realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
         ).bake()
         val obj = LinearObjective(constant = 1L shl 62, realCoefficients = doubleArrayOf(-1.0))
-        val fracScenario = PortfolioScenario(1, 1, Kind.COP, EngineMix.BACKTRACK, seed = 17, lpCeiling = LpConfig.OFF)
+        val fracScenario = PortfolioScenario(1, 1, Kind.COP, EngineMix.BACKTRACK, seed = 17).withLp(LpConfig.OFF)
         val sample = assertIs<MinimizeResult.Optimal>(
             FinitePipeline.portfolioExecutor(fractional, fracScenario, obj, null).use { it.minimize() },
         ).sample

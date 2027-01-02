@@ -1,9 +1,9 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.BacktrackRecipe
-import com.eignex.klause.backtrack.BacktrackRecipeOrigin
 import com.eignex.klause.backtrack.selector.ActivityBasedSearch
 import com.eignex.klause.backtrack.selector.DomWdeg
 import com.eignex.klause.backtrack.selector.FirstFailComparisonClauses
@@ -16,9 +16,6 @@ import com.eignex.klause.backtrack.selector.MaxSd
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.Vsids
 import com.eignex.klause.engine.SearchEvent
-import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.bounding.LpEmphasis
-import com.eignex.klause.lp.bounding.withLp
 import com.eignex.klause.stats.ProblemClass
 
 private typealias BacktrackBuild = (Long, ((SearchEvent) -> Unit)?) -> BacktrackParams
@@ -79,8 +76,6 @@ object BacktrackCatalog {
 
     private fun activity() = free { copy(variableSelector = ActivityBasedSearch(), valueSelector = Impact()) }
 
-    private fun lpArm(emphasis: LpEmphasis) = conflictDriven { withLp(lpConfig = LpConfig(emphasis)) }
-
     private fun objectiveGuided() = conflictDriven { copy(objectiveGuidedValues = true) }
 
     private fun make(arm: BacktrackArm): BacktrackRecipe =
@@ -95,9 +90,7 @@ object BacktrackCatalog {
         BacktrackArm.CoreGuided -> { seed, event ->
             BacktrackPresets.satOptimized(randomSeed = seed, inprocess = false, onEvent = event)
         }
-        BacktrackArm.LpAggressive -> lpArm(LpEmphasis.AGGRESSIVE)
-        BacktrackArm.LpDefault -> lpArm(LpEmphasis.DEFAULT)
-        BacktrackArm.LpConservative -> lpArm(LpEmphasis.CONSERVATIVE)
+        BacktrackArm.LpAggressive, BacktrackArm.LpDefault, BacktrackArm.LpConservative -> conflictDriven()
         BacktrackArm.Free -> free()
         BacktrackArm.FirstFail -> firstFail()
         BacktrackArm.DomWdeg -> domWdeg()
@@ -158,7 +151,8 @@ object BacktrackCatalog {
     /** One fresh recipe for every arm of [kind], in credit order. */
     fun ranked(kind: Kind): List<BacktrackRecipe> = catalog.ranked(rankedArms(kind))
 
-    internal fun rankedArms(kind: Kind, facts: ProblemFacts): List<BacktrackArm> {
+    @InternalKlauseApi
+    fun rankedArms(kind: Kind, facts: ProblemFacts): List<BacktrackArm> {
         val order = rankedArms(kind)
         val problemClass = facts.profile.problemClass
         val lead = when {
@@ -171,9 +165,11 @@ object BacktrackCatalog {
         return catalog.prioritize(order, lead).filter { facts.eligibility(it.label, it.needs).admitted }
     }
 
-    internal fun recipe(arm: BacktrackArm): BacktrackRecipe = make(arm)
+    @InternalKlauseApi
+    fun recipe(arm: BacktrackArm): BacktrackRecipe = make(arm)
 
-    internal fun factory(label: String): RankedRecipe<BacktrackRecipe> = catalog.factory(label)
+    @InternalKlauseApi
+    fun factory(label: String): RankedRecipe<BacktrackRecipe> = catalog.factory(label)
 
     /** Per-arm factories of fresh recipes for [kind], in credit order. */
     fun factories(kind: Kind): List<() -> BacktrackRecipe> = rankedArms(kind).map(catalog::factory)

@@ -183,6 +183,7 @@ internal fun FinitePipeline.planPortfolio(request: FiniteExecutionRequest): Port
             nodeBudget = request.nodeBudget,
             annotationArm = annotation?.copy(nodeBudget = request.nodeBudget),
             portfolioTuning = settings.executionOptions.tuning.portfolio,
+            lpTuning = settings.executionOptions.tuning.lp,
         ).copy(toleranceCheck = request.toleranceCheck),
         presolveBtEdit = presolveBtEdit,
     )

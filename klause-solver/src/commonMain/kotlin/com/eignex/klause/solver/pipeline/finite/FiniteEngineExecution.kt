@@ -23,6 +23,9 @@ import com.eignex.klause.meta.weighted.WeightedClauseSearch
 import com.eignex.klause.portfolio.ArmNeed
 import com.eignex.klause.portfolio.AttributedImprovement
 import com.eignex.klause.portfolio.BacktrackCatalog
+import com.eignex.klause.portfolio.LpPortfolioSupport
+import com.eignex.klause.portfolio.arm
+import com.eignex.klause.portfolio.lpCeiling
 import com.eignex.klause.portfolio.CLAUSAL_COP_DEFAULT_ARMS
 import com.eignex.klause.portfolio.CLAUSAL_CSP_DEFAULT_ARMS
 import com.eignex.klause.portfolio.EngineMix
@@ -746,12 +749,14 @@ private fun backtrackDryRun(
     val solver = BacktrackSolver.withLp(
         problem, lpSolveContext, clauseEliminator = PresolveClauseEliminator,
     )
+    val lpSupport = LpPortfolioSupport()
     return FiniteSolveOutcome.DryRun(
         heading = "solver dry-run: ${recipes.size} backtrack arm(s)",
         lines = buildList {
             for (recipe in recipes) {
                 add("  ${recipe.label}:")
-                solver.describe(recipe.build(0L, null)).lines().forEach { add("    $it") }
+                val params = lpSupport.applyRelaxation(recipe.build(0L, null), recipe.arm)
+                solver.describe(params).lines().forEach { add("    $it") }
             }
         },
     )
