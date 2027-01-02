@@ -109,6 +109,19 @@ class RevisedSimplexPrimalTest {
     }
 
     @Test
+    fun `routine basis rebuilds preserve the primal restart allowance`() {
+        val model = separateRows(4, 1L, Relation.LE, 1L) { addVar(0L, 2L, cost = -1L) }
+
+        RevisedSimplex(model, refactorUpdateLimit = 1).use { solver ->
+            val result = solver.withFloatAllowance(LpFloatAllowance(work = 0L, iterations = 0, restarts = 1)) {
+                solver.solvePrimal()
+            }
+
+            assertEquals(-4.0, assertNotNull(result).objective, 1e-9)
+        }
+    }
+
+    @Test
     fun `quality restarts should continue past four recoveries until solved or work is exhausted`() {
         val model = separateRows(40, 1L, Relation.LE, 0L) { addVar(0L, 1L, cost = -1L) }
         RevisedSimplex(

@@ -448,9 +448,7 @@ internal class DualSimplexPhase(
                 Double.NaN
             }
             val carried = nextDrift.isFinite()
-            status[leaving] = leavingSide
-            basicVar[r] = q
-            status[q] = VarStatus.BASIC
+            kernel.installPivot(r, q, leavingSide)
             if (colStateReady) {
                 setColumnState(q, COL_BLOCKED)
                 setColumnState(leaving, columnEligibilityState(leaving, leavingSide, model, enforced, fixedColumns))
@@ -468,18 +466,18 @@ internal class DualSimplexPhase(
             // in costs one FTRAN rather than a recomputation. Basis refactorization leaves B unchanged, so
             // Devex weights stay valid across rebuilds.
             when (kernel.foldPivot(r, q, leaving, withPivotEta = true)) {
-                PivotFold.UPDATED -> {
+                null -> {
                     if (carried) {
                         useCached = true
                         betaCurrent = true
                         valueUpdates++
                     }
                 }
-                PivotFold.REBUILT, PivotFold.RESIDUAL_REBUILT -> {
+                SimplexBasisRefactor.UNCHANGED -> {
                     reducedPricing.clear()
                 }
-                PivotFold.BASIS_CHANGED -> return DualPhaseResult.RESTART
-                PivotFold.FAILED -> return DualPhaseResult.FAILED
+                SimplexBasisRefactor.BASIS_CHANGED -> return DualPhaseResult.RESTART
+                SimplexBasisRefactor.FAILED -> return DualPhaseResult.FAILED
             }
         }
         // The completed iterate still bounds, so hand it back rather than discarding the work.

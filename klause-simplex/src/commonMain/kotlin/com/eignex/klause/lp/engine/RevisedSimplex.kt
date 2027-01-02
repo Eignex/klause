@@ -766,7 +766,7 @@ class RevisedSimplex(
             when (reconcileUnenforced(enforced)) {
                 IterationResult.CONTINUE -> Unit
 
-                IterationResult.RESTART, IterationResult.BASIS_CHANGED -> return CoreStepOutcome.Restart(enforced)
+                IterationResult.BASIS_CHANGED -> return CoreStepOutcome.Restart(enforced)
 
                 IterationResult.FAILED -> {
                     if (repairStop != null) return CoreStepOutcome.Done(null)
@@ -798,7 +798,7 @@ class RevisedSimplex(
             val pivotsBeforeOpening = observations.pivots
             when (trySingletonStart(kept, progress)) {
                 IterationResult.CONTINUE -> Unit
-                IterationResult.BASIS_CHANGED, IterationResult.RESTART -> return CoreStepOutcome.Restart(enforced)
+                IterationResult.BASIS_CHANGED -> return CoreStepOutcome.Restart(enforced)
                 IterationResult.FAILED -> return CoreStepOutcome.Done(null)
             }
             if (observations.pivots > pivotsBeforeOpening) {
@@ -1297,18 +1297,9 @@ class RevisedSimplex(
             spike(q)
             if (!resourcesRemain(progress)) return IterationResult.FAILED
             if (abs(spikeVec[row]) < tolerance) return IterationResult.CONTINUE
-            status[leaving] = model.sideStatus(leaving, upper = false)
-            basicVar[row] = q
-            status[q] = VarStatus.BASIC
-            pricingState.invalidateWeights()
-            observations.pivots++
             progress.dualIterations++
             observations.numericalMetrics.singletonStarts++
-            when (foldPivot(row, q, leaving, withPivotEta = false)) {
-                PivotFold.UPDATED, PivotFold.REBUILT, PivotFold.RESIDUAL_REBUILT -> Unit
-                PivotFold.BASIS_CHANGED -> return IterationResult.BASIS_CHANGED
-                PivotFold.FAILED -> return IterationResult.FAILED
-            }
+            auxiliaryPivot(row, q, model.sideStatus(leaving, upper = false))?.let { return it }
             val products = columnProducts(objectiveDuals())
             for (j in 0 until numVars) {
                 if (j % SIMPLEX_CANCEL_POLL == 0 && !resourcesRemain(progress)) return IterationResult.FAILED
@@ -1385,20 +1376,16 @@ class RevisedSimplex(
             }
             val evicted = basicVar[r]
             if (evicted >= n && !enforced[evicted - n]) requeued.add(evicted - n)
-            status[evicted] = VarStatus.AT_LOWER
-            basicVar[r] = sc
-            status[sc] = VarStatus.BASIC
-            pricingState.invalidateWeights()
-            observations.pivots++
-            // No pivotal row here: this is a designated primal-style pivot, so the solver computes the
-            // transposed solve itself if its update needs one.
-            when (foldPivot(r, sc, evicted, withPivotEta = false)) {
-                PivotFold.UPDATED, PivotFold.REBUILT, PivotFold.RESIDUAL_REBUILT -> Unit
-                PivotFold.BASIS_CHANGED -> return IterationResult.BASIS_CHANGED
-                PivotFold.FAILED -> return IterationResult.FAILED
-            }
+            auxiliaryPivot(r, sc, VarStatus.AT_LOWER)?.let { return it }
         }
     }
+
+    private fun auxiliaryPivot(row: Int, entering: Int, leavingSide: VarStatus): IterationResult? =
+        when (foldPrimalPivot(row, entering, leavingSide)) {
+            null, SimplexBasisRefactor.UNCHANGED -> null
+            SimplexBasisRefactor.BASIS_CHANGED -> IterationResult.BASIS_CHANGED
+            SimplexBasisRefactor.FAILED -> IterationResult.FAILED
+        }
 
     private fun optimal(beta: DoubleArray, checkedDuals: DoubleArray? = null): FloatLpResult {
         basisLifecycle.kept = true
@@ -1785,28 +1772,23 @@ class RevisedSimplex(
 
     // Minimizes w = Σ max(0, l_i − β_i) + max(0, β_i − u_i) with phase-1 duals π = B⁻ᵀγ, γ the violation sign. The
     // ratio test passes crossings that leave a negative slope. FAILED with w > 0 is only an infeasibility candidate.
-    private suspend fun primalPhase1(progress: SolveProgress): IterationResult =
-        when (primalPhases.repair(
-            model, numerical, progress, phaseOneLongSteps, phaseOneIncrementalValues, canRetryUnscaled(progress),
-        )) {
-            PrimalPhaseResult.COMPLETE -> IterationResult.CONTINUE
-            PrimalPhaseResult.RESTART -> IterationResult.RESTART
-            PrimalPhaseResult.BASIS_CHANGED -> IterationResult.BASIS_CHANGED
-            PrimalPhaseResult.INFEASIBLE -> {
-                if (model.exactState != null) {
-                    infeasibleRay = DoubleArray(m) { numerical.sourceRayDual(it, workspace.phaseOneDuals[it]) }
-                    solvedExactState = model.exactState
-                    basisLifecycle.kept = true
-                    basicValueCache.retain(model, numerical, status, workspace.phaseOneBeta, unpriced = true)
-                }
-                IterationResult.FAILED
-            }
-            PrimalPhaseResult.NUMERICAL_FAILURE -> {
-                numericalFailure = true
-                IterationResult.FAILED
-            }
-            PrimalPhaseResult.FAILED, PrimalPhaseResult.UNBOUNDED -> IterationResult.FAILED
+    private suspend fun runPrimalPhases(progress: SolveProgress, beta: DoubleArray): PrimalPhaseResult {
+        refactorAtQualitySafePoint()?.let { refactor ->
+            primalPhases.afterRefactor(refactor, beta)?.let { return it }
         }
+        if (!primalFeasible(beta)) {
+            val repair = primalPhases.repair(
+                model, numerical, progress, phaseOneLongSteps, phaseOneIncrementalValues, canRetryUnscaled(progress),
+            )
+            if (repair != PrimalPhaseResult.COMPLETE) return repair
+            basicValues(beta)
+            if (!primalFeasible(beta)) return PrimalPhaseResult.FAILED
+        }
+        return primalPhases.optimize(
+            model, numerical, progress, beta, rowPtr, rowCols, rowVals,
+            canRetryUnscaled = canRetryUnscaled(progress),
+        )
+    }
 
     // Phase 2 prices by Dantzig's rule, switching to Bland's after a degenerate stall (R. G. Bland, "New finite
     // pivoting rules for the simplex method", Math. Oper. Res. 2 (1977), https://doi.org/10.1287/moor.2.2.103), and an
@@ -1886,40 +1868,29 @@ class RevisedSimplex(
         if (model.exactState != null) repairNonbasicStatuses()
         val beta = basicValues(primalBeta)
         if (solveControl.workExhausted()) return CoreStepOutcome.Done(stopped(LpFloatTermination.WORK))
-        when (refactorAtQualitySafePoint()) {
-            null -> Unit
-            SimplexBasisRefactor.UNCHANGED -> {
-                if (routineRefactor) basicValues(beta) else return CoreStepOutcome.Restart(null)
-            }
-            SimplexBasisRefactor.BASIS_CHANGED -> return CoreStepOutcome.Restart(null)
-            SimplexBasisRefactor.FAILED -> return CoreStepOutcome.Done(null)
-        }
-        if (!primalFeasible(beta)) {
-            when (primalPhase1(progress)) {
-                IterationResult.CONTINUE -> Unit
-                IterationResult.RESTART, IterationResult.BASIS_CHANGED -> return CoreStepOutcome.Restart(null)
-                IterationResult.FAILED -> return CoreStepOutcome.Done(null)
-            }
-            basicValues(beta)
-            if (!primalFeasible(beta)) return CoreStepOutcome.Done(null) // phase-1 could not reach feasibility
-        }
-        return when (primalPhases.optimize(
-            model, numerical, progress, beta, rowPtr, rowCols, rowVals,
-            canRetryUnscaled = canRetryUnscaled(progress),
-        )) {
+        return when (runPrimalPhases(progress, beta)) {
             PrimalPhaseResult.COMPLETE -> if ((model.exactState == null || numericalMode) && !primalFeasible(beta)) {
                 numericalFailure = true
                 CoreStepOutcome.Done(null)
             } else {
                 finishOptimal(beta, progress, enforced = null)
             }
-            PrimalPhaseResult.RESTART, PrimalPhaseResult.BASIS_CHANGED -> CoreStepOutcome.Restart(null)
+            PrimalPhaseResult.RESTART -> CoreStepOutcome.Restart(null)
             PrimalPhaseResult.UNBOUNDED -> CoreStepOutcome.Done(finishPrimalRecession(beta))
             PrimalPhaseResult.NUMERICAL_FAILURE -> {
                 numericalFailure = true
                 CoreStepOutcome.Done(null)
             }
-            PrimalPhaseResult.FAILED, PrimalPhaseResult.INFEASIBLE -> CoreStepOutcome.Done(null)
+            PrimalPhaseResult.INFEASIBLE -> {
+                if (model.exactState != null) {
+                    infeasibleRay = DoubleArray(m) { numerical.sourceRayDual(it, workspace.phaseOneDuals[it]) }
+                    solvedExactState = model.exactState
+                    basisLifecycle.kept = true
+                    basicValueCache.retain(model, numerical, status, workspace.phaseOneBeta, unpriced = true)
+                }
+                CoreStepOutcome.Done(null)
+            }
+            PrimalPhaseResult.FAILED -> CoreStepOutcome.Done(null)
         }
     }
 
@@ -2039,7 +2010,6 @@ class RevisedSimplex(
 
 private enum class IterationResult {
     CONTINUE,
-    RESTART,
     BASIS_CHANGED,
     FAILED,
 }

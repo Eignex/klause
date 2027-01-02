@@ -33,6 +33,34 @@ internal class PrimalSimplexPhases(
         return PrimalPhaseResult.FAILED
     }
 
+    private fun beginIteration(
+        progress: SolveProgress,
+        degenerate: Int,
+        blandStall: Int,
+        canRetryUnscaled: Boolean,
+    ): PrimalPhaseResult? {
+        val iteration = progress.primalIterations++
+        if (iteration % SIMPLEX_CANCEL_POLL == 0 && control.cancellation()) return stopped(LpFloatTermination.CANCELLED)
+        if (control.workExhausted()) return stopped(LpFloatTermination.WORK)
+        // Floating Bland ordering only delays a retry on a persistent stall.
+        if (canRetryUnscaled && degenerate.toLong() >= tuning.dualStallEpochFactor.toLong() * blandStall) {
+            return PrimalPhaseResult.NUMERICAL_FAILURE
+        }
+        return null
+    }
+
+    fun afterRefactor(refactor: SimplexBasisRefactor, beta: DoubleArray): PrimalPhaseResult? =
+        when (refactor) {
+            SimplexBasisRefactor.UNCHANGED -> if (kernel.residualRefactor) {
+                PrimalPhaseResult.RESTART
+            } else {
+                kernel.basicValues(beta)
+                null
+            }
+            SimplexBasisRefactor.BASIS_CHANGED -> PrimalPhaseResult.RESTART
+            SimplexBasisRefactor.FAILED -> PrimalPhaseResult.FAILED
+        }
+
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount", "LongMethod")
     suspend fun repair(
         model: LpModel,
@@ -53,17 +81,8 @@ internal class PrimalSimplexPhases(
         var valueUpdates = 0
         while (control.iterationsRemain(progress)) {
             kernel.checkpoint(progress)
-            val iteration = progress.primalIterations++
-            if (iteration % SIMPLEX_CANCEL_POLL == 0 && control.cancellation()) {
-                return stopped(LpFloatTermination.CANCELLED)
-            }
-            if (control.workExhausted()) return stopped(LpFloatTermination.WORK)
+            beginIteration(progress, phaseOneDegenerate, blandStall, canRetryUnscaled)?.let { return it }
             val bland = phaseOneDegenerate >= blandStall
-            if (canRetryUnscaled &&
-                phaseOneDegenerate.toLong() >= tuning.dualStallEpochFactor.toLong() * blandStall.toLong()
-            ) {
-                return PrimalPhaseResult.NUMERICAL_FAILURE
-            }
             var w = phaseOneViolation(model, numerical, beta, gamma)
             if (w <= feasibilityTolerance && valueUpdates > 0) {
                 kernel.basicValues(beta)
@@ -75,22 +94,11 @@ internal class PrimalSimplexPhases(
             if (w <= feasibilityTolerance) return PrimalPhaseResult.COMPLETE // feasible
 
             kernel.transposeGradient(gamma, pi)
-            when (kernel.refactorPrimalAtSafePoint()) {
-                null -> Unit
-
-                // Fresh factors of the same basis after a routine trigger: re-derive β on them and price again,
-                // spending no restart; the iteration it takes keeps a trigger at every safe point bounded.
-                PrimalPhaseRefactor.UNCHANGED -> {
-                    kernel.basicValues(beta)
-                    valueUpdates = 0
-                    continue
-                }
-
-                PrimalPhaseRefactor.RESTART -> return PrimalPhaseResult.RESTART
-
-                PrimalPhaseRefactor.BASIS_CHANGED -> return PrimalPhaseResult.BASIS_CHANGED
-
-                PrimalPhaseRefactor.FAILED -> return PrimalPhaseResult.FAILED
+            val refactor = kernel.refactorAtQualitySafePoint()
+            if (refactor != null) {
+                afterRefactor(refactor, beta)?.let { return it }
+                valueUpdates = 0
+                continue
             }
             // Entering reduces w: from lower if π·A_j > 0, from upper if π·A_j < 0; pick the steepest.
             var q = -1
@@ -207,25 +215,14 @@ internal class PrimalSimplexPhases(
                 val enteringValue = numerical.seat(status[q], q) + dir * tMax
                 advancePhaseOneValues(spike, beta, dir * tMax, leaving, enteringValue)
             }
-            val evicted = basicVar[leaving]
-            status[evicted] = model.sideStatus(evicted, leavingToUpper)
-            basicVar[leaving] = q
-            status[q] = VarStatus.BASIC
-            observations.pivots++
-            when (kernel.foldPrimalPivot(leaving, q, evicted)) {
-                PivotFold.UPDATED -> {
-                    if (!phaseOneIncrementalValues || ++valueUpdates >= tuning.primalRefreshInterval) {
-                        kernel.basicValues(beta)
-                        valueUpdates = 0
-                    }
-                }
-                PivotFold.REBUILT -> {
-                    kernel.basicValues(beta)
-                    valueUpdates = 0
-                }
-                PivotFold.RESIDUAL_REBUILT -> return PrimalPhaseResult.RESTART
-                PivotFold.BASIS_CHANGED -> return PrimalPhaseResult.BASIS_CHANGED
-                PivotFold.FAILED -> return PrimalPhaseResult.FAILED
+            val leavingSide = model.sideStatus(basicVar[leaving], leavingToUpper)
+            val fold = kernel.foldPrimalPivot(leaving, q, leavingSide)
+            if (fold != null) {
+                afterRefactor(fold, beta)?.let { return it }
+                valueUpdates = 0
+            } else if (!phaseOneIncrementalValues || ++valueUpdates >= tuning.primalRefreshInterval) {
+                kernel.basicValues(beta)
+                valueUpdates = 0
             }
         }
         return stopped(LpFloatTermination.PIVOTS) // budget exhausted
@@ -323,37 +320,18 @@ internal class PrimalSimplexPhases(
         unboundedRay = null
         while (control.iterationsRemain(progress)) {
             kernel.checkpoint(progress)
-            val iteration = progress.primalIterations++
-            if (iteration % SIMPLEX_CANCEL_POLL == 0 && control.cancellation()) {
-                return stopped(LpFloatTermination.CANCELLED)
-            }
-            if (control.workExhausted()) return stopped(LpFloatTermination.WORK)
-            // Floating Bland ordering is a bounded anti-cycling heuristic, not a termination proof.
+            beginIteration(progress, progress.primalDegenerate, blandStall, canRetryUnscaled)?.let { return it }
             val bland = progress.primalDegenerate >= blandStall
-            if (canRetryUnscaled &&
-                progress.primalDegenerate.toLong() >= tuning.dualStallEpochFactor.toLong() * blandStall.toLong()
-            ) {
-                return PrimalPhaseResult.NUMERICAL_FAILURE
-            }
             if (bland && !progress.primalBlandActive) observations.numericalMetrics.primalBlandEntries++
             progress.primalBlandActive = bland
             val pricedFresh = duals == null
             if (duals == null) {
                 val freshDuals = kernel.objectiveDuals()
-                when (kernel.refactorPrimalAtSafePoint()) {
-                    null -> Unit
-
-                    PrimalPhaseRefactor.UNCHANGED -> {
-                        kernel.basicValues(beta)
-                        valueUpdates = 0
-                        continue
-                    }
-
-                    PrimalPhaseRefactor.RESTART -> return PrimalPhaseResult.RESTART
-
-                    PrimalPhaseRefactor.BASIS_CHANGED -> return PrimalPhaseResult.RESTART
-
-                    PrimalPhaseRefactor.FAILED -> return PrimalPhaseResult.FAILED
+                val refactor = kernel.refactorAtQualitySafePoint()
+                if (refactor != null) {
+                    afterRefactor(refactor, beta)?.let { return it }
+                    valueUpdates = 0
+                    continue
                 }
                 val products = kernel.columnProducts(freshDuals)
                 for (j in 0 until numVars) {
@@ -401,21 +379,13 @@ internal class PrimalSimplexPhases(
                         progress.primalIterations--
                         continue
                     }
-                    when (kernel.refactorPrimalAtSafePoint()) {
-                        null -> Unit
-
-                        PrimalPhaseRefactor.UNCHANGED -> {
-                            kernel.basicValues(beta)
-                            duals = null
-                            dualUpdates = 0
-                            progress.primalIterations--
-                            continue
-                        }
-
-                        PrimalPhaseRefactor.RESTART, PrimalPhaseRefactor.BASIS_CHANGED ->
-                            return PrimalPhaseResult.RESTART
-
-                        PrimalPhaseRefactor.FAILED -> return PrimalPhaseResult.FAILED
+                    val refactor = kernel.refactorAtQualitySafePoint()
+                    if (refactor != null) {
+                        afterRefactor(refactor, beta)?.let { return it }
+                        duals = null
+                        dualUpdates = 0
+                        progress.primalIterations--
+                        continue
                     }
                 }
                 return PrimalPhaseResult.COMPLETE // no improving column ⇒ optimal
@@ -616,28 +586,17 @@ internal class PrimalSimplexPhases(
                 carryPhaseTwoPivotValues(
                     spike, beta, leaving, numerical.seat(leavingSide, evicted), numerical.seat(status[q], q),
                 )
-            status[evicted] = leavingSide
-            basicVar[leaving] = q
-            status[q] = VarStatus.BASIC
-            observations.pivots++
-            when (kernel.foldPrimalPivot(leaving, q, evicted, withPivotEta = computedPivotRow)) {
-                PivotFold.UPDATED -> {
-                    if (carriedValues) {
-                        valueUpdates++
-                    } else {
-                        kernel.basicValues(beta)
-                        valueUpdates = 0
-                    }
-                }
-                PivotFold.REBUILT -> {
-                    kernel.basicValues(beta)
-                    valueUpdates = 0
-                    duals = null
-                    dualUpdates = 0
-                }
-                PivotFold.RESIDUAL_REBUILT -> return PrimalPhaseResult.RESTART
-                PivotFold.BASIS_CHANGED -> return PrimalPhaseResult.RESTART
-                PivotFold.FAILED -> return PrimalPhaseResult.FAILED
+            val fold = kernel.foldPrimalPivot(leaving, q, leavingSide, withPivotEta = computedPivotRow)
+            if (fold != null) {
+                afterRefactor(fold, beta)?.let { return it }
+                valueUpdates = 0
+                duals = null
+                dualUpdates = 0
+            } else if (carriedValues) {
+                valueUpdates++
+            } else {
+                kernel.basicValues(beta)
+                valueUpdates = 0
             }
         }
         return stopped(LpFloatTermination.PIVOTS) // budget exhausted
