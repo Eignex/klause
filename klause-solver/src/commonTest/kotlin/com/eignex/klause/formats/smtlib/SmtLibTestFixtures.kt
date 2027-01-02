@@ -147,7 +147,10 @@ internal fun nativeReplies(script: String): List<String> {
             if (snapshot.isIncremental) {
                 val problem = snapshot.parse().admit()
                 when (val result = problem.solveSource()) {
-                    is OpenTheoryResult.Sat -> SmtSessionResult("sat", problem.reconstructSessionModel(result.assignment))
+                    is OpenTheoryResult.Sat -> SmtSessionResult(
+                        "sat",
+                        problem.reconstructSessionModel(result.assignment),
+                    )
                     is OpenTheoryResult.Unsat -> SmtSessionResult("unsat")
                     is OpenTheoryResult.Unknown -> SmtSessionResult("unknown")
                 }

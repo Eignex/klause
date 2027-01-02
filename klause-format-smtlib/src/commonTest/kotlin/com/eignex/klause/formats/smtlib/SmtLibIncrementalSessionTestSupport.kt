@@ -20,7 +20,10 @@ internal fun solveIncrementalSnapshot(
     val exec = session.solve(TheoryParams(cancellation = cancellation), sense != null, sense == ObjectiveSense.MAXIMIZE)
     return when (exec) {
         is OpenTheoryExecution.Satisfy -> when (val result = exec.result) {
-            is OpenTheoryResult.Sat -> SmtSessionResult("sat", problem.reconstructSessionModel(result.assignment, cancellation))
+            is OpenTheoryResult.Sat -> SmtSessionResult(
+                "sat",
+                problem.reconstructSessionModel(result.assignment, cancellation),
+            )
             is OpenTheoryResult.Unsat -> SmtSessionResult("unsat")
             is OpenTheoryResult.Unknown -> SmtSessionResult("unknown")
         }
@@ -77,7 +80,14 @@ internal fun runSession(
     val replies = ArrayList<String>()
     SmtLibSession.forSnapshots(
         handoffLimits = handoffLimits,
-        solve = { snap -> if (snap.isIncremental) solveIncrementalSnapshot(snap, cancellation) else { fallbackCalls++; fallback() } },
+        solve = { snap ->
+            if (snap.isIncremental) {
+                solveIncrementalSnapshot(snap, cancellation)
+            } else {
+                fallbackCalls++
+                fallback()
+            }
+        },
         respond = replies::add,
         cancellation = cancellation,
         persistent = true,
