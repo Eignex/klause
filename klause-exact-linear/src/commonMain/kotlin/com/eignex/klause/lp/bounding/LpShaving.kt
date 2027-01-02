@@ -7,10 +7,20 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.linear.LinearRowSet
+import com.eignex.klause.lp.engine.ComponentLpSolverCapability
+import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.ExactLpObjective
+import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.LpBoundTrail
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpFloatTermination
+import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpProjectionMeter
+import com.eignex.klause.lp.engine.RetainedLpSolver
 import com.eignex.klause.lp.engine.acceptNullable
+import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.integerFarkasRay
+import com.eignex.klause.lp.engine.newRetainedLpSolver
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
@@ -261,18 +271,6 @@ private inline fun builtOrNull(build: () -> LpRelaxation): LpRelaxation? = try {
     null
 }
 
-// Builds from the declared domains without the O(span) bake, for pre-bake OBBT on wide domains.
-private fun LpEngine.safeMinNoBake(coeffs: LongArray, token: ExecutionControl): Double? {
-    val relaxation = builtOrNull {
-        primalRelaxer(LinearObjective(intCoefficients = coeffs)).buildPreBake(RootDomains(problem), token)
-    } ?: return null
-    if (relaxation.model.n == 0 || token()) return null
-    return certifiedMinimum(relaxation, token)
-}
-
-private fun LpEngine.safeMaxNoBake(coeffs: LongArray, token: ExecutionControl): Double? =
-    negateCoefficientsOrNull(coeffs)?.let { safeMinNoBake(it, token) }?.let { -it }
-
 private fun negateCoefficientsOrNull(coeffs: LongArray): LongArray? {
     val negated = LongArray(coeffs.size)
     for (i in coeffs.indices) {
@@ -283,39 +281,111 @@ private fun negateCoefficientsOrNull(coeffs: LongArray): LongArray? {
     return negated
 }
 
-// Optimisation-based bound tightening from the declared domains: one LP solve per bound, independent of
-// the domain span, where the root bake would grind a wide domain down one step per round.
+private fun LpEngine.openPreBakeSolver(model: LpModel, token: ExecutionControl): RetainedLpSolver {
+    requireOpen()
+    return newRetainedLpSolver(
+        model,
+        token,
+        workLimit = nodeWorkBudget(),
+        factory = solveContext.tunedEngineFactory,
+        pricing = pricingOptions,
+        feasibilityTolerance = solveContext.feasibilityTolerance,
+        numericalDeductions = numericalDeductions,
+        tuning = solveContext.tuning,
+    )
+}
+
+private fun LpEngine.solvePreBake(solver: RetainedLpSolver, reused: Boolean): FloatLpResult? = try {
+    if (reused) solver.resolveBounds() else solver.solvePrimal()
+} catch (_: CheckedLongOverflowException) {
+    null
+} finally {
+    observeRootSolve(solver)
+}
+
+// Optimisation-based bound tightening from the declared domains: builds one pre-bake relaxation and carries
+// a retained solver across unit objectives, stopping once an initial phase cannot finish on budget.
 @InternalKlauseApi
 fun LpEngine.rootLpBoundsNoBake(
     token: ExecutionControl,
     minimumSpan: Long = 0L,
     maxFruitlessColumns: Int? = null,
 ): List<ShavedBound> {
-    if (lpRelaxer == null || token()) return emptyList()
-    val n = problem.numIntVars
-    val out = ArrayList<ShavedBound>()
     val obbtMaxVars = boundingTuning.obbtMaxVars
     val fruitlessLimit = maxFruitlessColumns ?: obbtMaxVars
+    if (lpRelaxer == null || obbtMaxVars == 0 || fruitlessLimit <= 0 || token()) return emptyList()
+    val candidates = widestFirst(problem.numIntVars, minimumSpan)
+    val relaxation = candidates.takeIf { it.isNotEmpty() }?.let {
+        builtOrNull { primalRelaxer(LinearObjective()).buildPreBake(RootDomains(problem), token) }
+    }?.takeIf { it.model.n > 0 && !token() } ?: return emptyList()
+    val trail = relaxation.model.authoritativeModel(token)?.let(::LpBoundTrail) ?: return emptyList()
+    val zero = ExactLpNumber.of(0L)
+    val plusOne = ExactLpNumber.of(1L)
+    val minusOne = ExactLpNumber.of(-1L)
+    val numVars = trail.state.model.numVars
+    val out = ArrayList<ShavedBound>()
     var done = 0
     var fruitless = 0
+    var owner: RetainedLpSolver? = null
+    var feasible = false
+    var stopped = false
     val eqPinTol = equalityPinTolerance(solveContext.feasibilityTolerance)
-    for (v in widestFirst(n, minimumSpan)) {
-        if (done >= obbtMaxVars || fruitless >= fruitlessLimit || token()) break
-        val d = problem.rootDomainOf(v)
-        if (d.min >= d.max) continue
-        done++
-        val coeffs = LongArray(n).also { it[v] = 1L }
-        val lo = safeMinNoBake(coeffs, token)?.let { ceil(it - eqPinTol).toLong() }
-            ?.coerceAtLeast(d.min) ?: d.min
-        val hi = safeMaxNoBake(coeffs, token)?.let { floor(it + eqPinTol).toLong() }
-            ?.coerceAtMost(d.max) ?: d.max
-        // An empty domain is rootLpInfeasibleNoBake's verdict to make.
-        if (lo <= hi && (lo > d.min || hi < d.max)) {
-            out.add(ShavedBound(v, lo, hi))
-            fruitless = 0
+    fun probeMin(col: Int, sign: Long): Double? {
+        if (stopped || token()) return null
+        val costs = MutableList(numVars) { zero }
+        costs[col] = if (sign < 0L) minusOne else plusOne
+        if (!trail.replaceObjective(ExactLpObjective(costs), token)) return null
+        val state = trail.state
+        val model = state.ownerWorkingModel(LpProjectionMeter(cancellation = token)) ?: return null
+        val retained = owner
+        val reused = retained?.adopt(state, token) == true
+        val solver = if (reused) {
+            checkNotNull(retained)
         } else {
-            fruitless++
+            feasible = false
+            owner = null
+            retained?.close()
+            if (token()) return null
+            openPreBakeSolver(model, token).also { owner = it }
         }
+        val result = solvePreBake(solver, reused)
+        if (result == null) {
+            val lostFactors = solver !is ComponentLpSolverCapability && !solver.hasRetainedFactors
+            when (solver.lastTermination) {
+                LpFloatTermination.UNBOUNDED_CANDIDATE -> feasible = true
+                LpFloatTermination.INFEASIBLE_CANDIDATE, LpFloatTermination.CANCELLED -> stopped = true
+                LpFloatTermination.WORK, LpFloatTermination.PIVOTS ->
+                    if (!feasible) stopped = true else if (lostFactors) feasible = false
+                else -> if (lostFactors) feasible = false
+            }
+            return null
+        }
+        feasible = true
+        return objectiveLowerBound(model, result.duals, rootCertificationObserver())
+    }
+    try {
+        for (v in candidates) {
+            if (done >= obbtMaxVars || fruitless >= fruitlessLimit || stopped || token()) break
+            val d = problem.rootDomainOf(v)
+            if (d.min >= d.max) continue
+            done++
+            val col = relaxation.intColOf.getOrElse(v) { -1 }
+            if (col < 0) {
+                fruitless++
+                continue
+            }
+            val lo = probeMin(col, 1L)?.let { ceil(it - eqPinTol).toLong() }?.coerceAtLeast(d.min) ?: d.min
+            val hi = probeMin(col, -1L)?.let { floor(-it + eqPinTol).toLong() }?.coerceAtMost(d.max) ?: d.max
+            // An empty domain is rootLpInfeasibleNoBake's verdict to make.
+            if (lo <= hi && (lo > d.min || hi < d.max)) {
+                out.add(ShavedBound(v, lo, hi))
+                fruitless = 0
+            } else {
+                fruitless++
+            }
+        }
+    } finally {
+        owner?.close()
     }
     return out
 }
