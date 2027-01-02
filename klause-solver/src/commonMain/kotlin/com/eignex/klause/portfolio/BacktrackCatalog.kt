@@ -144,7 +144,7 @@ object BacktrackCatalog {
         Kind.CSP -> cspOrder
     }
 
-    private val catalog = ArmCatalog(BacktrackArm.entries, BacktrackArm::label, ::make)
+    private val catalog = ArmCatalog(BacktrackArm.entries, BacktrackArm::label, BacktrackArm::role, ::make)
 
     /** Every arm label across both kinds. */
     fun labels(): List<String> = catalog.labels(copOrder)
@@ -158,31 +158,23 @@ object BacktrackCatalog {
     /** One fresh recipe for every arm of [kind], in credit order. */
     fun ranked(kind: Kind): List<BacktrackRecipe> = catalog.ranked(rankedArms(kind))
 
-    internal fun ranked(kind: Kind, facts: ProblemFacts): List<BacktrackRecipe> =
-        catalog.ranked(rankedArms(kind, facts))
-
     internal fun rankedArms(kind: Kind, facts: ProblemFacts): List<BacktrackArm> {
         val order = rankedArms(kind)
         val problemClass = facts.profile.problemClass
-        val ranked = when {
-            kind == Kind.CSP && problemClass == ProblemClass.Sat ->
-                listOf(BacktrackArm.ClausalBalanced) + order.filter { it != BacktrackArm.ClausalBalanced }
-            problemClass == ProblemClass.Continuous ->
-                listOf(BacktrackArm.LpDefault) + order.filter { it != BacktrackArm.LpDefault }
+        val lead = when {
+            kind == Kind.CSP && problemClass == ProblemClass.Sat -> listOf(BacktrackArm.ClausalBalanced)
+            problemClass == ProblemClass.Continuous -> listOf(BacktrackArm.LpDefault)
             problemClass == ProblemClass.PseudoBoolean ->
-                listOf(BacktrackArm.SatOptimized, BacktrackArm.ClausalBalanced) +
-                    order.filter { it != BacktrackArm.SatOptimized && it != BacktrackArm.ClausalBalanced }
-            else -> order
+                listOf(BacktrackArm.SatOptimized, BacktrackArm.ClausalBalanced)
+            else -> emptyList()
         }
-        return ranked.filter { facts.eligibility(it.label, it.needs).admitted }
+        return catalog.prioritize(order, lead).filter { facts.eligibility(it.label, it.needs).admitted }
     }
 
     internal fun recipe(arm: BacktrackArm): BacktrackRecipe = make(arm)
 
-    internal fun factory(label: String): RankedRecipe<BacktrackRecipe> = factory(catalog.fromLabel(label))
-
-    private fun factory(arm: BacktrackArm) = RankedRecipe(arm.role) { make(arm) }
+    internal fun factory(label: String): RankedRecipe<BacktrackRecipe> = catalog.factory(label)
 
     /** Per-arm factories of fresh recipes for [kind], in credit order. */
-    fun factories(kind: Kind): List<() -> BacktrackRecipe> = rankedArms(kind).map(::factory)
+    fun factories(kind: Kind): List<() -> BacktrackRecipe> = rankedArms(kind).map(catalog::factory)
 }

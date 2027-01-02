@@ -7,12 +7,22 @@ import com.eignex.klause.InternalKlauseApi
 class ArmCatalog<A, R>(
     private val all: List<A>,
     private val label: (A) -> String,
+    private val role: (A) -> ArmRole,
     private val make: (A) -> R,
 ) {
-    fun fromLabel(name: String): A = all.firstOrNull { label(it) == name }
+    private fun fromLabel(name: String): A = all.firstOrNull { label(it) == name }
         ?: error("unknown arm '$name' (have ${all.joinToString { label(it) }})")
 
     fun byLabel(name: String): R = make(fromLabel(name))
+
+    fun factory(name: String): RankedRecipe<R> = factory(fromLabel(name))
+
+    fun factory(arm: A): RankedRecipe<R> = RankedRecipe(role(arm)) { make(arm) }
+
+    fun prioritize(order: List<A>, lead: List<A>): List<A> = buildList(order.size) {
+        lead.filterTo(this) { it in order }
+        order.filterTo(this) { it !in lead }
+    }
 
     fun labels(order: List<A>): List<String> = order.map(label)
 

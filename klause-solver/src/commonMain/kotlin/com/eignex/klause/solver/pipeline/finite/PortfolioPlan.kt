@@ -17,8 +17,7 @@ import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioScenario
-import com.eignex.klause.portfolio.editing
-import com.eignex.klause.portfolio.spending
+import com.eignex.klause.portfolio.withOverrides
 import com.eignex.klause.solver.source.BtResolution
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.LsResolution
@@ -165,7 +164,7 @@ internal fun FinitePipeline.planPortfolio(request: FiniteExecutionRequest): Port
         val budget = request.nodeBudget
         val rebuilt = dryRunEdit != null || budget != null
         val listed = bt.pool ?: if (rebuilt) BacktrackCatalog.factories(kind) else null
-        val pool = listed?.map { factory -> { factory().editing(dryRunEdit).spending(budget) } }
+        val pool = listed?.map { factory -> { factory().withOverrides(budget = budget, edit = dryRunEdit) } }
         return PortfolioPlan.BacktrackDryRun(pool, kind)
     }
 

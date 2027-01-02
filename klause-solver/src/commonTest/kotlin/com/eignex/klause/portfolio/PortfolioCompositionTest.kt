@@ -10,6 +10,18 @@ import kotlin.test.assertTrue
 
 class PortfolioCompositionTest {
     @Test
+    fun `a repeated local search slot should draw a fresh recipe from the supplied pool`() {
+        val choices = listOf("cbls/fixed", "probsat/plain").iterator()
+        val scenario = PortfolioScenario.sequential(Kind.CSP, EngineMix.LOCAL_SEARCH, arms = 3).copy(
+            lsPool = listOf({ LocalSearchCatalog.byLabel(choices.next()) }, LocalSearchCatalog.factory("fjump/fixed")),
+        )
+
+        val arms = PortfolioComposition.compose(scenario)
+
+        assertEquals(listOf("cbls/fixed", "fjump/fixed", "probsat/plain"), arms.map { it.label })
+    }
+
+    @Test
     fun `the node allowance should reach every arm that runs a backtrack engine`() {
         val budget = NodeBudget(limit = 100)
         val arms = PortfolioComposition.compose(

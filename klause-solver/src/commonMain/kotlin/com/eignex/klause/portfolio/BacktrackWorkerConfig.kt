@@ -244,24 +244,6 @@ internal data class BacktrackWorkerConfig(
         // The seed and event sink are overridden per slot, so one template is safe to reuse.
         fun ofParams(label: String, template: BacktrackParams): BacktrackRecipe =
             BacktrackRecipe(label) { seed, onEvent -> template.copy(randomSeed = seed, onEvent = onEvent) }
-
-        // Wraps past the pool size, so larger pools repeat the strong arms on fresh seeds.
-        fun diverse(
-            kind: Kind,
-            count: Int,
-            lpCeiling: LpConfig = LpConfig.AGGRESSIVE,
-            nodeBudget: NodeBudget? = null,
-            facts: ProblemFacts = ProblemFacts.assumed(kind),
-            edit: ((BacktrackParams) -> BacktrackParams)? = null,
-        ): List<BacktrackWorkerConfig> {
-            require(count >= 1) { "count must be ≥ 1" }
-            val order = BacktrackCatalog.ranked(kind, facts)
-            return List(count) {
-                BacktrackWorkerConfig(
-                    order[it % order.size].editing(edit).capLp(lpCeiling).spending(nodeBudget),
-                )
-            }
-        }
     }
 }
 
@@ -304,24 +286,28 @@ internal fun sharingOf(
     if (pools?.varBounds != null && objective != null && params != null) add(Contribution.Bound)
 }
 
-// Applied per worker so selector state stays unshared.
-internal fun BacktrackRecipe.editing(edit: ((BacktrackParams) -> BacktrackParams)?): BacktrackRecipe =
-    if (edit == null) this else BacktrackRecipe(origin, label) { seed, onEvent -> edit(build(seed, onEvent)) }
-
-// Caps each LP arm under the `--lp` ceiling so no arm runs LP above what the user permitted, and the
-// ceiling's per-technique overrides toggle techniques across the pool. Non-LP arms keep no LP, though an
-// explicit preparation policy still reaches their raw LP plans.
-internal fun BacktrackRecipe.capLp(ceiling: LpConfig): BacktrackRecipe =
-    BacktrackRecipe(origin, label) { seed, onEvent ->
-        val p = build(seed, onEvent)
-        val intended = p.lpConfig
-        val prep = ceiling.sourcePreparation
-        if (intended != null) p.withLp(lpConfig = intended.cappedUnder(ceiling))
-        else if (prep == null || p.lpPlan.hasDefaultNumericalSettings()) p
-        else p.withLp(lpPlan = p.lpPlan.copy(sourcePreparation = prep))
+// Each slot builds fresh selectors. Apply the LP ceiling to the edited plan, then give the worker its allowance.
+internal fun BacktrackRecipe.withOverrides(
+    ceiling: LpConfig? = null,
+    budget: NodeBudget? = null,
+    edit: ((BacktrackParams) -> BacktrackParams)? = null,
+): BacktrackRecipe {
+    if (ceiling == null && budget == null && edit == null) return this
+    return BacktrackRecipe(origin, label) { seed, onEvent ->
+        val fresh = build(seed, onEvent)
+        val edited = edit?.invoke(fresh) ?: fresh
+        val capped = if (ceiling == null) edited else edited.capLp(ceiling)
+        if (budget == null) capped else capped.copy(nodeBudget = budget)
     }
+}
 
-internal fun BacktrackRecipe.spending(budget: NodeBudget?): BacktrackRecipe {
-    if (budget == null) return this
-    return BacktrackRecipe(origin, label) { seed, onEvent -> build(seed, onEvent).copy(nodeBudget = budget) }
+// Non-LP arms stay off, but an explicit preparation policy still reaches their raw LP plans.
+private fun BacktrackParams.capLp(ceiling: LpConfig): BacktrackParams {
+    val intended = lpConfig
+    val prep = ceiling.sourcePreparation
+    return when {
+        intended != null -> withLp(lpConfig = intended.cappedUnder(ceiling))
+        prep == null || lpPlan.hasDefaultNumericalSettings() -> this
+        else -> withLp(lpPlan = lpPlan.copy(sourcePreparation = prep))
+    }
 }

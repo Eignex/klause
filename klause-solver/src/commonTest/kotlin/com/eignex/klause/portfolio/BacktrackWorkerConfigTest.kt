@@ -47,7 +47,7 @@ class BacktrackWorkerConfigTest {
         )
         for ((case, earnsCuts) in cases) {
             val recipe = if (case.endsWith("without separators")) {
-                BacktrackCatalog.byLabel("lp-aggressive").capLp(LpConfig.parse("aggressive,-cuts,-circuit"))
+                BacktrackCatalog.byLabel("lp-aggressive").withOverrides(LpConfig.parse("aggressive,-cuts,-circuit"))
             } else {
                 BacktrackCatalog.byLabel(case)
             }

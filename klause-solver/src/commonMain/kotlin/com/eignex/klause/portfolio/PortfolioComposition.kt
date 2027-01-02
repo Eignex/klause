@@ -215,20 +215,21 @@ internal object PortfolioComposition {
             seated.none { (it.config as? BacktrackWorkerConfig)?.arm == BacktrackArm.ConflictDriven } &&
             BacktrackArm.ConflictDriven in BacktrackCatalog.rankedArms(scenario.kind, facts)
         if (!eligible) return emptyList()
-        val edit = curatedEdit(scenario, facts)
-        val raw = BacktrackWorkerConfig(
-            BacktrackCatalog.recipe(BacktrackArm.ConflictDriven)
-                .editing(edit)
-                .capLp(scenario.lpCeiling)
-                .spending(scenario.nodeBudget),
-        )
-        return listOf(raw.configured(scenario))
+        val recipe = BacktrackCatalog.recipe(BacktrackArm.ConflictDriven)
+        return listOf(scenario.backtrack(recipe, curatedEdit(scenario, facts)).configured(scenario))
     }
 
     private fun seated(scenario: PortfolioScenario, facts: ProblemFacts): List<SeatedArm> {
         val count = scenario.arms
         return when (scenario.engine) {
-            EngineMix.LOCAL_SEARCH -> lsArms(scenario, facts)
+            EngineMix.LOCAL_SEARCH -> {
+                val rank = localRank(scenario, facts)
+                val single = scenario.automaticLocalSearch && facts.singleContinuousLeaf
+                List(if (single) 1 else count) {
+                    val arm = checkNotNull(rank.at(it))
+                    SeatedArm(arm.make(), arm.role)
+                }
+            }
             EngineMix.BACKTRACK -> btArms(scenario, count, facts)
             EngineMix.MIXED -> mixedArms(scenario, facts)
             EngineMix.ALNS -> AlnsWorkerConfig.diverse(count, scenario.nodeBudget).map {
@@ -254,46 +255,31 @@ internal object PortfolioComposition {
         }
     }
 
-    private fun lsArms(scenario: PortfolioScenario, facts: ProblemFacts): List<SeatedArm> {
-        val pool = scenario.lsPool
-        val nodeBudget = scenario.nodeBudget
-        if (pool != null) return List(scenario.arms) {
-            val factory = pool[it % pool.size]
-            SeatedArm(LocalSearchWorkerConfig(factory(), nodeBudget), (factory as? RankedRecipe<*>)?.role)
-        }
-        val order = LocalSearchCatalog.rankedArms(scenario.kind, facts.profile).filter { facts.offersAll(it.needs) }
-        val single = scenario.automaticLocalSearch && facts.singleContinuousLeaf
-        return List(if (single) 1 else scenario.arms) {
-            val arm = order[it % order.size]
-            SeatedArm(LocalSearchWorkerConfig(LocalSearchCatalog.recipe(arm), nodeBudget), arm.role)
-        }
-    }
-
-    // The node budget is applied to the composed pool so that capping a run does not change which pool it composes.
     private fun btArms(scenario: PortfolioScenario, count: Int, facts: ProblemFacts): List<SeatedArm> {
-        val btPool = scenario.btPool
-        if (btPool != null) return List(count) {
-            val config = injected(scenario, btPool[it % btPool.size])
+        val pool = scenario.btPool
+        if (pool != null) return List(count) {
+            val config = scenario.backtrack(pool[it % pool.size]())
             SeatedArm(config, config.arm?.role)
         }
-        val base = BacktrackWorkerConfig.diverse(
-            scenario.kind,
-            if (facts.profile.problemClass == ProblemClass.Continuous && !scenario.explicitArms) 1 else count,
-            scenario.lpCeiling,
-            scenario.nodeBudget,
-            facts,
-            curatedEdit(scenario, facts),
-        ).map { SeatedArm(it, it.arm?.role) }
-        val annotation = annotation(scenario)
-        return if (annotation == null || count < 2) base else base.dropLast(1) +
-            SeatedArm(annotation, ArmRole.SelectorDiversity)
+        val order = BacktrackCatalog.rankedArms(scenario.kind, facts)
+        val edit = curatedEdit(scenario, facts)
+        val size = if (facts.profile.problemClass == ProblemClass.Continuous && !scenario.explicitArms) 1 else count
+        val annotation = if (count >= 2) annotation(scenario) else null
+        return List(size) { index ->
+            if (annotation != null && index == size - 1) {
+                SeatedArm(annotation, ArmRole.SelectorDiversity)
+            } else {
+                val arm = order[index % order.size]
+                SeatedArm(scenario.backtrack(BacktrackCatalog.recipe(arm), edit), arm.role)
+            }
+        }
     }
 
-    // The `--lp` ceiling caps an injected pool too, or `--lp` would be silently ignored whenever the caller
-    // names its arms.
-    private fun injected(scenario: PortfolioScenario, recipe: () -> BacktrackRecipe) = BacktrackWorkerConfig(
-        recipe().editing(scenario.btEdit).capLp(scenario.lpCeiling).spending(scenario.nodeBudget),
-    )
+    // An injected recipe must obey the same LP ceiling and node allowance as a catalog arm.
+    private fun PortfolioScenario.backtrack(
+        recipe: BacktrackRecipe,
+        edit: ((BacktrackParams) -> BacktrackParams)? = btEdit,
+    ) = BacktrackWorkerConfig(recipe.withOverrides(lpCeiling, nodeBudget, edit))
 
     private fun annotation(scenario: PortfolioScenario): BacktrackWorkerConfig? {
         val params = scenario.annotationArm ?: return null
@@ -383,16 +369,14 @@ internal object PortfolioComposition {
         return PortfolioRoster.seat(needed, ranks, scenario.arms, lead)
     }
 
+    private fun <T> pinnedRank(pool: List<() -> T>, worker: (T) -> WorkerConfig): RosterRank =
+        RosterRank(pool.map { factory ->
+            RosterCandidate((factory as? RankedRecipe<*>)?.role) { worker(factory()) }
+        }, pinned = true)
+
     private fun localRank(scenario: PortfolioScenario, facts: ProblemFacts): RosterRank {
-        val pool = scenario.lsPool
         val budget = scenario.nodeBudget
-        if (pool != null) {
-            return RosterRank(pool.map { recipe ->
-                RosterCandidate((recipe as? RankedRecipe<*>)?.role) {
-                    LocalSearchWorkerConfig(recipe(), budget)
-                }
-            }, pinned = true)
-        }
+        scenario.lsPool?.let { return pinnedRank(it) { recipe -> LocalSearchWorkerConfig(recipe, budget) } }
         val arms = LocalSearchCatalog.rankedArms(scenario.kind, facts.profile).filter { facts.offersAll(it.needs) }
         return RosterRank(arms.map { arm ->
             RosterCandidate(arm.role) { LocalSearchWorkerConfig(LocalSearchCatalog.recipe(arm), budget) }
@@ -402,23 +386,13 @@ internal object PortfolioComposition {
     // The model's own search order leads the complete rank. It and the core worker hold private state, so
     // neither repeats on a fresh seed.
     private fun completeRank(scenario: PortfolioScenario, facts: ProblemFacts): RosterRank {
-        val pool = scenario.btPool
-        if (pool != null) {
-            return RosterRank(pool.map { recipe ->
-                RosterCandidate((recipe as? RankedRecipe<*>)?.role) { injected(scenario, recipe) }
-            }, pinned = true)
-        }
+        scenario.btPool?.let { return pinnedRank(it) { recipe -> scenario.backtrack(recipe) } }
         val edit = curatedEdit(scenario, facts)
         val catalog = BacktrackCatalog.rankedArms(scenario.kind, facts).map { arm ->
             arm to if (arm == BacktrackArm.CoreGuided) {
                 RosterCandidate(arm.role) { CoreGuidedWorkerConfig(scenario.nodeBudget, edit = scenario.btEdit) }
             } else {
-                RosterCandidate(arm.role) {
-                    BacktrackWorkerConfig(
-                        BacktrackCatalog.recipe(arm).editing(edit).capLp(scenario.lpCeiling)
-                            .spending(scenario.nodeBudget),
-                    )
-                }
+                RosterCandidate(arm.role) { scenario.backtrack(BacktrackCatalog.recipe(arm), edit) }
             }
         }
         val source = annotation(scenario)?.let { RosterCandidate(ArmRole.SelectorDiversity) { it } }

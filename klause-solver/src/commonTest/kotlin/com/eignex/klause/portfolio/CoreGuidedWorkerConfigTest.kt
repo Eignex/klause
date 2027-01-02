@@ -44,7 +44,7 @@ class CoreGuidedWorkerConfigTest {
         val objective = LinearObjective(longArrayOf(1, 100, 100))
         var cancelled = false
         val floors = mutableListOf<Double>()
-        val recipe = BacktrackCatalog.recipe(BacktrackArm.CoreGuided).editing {
+        val recipe = BacktrackCatalog.recipe(BacktrackArm.CoreGuided).withOverrides {
             BacktrackParams(randomSeed = 0L, nativeSat = false, objectiveLowerBoundSink = {
                 floors += it
                 cancelled = true
