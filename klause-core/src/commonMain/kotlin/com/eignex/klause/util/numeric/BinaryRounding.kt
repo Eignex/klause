@@ -1,6 +1,8 @@
 package com.eignex.klause.util.numeric
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.util.AlgebraicArithmeticFactory
+import com.eignex.klause.util.AlgebraicArithmeticSession
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.TWO_POW_63
@@ -172,21 +174,44 @@ val AlgebraicReal.approximateDouble: Double get() = when (val rounding = binaryR
 
 // Narrow this root under `control` through its backing algebraic session until `nearestDouble` settles.
 @InternalKlauseApi
-fun AlgebraicReal.narrowToNearestDouble(control: ExecutionControl): AlgebraicReal {
-    if (nearestDouble != null) return this
-    val session = arithmeticFactory?.open(control) ?: return this
-    var current = this
+fun AlgebraicReal.narrowToNearestDouble(control: ExecutionControl): AlgebraicReal =
+    if (nearestDouble != null) this else narrowToNearestDoubles(listOf(this), control).single()
+
+// `values` with each root narrowed under `control` until `AlgebraicReal.nearestDouble` is settled. Each split
+// removes a rounding bound from the isolating interval and lands within one unit in the last place of its midpoint,
+// so a wide interval halves per split and every root settles after finitely many splits, one on a bound included. A
+// split that makes no progress ends that root's narrowing. A stop or a representation limit keeps every interval
+// narrowed so far. Returns `values` itself when every root is already settled.
+@InternalKlauseApi
+fun narrowToNearestDoubles(
+    values: List<AlgebraicReal>,
+    control: ExecutionControl,
+): List<AlgebraicReal> {
+    if (values.all { it.nearestDouble != null }) return values
+    val narrowed = values.toMutableList()
+    var session: AlgebraicArithmeticSession? = null
+    var factory: AlgebraicArithmeticFactory? = null
     try {
-        while (true) {
-            val split = (current.binaryRounding() as? BinaryRounding.Split)?.at ?: break
-            val next = session.splitAt(current, split)
-            if (next.interval == current.interval) break
-            current = next
+        for (id in narrowed.indices) {
+            var current = narrowed[id]
+            if (current.nearestDouble != null) continue
+            val required = current.arithmeticFactory ?: continue
+            val active = if (session != null && factory === required) session else {
+                factory = required
+                required.open(control).also { session = it }
+            }
+            while (true) {
+                val split = (current.binaryRounding() as? BinaryRounding.Split)?.at ?: break
+                val next = active.splitAt(current, split)
+                if (next.interval == current.interval) break
+                current = next
+                narrowed[id] = next
+            }
         }
     } catch (_: ArithmeticInterrupted) {
-        // Keep the narrowest interval reached before the stop.
+        // Every coordinate keeps the narrowest interval it reached.
     } catch (_: ArithmeticResourceLimit) {
-        // Keep the narrowest interval reached before the representation limit.
+        // As for a stop: the exact roots are unchanged.
     }
-    return current
+    return narrowed
 }
