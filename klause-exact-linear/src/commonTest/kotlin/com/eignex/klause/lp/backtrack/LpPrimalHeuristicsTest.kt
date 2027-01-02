@@ -38,6 +38,7 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -85,6 +86,46 @@ class LpPrimalHeuristicsTest {
 
         assertEquals(initial.ints.toList(), proposed.first())
         assertNotEquals(initial.ints.toList(), sample.ints.toList())
+    }
+
+    @Test
+    fun `the feasibility pump should resume across slices after a slice work stop`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) }, emptyArray())
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1))
+        var solves = 0
+        val factory = tableauEngineFactory { delegate, _ ->
+            val pauseThisSolve = solves++ == 1
+            object : TableauCutSolver by delegate {
+                override val lastTermination
+                    get() = if (pauseThisSolve) LpFloatTermination.WORK else delegate.lastTermination
+                override fun solve(warm: Basis?): FloatLpResult? =
+                    if (pauseThisSolve) null else delegate.solve(warm)
+                override fun solvePrimal(warm: Basis?): FloatLpResult? =
+                    if (pauseThisSolve) null else delegate.solvePrimal(warm)
+            }
+        }
+        var offered = 1_000L
+        LpEngine(
+            problem,
+            objective,
+            LpParams(lpPlan = LpPlan(bounding = true, probe = true, rootMaxWork = 200_000_000L)),
+            SolveStatsSink(backend = "pump-slice-resume"),
+            LpSolveContext(factory),
+            rootWorkAllowance = { offered },
+        ).use { engine ->
+            RootFeasibilityPump(engine, objective).use { pump ->
+                val accept: (Sample) -> Sample? = { sample ->
+                    sample.takeIf { it.ints.toList() != listOf(0L, 0L) }
+                }
+                assertNull(pump.advance(ExecutionControl.Never, accept))
+                assertTrue(pump.pending)
+
+                offered = 100_000L
+                val resumed = assertNotNull(pump.advance(ExecutionControl.Never, accept))
+                assertNotEquals(listOf(0L, 0L), resumed.ints.toList())
+                assertFalse(pump.pending)
+            }
+        }
     }
 
     @Test

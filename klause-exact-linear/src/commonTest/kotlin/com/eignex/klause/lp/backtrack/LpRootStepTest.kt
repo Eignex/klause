@@ -1,10 +1,15 @@
 package com.eignex.klause.lp.backtrack
 
+import com.eignex.klause.backtrack.BacktrackOptimizationRequest
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackRootHost
+import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpBoundingTuning
 import com.eignex.klause.lp.bounding.LpEffort
 import com.eignex.klause.lp.bounding.LpEngine
@@ -17,13 +22,19 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.relaxation.LpGlobalRow
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
+import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.SingleIntObjective
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -101,6 +112,75 @@ class LpRootStepTest {
             val completed = assertNotNull(it.completeReals(proposal, ExecutionControl.Never))
 
             assertEquals(1.5, completed.approximateRealValue(0), 1e-6)
+        }
+    }
+
+    @Test
+    fun `a deferred root step should pause after separation and dive on the next slice`() = withEngine { engine ->
+        assertNotNull(LpRootStep.open(engine, ExecutionControl.Never)).use { step ->
+            assertNull(step.advance(ExecutionControl.Never, null, deferDive = true) { point -> point })
+            assertTrue(step.pending)
+            val bound = assertNotNull(engine.continuedRootLowerBound)
+            assertTrue(bound > 2.9 && bound < 3.1, "bound $bound")
+
+            val found = assertNotNull(step.advance(ExecutionControl.Never, null, deferDive = true) { point -> point })
+            assertFalse(step.pending)
+            assertTrue(found.intValue(0) + found.approximateRealValue(0) >= 2.5 - 1e-6)
+        }
+    }
+
+    @Test
+    fun `lp tree root primal should run post dive heuristics when the dive finds no incumbent`() {
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray()).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1))
+        val sink = SolveStatsSink("lp-tree-post-dive")
+        val session = PropagationSession(problem, ExecutionControl.Never)
+        val params = BacktrackParams(
+            relaxation = LpBacktrackConfig(lpPlan = LpPlan(bounding = true, cuts = true, probe = true)),
+        )
+        val tuning = LpTuning(bounding = LpBoundingTuning(ladderFloor = LpEffort.BOUND))
+        val host = object : BacktrackRootHost {
+            override val session = session
+            override val singleObjective: SingleIntObjective? = null
+            override val decisionLimit = 100L
+            override var provedRootBound = Double.NEGATIVE_INFINITY
+            override fun noteProvedRootBound(bound: Double) {
+                if (bound > provedRootBound) provedRootBound = bound
+            }
+            override fun acceptPrimalProposal(
+                proposal: Sample,
+                token: ExecutionControl,
+                onDecline: (String) -> Unit,
+            ): MinimizeResult.WithSample? = if (proposal.intValue(0) == 1L) {
+                MinimizeResult.BestFound(proposal, 1.0, TerminationReason.BudgetExhausted, sink.snapshot())
+            } else {
+                onDecline("NON_IMPROVING")
+                null
+            }
+            override fun pooledInitial(): Sample? = null
+            override fun solveCancelled(): Boolean = false
+            override fun linearDomainLowerBound(): Double? = null
+        }
+        val request = BacktrackOptimizationRequest(
+            problem = problem,
+            objective = objective,
+            params = params,
+            pureContinuousLeaf = false,
+            pausable = false,
+            scopedSearch = false,
+            sink = sink,
+            tuning = BacktrackTuning.DEFAULT,
+            sharedRootLpPoint = null,
+            nodeWorkAllowance = { null },
+            rootWorkAllowance = { null },
+        )
+        try {
+            LpOptimizationRelaxation(request, LpSolveContext(numericalDeductions = true), tuning).use { relaxation ->
+                val result = relaxation.root.runPrimal(host)
+                assertEquals(1L, assertNotNull(result.incumbent).sample.intValue(0))
+            }
+        } finally {
+            session.releaseRetainedState()
         }
     }
 
