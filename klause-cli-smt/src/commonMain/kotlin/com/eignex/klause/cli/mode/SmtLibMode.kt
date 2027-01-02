@@ -26,7 +26,6 @@ import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.SourceAttachment
-import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.withBoundedPolling
 import com.eignex.util.io.CharSource
@@ -118,46 +117,15 @@ object SmtLibMode : CliMode {
             checks: SmtCheckTimes,
         ): SmtLibSession {
             lateinit var session: SmtLibSession
-            val solve: (SmtSessionSnapshot) -> SmtSessionResult = { snapshot ->
-                checks.solvingSnapshot()
-                solveSnapshot(path, context, session, snapshot)
-            }
-            if (use == SmtSessionUse.NONE) {
-                session = SmtLibSession.forSnapshots(
-                    solve, ::respondLine, stop, context.diagnostic, ::openSmtSessionAppend, context.identity.version,
-                    checks = checks,
-                )
-                return session
-            }
-            val queryControls: () -> SmtIncrementalQueryControls = {
-                checks.lowered()
-                val current = session
-                val queryContext = sessionQueryContext(context, current)
-                checks.incrementalBudget = queryContext.nodeBudget
-                // The query inherits the invocation deadline. Share its identity so the session polls
-                // it once, unless a script resource limit changes how the query schedules work.
-                val queryStop = if (queryContext.reproducible == context.reproducible) {
-                    stop
-                } else {
-                    queryContext.invocationStop
-                }
-                SmtIncrementalQueryControls(
-                    cancellation = queryStop.withBoundedPolling(),
-                    nodeBudget = queryContext.nodeBudget,
-                    workLimit = current.reproducibleResourceLimit,
-                )
-            }
-            val onIncrementalResult: (SmtSessionResult) -> Unit = { incrementalResult ->
-                checks.solvedIncrementally()
-                val current = session
-                val verbose = current.verbosity?.let { it > 0L } ?: context.options.verbose
-                cliLogger(verbose, current::diagnose, context.commentPrefix).v {
-                    "parsed ${fileName(path)}: incremental ${incrementalResult.status}"
-                }
-            }
-            session = SmtLibSession.forIncremental(
-                solve, ::respondLine, stop, context.diagnostic, ::openSmtSessionAppend, context.identity.version,
-                queryControls = queryControls, onIncrementalResult = onIncrementalResult, checks = checks,
+            session = SmtLibSession.forSnapshots(
+                solve = { snapshot -> solveSnapshot(path, context, session, snapshot) },
+                respond = ::respondLine,
+                cancellation = stop,
+                diagnostic = context.diagnostic,
+                openAppend = ::openSmtSessionAppend,
+                version = context.identity.version,
+                checks = checks,
+                persistent = use == SmtSessionUse.PERSIST,
                 enumerates = context.options.allSolutions,
             )
             return session
@@ -200,20 +168,21 @@ object SmtLibMode : CliMode {
             checkTimes?.sourceRead()
             val stop = context.invocationStop.withBoundedPolling()
             val preparationStop = if (reproducibleLimit > 0L) {
-                ExecutionControl { (context.presolveBudget?.remaining() ?: 1L) <= 0L }
+                ExecutionControl { context.presolveBudget.remaining() <= 0L }
             } else null
             var prepared: SmtLibProblem? = null
             val solvable = attachedSourceSolvable(
                 SourceAttachment(document, config.problemSettings()),
                 context,
                 { assignment ->
-                    checkNotNull(prepared).reconstructSessionModel(assignment, stop)
-                        .also { latestInterpretation = it }.render()
+                    latestInterpretation = checkNotNull(prepared).reconstructSessionModel(assignment, stop)
+                    ""
                 },
                 renderFinite = { sample ->
                     val problem = checkNotNull(prepared)
                     latestSourceObjective = problem.objective?.toLinearObjective()?.evaluateExact(sample)
-                    problem.reconstructSessionModel(sample, stop).also { latestInterpretation = it }.render()
+                    latestInterpretation = problem.reconstructSessionModel(sample, stop)
+                    ""
                 },
                 preparationStop = preparationStop,
                 onPrepared = { invocation ->

@@ -193,12 +193,7 @@ class SmtLibScopeTest {
                 (assert (= c 7))
                 (check-sat)
             """.trimIndent()
-            val replies = ArrayList<String>()
-
-            SmtLibSession.forIncremental(
-                fallbackSolve = { error("unexpected fallback") },
-                respond = replies::add,
-            ).use { it.execute(SExprReader(script)) }
+            val replies = nativeReplies(script)
 
             assertEquals(listOf(expected), replies)
         }

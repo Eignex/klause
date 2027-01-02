@@ -45,11 +45,14 @@ class SmtRecursiveSessionCommandsTest {
 
     private fun solve(text: String): SmtSessionResult {
         var result: SmtSessionResult? = null
-        SmtLibSession.forIncremental(
+        SmtLibSession.forSnapshots(
             handoffLimits = SmtProbeLimits.Handoff,
-            fallbackSolve = { error("snapshot fallback must not run for $text") },
+            solve = { snapshot ->
+                if (snapshot.isIncremental) solveIncrementalSnapshot(snapshot).also { result = it }
+                else error("snapshot fallback must not run for $text")
+            },
             respond = {},
-            onIncrementalResult = { result = it },
+            persistent = true,
         ).use { it.execute(SExprReader(text)) }
         return requireNotNull(result)
     }

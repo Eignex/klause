@@ -142,9 +142,24 @@ internal fun sessionReplies(script: String, check: (String) -> SmtSessionResult)
 
 internal fun nativeReplies(script: String): List<String> {
     val replies = ArrayList<String>()
-    SmtLibSession.forIncremental(
-        fallbackSolve = { error("snapshot fallback must not run for this script") },
+    SmtLibSession.forSnapshots(
+        solve = { snapshot ->
+            if (snapshot.isIncremental) {
+                val problem = snapshot.parse().admit()
+                when (val result = problem.solveSource()) {
+                    is OpenTheoryResult.Sat -> SmtSessionResult(
+                        "sat",
+                        problem.reconstructSessionModel(result.assignment),
+                    )
+                    is OpenTheoryResult.Unsat -> SmtSessionResult("unsat")
+                    is OpenTheoryResult.Unknown -> SmtSessionResult("unknown")
+                }
+            } else {
+                error("snapshot fallback must not run for this script")
+            }
+        },
         respond = replies::add,
+        persistent = true,
     ).use { it.execute(SExprReader(script)) }
     return replies
 }

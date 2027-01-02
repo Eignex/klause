@@ -35,6 +35,8 @@ internal data class IncrementalCheckOutcome(
     val unsatAssumptionIndices: List<Int>? = null,
     // Whether the session gave an unproven objective up to the fallback, whose answer replaces this one if it has any.
     val provisional: Boolean = false,
+    val counts: SmtCheckCounts = SmtCheckCounts(),
+    val descent: SmtObjectiveDescent? = null,
 )
 
 /**
@@ -390,13 +392,7 @@ internal class SmtLibIncrementalBackend(
             return null
         } catch (_: QueryInterrupted) {
             rollbackExtraDefinitions()
-            return IncrementalCheckOutcome(
-                result = SmtSessionResult(
-                    "unknown",
-                    reasonUnknown = "interrupted",
-                    statistics = buildCheckStatistics(SmtCheckCounts()),
-                ),
-            )
+            return IncrementalCheckOutcome(SmtSessionResult("unknown", reasonUnknown = "interrupted"))
         } catch (error: CancellationException) {
             rollbackExtraDefinitions()
             throw error
@@ -461,47 +457,20 @@ internal class SmtLibIncrementalBackend(
             if (found == null) return null
         }
         val unsat = verdict as? SmtTermCheckResult.Unsatisfiable
+        val reason = when {
+            status != "unknown" -> null
+            verdict is SmtTermCheckResult.Unknown -> verdict.reason
+            else -> admission.refutation
+        }
         return IncrementalCheckOutcome(
-            result = resultOf(
-                status,
-                model = found,
-                reasonUnknown = when {
-                    status != "unknown" -> null
-                    verdict is SmtTermCheckResult.Unknown -> verdict.reason
-                    else -> admission.refutation
-                },
-                descent = descent,
-            ),
+            result = SmtSessionResult(status, model = found, reasonUnknown = reason),
             unsatCoreNames = unsat?.unsatCore,
             unsatAssumptionIndices = unsat?.unsatAssumptionIndices,
             provisional = handedOver,
+            counts = descent?.counts ?: SmtCheckCounts(termSession),
+            descent = descent,
         )
     }
-
-    // The answer to a query of the session, whose objective [descent] minimized if it has one.
-    fun resultOf(
-        status: String,
-        model: SmtSessionModel?,
-        reasonUnknown: String?,
-        descent: SmtObjectiveDescent?,
-    ): SmtSessionResult = SmtSessionResult(
-        status,
-        model = model,
-        reasonUnknown = reasonUnknown,
-        observations = descent?.let { objective?.observations(status, it) }.orEmpty(),
-        statistics = buildCheckStatistics(descent?.counts ?: SmtCheckCounts(termSession)),
-        objectiveValue = descent?.let { objective?.unboundedValue(it) },
-    )
-
-    private fun buildCheckStatistics(counts: SmtCheckCounts): List<Pair<String, String>> = listOf(
-        "solvePipeline" to "smt-incremental",
-        "reportedBackend" to "smt-term-session",
-        "nodes" to counts.decisions.toString(),
-        "failures" to counts.conflicts.toString(),
-        "restarts" to counts.restarts.toString(),
-        "learned" to counts.learned.toString(),
-        "learned-clauses" to termSession.learnedClauseCount.toString(),
-    )
 
     // Leaves what [recordedValues] reads.
     override fun close() {
@@ -745,30 +714,6 @@ internal class SmtLibIncrementalBackend(
 
     companion object {
         fun bail(reason: String? = null): Nothing = throw Bailout(reason)
-
-        // Decides one snapshot in a session of its own, or answers null when the session declines it.
-        fun solveSnapshot(
-            commands: List<SExpr>,
-            cancellation: ExecutionControl,
-            handoffLimits: SmtProbeLimits,
-            reproducibleResourceLimit: Long,
-            controls: SmtIncrementalQueryControls,
-        ): IncrementalCheckOutcome? = SmtLibIncrementalBackend(cancellation, handoffLimits).use { backend ->
-            val normalized = normalizeSmtSourceCommands(commands, SmtLibScope(cancellation), cancellation)
-            if (!normalized.all(backend::onSourceCommand)) return null
-            val asserted = normalized.filter { it.headText == "assert" }
-            val context = normalized.filter { it.headText !in setOf("assert", "minimize", "maximize") }
-            backend.checkSat(
-                assumptions = emptyList(),
-                extraDefinitions = emptyList(),
-                globalDefinitions = false,
-                assertions = { asserted.map { it.items[1] } },
-                modelCommands = { context },
-                reproducibleResourceLimit = reproducibleResourceLimit,
-                minimizeCore = false,
-                controls = controls,
-            )
-        }
 
         private val wordPrefixes = listOf("BV", "ABV", "UFBV", "AUFBV")
         private val wordDatatypePrefixes = listOf("", "UF", "AUF")

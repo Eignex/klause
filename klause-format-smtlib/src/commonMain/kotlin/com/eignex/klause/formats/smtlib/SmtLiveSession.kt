@@ -57,7 +57,6 @@ internal class SmtLiveSession(
     private val sessionStop = turn.counting { work = saturatedAdd(work, it) }.withBoundedPolling()
 
     private var state = SmtLiveState.Paused
-    private var interrupted = false
     private var remaining: Iterator<SExpr>? = null
     private val asserted = ArrayList<SExpr>()
     private val context = ArrayList<SExpr.SList>()
@@ -67,9 +66,10 @@ internal class SmtLiveSession(
     private var checked: SmtTermCheckResult? = null
 
     // What is left of a closed session.
-    private var answer: SmtSessionResult? = null
     private var spent: SmtCheckCounts? = null
 
+    var isClosed: Boolean = false
+        private set
     var backend: SmtLibIncrementalBackend? = null
         private set
     var descent: SmtObjectiveDescent? = null
@@ -79,10 +79,11 @@ internal class SmtLiveSession(
     var model: SmtTermModel? = null
         private set
 
+    val capturedModel: SmtCapturedModel? get() = admission?.model as? SmtCapturedModel
+
     // The least cost known of a point from outside, below which the descent then looks.
     var standing: () -> BigFraction? = { null }
 
-    val isClosed: Boolean get() = answer != null
     val isLowered: Boolean get() = session != null
     val isRefuted: Boolean
         get() = descent?.let { it.end == SmtDescentEnd.Infeasible } ?: (checked is SmtTermCheckResult.Unsatisfiable)
@@ -114,9 +115,9 @@ internal class SmtLiveSession(
         state = try {
             step()
         } catch (_: CancellationException) {
-            interrupt()
+            SmtLiveState.Over
         } catch (_: PolynomialSourceInterrupted) {
-            interrupt()
+            SmtLiveState.Over
         } catch (_: UnsupportedSmtException) {
             SmtLiveState.Declined
         } catch (_: PolynomialSourceRepresentationDeclined) {
@@ -126,11 +127,6 @@ internal class SmtLiveSession(
             cutting = ExecutionControl.Never
         }
         return state
-    }
-
-    private fun interrupt(): SmtLiveState {
-        interrupted = true
-        return SmtLiveState.Over
     }
 
     private fun step(): SmtLiveState {
@@ -188,25 +184,10 @@ internal class SmtLiveSession(
         return true
     }
 
-    // The answer so far, in which the cheapest model stands while the question is open.
-    fun result(): SmtSessionResult {
-        answer?.let { return it }
-        val held = backend ?: return SmtSessionResult("unknown", reasonUnknown = unknownReason())
-        val found = admission?.model
-        val status = if (found != null) "sat" else if (isRefuted) "unsat" else "unknown"
-        return held.resultOf(status, found, unknownReason().takeIf { status == "unknown" }, descent)
-    }
-
-    private fun unknownReason(): String {
-        val verdict = descent?.verdict ?: checked
-        if (verdict is SmtTermCheckResult.Unknown) return verdict.reason
-        return if (interrupted) "interrupted" else admission?.refutation.orEmpty().ifEmpty { "incomplete" }
-    }
-
-    // Lets go of the session. Its answer and its counts stay.
+    // Lets go of the session. Its counts stay.
     override fun close() {
         if (isClosed) return
-        answer = result()
+        isClosed = true
         spent = counts
         try {
             query?.close()
