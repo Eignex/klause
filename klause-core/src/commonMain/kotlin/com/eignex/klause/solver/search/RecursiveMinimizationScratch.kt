@@ -16,6 +16,7 @@ class RecursiveMinimizationScratch {
     private var sparseMarks: MutableIntIntMap? = null
 
     val varStack = IntArrayList()
+    val skipVarStack = IntArrayList()
     val idxStack = IntArrayList()
     val endStack = IntArrayList()
     val posStack = IntArrayList()
@@ -66,6 +67,7 @@ class RecursiveMinimizationScratch {
 
     fun clearStacks() {
         varStack.clear()
+        skipVarStack.clear()
         idxStack.clear()
         endStack.clear()
         posStack.clear()
@@ -89,6 +91,7 @@ class RecursiveMinimizationScratch {
 
     fun pushSliceFrame(variable: Int, pos: Int, trackPositions: Boolean, reason: ClauseLiteralSlice) {
         varStack.add(variable)
+        skipVarStack.add(if (reason.excludedVar >= 0) reason.excludedVar else variable)
         litStack.add(reason.data)
         idxStack.add(reason.start)
         endStack.add(reason.end)
@@ -97,6 +100,7 @@ class RecursiveMinimizationScratch {
 
     fun pushBinaryFrame(variable: Int, antecedentLit: Int) {
         varStack.add(variable)
+        skipVarStack.add(variable)
         litStack.add(emptyIntArray())
         idxStack.add(antecedentLit)
         endStack.add(BINARY_OPEN)
@@ -156,6 +160,7 @@ class RecursiveMinimizationScratch {
             onFrame()
             val top = varStack.size - 1
             val v = varStack[top]
+            val skipVar = skipVarStack[top]
             val vPos = if (trackPositions) posStack[top] else 0
             val ant = litStack[top]
             var i = idxStack[top]
@@ -173,7 +178,7 @@ class RecursiveMinimizationScratch {
                     }
                     antLit = ant[i++]
                     u = antLit ushr 1
-                    if (u == v) continue
+                    if (u == v || u == skipVar) continue
                 } else if (end == BINARY_OPEN) {
                     end = BINARY_DONE
                     endStack[top] = BINARY_DONE
@@ -248,6 +253,7 @@ class RecursiveMinimizationScratch {
             }
             markRedundant(v, readMark(v, denseLimit, allowSparse))
             varStack.truncateTo(top)
+            skipVarStack.truncateTo(top)
             litStack.removeAt(top)
             idxStack.truncateTo(top)
             endStack.truncateTo(top)

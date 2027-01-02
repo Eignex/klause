@@ -196,4 +196,46 @@ class ClausePagesTest {
         assertEquals(ClausePages.PAGE_SIZE, staged.pageFor(64).lengths.size)
         assertContentEquals(intArrayOf(128, 129), staged[64])
     }
+
+    @Test
+    fun `prepared remap should size destination slabs once and leave pages untouched when deferred`() {
+        val pages = ClausePages()
+        repeat(192) { row -> pages.add(IntArray(8) { row * 8 + it }) }
+        val retained = BooleanArray(192) { it in 64..127 || it in 128..131 || it in 160..191 }
+        val originalPage0Slab = pages.pageFor(0).slab
+        val originalPage1Slab = pages.pageFor(64).slab
+        val tinyBudget = ReclamationPreparation(100L, 1024L, { false }, {})
+        assertFailsWith<ReclamationPreparation.Deferred> { pages.prepareRetainedRemap(tinyBudget, retained) }
+        assertTrue(pages.pageFor(0).slab === originalPage0Slab)
+        assertTrue(pages.pageFor(64).slab === originalPage1Slab)
+        assertEquals(192, pages.size)
+
+        val budget = ReclamationPreparation(Long.MAX_VALUE, Long.MAX_VALUE, { false }, {})
+        val planned = pages.prepareRetainedRemap(budget, retained)
+        val remap = IntArray(192) { -1 }
+        var survivors = 0
+        for (i in retained.indices) if (retained[i]) remap[i] = survivors++
+        for (i in remap.indices) if (remap[i] < 0) pages.release(i)
+
+        var emptiedDstSlab: IntArray? = null
+        var partialDstSlab: IntArray? = null
+        for (i in remap.indices) {
+            val target = remap[i]
+            if (target < 0) continue
+            val dstPage = target ushr ClausePages.PAGE_SHIFT
+            pages.move(i, target, if (dstPage < planned.size) planned[dstPage] else 0)
+            if (dstPage == 0 && emptiedDstSlab == null) emptiedDstSlab = pages.pageFor(0).slab
+            if (dstPage == 1 && (i ushr ClausePages.PAGE_SHIFT) != dstPage && partialDstSlab == null) {
+                partialDstSlab = pages.pageFor(64).slab
+            }
+        }
+        pages.trimTo(survivors)
+
+        assertTrue(pages.pageFor(0).slab === emptiedDstSlab)
+        assertTrue(pages.pageFor(64).slab === partialDstSlab)
+        assertEquals(survivors, pages.size)
+        assertContentEquals(IntArray(8) { 64 * 8 + it }, pages[0])
+        assertContentEquals(IntArray(8) { 128 * 8 + it }, pages[64])
+        assertContentEquals(IntArray(8) { 191 * 8 + it }, pages[survivors - 1])
+    }
 }

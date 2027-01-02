@@ -9,12 +9,14 @@ class ClauseLiteralSlice(
     var data: IntArray = emptyIntArray(),
     var start: Int = 0,
     var end: Int = 0,
+    var excludedVar: Int = -1,
 ) {
     // Always true, so a provider of slices can end with it.
-    fun cover(literals: IntArray, from: Int = 0, to: Int = literals.size): Boolean {
+    fun cover(literals: IntArray, from: Int = 0, to: Int = literals.size, excludedVar: Int = -1): Boolean {
         data = literals
         start = from
         end = to
+        this.excludedVar = excludedVar
         return true
     }
 }
@@ -122,8 +124,8 @@ class ClausePages(
             return capacity * 2L + dst + 4L
         }
 
-        fun append(slot: Int, source: IntArray, from: Int, to: Int) {
-            ensureSlab(to - from)
+        fun append(slot: Int, source: IntArray, from: Int, to: Int, slabReserve: Int = to - from) {
+            ensureSlab(slabReserve)
             if (slot >= lengths.size) growTo(slot + 1)
             source.copyInto(slab, destinationOffset = slabUsed, startIndex = from, endIndex = to)
             offsets[slot] = slabUsed
@@ -211,14 +213,14 @@ class ClausePages(
         return if (slot < page.lengths.size) page.lengths[slot] else 0
     }
 
-    fun fillSlice(index: Int, out: ClauseLiteralSlice): Boolean {
+    fun fillSlice(index: Int, out: ClauseLiteralSlice, excludedVar: Int = -1): Boolean {
         if (index !in 0 until size) return false
         val page = pageOrNull(index) ?: return false
         val slot = index and PAGE_MASK
         val len = if (slot < page.lengths.size) page.lengths[slot] else 0
         if (len == 0) return false
         val start = page.offsets[slot]
-        return out.cover(page.slab, start, start + len)
+        return out.cover(page.slab, start, start + len, excludedVar)
     }
 
     inline fun withClause(index: Int, action: (slab: IntArray, start: Int, length: Int) -> Unit) {
@@ -240,6 +242,7 @@ class ClausePages(
         remap: IntArray,
         newCount: Int,
         charge: (Long) -> Unit,
+        plannedPageLiterals: IntArray = emptyIntArray(),
         onMove: (from: Int, to: Int) -> Unit = { _, _ -> },
     ) {
         val n = remap.size
@@ -251,7 +254,7 @@ class ClausePages(
             val target = remap[i]
             if (target >= 0) {
                 onMove(i, target)
-                charge(move(i, target))
+                charge(move(i, target, plannedPageLiterals.getOrElse(target ushr PAGE_SHIFT) { 0 }))
             }
         }
         charge(trimTo(newCount))
@@ -269,7 +272,7 @@ class ClausePages(
         if (page.live == 0) pages[index ushr PAGE_SHIFT] = null
     }
 
-    fun move(source: Int, target: Int): Long {
+    fun move(source: Int, target: Int, plannedTargetLiterals: Int = 0): Long {
         if (source == target) return 1L
         var work = 32L
         val sourceIndex = source ushr PAGE_SHIFT
@@ -296,16 +299,19 @@ class ClausePages(
         val targetPage = pageOrNull(target)
             ?: Page(
                 clausePageCapacity(staged, targetSlot + 1),
-                slabCapacityFor(0, len),
+                slabCapacityFor(0, maxOf(len, plannedTargetLiterals)),
                 trackScan,
                 stagedGrowth = staged,
             ).also {
                 install(targetIndex, it)
                 work += it.lengths.size * (if (trackScan) 6L else 4L) + it.slab.size * 2L + 8L
             }
-        work += targetPage.growthWork(targetSlot + 1, len)
+        val slabReserve = if (plannedTargetLiterals > targetPage.liveLiterals) {
+            maxOf(len, plannedTargetLiterals - targetPage.liveLiterals)
+        } else len
+        work += targetPage.growthWork(targetSlot + 1, slabReserve)
         check(targetSlot >= targetPage.lengths.size || targetPage.lengths[targetSlot] == 0)
-        targetPage.append(targetSlot, sourcePage.slab, srcStart, srcStart + len)
+        targetPage.append(targetSlot, sourcePage.slab, srcStart, srcStart + len, slabReserve)
         if (trackScan) targetPage.scan[targetSlot] = sourcePage.scan[sourceSlot]
         sourcePage.lengths[sourceSlot] = 0
         sourcePage.liveLiterals -= len
@@ -345,8 +351,9 @@ class ClausePages(
     }
 
     // Reserves literal-copy, destination-slab growth, and sparse-slab compaction costs for the actual surviving
-    // rows before the irreversible compaction remap begins.
-    fun prepareRetainedRemap(budget: ReclamationPreparation, retained: BooleanArray) {
+    // rows before the irreversible compaction remap begins, returning per-destination-page literal totals for pages
+    // that receive cross-page moves so each destination slab sizes once.
+    fun prepareRetainedRemap(budget: ReclamationPreparation, retained: BooleanArray): IntArray {
         val limit = minOf(size, retained.size)
         var survivors = 0
         var curSrcPageIdx = -1
@@ -354,6 +361,7 @@ class ClausePages(
         var curDstPageIdx = -1
         var dstStayLits = 0L
         var dstMovedLits = 0L
+        var planned = emptyIntArray()
         for (i in 0 until limit) {
             budget.visit()
             if (!retained[i]) continue
@@ -367,14 +375,19 @@ class ClausePages(
             val len = if (page != null && srcSlot < page.lengths.size) page.lengths[srcSlot] else 0
             val dstPageIdx = (survivors++) ushr PAGE_SHIFT
             if (dstPageIdx != curDstPageIdx) {
-                if (curDstPageIdx >= 0) reserveDestinationPage(budget, curDstPageIdx, dstStayLits, dstMovedLits)
+                if (curDstPageIdx >= 0) {
+                    planned = reserveDestinationPage(budget, curDstPageIdx, dstStayLits, dstMovedLits, planned)
+                }
                 curDstPageIdx = dstPageIdx
                 dstStayLits = 0L
                 dstMovedLits = 0L
             }
             if (srcPageIdx == dstPageIdx) dstStayLits += len else dstMovedLits += len
         }
-        if (curDstPageIdx >= 0) reserveDestinationPage(budget, curDstPageIdx, dstStayLits, dstMovedLits)
+        if (curDstPageIdx >= 0) {
+            planned = reserveDestinationPage(budget, curDstPageIdx, dstStayLits, dstMovedLits, planned)
+        }
+        return planned
     }
 
     private fun reserveDestinationPage(
@@ -382,22 +395,23 @@ class ClausePages(
         dstPageIdx: Int,
         stayLits: Long,
         movedLits: Long,
-    ) {
+        planned: IntArray,
+    ): IntArray {
         val totalLits = stayLits + movedLits
-        if (totalLits == 0L) return
+        if (totalLits == 0L) return planned
         if (totalLits > Int.MAX_VALUE) throw ReclamationPreparation.Deferred
         if (movedLits == 0L) {
-            val dstPage = pages[dstPageIdx] ?: return
+            val dstPage = pages[dstPageIdx] ?: return planned
             if (dstPage.slab.size <= CLAUSE_PAGE_MIN_SLAB_CAPACITY ||
                 totalLits * CLAUSE_PAGE_COMPACT_DIVISOR >= dstPage.slab.size.toLong()
             ) {
-                return
+                return planned
             }
             val tightCap = maxOf(totalLits, CLAUSE_PAGE_MIN_SLAB_CAPACITY.toLong())
             val work = tightCap * 2L + totalLits + 4L
             val atomicUnits = (work + RECLAMATION_ATOMIC_PRICE - 1L) / RECLAMATION_ATOMIC_PRICE
             budget.atomic(atomicUnits, tightCap * Int.SIZE_BYTES)
-            return
+            return planned
         }
         val cap = slabCapacityFor(0, totalLits.toInt()).toLong()
         // Beyond the last doubling, each incoming row can require another exact-size allocation and copy.
@@ -405,6 +419,13 @@ class ClausePages(
         val work = movedLits + cap * 12L + PAGE_SIZE + extra * 3L
         val atomicUnits = (work + RECLAMATION_ATOMIC_PRICE - 1L) / RECLAMATION_ATOMIC_PRICE
         budget.atomic(atomicUnits, (cap * 2L + extra) * Int.SIZE_BYTES)
+        val out = if (planned.isEmpty()) {
+            val maxDstPages = (size + PAGE_MASK) ushr PAGE_SHIFT
+            budget.visit(maxDstPages.toLong(), maxDstPages.toLong() * Int.SIZE_BYTES)
+            IntArray(maxDstPages)
+        } else planned
+        out[dstPageIdx] = totalLits.toInt()
+        return out
     }
 
     @InternalKlauseApi

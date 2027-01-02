@@ -13,6 +13,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -280,5 +281,51 @@ class ConflictAnalyzerTest {
         val pos1 = state.booleanReasons.positionAt(1)
         val pos2 = state.booleanReasons.positionAt(2)
         assertTrue(pos0 < pos1 && pos1 < pos2)
+    }
+
+    @Test
+    fun `nested inherited flat learned pins should minimize identically without copying pin reasons`() {
+        val problem = Problem(4, 2, arrayOf(IntDomain(0, 10), IntDomain(0, 10)), emptyArray())
+        val session = PropagationSession(problem, nativeSat = false)
+        val b0 = Lit.make(0, false)
+        val b1 = Lit.make(1, false)
+        val b2 = Lit.make(2, false)
+        val b3 = Lit.make(3, false)
+        val xGe6 = session.boundGeLit(0, 6, positive = true)
+        val yGe6 = session.boundGeLit(1, 6, positive = true)
+        // 4-literal clauses record lazy flat-clause pin reasons with forced variables x>=6 and y>=6.
+        session.addLearnedClause(Clause(intArrayOf(b0, b1, b2, xGe6)), lbd = 3)
+        assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+        assertIs<PropagationResult.Implied>(session.pinBool(1, true))
+        assertIs<PropagationResult.Implied>(session.pinBool(2, true))
+        val xGe4 = session.boundGeLit(0, 4, positive = true)
+        session.addLearnedClause(Clause(intArrayOf(b0, b1, Lit.negate(xGe4), yGe6)), lbd = 3)
+        val yGe4 = session.boundGeLit(1, 4, positive = true)
+        assertIs<PropagationResult.Implied>(session.pinBool(3, true))
+
+        val state = session.explanationState
+        val unsat = assertIs<PropagationResult.Unsat>(
+            session.addLearnedClause(Clause(intArrayOf(b0, b1, b2, Lit.negate(yGe4), b3)), lbd = 4),
+        )
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(unsat.learnedClause)
+        assertTrue(state.lazyReasonMemo.isEmpty())
+        assertEquals(setOf(b0, b1, b2, b3), learned.literals.toSet())
+
+        val copyGraph = object : ReasonGraph {
+            override fun universeSize(): Int = state.conflictAnalyzer.universeSize()
+            override fun levelOf(v: Int): Int = state.conflictAnalyzer.levelOf(v)
+            override fun antecedentsOf(v: Int): IntArray? = state.conflictAnalyzer.antecedentsOf(v)
+        }
+        val expected = ClauseMinimizer(state, copyGraph).reduce(
+            IntArrayList(5).apply {
+                add(b0)
+                add(b1)
+                add(b2)
+                add(Lit.negate(yGe4))
+                add(b3)
+            },
+            currentLevel = 4,
+        )
+        assertEquals(expected.toSet(), learned.literals.toSet())
     }
 }

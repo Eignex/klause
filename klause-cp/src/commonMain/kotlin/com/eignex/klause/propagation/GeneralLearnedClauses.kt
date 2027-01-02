@@ -38,6 +38,7 @@ internal object FlatLearnedClausePropagator : LearnedPropagator {
 internal class GeneralLearnedClauses(private val state: PropagationState) {
 
     private val payloads = ClausePages(trackScan = true)
+    private var plannedSlabLiterals: IntArray = emptyIntArray()
     private var watch0: IntArray = emptyIntArray()
     private var watch1: IntArray = emptyIntArray()
 
@@ -140,7 +141,8 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
 
     fun literalsCopy(learnedIndex: Int): IntArray = payloads[learnedIndex]
 
-    fun fillClauseSlice(learnedIndex: Int, out: ReasonSlice): Boolean = payloads.fillSlice(learnedIndex, out)
+    fun fillClauseSlice(learnedIndex: Int, out: ReasonSlice, excludedVar: Int = -1): Boolean =
+        payloads.fillSlice(learnedIndex, out, excludedVar)
 
     fun hasClauseAntecedent(fid: Int): Boolean {
         val index = fid - state.baseFactorCount
@@ -182,6 +184,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         permanent: Boolean,
         origin: Int,
     ): Int {
+        plannedSlabLiterals = emptyIntArray()
         state.learned.lifecycle.note(LearnedKind.Clause, LearnedStage.Constructed)
         state.learned.lifecycle.note(LearnedKind.Clause, LearnedStage.Admitted)
         val numBools = state.problem.numBoolVars
@@ -331,6 +334,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     }
 
     fun retire(learnedIndex: Int) {
+        plannedSlabLiterals = emptyIntArray()
         rechecks.onRetire(state.learned.rows, learnedIndex)
         payloads.withLiveClause(learnedIndex) { slab, start, len ->
             if (len >= 2) {
@@ -832,8 +836,9 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     }
 
     fun prepareRemap(budget: ReclamationPreparation, retained: BooleanArray) {
+        plannedSlabLiterals = emptyIntArray()
         payloads.prepareRemap(budget)
-        payloads.prepareRetainedRemap(budget, retained)
+        val planned = payloads.prepareRetainedRemap(budget, retained)
         budget.atomic(watches.lists.size.toLong() * 2L + watch0.size.toLong() * 2L + 8L)
         watches.prepareRemap(budget)
         for (column in listOf(learnedUnits, pendingAttach.ids, rechecks.ids, atomReasonPinPos, atomReasonIndex)) {
@@ -847,13 +852,16 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
                     state.undo.size * 2L + holeReasons) * 2L + 16L,
             )
         }
+        plannedSlabLiterals = planned
     }
 
     // Compacts flat payloads, watch lists, queues, and reason trail during `forgetLearnedClauses`,
     // called after `learned.rows` has been compacted to `newCount`.
     fun remap(remap: IntArray, newCount: Int) {
+        val planned = plannedSlabLiterals
+        plannedSlabLiterals = emptyIntArray()
         val retiredSurvivors = state.learned.retiredCount > 0
-        payloads.compactRemap(remap, newCount, charge = { state.work += it }) { from, to ->
+        payloads.compactRemap(remap, newCount, { state.work += it }, planned) { from, to ->
             if (from < watch0.size && to < watch0.size) {
                 watch0[to] = watch0[from]
                 watch1[to] = watch1[from]

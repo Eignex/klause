@@ -329,4 +329,38 @@ class ClauseMinimizerTest {
 
         assertEquals(setOf(yLe5, uip), reduced.toSet())
     }
+
+    @Test
+    fun `recursive minimization should exclude each frame forced variable across nested inherited pins`() {
+        val state = PropagationState(
+            Problem(3, 2, arrayOf(IntDomain(0, 10), IntDomain(0, 10)), emptyArray()),
+            Assumptions.None,
+        )
+        val b0 = Lit.make(0, false)
+        val b1 = Lit.make(1, false)
+        val uip = Lit.make(2, false)
+        val xGe6 = state.atomVarGe(0, 6)
+        val xGe4 = state.atomVarGe(0, 4)
+        val yGe6 = state.atomVarGe(1, 6)
+        val yGe4 = state.atomVarGe(1, 4)
+        val xLe3 = Lit.make(xGe4, false)
+        val yLe3 = Lit.make(yGe4, false)
+        val outerClause = intArrayOf(b0, xLe3, Lit.make(yGe6, true))
+        val innerClause = intArrayOf(b0, b1, Lit.make(xGe6, true))
+        val graph = object : ReasonGraph {
+            override fun universeSize(): Int = state.numBoolVars + state.atoms.intVar.size
+            override fun levelOf(v: Int): Int = if (v == 2) 2 else 1
+            override fun antecedentsOf(v: Int): IntArray? = null
+
+            override fun reasonSliceOf(v: Int, out: ReasonSlice): Boolean = when (v) {
+                yGe4 -> out.cover(outerClause, excludedVar = yGe6)
+                xGe4 -> out.cover(innerClause, excludedVar = xGe6)
+                else -> false
+            }
+        }
+
+        val reduced = ClauseMinimizer(state, graph).reduce(litsOf(b0, b1, yLe3, uip), 2)
+
+        assertContentEquals(intArrayOf(b0, b1, uip), reduced)
+    }
 }
