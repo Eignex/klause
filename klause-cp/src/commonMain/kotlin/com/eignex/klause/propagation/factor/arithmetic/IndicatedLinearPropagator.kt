@@ -14,7 +14,6 @@ import com.eignex.klause.propagation.factor.arithmetic.internals.PAIR_DISJOINT_P
 import com.eignex.klause.propagation.factor.arithmetic.internals.PAIR_HOLE_PAYLOAD_SIZE
 import com.eignex.klause.propagation.factor.arithmetic.internals.PairEquality
 import com.eignex.klause.propagation.factor.arithmetic.internals.SETTLE_FALSE
-import com.eignex.klause.propagation.factor.arithmetic.internals.SETTLE_NEEDS_ALL_BOUNDS
 import com.eignex.klause.propagation.factor.arithmetic.internals.SETTLE_TRUE
 import com.eignex.klause.propagation.factor.arithmetic.internals.SETTLE_UNDECIDED
 import com.eignex.klause.propagation.factor.arithmetic.internals.collectLinearLiftedAntecedents
@@ -285,7 +284,7 @@ abstract class IndicatedLinearPropagator(
         hasRange: Boolean,
         sumLo: Long,
         sumHi: Long,
-        scan: CompactBoundsReason?,
+        scan: CompactBoundsReason,
     ): Int {
         if (hasRange) {
             val settled = settleRange(state, factorId, compact, sumLo, sumHi, scan)
@@ -307,7 +306,7 @@ abstract class IndicatedLinearPropagator(
         compact: LongArray,
         lo: Long,
         hi: Long,
-        scan: CompactBoundsReason?,
+        scan: CompactBoundsReason,
     ): Int {
         val holds = rowTruth(lo.compareTo(compactBound), hi.compareTo(compactBound)) ?: return SETTLE_UNDECIDED
         if (!equivalent && holds) return SETTLE_UNDECIDED
@@ -329,10 +328,8 @@ abstract class IndicatedLinearPropagator(
             }
         } else if (state.currentLevel == 0 && !state.undoLogging) {
             null
-        } else if (scan != null) {
-            scan.collectAllBoundsReason(state, vars)
         } else {
-            return SETTLE_NEEDS_ALL_BOUNDS
+            scan.collectAllBoundsReason(state, vars)
         }
         return if (state.pinBool(indicatorVar, indicator, reason)) SETTLE_TRUE else SETTLE_FALSE
     }

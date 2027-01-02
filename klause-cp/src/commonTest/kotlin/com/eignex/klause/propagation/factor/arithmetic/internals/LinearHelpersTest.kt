@@ -81,7 +81,6 @@ class LinearHelpersTest {
         assertFailsWith<FinitePropagationInterrupted> { factor.propagate(state, 0) }
         assertEquals(5L, state.intDomains.first().max)
         assertEquals(10L, state.intDomains.last().max)
-        assertTrue(state.compactScanAllocations > 0L)
 
         var finished = false
         for (attempt in 1..16) {
