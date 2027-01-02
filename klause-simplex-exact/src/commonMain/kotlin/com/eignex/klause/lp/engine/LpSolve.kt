@@ -151,134 +151,57 @@ fun certifyBoundConflict(
     ).also { if (observer !is LpClaimObservation) observation?.finish(it, false) }
 }
 
-// Float termination hints never determine the proof strength. A float solve stopped by `workLimit` (0: unbounded)
-// supplies at most a candidate to certify.
 @InternalKlauseApi
 fun solveAndCertify(
     model: LpModel,
-    warm: Basis? = null,
     cancellation: ExecutionControl = ExecutionControl.Never,
-    workLimit: Long = 0L,
     componentSplit: Boolean = true,
     observer: LpCertificationObserver? = null,
     context: LpSolveContext = LpSolveContext.Production,
     counterResults: LpCounterResults? = null,
-    pricing: LpPricingOptions = LpPricingOptions(),
     refinementLimits: LpRefinementLimits? = null,
     floatAccept: ((FloatLpResult) -> Boolean)? = null,
     claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
     acceptFloatInfeasibility: Boolean = false,
-    continuationLimits: ExactContinuationLimits = context.continuationLimits,
 ): CertifiedLpResult {
-    val solve = CertifiedSolve(
-        cancellation, workLimit, componentSplit, observer, context, pricing, refinementLimits, claim,
-        acceptFloatInfeasibility, continuationLimits,
-    )
-    if (context.numericalDeductions && claim == LpClaim.ATTAINED_OPTIMUM && floatAccept != null &&
-        workLimit == 0L && model.exactState == null && model.floatProjectionAuthoritative()
-    ) {
-        return solve.certifyProjected(model, warm, floatAccept)
+    // A faithful numerical projection needs neither a trail nor a rational matrix.
+    val projected = context.numericalDeductions && claim == LpClaim.ATTAINED_OPTIMUM && floatAccept != null &&
+        model.exactState == null && model.floatProjectionAuthoritative()
+    val authoritative = if (projected || model.exactState != null) model else {
+        val timer = LpPhaseTimer(observer, LpSolvePhase.AUTHORITATIVE_IMPORT)
+        val working = model.authoritativeModel()?.let { LpExactState(it).toWorkingModel() }
+        timer.finish(if (working != null) "IMPORTED" else "DECLINED")
+        working ?: return CertifiedLpResult()
     }
-    val authoritative = if (model.exactState != null) model else solve.importedAuthority(model)
-    if (authoritative == null) return CertifiedLpResult()
-    return solve.certifyAuthoritative(model, authoritative, warm, counterResults, floatAccept)
-}
-
-private class CertifiedSolve(
-    val cancellation: ExecutionControl,
-    val workLimit: Long,
-    val componentSplit: Boolean,
-    val observer: LpCertificationObserver?,
-    val context: LpSolveContext,
-    val pricing: LpPricingOptions,
-    val refinementLimits: LpRefinementLimits?,
-    val claim: LpClaim,
-    val acceptFloatInfeasibility: Boolean,
-    val continuationLimits: ExactContinuationLimits,
-) {
-    inline fun solved(
-        model: LpModel,
-        warm: Basis?,
-        certify: (LpSolver, FloatLpResult?) -> CertifiedLpResult,
-    ): CertifiedLpResult = newLpSolver(
-        model,
-        cancellation,
-        componentSplit,
-        context.tunedEngineFactory,
-        pricing,
-        workLimit,
+    val policy = context.certificationPolicy
+    val counters = if (authoritative === model || counterResults == null) counterResults else {
+        LpCounterResults().also { imported ->
+            counterResults.read(model, policy)?.let { imported.remember(authoritative, it, policy) }
+        }
+    }
+    val pricing = LpPricingOptions()
+    val certified = newLpSolver(
+        authoritative, cancellation, componentSplit, context.tunedEngineFactory, pricing,
         numericalDeductions = context.numericalDeductions,
         feasibilityTolerance = context.feasibilityTolerance,
         tuning = context.tuning,
     ).use { solver ->
         solver.deferUnscaledSourceDiagnostics()
         val result = try {
-            solver.solve(warm)
+            solver.solve()
         } finally {
             observer?.observeSolve(solver.lastMetrics, solver is ComponentLpSolverCapability)
         }
-        certify(solver, result)
-    }
-
-    fun importedAuthority(model: LpModel): LpModel? {
-        val timer = LpPhaseTimer(observer, LpSolvePhase.AUTHORITATIVE_IMPORT)
-        val working = model.authoritativeModel()?.let { LpExactState(it).toWorkingModel() }
-        timer.finish(if (working != null) "IMPORTED" else "DECLINED")
-        return working
-    }
-}
-
-// Numerical deductions read one solve of a faithful source projection, without allocating a trail or rational matrix:
-// a float optimum the caller refuses, or any stop its ray does not decide, leaves the LP undecided.
-private fun CertifiedSolve.certifyProjected(
-    model: LpModel,
-    warm: Basis?,
-    floatAccept: (FloatLpResult) -> Boolean,
-): CertifiedLpResult = solved(model, warm) { solver, result ->
-    val undecided = CertifiedLpResult()
-    if (cancellation()) return@solved undecided
-    if (acceptFloatInfeasibility) {
-        numericalLpRefutation(
-            model, solver, result, cancellation, observer, context.feasibilityTolerance, context.tuning,
-        )?.let { return@solved it }
-    }
-    if (result != null && result.optimal) {
-        val timer = LpPhaseTimer(observer, LpSolvePhase.SOURCE_FLOAT_ACCEPTANCE)
-        val accepted = floatAccept(result)
-        timer.finish(if (accepted) "ACCEPTED" else "REFUSED")
-        return@solved if (accepted && !cancellation()) {
-            CertifiedLpResult(result, floatOptimum = result)
-        } else undecided
-    }
-    val unbounded = if (acceptFloatInfeasibility) {
-        numericalLpUnboundedness(model, solver, result, floatAccept, cancellation, observer)
-    } else null
-    unbounded ?: undecided
-}
-
-private fun CertifiedSolve.certifyAuthoritative(
-    model: LpModel,
-    authoritative: LpModel,
-    warm: Basis?,
-    counterResults: LpCounterResults?,
-    floatAccept: ((FloatLpResult) -> Boolean)?,
-): CertifiedLpResult {
-    val policy = context.certificationPolicy
-    val counters = if (authoritative === model) {
-        counterResults
-    } else {
-        counterResults?.let { source ->
-            LpCounterResults().also { imported ->
-                source.read(model, policy)?.let { imported.remember(authoritative, it, policy) }
-            }
+        if (projected) {
+            return context.numericalResult(
+                model, solver, result, cancellation, observer, floatAccept, claim, acceptFloatInfeasibility,
+                sourceProjection = true,
+            )
         }
-    }
-    val certified = solved(authoritative, warm) { solver, result ->
         LpCertificationSession(context, pricing).use { certification ->
             certification.certify(
                 authoritative, solver, result, cancellation, observer, counters,
-                refinementLimits, floatAccept, claim, acceptFloatInfeasibility, continuationLimits,
-                workLimit = workLimit,
+                refinementLimits, floatAccept, claim, acceptFloatInfeasibility,
             )
         }
     }

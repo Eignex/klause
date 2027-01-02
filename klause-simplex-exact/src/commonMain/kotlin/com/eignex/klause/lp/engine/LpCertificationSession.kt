@@ -30,25 +30,11 @@ class LpCertificationSession(private val context: LpSolveContext, private val pr
         workLimit: Long = 0L,
         citeFloatInfeasibility: Boolean = true,
     ): CertifiedLpResult = observedClaim(claim, observer) { observation ->
-        if (context.numericalDeductions && acceptFloatInfeasibility) {
-            numericalLpRefutation(
-                model, solver, result, cancellation, observation, context.feasibilityTolerance, context.tuning,
-                citeRay = citeFloatInfeasibility,
-            )?.let { return@observedClaim it }
-        }
         if (context.numericalDeductions) {
-            if (floatAccept != null &&
-                (claim == LpClaim.ATTAINED_OPTIMUM || claim == LpClaim.FEASIBLE_COMPLETION)
-            ) {
-                acceptFloat(result, cancellation, observation, floatAccept)?.let { float ->
-                    return@observedClaim CertifiedLpResult(float,
-                        floatOptimum = float)
-                }
-            }
-            val unbounded = if (claim == LpClaim.ATTAINED_OPTIMUM && acceptFloatInfeasibility && floatAccept != null) {
-                numericalLpUnboundedness(model, solver, result, floatAccept, cancellation, observation)
-            } else null
-            return@observedClaim unbounded ?: CertifiedLpResult()
+            return@observedClaim context.numericalResult(
+                model, solver, result, cancellation, observation, floatAccept, claim, acceptFloatInfeasibility,
+                citeFloatInfeasibility = citeFloatInfeasibility,
+            )
         }
         val ladderTimer = LpPhaseTimer(observation, LpSolvePhase.EXACT_LADDER)
         val certWork = solveCertificationWork(workLimit, solver.lastMetrics.workOps, cancellation)
@@ -87,22 +73,6 @@ class LpCertificationSession(private val context: LpSolveContext, private val pr
         certified
     }
 
-    // The float acceptance step alone: a refused or non-optimal point decides nothing and starts no exact work. The
-    // engine's optimality on its scaled model makes a float optimum the optimum under numerical deductions, and
-    // `floatAccept` decides its point. Exact deductions take no float optimum.
-    fun acceptFloat(
-        result: FloatLpResult?,
-        cancellation: ExecutionControl,
-        observer: LpCertificationObserver?,
-        floatAccept: (FloatLpResult) -> Boolean,
-    ): FloatLpResult? {
-        if (!context.numericalDeductions || result == null || !result.optimal || cancellation()) return null
-        val timer = LpPhaseTimer(observer, LpSolvePhase.FLOAT_ACCEPTANCE)
-        val float = result.takeIf(floatAccept)
-        timer.finish(if (float != null) "ACCEPTED" else "REFUSED")
-        return float
-    }
-
     override fun close() {
         val previous = anchor
         anchor = null
@@ -110,6 +80,52 @@ class LpCertificationSession(private val context: LpSolveContext, private val pr
         checked.declineStorage()
         previous?.close()
     }
+}
+
+internal fun LpSolveContext.numericalResult(
+    model: LpModel,
+    solver: LpSolver,
+    result: FloatLpResult?,
+    cancellation: ExecutionControl,
+    observer: LpCertificationObserver?,
+    floatAccept: ((FloatLpResult) -> Boolean)?,
+    claim: LpClaim,
+    acceptFloatInfeasibility: Boolean,
+    citeFloatInfeasibility: Boolean = true,
+    sourceProjection: Boolean = false,
+): CertifiedLpResult {
+    // A source solve polls before reading the projection and after the caller validates its point.
+    if (sourceProjection && cancellation()) return CertifiedLpResult()
+    if (acceptFloatInfeasibility) {
+        numericalLpRefutation(
+            model, solver, result, cancellation, observer, feasibilityTolerance, tuning,
+            citeRay = citeFloatInfeasibility,
+        )?.let { return it }
+    }
+    if (floatAccept != null && (claim == LpClaim.ATTAINED_OPTIMUM || claim == LpClaim.FEASIBLE_COMPLETION)) {
+        acceptFloat(result, cancellation, observer, floatAccept, sourceProjection)?.let {
+            return CertifiedLpResult(it, floatOptimum = it)
+        }
+        if (claim == LpClaim.ATTAINED_OPTIMUM && acceptFloatInfeasibility) {
+            numericalLpUnboundedness(model, solver, result, floatAccept, cancellation, observer)?.let { return it }
+        }
+    }
+    return CertifiedLpResult()
+}
+
+internal fun LpSolveContext.acceptFloat(
+    result: FloatLpResult?,
+    cancellation: ExecutionControl,
+    observer: LpCertificationObserver?,
+    floatAccept: (FloatLpResult) -> Boolean,
+    sourceProjection: Boolean = false,
+): FloatLpResult? {
+    if (!numericalDeductions || result == null || !result.optimal || (!sourceProjection && cancellation())) return null
+    val phase = if (sourceProjection) LpSolvePhase.SOURCE_FLOAT_ACCEPTANCE else LpSolvePhase.FLOAT_ACCEPTANCE
+    val timer = LpPhaseTimer(observer, phase)
+    val accepted = floatAccept(result)
+    timer.finish(if (accepted) "ACCEPTED" else "REFUSED")
+    return result.takeIf { accepted && (!sourceProjection || !cancellation()) }
 }
 
 private inline fun observedClaim(
@@ -163,7 +179,7 @@ fun numericalLpRefutation(
 }
 
 // Under numerical deductions an LP the engine stops on as unbounded under its own scaled tolerances is unbounded, as
-// `LpCertificationSession.acceptFloat` takes its optimality. The engine's iterate must pass `floatAccept` like a float
+// `acceptFloat` takes its optimality. The engine's iterate must pass `floatAccept` like a float
 // optimum, and its ray is checked against the box, every active model row, and the objective by `floatRecedes`. Null
 // when the solve did not stop on an unbounded candidate or either check refuses.
 @InternalKlauseApi

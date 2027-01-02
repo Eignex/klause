@@ -53,7 +53,7 @@ class LpSolveSession(
     ): WorkCursor<FloatLpResult?> = openQuery(model, cancellation, 0L, observer, { null }) { current, result ->
         checkpoint(current.lastMetrics.workOps)
         if (cancellation()) return@openQuery null
-        certification.acceptFloat(result, cancellation, observer, floatAccept)
+        context.acceptFloat(result, cancellation, observer, floatAccept)
     }
 
     private inline fun <T> openQuery(
