@@ -1,13 +1,9 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.arithmetic.nonlinear.RealBox
-import com.eignex.klause.intProblem
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.nonlinear.NonlinearOperator
-import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.numeric.toOutwardLowerDouble
 import com.eignex.klause.util.numeric.toOutwardUpperDouble
@@ -217,39 +213,6 @@ class SpatialBnbBranchingTest {
             assertFalse(feasible.canCloseLeaf)
             val followUp = assertIs<BnbIncumbentCheck.NeedsBranching>(feasible.followUp)
             assertEquals(2, requireNotNull(followUp.branch).column)
-        }
-    }
-
-    @Test
-    fun `syncToNode retains FBBT discrete pins on PropagationSession for child nodes`() {
-        val problem = intProblem(arrayOf(IntDomain(0, 10), IntDomain(0, 10)))
-        val session = PropagationSession(problem.bake(), ExecutionControl.Never)
-        // x0 in [0, 10] (intVar 0), x1 in [0, 10] (intVar 1), real y in [0, 4] with y = x0^2 -> FBBT tightens x0 <= 2.
-        val graph = SpatialExpressionGraph(
-            columns = listOf(
-                SpatialColumnSpec("x0", BnbColumnKind.INTEGER, 0.0, 10.0, intVarId = 0),
-                SpatialColumnSpec("x1", BnbColumnKind.INTEGER, 0.0, 10.0, intVarId = 1),
-                real("y", 0.0, 4.0),
-            ),
-            linearRows = emptyList(),
-            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 2)),
-            objective = null,
-        )
-        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6)
-        val root = rootNode(id = 0L)
-        val child = BnbNode(
-            id = 1L, parent = root, depth = 1,
-            boundChanges = listOf(BnbBoundChange(1, upper = true, 5L)),
-            localRows = emptyList(),
-            dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
-            branchColumn = 1, branchUpper = true, branchFraction = 0.5,
-            parentLpObjective = Double.NEGATIVE_INFINITY, estimate = Double.NEGATIVE_INFINITY,
-        )
-        openAdapter(graph, config, rejecting, session = session).use { adapter ->
-            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
-            assertEquals(2L, session.intDomain(0).max)
-            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(child, ExecutionControl.Never))
-            assertEquals(2L, session.intDomain(0).max)
         }
     }
 

@@ -160,8 +160,10 @@ object SpatialNumericalPresolve {
         fun rowExactBinary64(row: SpatialLinearRow): Boolean {
             if (row.readsSlack || row.strictLower || row.strictUpper) return false
             if (!row.lower.isFinite() || row.lower != row.upper) return false
-            if (row.exactLower != null && row.exactUpper != null && row.exactLower != row.exactUpper) return false
-            if (row.exactLower != null && !isExactly(row.lower, row.exactLower)) return false
+            val lo = row.exactLower
+            val hi = row.exactUpper
+            if (lo != null && hi != null && lo != hi) return false
+            if (lo != null && !isExactly(row.lower, lo)) return false
             return hasExactCoefficients(row)
         }
 
@@ -217,8 +219,10 @@ object SpatialNumericalPresolve {
                 row.upper
             }
             if (constShift != 0.0) {
-                if (row.exactLower != null && !isExactly(row.lower, row.exactLower)) return null
-                if (row.exactUpper != null && !isExactly(row.upper, row.exactUpper)) return null
+                val lo = row.exactLower
+                val hi = row.exactUpper
+                if (lo != null && !isExactly(row.lower, lo)) return null
+                if (hi != null && !isExactly(row.upper, hi)) return null
             }
             val outCols = merged.sortedKeys()
             if (outCols.isEmpty() && row.quotientDivisorCol >= 0 && (newLo != 0.0 || newHi != 0.0)) return null
@@ -437,17 +441,19 @@ object SpatialNumericalPresolve {
             val curKSpec = colSpecs[keep]
             val narrowed = curKSpec.intersected(merged.lower, merged.upper, merged.strictLower, merged.strictUpper)
                 ?: return SpatialNumericalPresolveResult.Infeasible
+            val curLo = curKSpec.exactLower
+            val curHi = curKSpec.exactUpper
             val newExactLo = when {
-                curKSpec.exactLower == null -> mappedExactLo
-                mappedExactLo == null -> curKSpec.exactLower
-                mappedExactLo > curKSpec.exactLower -> mappedExactLo
-                else -> curKSpec.exactLower
+                curLo == null -> mappedExactLo
+                mappedExactLo == null -> curLo
+                mappedExactLo > curLo -> mappedExactLo
+                else -> curLo
             }
             val newExactHi = when {
-                curKSpec.exactUpper == null -> mappedExactHi
-                mappedExactHi == null -> curKSpec.exactUpper
-                mappedExactHi < curKSpec.exactUpper -> mappedExactHi
-                else -> curKSpec.exactUpper
+                curHi == null -> mappedExactHi
+                mappedExactHi == null -> curHi
+                mappedExactHi < curHi -> mappedExactHi
+                else -> curHi
             }
             colSpecs[keep] = narrowed.copy(exactLower = newExactLo, exactUpper = newExactHi)
             // Pin eliminated column to 0 in the LP so it carries zero degrees of freedom; reconstruction restores it.

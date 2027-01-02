@@ -1,19 +1,11 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.arithmetic.nonlinear.ExactBox
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.nonlinear.affineValue
 import com.eignex.klause.ir.nonlinear.NonlinearOperator
-import com.eignex.klause.lp.engine.ExactLpBounds
-import com.eignex.klause.lp.engine.ExactLpColumn
-import com.eignex.klause.lp.engine.ExactLpEntry
-import com.eignex.klause.lp.engine.ExactLpModel
-import com.eignex.klause.lp.engine.ExactLpNumber
-import com.eignex.klause.lp.engine.ExactLpObjective
-import com.eignex.klause.lp.engine.ExactLpRow
-import com.eignex.klause.lp.engine.ExactLpSide
-import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.numeric.toOutwardLowerDouble
 import com.eignex.klause.util.numeric.toOutwardUpperDouble
@@ -21,6 +13,7 @@ import com.eignex.klause.util.outwardAddUpper
 import com.eignex.klause.util.rows.addTerm
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.sortedKeys
@@ -48,6 +41,8 @@ data class SpatialColumnSpec(
                 exactLower >= BigFraction.ZERO && exactUpper <= BigFraction.ONE)
 
     fun numericalBox(): RealBox = RealBox(lower, upper)
+
+    fun exactBox(): ExactBox = ExactBox(exactLower, exactUpper)
 }
 
 @InternalKlauseApi
@@ -126,12 +121,6 @@ private fun scaleAbsTolByDivisorBox(absTol: Double, divBox: RealBox): Double = s
     absTol,
     if (divBox.isBounded) maxOf(abs(divBox.lower), abs(divBox.upper)) else Double.POSITIVE_INFINITY,
     outward = true,
-)
-
-@InternalKlauseApi
-class SpatialBaseLpModel(
-    val model: ExactLpModel,
-    val rowSources: List<SpatialLinearRow?>,
 )
 
 @InternalKlauseApi
@@ -435,104 +424,243 @@ class SpatialExpressionGraph(
         return if (total.isNaN()) Double.NEGATIVE_INFINITY else total
     }
 
-    /**
-     * Build the base [ExactLpModel] containing all structural columns and linear rows as written (with no
-     * nonlinear estimators yet — those are added per node as scoped local rows).
-     */
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
-    fun buildBaseLpModelWithRows(): SpatialBaseLpModel? {
-        val n = columns.size
-        if (n == 0) return null
-        val colBuilders = Array(n) { ArrayList<ExactLpEntry>() }
-        val rhsList = ArrayList<ExactLpNumber>()
-        val rowMeta = ArrayList<ExactLpRow>()
-        val slackCols = ArrayList<ExactLpColumn>()
-        val rowSources = ArrayList<SpatialLinearRow?>()
-        val zero = ExactLpNumber.of(0L)
-        val zeroSide = ExactLpSide(zero)
-
-        fun appendRow(
+    // Emits canonicalized merged LP rows (equality/range or one-sided `<= rhs`) for every linear row in the graph,
+    // plus a free dummy row on column 0 when no linear rows exist. Returns false when any row has lower > upper.
+    fun forEachBaseLpRow(
+        onRow: (
             cols: IntArray,
             coeffs: List<BigFraction>,
             rhs: BigFraction,
-            slackBounds: ExactLpBounds,
+            rangeUpper: BigFraction?,
             strict: Boolean,
+            freeSlack: Boolean,
             sourceRow: SpatialLinearRow?,
-        ) {
-            val merged = MutableIntObjectMap<BigFraction>(cols.size)
-            for (k in cols.indices) merged.addTerm(cols[k], coeffs[k])
-            if (merged.isEmpty()) return
-            val rowIdx = rhsList.size
-            for (c in merged.sortedKeys()) {
-                colBuilders[c].add(ExactLpEntry(rowIdx, ExactLpNumber.of(merged.getValue(c))))
-            }
-            rhsList.add(ExactLpNumber.of(rhs))
-            rowMeta.add(ExactLpRow(global = true, strict = strict))
-            slackCols.add(ExactLpColumn(slackBounds, integral = false))
-            rowSources.add(sourceRow)
+        ) -> Unit,
+    ): Boolean {
+        var emitted = false
+        val ok = forEachCanonicalLpRow(linearRows) { cols, coeffs, rhs, rangeUpper, strict, sourceRow ->
+            onRow(cols, coeffs, rhs, rangeUpper, strict, false, sourceRow)
+            emitted = true
         }
-
-        fun appendOneSided(row: SpatialLinearRow, coeffs: List<BigFraction>, rhs: BigFraction, strict: Boolean) {
-            appendRow(row.columns, coeffs, rhs, ExactLpBounds(lower = ExactLpSide(zero, strict), upper = null), strict,
-                row.takeIf { it.readsSlack && !strict })
-        }
-
-        for (row in linearRows) {
-            val coeffs = List(row.columns.size) { row.exactCoeff(it) }
-            val lo = row.exactLower
-            val hi = row.exactUpper
-            if (lo != null && hi != null && hi < lo) return null
-            if (lo != null && hi != null && (lo == hi || !(row.strictLower || row.strictUpper))) {
-                val range = ExactLpBounds(lower = zeroSide, upper = ExactLpSide(ExactLpNumber.of(hi - lo)))
-                appendRow(row.columns, coeffs, hi, range, strict = false, row.takeIf { it.readsSlack })
-                continue
-            }
-            if (hi != null) appendOneSided(row, coeffs, hi, row.strictUpper)
-            if (lo != null) appendOneSided(row, coeffs.map { it.negated() }, lo.negated(), row.strictLower)
-        }
-
-        // ExactLpModel requires m >= 1; if there are no linear rows yet, add a trivial non-binding row 0 <= 0 on col 0.
-        if (rhsList.isEmpty()) {
-            colBuilders[0].add(ExactLpEntry(0, ExactLpNumber.of(1L)))
-            rhsList.add(zero)
-            rowMeta.add(ExactLpRow(global = true, strict = false))
-            slackCols.add(ExactLpColumn(ExactLpBounds(lower = null, upper = null), integral = false))
-            rowSources.add(null)
-        }
-
-        val allColumns = ArrayList<ExactLpColumn>(n + slackCols.size)
-        for (spec in columns) {
-            val loSide = spec.exactLower?.let { ExactLpSide(ExactLpNumber.of(it), spec.strictLower) }
-            val hiSide = spec.exactUpper?.let { ExactLpSide(ExactLpNumber.of(it), spec.strictUpper) }
-            allColumns.add(
-                ExactLpColumn(
-                    bounds = ExactLpBounds(loSide, hiSide),
-                    integral = spec.kind != BnbColumnKind.REAL,
-                ),
-            )
-        }
-        allColumns.addAll(slackCols)
-
-        val costs = ArrayList<ExactLpNumber>(allColumns.size)
-        for (j in 0 until n) {
-            val c = objective?.let { if (j < it.coefficients.size) it.exactCoeff(j) else BigFraction.ZERO }
-                ?: BigFraction.ZERO
-            costs.add(ExactLpNumber.of(c))
-        }
-        repeat(slackCols.size) { costs.add(zero) }
-
-        val exactObj = ExactLpObjective(
-            costs = costs,
-            constant = ExactLpNumber.of(objective?.exactConstant ?: BigFraction.ZERO),
-            sense = Sense.MINIMIZE,
-        )
-        val model = ExactLpModel(
-            matrix = colBuilders.toList(),
-            rhs = rhsList,
-            columns = allColumns,
-            rows = rowMeta,
-            objective = exactObj,
-        )
-        return SpatialBaseLpModel(model, rowSources)
+        if (!ok) return false
+        if (!emitted) onRow(intArrayOf(0), listOf(BigFraction.ONE), BigFraction.ZERO, null, false, true, null)
+        return true
     }
+}
+
+@Suppress("CyclomaticComplexMethod")
+@InternalKlauseApi
+fun forEachCanonicalLpRow(
+    rows: List<SpatialLinearRow>,
+    maxBits: Int = Int.MAX_VALUE,
+    onRow: (
+        cols: IntArray,
+        coeffs: List<BigFraction>,
+        rhs: BigFraction,
+        rangeUpper: BigFraction?,
+        strict: Boolean,
+        sourceRow: SpatialLinearRow?,
+    ) -> Unit,
+): Boolean {
+    fun fits(v: BigFraction): Boolean = maxBits == Int.MAX_VALUE || v.maxBitLength() <= maxBits
+    fun emit(
+        cols: IntArray,
+        coeffs: List<BigFraction>,
+        rhs: BigFraction,
+        rangeUpper: BigFraction?,
+        strict: Boolean,
+        sourceRow: SpatialLinearRow?,
+    ) {
+        if (!fits(rhs)) return
+        val merged = MutableIntObjectMap<BigFraction>(cols.size)
+        for (k in cols.indices) merged.addTerm(cols[k], coeffs[k])
+        if (merged.isEmpty()) return
+        val keys = merged.sortedKeys()
+        if (maxBits != Int.MAX_VALUE && keys.any { !fits(merged.getValue(it)) }) return
+        onRow(keys, List(keys.size) { merged.getValue(keys[it]) }, rhs, rangeUpper, strict, sourceRow)
+    }
+    for (row in rows) {
+        val coeffs = List(row.columns.size) { row.exactCoeff(it) }
+        val lo = row.exactLower
+        val hi = row.exactUpper
+        if (lo != null && hi != null && hi < lo) return false
+        val span = if (lo != null && hi != null &&
+            (lo == hi || !(row.strictLower || row.strictUpper))) hi - lo else null
+        if (span != null && fits(span)) {
+            emit(row.columns, coeffs, hi!!, span, false, row.takeIf { it.readsSlack })
+            continue
+        }
+        if (hi !=
+            null) emit(row.columns, coeffs, hi, null, row.strictUpper, row.takeIf { it.readsSlack && !row.strictUpper })
+        if (lo != null) {
+            emit(row.columns, coeffs.map { it.negated() }, lo.negated(), null, row.strictLower, row.takeIf {
+                it.readsSlack &&
+                    !row.strictLower
+            })
+        }
+    }
+    return true
+}
+
+@InternalKlauseApi
+inline fun splitQuadraticCutBudget(
+    hasBqp: Boolean,
+    hasRlt: Boolean,
+    maxCuts: Int,
+    workLimit: Long,
+    stop: ExecutionControl,
+    runBqp: (cap: Int, budget: Long, onWork: (Long) -> Unit) -> Int,
+    runRlt: (cap: Int, budget: Long) -> Unit,
+) {
+    if ((!hasBqp && !hasRlt) || maxCuts <= 0 || workLimit <= 0L || stop()) return
+    var workSpent = 0L
+    var remaining = maxCuts
+    if (hasBqp && !stop()) {
+        val cap = if (!hasRlt) maxCuts else maxOf(1, (maxCuts + 1) / 2)
+        val budget = if (!hasRlt) workLimit else (workLimit / 2L).coerceAtLeast(1L)
+        remaining -= runBqp(cap, budget) { workSpent += it }
+    }
+    val remainingWork = workLimit - workSpent
+    if (hasRlt && remaining > 0 && remainingWork > 0L && !stop()) runRlt(remaining, remainingWork)
+}
+
+@InternalKlauseApi
+class SpatialQuadraticMeta(
+    val canonical: IntArray,
+    val isBinary: BooleanArray,
+    val protectedProductColumns: IntHashSet,
+    val hasBqp: Boolean,
+    val hasRlt: Boolean,
+) {
+    val hasStructure: Boolean get() = hasBqp || hasRlt
+}
+
+// Extracts engine-neutral bilinear/binary quadratic structure from a `SpatialExpressionGraph` and streams
+// BQP triples, RLT products, and canonicalized linear rows directly to the caller's separator structures.
+@Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
+@InternalKlauseApi
+inline fun extractQuadraticStructure(
+    graph: SpatialExpressionGraph,
+    hasOperatorSlack: Boolean,
+    onBqp: (colA: Int, colB: Int, result: Int) -> Unit,
+    onProduct: (colA: Int, colB: Int, result: Int) -> Unit,
+    onRow: (
+        cols: IntArray,
+        coeffs: DoubleArray,
+        coeffBoxes: Array<RealBox>,
+        exactCoeffs: List<BigFraction>,
+        rhs: Double,
+        rhsBox: RealBox,
+        exactRhs: BigFraction,
+        readsSlack: Boolean,
+        source: SpatialLinearRow,
+    ) -> Unit,
+): SpatialQuadraticMeta {
+    val n = graph.numColumns
+    val canonical = mirrorRepresentatives(graph)
+    val isBinary = BooleanArray(n)
+    for (c in 0 until n) if (graph.columns[c].isBinary) isBinary[canonical[c]] = true
+
+    val bqpProductCols = IntHashSet()
+    var hasBqp = false
+    var hasProducts = false
+    for (op in graph.ops) {
+        if (hasOperatorSlack && op.readsSlack) continue
+        when (op.operator) {
+            NonlinearOperator.Product -> if (op.arguments.size == 2) {
+                val a = canonical[op.arguments[0]]
+                val b = canonical[op.arguments[1]]
+                val r = canonical[op.result]
+                onProduct(minOf(a, b), maxOf(a, b), r)
+                hasProducts = true
+                if (a != b && isBinary[a] && isBinary[b]) {
+                    bqpProductCols.add(op.result)
+                    onBqp(a, b, r)
+                    hasBqp = true
+                }
+            }
+            NonlinearOperator.Square -> if (op.arguments.size == 1) {
+                val a = canonical[op.arguments[0]]
+                onProduct(a, a, canonical[op.result])
+                hasProducts = true
+            }
+            else -> Unit
+        }
+    }
+
+    var hasRltRows = false
+    if (hasProducts) {
+        val mergedExact = MutableIntObjectMap<BigFraction>()
+        for (row in graph.linearRows) {
+            mergedExact.clear()
+            for (k in row.columns.indices) mergedExact.addTerm(canonical[row.columns[k]], row.exactCoeff(k))
+            if (mergedExact.size < 2) continue
+            val cols = mergedExact.sortedKeys()
+            val exactList = ArrayList<BigFraction>(cols.size)
+            val dblCoeffs = DoubleArray(cols.size)
+            val coeffBoxes = Array(cols.size) { RealBox.ENTIRE }
+            var finite = true
+            for (i in cols.indices) {
+                val v = mergedExact.getValue(cols[i])
+                val loD = v.toOutwardLowerDouble()
+                val hiD = v.toOutwardUpperDouble()
+                val d = v.toDouble()
+                if (!d.isFinite() || !loD.isFinite() || !hiD.isFinite()) {
+                    finite = false
+                    break
+                }
+                exactList.add(v)
+                dblCoeffs[i] = d
+                coeffBoxes[i] = RealBox(loD, hiD)
+            }
+            if (!finite) continue
+            val hi = row.exactUpper
+            if (hi != null && !row.strictUpper && row.upper.isFinite()) {
+                val hiLo = hi.toOutwardLowerDouble()
+                val hiHi = hi.toOutwardUpperDouble()
+                if (hiLo.isFinite() && hiHi.isFinite()) {
+                    val rhsBox = RealBox(hiLo, hiHi)
+                    onRow(cols, dblCoeffs, coeffBoxes, exactList, row.upper, rhsBox, hi, row.readsSlack, row)
+                    hasRltRows = true
+                }
+            }
+            val lo = row.exactLower
+            if (lo != null && !row.strictLower && row.lower.isFinite()) {
+                val negLo = lo.negated()
+                val negHiLo = negLo.toOutwardLowerDouble()
+                val negHiHi = negLo.toOutwardUpperDouble()
+                if (negHiLo.isFinite() && negHiHi.isFinite()) {
+                    onRow(
+                        cols,
+                        DoubleArray(cols.size) { -dblCoeffs[it] },
+                        Array(cols.size) { coeffBoxes[it].negate() },
+                        exactList.map { it.negated() },
+                        -row.lower, RealBox(negHiLo, negHiHi), negLo, row.readsSlack, row,
+                    )
+                    hasRltRows = true
+                }
+            }
+        }
+    }
+    return SpatialQuadraticMeta(canonical, isBinary, bqpProductCols, hasBqp, hasProducts && hasRltRows)
+}
+
+// Maps every column to one representative of the columns that zero-slack rows `a*x - a*y = 0` make equal to it,
+// a discrete one when there is one.
+@InternalKlauseApi
+fun mirrorRepresentatives(graph: SpatialExpressionGraph): IntArray {
+    val mirrors = IntDisjointSet(graph.numColumns)
+    for (row in graph.linearRows) {
+        if (row.readsSlack || row.strictLower || row.strictUpper || row.columns.size != 2) continue
+        if (row.exactLower != BigFraction.ZERO || row.exactUpper != BigFraction.ZERO) continue
+        val a0 = row.exactCoeff(0)
+        if (row.columns[0] == row.columns[1] || a0.isZero || a0 != row.exactCoeff(1).negated()) continue
+        mirrors.union(row.columns[0], row.columns[1])
+    }
+    val representatives = IntArray(graph.numColumns)
+    for (group in mirrors.groups()) {
+        val representative = group.firstOrNull { graph.columns[it].kind != BnbColumnKind.REAL } ?: group.first()
+        for (column in group) representatives[column] = representative
+    }
+    return representatives
 }

@@ -30,19 +30,13 @@ class SpatialBnbPrecisionTest {
 
     private fun accepting(exact: Boolean = true, value: (DoubleArray) -> Double?) =
         SpatialWitnessChecker { point, _, _ ->
-            when (val objective = value(point)) {
-                null -> SpatialWitnessOutcome.Rejected
-                else -> SpatialWitnessOutcome.Accepted(
-                    objective, if (exact) BigFraction.ofDouble(objective) else null, point.copyOf(),
-                )
-            }
+            value(point)?.let {
+                SpatialWitnessOutcome.Accepted(it, if (exact) BigFraction.ofDouble(it) else null, point.copyOf())
+            } ?: SpatialWitnessOutcome.Rejected
         }
 
-    private fun openAdapter(
-        graph: SpatialExpressionGraph,
-        config: SpatialBnbConfig,
-        checker: SpatialWitnessChecker,
-    ) = requireNotNull(NumericalSpatialBnbAdapter.open(graph, config, checker))
+    private fun openAdapter(graph: SpatialExpressionGraph, config: SpatialBnbConfig, checker: SpatialWitnessChecker) =
+        requireNotNull(NumericalSpatialBnbAdapter.open(graph, config, checker))
 
     private fun openExactAdapter(
         graph: SpatialExpressionGraph,
