@@ -14,7 +14,7 @@ import com.eignex.util.collections.IntHashSet
 internal class ClauseSubsumptionState {
     var initialScanNextSlot: Int = 0
     var initialScanDone: Boolean = false
-    val queues = Array(BUCKET_COUNT) { IntArrayDeque() }
+    val queues = Array(CLAUSE_SUBSUMPTION_WIDTH_BUCKETS) { IntArrayDeque() }
     var queuedBucket: ByteArray = ByteArray(0)
     val needsReverse = DynamicBits()
 
@@ -84,7 +84,7 @@ internal class ClauseSubsumptionState {
             nextBucket() >= 0
 
     fun nextBucket(): Int {
-        for (b in 0 until BUCKET_COUNT) {
+        for (b in 0 until CLAUSE_SUBSUMPTION_WIDTH_BUCKETS) {
             if (queues[b].isNotEmpty()) return b
         }
         return -1
@@ -101,7 +101,7 @@ internal class ClauseSubsumptionState {
         ensureQueuedCapacity(slot)
         while (needsReverse.size <= slot) needsReverse.add(false)
         if (reverse) needsReverse.set(slot, true)
-        val bucket = (width - 1).coerceIn(0, BUCKET_COUNT - 1)
+        val bucket = (width - 1).coerceIn(0, CLAUSE_SUBSUMPTION_WIDTH_BUCKETS - 1)
         val cur = queuedBucket[slot].toInt()
         if (cur != NO_BUCKET.toInt() && cur <= bucket) return
         queuedBucket[slot] = bucket.toByte()
@@ -188,7 +188,6 @@ internal class ClauseSubsumptionState {
 
     companion object {
         internal const val NO_FLIP = -1
-        private const val BUCKET_COUNT = 4
         private const val NO_BUCKET: Byte = -1
     }
 }
