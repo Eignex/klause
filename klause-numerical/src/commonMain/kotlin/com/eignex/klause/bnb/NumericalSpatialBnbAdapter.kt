@@ -10,23 +10,24 @@ import com.eignex.klause.lp.bnb.BnbFloatDualBoundCertifier
 import com.eignex.klause.lp.bnb.BnbNodeLpDriver
 import com.eignex.klause.lp.bnb.NodeLpSolveOutcome
 import com.eignex.klause.lp.bnb.ReducedCostFixing
+import com.eignex.klause.lp.bnb.SpatialQuadraticCuts
+import com.eignex.klause.lp.bnb.buildBaseLpModel
 import com.eignex.klause.lp.bnb.interpretFloatNodeLp
 import com.eignex.klause.lp.bnb.lpBasis
 import com.eignex.klause.lp.bnb.relaxedDualBound
+import com.eignex.klause.lp.bnb.rltCutOriginSlack
+import com.eignex.klause.lp.bnb.spatialRow
 import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.cut.ModelCutSeparator
 import com.eignex.klause.lp.cut.RltCut
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ExactLpBounds
-import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
-import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpFloatSolveContext
 import com.eignex.klause.lp.engine.LpFloatTermination
-import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.simplexToleranceFor
 import com.eignex.klause.lp.lp
@@ -100,7 +101,6 @@ class NumericalSpatialBnbAdapter(
         SpatialQuadraticCuts.build(graph, hasOperatorResidualSlack)
     }
     override val hasQuadraticStructure: Boolean get() = quadraticCuts.hasStructure
-    private var nextLocalRowId = driver.solver.state.rows.lastId + 100_000L
     private val rootBoxes = Array(graph.numColumns) { graph.columns[it].numericalBox() }
     private val singleObjColumn: Int = run {
         val col = graph.singleObjectiveColumn()
@@ -883,11 +883,9 @@ class NumericalSpatialBnbAdapter(
         if (globalCut) rootBqpSeen else null, if (globalCut) rootRltSeen else null,
         onBqpCut = { cut ->
             if (cut.columns.isNotEmpty()) {
-                val terms = List(cut.columns.size) { i -> cut.columns[i] to ExactLpNumber.of(cut.coefficients[i]) }
                 val perm = globalTangentsAdded < tuning.spatialMaxGlobalTangents.toLong()
                 if (perm) globalTangentsAdded++
-                val row = scopedRow(terms, ExactLpNumber.of(cut.rhs), strict = false, global = true)
-                rows.add(BnbLocalRow(row, permanent = perm))
+                rows.add(BnbLocalRow(cut.spatialRow(), permanent = perm))
             }
         },
         onRltCut = { cut -> rltCutToLocalRow(cut, globalCut)?.let(rows::add) },
@@ -903,7 +901,7 @@ class NumericalSpatialBnbAdapter(
             cut.columns[i] to
                 (num(exactCoeffs?.get(i), cut.coefficients[i]) ?: return null)
         }
-        val row = scopedRow(terms, rhs, strict = false, global = globalCut)
+        val row = spatialRow(terms, rhs, strict = false, global = globalCut)
         return BnbLocalRow(row, origin = rltCutOriginSlack(cut, nodeBoxes))
     }
 
@@ -920,21 +918,9 @@ class NumericalSpatialBnbAdapter(
             numericalMode = true, globalBoundsOnly = true, maxCuts = maxCuts, workLimit = workLimit,
             stop = stop, feasibilityTolerance = solveContext.feasibilityTolerance, tuning = config.cutTuning,
         )) {
-            rows.add(BnbLocalRow(cut.toScopedRow(nextLocalRowId++), permanent = cut.global))
+            rows.add(BnbLocalRow(cut.toScopedRow(0L), permanent = cut.global))
         }
     }
-
-    private fun scopedRow(
-        terms: List<Pair<Int, ExactLpNumber>>,
-        rhs: ExactLpNumber,
-        strict: Boolean,
-        range: ExactLpBounds? = null,
-        global: Boolean = false,
-    ): LpScopedRow = LpScopedRow(
-        nextLocalRowId++, terms, rhs,
-        ExactLpColumn(range ?: ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L), strict)), integral = false),
-        ExactLpRow(global = global, strict = strict),
-    )
 
     private fun cutMatchesNeed(need: EstimatorNeed, cut: NumericalLinearCut): Boolean = when (need) {
         EstimatorNeed.BOTH -> true
@@ -1013,7 +999,7 @@ class NumericalSpatialBnbAdapter(
             delta > 0.0 -> delta
             else -> null
         }
-        return BnbLocalRow(scopedRow(terms, ExactLpNumber.of(rhsBf), cut.strict, global = globalCut), origin,
+        return BnbLocalRow(spatialRow(terms, ExactLpNumber.of(rhsBf), cut.strict, global = globalCut), origin,
             permanent && globalCut && origin == null)
     }
 
@@ -1106,7 +1092,7 @@ class NumericalSpatialBnbAdapter(
         forEachCanonicalLpRow(rows, maxLpBits) { cols, coeffs, rhs, rangeUpper, strict, sourceRow ->
             val terms = List(cols.size) { i -> cols[i] to ExactLpNumber.of(coeffs[i]) }
             val range = rangeUpper?.let { ExactLpBounds(zeroSide, ExactLpSide(ExactLpNumber.of(it))) }
-            result.add(BnbLocalRow(scopedRow(terms, ExactLpNumber.of(rhs), strict, range), sourceRow))
+            result.add(BnbLocalRow(spatialRow(terms, ExactLpNumber.of(rhs), strict, range), sourceRow))
         }
         return result
     }
@@ -1268,10 +1254,11 @@ class NumericalSpatialBnbAdapter(
             onDualBound: ((Double, BigFraction?) -> Unit)? = null,
             stop: ExecutionControl = ExecutionControl.Never,
         ): NumericalSpatialBnbAdapter? {
-            val base = graph.buildBaseLpModelWithRows() ?: return null
-            val driver = BnbNodeLpDriver.open(base.model, solveContext, stop, config.tuning)
+            val sources = ArrayList<SpatialLinearRow?>()
+            val base = graph.buildBaseLpModel(sources) ?: return null
+            val driver = BnbNodeLpDriver.open(base, solveContext, stop, config.tuning)
             return NumericalSpatialBnbAdapter(
-                graph, driver, config, witnessChecker, solveContext, sink, base.rowSources, discreteTrail,
+                graph, driver, config, witnessChecker, solveContext, sink, sources, discreteTrail,
                 checkUnboundedRay, extraPrimalProposals, externalCutoff, externalExactCutoff, onIncumbent, onDualBound,
             )
         }

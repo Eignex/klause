@@ -1,6 +1,7 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.ir.nonlinear.NonlinearOperator
+import com.eignex.klause.lp.bnb.buildBaseLpModel
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatSolveContext
@@ -107,9 +108,9 @@ internal class SpatialProductCompletion(
             }
         }
         val fixed = SpatialExpressionGraph(columns, rows, emptyList(), graph.objective)
-        val lp = fixed.buildBaseLpModelWithRows() ?: return null
+        val lp = fixed.buildBaseLpModel() ?: return null
         val solver = LpScopedSolver(
-            initial = LpExactState(lp.model),
+            initial = LpExactState(lp),
             cancellation = stop,
             context = context,
             pricing = LpPricingOptions(),
