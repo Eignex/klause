@@ -1,12 +1,9 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.bounding.exactLpBacktrackRelaxationProvider
-import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.meta.coreguided.CORE_CONTINUATION_INITIAL_MILLIS
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.meta.coreguided.CoreGuidedSolver
@@ -19,7 +16,8 @@ import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.stats.SharingChannel
 
-internal data class CoreGuidedWorkerConfig(
+@InternalKlauseApi
+data class CoreGuidedWorkerConfig(
     val nodeBudget: NodeBudget? = null,
     private val maximumWork: Long? = null,
     private val maximumMillis: Long? = null,
@@ -27,14 +25,14 @@ internal data class CoreGuidedWorkerConfig(
     private val continueProductive: Boolean = false,
     private val numericalLp: Boolean = false,
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    private val lpTuning: LpTuning = LpTuning.DEFAULT,
     private val edit: ((BacktrackParams) -> BacktrackParams)? = null,
 ) : WorkerConfig {
     override val label: String get() = "core-guided"
-    internal fun withActiveTimeLimit(): CoreGuidedWorkerConfig =
+
+    fun withActiveTimeLimit(): CoreGuidedWorkerConfig =
         copy(maximumMillis = CORE_CONTINUATION_INITIAL_MILLIS, continueProductive = true)
 
-    internal fun withWorkLimit(limit: Long): CoreGuidedWorkerConfig =
+    fun withWorkLimit(limit: Long): CoreGuidedWorkerConfig =
         copy(maximumWork = limit, maximumMillis = null, continueProductive = true)
 
     override fun materializeScored(site: WorkerSite, scorer: ObjectiveScorer): PortfolioWorker = rejectScore()
@@ -87,11 +85,7 @@ internal data class CoreGuidedWorkerConfig(
             site.armId,
             CoreGuidedSolver(
                 problem,
-                exactLpBacktrackRelaxationProvider(
-                    LpSolveContext.forProblem(problem, numericalLp, tuning = lpTuning.engine),
-                    lpTuning,
-                    site.realArithmetic,
-                ),
+                site.relaxation.relaxationProvider(problem, numericalLp, realArithmetic = site.realArithmetic),
                 maximumWork,
                 maximumMillis,
                 coreRefinement,
@@ -106,7 +100,7 @@ internal data class CoreGuidedWorkerConfig(
             it.auxiliaryProof = maximumWork != null || maximumMillis != null
             it.sharedPools = matched
             it.sharingMeter = meter
-            it.sharing = sharingOf(matched, sourceObjective, params = null)
+            it.sharing = sharingOf(matched, sourceObjective, params = null, site.relaxation)
         }
         return worker
     }

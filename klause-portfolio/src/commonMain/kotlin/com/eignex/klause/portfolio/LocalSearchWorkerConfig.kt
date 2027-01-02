@@ -1,6 +1,6 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.localsearch.CostShaping
 import com.eignex.klause.localsearch.DefinitionalSweep
@@ -14,7 +14,6 @@ import com.eignex.klause.localsearch.PreparedWeightedClauseObjective
 import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.objectiveBoundOverlay
@@ -25,13 +24,12 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.resources.NodeBudget
-import com.eignex.klause.theory.completion.DefaultContinuousLocalSupport
-import com.eignex.klause.theory.completion.LeafRealCompletion
-import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.solver.search.CandidateCompletion
 
 // Materialises a `LocalSearchRecipe` into a `LocalSearchSession` worker. The recipe owns the search axes; this
 // adapter owns only the run-time wiring (λ-shaping, warm-start, event sink, node budget).
-internal data class LocalSearchWorkerConfig(
+@InternalKlauseApi
+data class LocalSearchWorkerConfig(
     val recipe: LocalSearchRecipe,
     val nodeBudget: NodeBudget? = null,
     private val reportResiduals: Boolean = false,
@@ -39,13 +37,12 @@ internal data class LocalSearchWorkerConfig(
     private val toleranceCheck: ((Sample) -> Boolean)? = null,
     private val numericalLp: Boolean = false,
     private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) : WorkerConfig {
 
     override val label: String get() = recipe.label
     private val workerLabel: String get() = "ls/$label"
 
-    internal fun materializeWeighted(
+    fun materializeWeighted(
         site: WorkerSite,
         objective: WeightedClauseObjective,
         occurrences: WeightedClauseOccurrences,
@@ -53,7 +50,7 @@ internal data class LocalSearchWorkerConfig(
         relaxation: WeightedClauseRelaxation?,
         identity: ModelIdentity,
     ): PortfolioWorker {
-        val solver = recipeSolver(site.problem, realArithmetic = site.realArithmetic).apply { reuse(projection) }
+        val solver = recipeSolver(site).apply { reuse(projection) }
         val params = searchParams(site, site.pools)
         val preparedObjective = PreparedWeightedClauseObjective(
             objective,
@@ -105,21 +102,14 @@ internal data class LocalSearchWorkerConfig(
                 recipe.feasibleDescent == FeasibleDescent.SelfOwned
         }
         val completion = if (problem.numRealVars > 0) {
-            LeafRealCompletion(
-                problem,
-                objective,
-                toleranceCheck,
-                numericalLp = numericalLp,
-                lpEngineTuning = lpEngineTuning,
-                realArithmetic = site.realArithmetic,
-            )
+            site.relaxation.createLeafCompletion(problem, objective, toleranceCheck, numericalLp, site.realArithmetic)
         } else null
         val session = recipeSolver(
+            site,
             effectiveProblem,
             sweep,
             // Floating scores guide candidates; the residual LP retains the configured source guarantee.
             completion,
-            realArithmetic = site.realArithmetic,
         ).apply {
             objectiveBound = boundHandle
             engine.sharedRootLpPoint = matchedPools?.rootLpPoint
@@ -132,7 +122,7 @@ internal data class LocalSearchWorkerConfig(
         }.session()
         val params = searchParams(site, matchedPools).copy(lsObjective = lsObjective)
         return localSearchWorker(workerLabel, site.armId, session, params, objective)
-            .alsoClose(completion)
+            .alsoClose(completion as? AutoCloseable)
             .bindEvidence(evidenceModel)
     }
 
@@ -143,17 +133,17 @@ internal data class LocalSearchWorkerConfig(
         val problem = site.problem
         val pools = site.pools
         if (recipe.feasibleDescent == FeasibleDescent.RatchetAsConstraint) rejectScore()
-        val solver = recipeSolver(problem, site.definitionalSweep, realArithmetic = site.realArithmetic)
+        val solver = recipeSolver(site, problem, site.definitionalSweep)
             .apply { reuse(pools?.localSearchProjection, pools?.localSearchInvariants) }
         return localSearchWorker(workerLabel, site.armId, solver.session(), searchParams(site, pools), scorer)
             .bindEvidence(ModelIdentity.of(problem, scorer.objective))
     }
 
     private fun recipeSolver(
-        problem: BakedProblem,
+        site: WorkerSite,
+        problem: BakedProblem = site.problem,
         sweep: DefinitionalSweep? = null,
-        completion: LeafRealCompletion? = null,
-        realArithmetic: (ExecutionControl) -> ExactRationalArithmetic = ::ExactRationalArithmetic,
+        completion: CandidateCompletion? = null,
     ): LocalSearchSolver = LocalSearchSolver(
         problem,
         strategy = recipe.strategy,
@@ -161,7 +151,9 @@ internal data class LocalSearchWorkerConfig(
         definitionalSweep = sweep,
         perMoveInvariants = sweep != null && recipe.perMoveInvariants,
         completion = completion,
-    ).withTuning(localSearchTuning).withContinuousSupport(DefaultContinuousLocalSupport(realArithmetic))
+    ).withTuning(localSearchTuning).let { solver ->
+        site.relaxation.continuousLocalSupport(site.realArithmetic)?.let(solver::withContinuousSupport) ?: solver
+    }
 
     // Local search neither learns nor consumes clauses or cuts, so the solutions are all it reads from the pools.
     private fun searchParams(site: WorkerSite, pools: SharedPools?) = LocalSearchParams(
@@ -176,13 +168,15 @@ internal data class LocalSearchWorkerConfig(
         nodeBudget = nodeBudget,
     )
 
+    @InternalKlauseApi
     companion object {
         fun byLabel(label: String): LocalSearchWorkerConfig = LocalSearchWorkerConfig(LocalSearchCatalog.byLabel(label))
     }
 }
 
 // A pooled projection fits only an engine over the same domains.
-internal fun LocalSearchSolver.reuse(
+@InternalKlauseApi
+fun LocalSearchSolver.reuse(
     projection: LocalSearchPreparation?,
     invariants: InvariantNetworkPreparation? = null,
 ) {

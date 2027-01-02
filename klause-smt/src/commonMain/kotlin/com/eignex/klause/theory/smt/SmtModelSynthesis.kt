@@ -1,6 +1,5 @@
 package com.eignex.klause.theory.smt
 
-import com.eignex.klause.lowering.IntBitSlice
 import com.eignex.klause.theory.euf.CongruenceModel
 import com.eignex.klause.theory.euf.DatatypeModelSnapshot
 import com.eignex.klause.util.IdentityKey

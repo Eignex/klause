@@ -343,25 +343,34 @@ internal inline fun retainMatchingRows(n: Int, rowSize: (Int) -> Int): Boolean {
 
 // Only the first total rows are live. Edges are rebuilt on every borrow, including after undo.
 internal class ReginGraphScratch {
-    private var adjBuf: Array<IntArrayList> = emptyArray()
-    private var radjBuf: Array<IntArrayList> = emptyArray()
+    var forward: Array<IntArrayList> = emptyArray()
+        private set
+    var reverse: Array<IntArrayList> = emptyArray()
+        private set
 
-    fun buffers(total: Int): Pair<Array<IntArrayList>, Array<IntArrayList>> {
-        val forward = forwardBuffers(total)
-        for (i in 0 until total) radjBuf[i].clear()
-        return forward to radjBuf
-    }
-
-    fun forwardBuffers(total: Int): Array<IntArrayList> {
-        if (adjBuf.size < total) {
-            val oldA = adjBuf
-            val oldR = radjBuf
-            adjBuf = Array(total) { if (it < oldA.size) oldA[it] else IntArrayList() }
-            radjBuf = Array(total) { if (it < oldR.size) oldR[it] else IntArrayList() }
+    fun orient(state: PropagationState, inc: ReginIncrementalState, valuesPerVar: Array<IntArray>, both: Boolean) {
+        val total = inc.total
+        if (forward.size < total) forward = grow(forward, total)
+        for (i in 0 until total) forward[i].clear()
+        if (both) {
+            if (reverse.size < total) reverse = grow(reverse, total)
+            for (i in 0 until total) reverse[i].clear()
         }
-        for (i in 0 until total) adjBuf[i].clear()
-        return adjBuf
+        // Matched arcs point from value to variable, every other arc from variable to value.
+        for (i in 0 until inc.n) {
+            val own = inc.matchVar[i]
+            for (vid in valuesPerVar[i]) {
+                state.finiteWork.check()
+                val from = if (vid == own) inc.n + vid else i
+                val to = if (vid == own) i else inc.n + vid
+                forward[from].add(to)
+                if (both) reverse[to].add(from)
+            }
+        }
     }
+
+    private fun grow(rows: Array<IntArrayList>, total: Int): Array<IntArrayList> =
+        Array(total) { if (it < rows.size) rows[it] else IntArrayList() }
 }
 
 // Matching and SCC labels on the undo trail, so a backtrack restores them in O(changes). Variable i is
@@ -518,22 +527,6 @@ internal class ReginMatching(
     // After the last unsuccessful sweep every reached value has a reached holder.
     // The free roots make this set of variables strictly larger than its neighborhood.
     fun hall(vars: IntArray): IntArray = IntArray(tail) { vars[queue[it]] }
-}
-
-// The matching graph's arcs in row order: matched value→var, unmatched var→value. Variables are nodes 0 until n and
-// value ids the nodes after them.
-internal inline fun forEachMatchedArc(
-    n: Int,
-    valuesPerVar: Array<IntArray>,
-    matched: (Int) -> Int,
-    arc: (from: Int, to: Int) -> Unit,
-) {
-    for (i in 0 until n) {
-        val own = matched(i)
-        for (vid in valuesPerVar[i]) {
-            if (vid == own) arc(n + vid, i) else arc(i, n + vid)
-        }
-    }
 }
 
 internal class ReginTarjanScratch(capacity: Int) {

@@ -128,6 +128,21 @@ data class StrategyArmSpec(
     }
 }
 
+@InternalKlauseApi
+fun EngineInvocation.armFactory(
+    armId: Int,
+    family: ArmFamily,
+    descriptor: PortfolioWorkerDescriptor? = null,
+    create: (PortfolioWorkerSlot) -> PortfolioWorker,
+): PortfolioArmFactory = PortfolioArmFactory(
+    preparedPlan,
+    armId,
+    family,
+    binding = { SourceWorkerBinding(this, provesResults = it.permitsSourceProofs) },
+    descriptor = descriptor,
+    create = create,
+)
+
 // Fans out [ExecutionStrategy.LOCAL_SEARCH] across ranked catalog recipes when a multi-core portfolio has room for
 // multiple heuristic workers; single-core runs retain one arm with the route's default label and lead recipe.
 @InternalKlauseApi

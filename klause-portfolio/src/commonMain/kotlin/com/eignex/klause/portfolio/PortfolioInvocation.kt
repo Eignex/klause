@@ -6,10 +6,21 @@ import com.eignex.klause.engine.ResumableHandle
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.CandidateVerifier
+import com.eignex.klause.solver.incumbent.CompletedEnginePublication
+import com.eignex.klause.solver.incumbent.EngineInvocation
+import com.eignex.klause.solver.incumbent.ModelEvidence
+import com.eignex.klause.solver.incumbent.ModelEvidenceVerifier
+import com.eignex.klause.solver.incumbent.ModelIdentity
+import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
+import com.eignex.klause.solver.incumbent.refusal
+import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.SourcePlanView
 import com.eignex.klause.solver.resources.NodeBudget
+import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.runAll
@@ -263,4 +274,63 @@ class PortfolioInvocation(
         closed = true
         runAll(portfolio::close, resources::close)
     }
+}
+
+// Shared assembly path for route portfolios: binds source evidence and constructs one `PortfolioInvocation`.
+@InternalKlauseApi
+@Suppress("LongParameterList")
+fun routePortfolio(
+    preparedPlan: SourcePlanView,
+    factories: List<PortfolioArmFactory>,
+    controls: PortfolioInvocationControls,
+    identity: ModelIdentity,
+    verifier: CandidateVerifier<Sample, Double?> = CandidateVerifier.trusting(),
+    binding: EngineInvocation? = null,
+    objective: LinearObjective? = null,
+    onFault: ((ArmFault) -> Unit)? = null,
+    optimizationIncumbents: PortfolioIncumbents<BigFraction>? = null,
+    policy: (List<PortfolioWorker>) -> PortfolioInvocationPolicy,
+): PortfolioInvocation = PortfolioInvocation(
+    preparedPlan, factories, controls,
+    PortfolioEvidence(identity, verifier).let { ev ->
+        if (binding != null) ev.bindInvocation(binding, controls.cancellation) else ev
+    },
+    objective, onFault, optimizationIncumbents, policy,
+)
+
+@InternalKlauseApi
+fun nativeWitnessVerifier(
+    binding: EngineInvocation, cancellation: ExecutionControl,
+): CandidateVerifier<Sample, Double?> {
+    val verifier = ModelEvidenceVerifier<Sample, Double?>(binding.model, CandidateVerifier.trusting())
+    return CandidateVerifier { candidate ->
+        val certificate = candidate.assignment.witnessCertificate
+        if (certificate?.publication !is CompletedEnginePublication.Witness) {
+            return@CandidateVerifier Verification.Indeterminate("polynomial witness has no native publication")
+        }
+        verifier.verify(
+            ModelEvidence.Witness(binding.model, candidate, certificate), binding.scope, binding, cancellation,
+        ).refusal() ?: Verification.Accepted(candidate)
+    }
+}
+
+@InternalKlauseApi
+@Suppress("LongParameterList")
+fun EngineInvocation.strategyRoutePortfolio(
+    strategies: List<ExecutionStrategy>,
+    cores: Int,
+    suffix: String,
+    lsArms: List<LocalSearchArm>,
+    controls: (factoryCount: Int) -> PortfolioInvocationControls,
+    profile: ProblemProfile = ProblemProfile(ProblemClass.Open, optimizing = false, wide = true, scheduling = false),
+    extraFactories: (firstArmId: Int) -> List<PortfolioArmFactory> = { emptyList() },
+    factoryFor: (StrategyArmSpec) -> PortfolioArmFactory,
+): PortfolioInvocation {
+    val armSpecs = expandStrategyArms(strategies, cores, suffix, lsArms)
+    val factories = armSpecs.map(factoryFor) + extraFactories(armSpecs.maxOf { it.armId } + 1)
+    val invocationControls = controls(factories.size)
+    return routePortfolio(
+        preparedPlan, factories, invocationControls, model,
+        nativeWitnessVerifier(this, invocationControls.cancellation), this,
+    ) { routePortfolioPolicy(it, profile, leadWithComplete = true) }
 }

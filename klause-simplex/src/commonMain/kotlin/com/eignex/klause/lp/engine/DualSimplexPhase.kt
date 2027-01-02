@@ -295,7 +295,6 @@ internal class DualSimplexPhase(
                 )
             }
             if (entering == EnteringChoice.ResourceStopped) {
-                observations.lastTheoryPricingResourceStops++
                 val reason = if (cancellation()) LpFloatTermination.CANCELLED else LpFloatTermination.WORK
                 return stop(reason, model.exactState == null)
             }
@@ -449,9 +448,7 @@ internal class DualSimplexPhase(
                 Double.NaN
             }
             val carried = nextDrift.isFinite()
-            status[leaving] = leavingSide
-            basicVar[r] = q
-            status[q] = VarStatus.BASIC
+            kernel.installPivot(r, q, leaving, leavingSide)
             if (colStateReady) {
                 setColumnState(q, COL_BLOCKED)
                 setColumnState(leaving, columnEligibilityState(leaving, leavingSide, model, enforced, fixedColumns))
@@ -464,23 +461,20 @@ internal class DualSimplexPhase(
                 }
                 leavingPricing.update(spike, numerical, beta, enforced, finiteLower, finiteUpper)
             }
-            observations.pivots++
             // Hand the solver back the spike and the pivotal row it just produced, so folding the pivot
             // in costs one FTRAN rather than a recomputation. Basis refactorization leaves B unchanged, so
             // Devex weights stay valid across rebuilds.
-            when (kernel.foldPivot(r, q, leaving, withPivotEta = true)) {
-                PivotFold.UPDATED -> {
-                    if (carried) {
-                        useCached = true
-                        betaCurrent = true
-                        valueUpdates++
-                    }
+            val refactor = kernel.foldPivot(r, q, leaving, withPivotEta = true)
+            if (refactor == null) {
+                if (carried) {
+                    useCached = true
+                    betaCurrent = true
+                    valueUpdates++
                 }
-                PivotFold.REBUILT, PivotFold.RESIDUAL_REBUILT -> {
-                    reducedPricing.clear()
-                }
-                PivotFold.BASIS_CHANGED -> return DualPhaseResult.RESTART
-                PivotFold.FAILED -> return DualPhaseResult.FAILED
+            } else when (refactor) {
+                SimplexBasisRefactor.UNCHANGED -> reducedPricing.clear()
+                SimplexBasisRefactor.BASIS_CHANGED -> return DualPhaseResult.RESTART
+                SimplexBasisRefactor.FAILED -> return DualPhaseResult.FAILED
             }
         }
         // The completed iterate still bounds, so hand it back rather than discarding the work.
@@ -1755,11 +1749,8 @@ internal class DualSimplexPhase(
         enforced: BooleanArray?,
     ): EnteringChoice {
         observations.lastTheoryPricingAttempts++
-        if (candidates.isEmpty()) {
-            observations.lastTheoryPricingDeclines++
-            return EnteringChoice.Selected(null)
-        }
-        addTheoryPricingWork(candidateOrderingWork(candidates.size))
+        if (candidates.isEmpty()) return EnteringChoice.Selected(null)
+        work.add(candidateOrderingWork(candidates.size))
         if (pricingResourceStopped()) return EnteringChoice.ResourceStopped
         val order = argsortBy(candidates.size, pricingOrder, pricingScratch) { a, b ->
             val left = candidates[a]
@@ -1777,10 +1768,7 @@ internal class DualSimplexPhase(
             val candidate = candidates[order[position]]
             val support = kernel.probeTheorySupport(candidate, leavingRow, enforced)
             when (support) {
-                TheoryProbe.ArithmeticDeclined -> {
-                    observations.lastTheoryPricingDeclines++
-                    return EnteringChoice.Selected(null)
-                }
+                TheoryProbe.ArithmeticDeclined -> return EnteringChoice.Selected(null)
 
                 TheoryProbe.ResourceStopped -> return EnteringChoice.ResourceStopped
 
@@ -1799,18 +1787,7 @@ internal class DualSimplexPhase(
                 }
             }
         }
-        if (best == -1) {
-            observations.lastTheoryPricingDeclines++
-            return EnteringChoice.Selected(null)
-        }
-        observations.lastTheoryPricingSelections++
-        observations.lastTheorySelectedColumn = best
-        return EnteringChoice.Selected(best)
-    }
-
-    private fun addTheoryPricingWork(amount: Long) {
-        work.add(amount)
-        observations.lastTheoryPricingWorkOps += amount
+        return EnteringChoice.Selected(best.takeIf { it >= 0 })
     }
 
     private fun pricingResourceStopped(): Boolean = control.pricingResourceStopped()

@@ -41,9 +41,9 @@ class RevisedSimplexWorkTest {
     fun `a work budget should stop the solve and still bound below`() {
         val full = RevisedSimplex(coverModel())
         val fullResult = assertNotNull(full.solve(null))
-        assertTrue(full.lastWorkOps > 2L, "fixture must cost enough work to halve")
+        assertTrue(full.lastMetrics.workOps > 2L, "fixture must cost enough work to halve")
 
-        val capped = RevisedSimplex(coverModel(), workLimit = full.lastWorkOps / 2)
+        val capped = RevisedSimplex(coverModel(), workLimit = full.lastMetrics.workOps / 2)
         val cappedResult = assertNotNull(capped.solve(null))
 
         assertFalse(cappedResult.optimal)

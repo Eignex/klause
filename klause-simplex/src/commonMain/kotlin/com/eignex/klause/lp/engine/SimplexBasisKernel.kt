@@ -119,8 +119,6 @@ abstract class SimplexBasisKernel(
     private var pendingSolveQuality: BasisSolveQuality? = null
     private var qualitySampleDue = false
 
-    val lastRefactorPolicyMetrics: RefactorPolicyMetrics get() = refactorPolicy.metrics
-
     // One carrier per role: a solver may reuse the form it kept when its own vector comes back to
     // `BasisSolver.update`, which keeps an update at one FTRAN; a shared vector would defeat that.
     protected val spikeVec = workspace.spikeVec
@@ -335,7 +333,6 @@ abstract class SimplexBasisKernel(
         refactorPolicy.recordFactorization(
             solver.nnz,
             solver.lastBasisBuild?.installedBuildUnits,
-            solver.rcond,
             basisChanged,
         )
         if (basisChanged) pricingState.invalidateWeights()
@@ -460,7 +457,6 @@ abstract class SimplexBasisKernel(
         b: DoubleArray,
         out: DoubleArray,
         carrier: IndexedVector,
-        boundUpdateFtran: Boolean = false,
     ): DoubleArray {
         requireFiniteRhs(b)
         carrier.scatter(b)
@@ -468,10 +464,7 @@ abstract class SimplexBasisKernel(
         val solver = solver()
         val before = operationWork(solver)
         solver.ftran(carrier, expectedDensity = 1.0)
-        refactorPolicy.recordBasisSolve(
-            operationDelta(before, operationWork(solver)) { it.ftran },
-            boundUpdateFtran,
-        )
+        refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
         if (qualitySampleDue || shouldSampleQuality(transpose = false)) {
             qualitySampleDue = false
             sampleSolveQuality(solver, b, carrier, transpose = false, cadenceChecked = true)
@@ -598,7 +591,8 @@ abstract class SimplexBasisKernel(
 
     // `basicVar` must already name the new basis, since a rebuild here factorizes it. `withPivotEta` offers
     // `pivotEtaVec`, which a dual pivot has in hand and a primal one does not.
-    internal fun foldPivot(r: Int, q: Int, leaving: Int, withPivotEta: Boolean): PivotFold {
+    internal fun foldPivot(r: Int, q: Int, leaving: Int, withPivotEta: Boolean): SimplexBasisRefactor? {
+        observations.pivots++
         invalidateDualCache()
         work.add(m)
         nnzB += columnNnz(q) - columnNnz(leaving)
@@ -616,21 +610,7 @@ abstract class SimplexBasisKernel(
             basisLifecycle.columns[r] = q
             basisLifecycle.unitRows[r] = -1
         }
-        val trigger = refactorPolicy.chooseAtSafePoint(
-            solver.updateCount,
-            solver.nnz,
-            backendRequested = outcome == BasisUpdate.REFACTORIZE,
-            backendSingular = outcome == BasisUpdate.SINGULAR,
-            quality = pendingSolveQuality.also { pendingSolveQuality = null },
-        )
-        if (trigger == null) return PivotFold.UPDATED
-        lastSafePointTrigger = trigger
-        val reason = trigger.refactorReason()
-        return when (refactorize(reason)) {
-            SimplexBasisRefactor.UNCHANGED -> PivotFold.REBUILT
-            SimplexBasisRefactor.BASIS_CHANGED -> PivotFold.BASIS_CHANGED
-            SimplexBasisRefactor.FAILED -> PivotFold.FAILED
-        }
+        return refactorAtSafePoint(solver, outcome)
     }
 
     override fun objectiveDuals(): DoubleArray {
@@ -799,31 +779,23 @@ abstract class SimplexBasisKernel(
         return refactorPolicy.checkPivotalRowResidual(quality, solver.updateCount)
     }
 
-    internal fun refactorAtQualitySafePoint(): SimplexBasisRefactor? {
-        val current = solver()
+    internal fun refactorAtQualitySafePoint(): SimplexBasisRefactor? = refactorAtSafePoint(solver(), null)
+
+    // Null means the current factors still stand. Only a residual rebuild of the same basis costs a primal restart.
+    private fun refactorAtSafePoint(current: BasisSolver, update: BasisUpdate?): SimplexBasisRefactor? {
         val trigger = refactorPolicy.chooseAtSafePoint(
             current.updateCount,
             current.nnz,
+            backendRequested = update == BasisUpdate.REFACTORIZE,
+            backendSingular = update == BasisUpdate.SINGULAR,
             quality = pendingSolveQuality.also { pendingSolveQuality = null },
         ) ?: return null
-        lastSafePointTrigger = trigger
-        return refactorize(trigger.refactorReason())
+        residualRefactor = trigger == EngineRefactorTrigger.RESIDUAL
+        return refactorize(trigger.reason)
     }
 
-    // The trigger of the latest safe-point refactor: a routine cost trigger that leaves the basis unchanged needs no
-    // recovery, while a residual one spends the shared restart budget.
-    private var lastSafePointTrigger: EngineRefactorTrigger? = null
-
-    protected val routineRefactor: Boolean
-        get() = when (lastSafePointTrigger) {
-            EngineRefactorTrigger.HARD_UPDATE_CAP,
-            EngineRefactorTrigger.FILL_GROWTH,
-            EngineRefactorTrigger.SOLVE_WORK_GROWTH,
-            EngineRefactorTrigger.SYNTHETIC_WORK,
-            -> true
-
-            else -> false
-        }
+    internal var residualRefactor = false
+        private set
 
     // b − Σ_{j nonbasic at upper} A_j·u_j.
     protected fun adjustedRhs(out: DoubleArray) {
@@ -903,11 +875,8 @@ abstract class SimplexBasisKernel(
     protected fun upperAt(column: Int): Double = artificialBounds.upperAt(numerical, column)
 
     internal fun probeTheorySupport(candidate: Int, leavingRow: Int, enforced: BooleanArray?): TheoryProbe {
-        observations.lastTheoryPricingSamples++
         val solveCharge = nnzB.toLong() + (basisLifecycle.current?.updateCount ?: 0).toLong() * m
-        addTheoryPricingWork(solveCharge)
-        observations.lastTheoryPricingEstimatedFtranWorkOps += solveCharge
-        observations.lastTheoryPricingWorkOps += columnNnz(candidate).toLong()
+        work.add(solveCharge)
         scatterColumn(candidate, pricingSpikeVec)
         if (pricingResourceStopped()) return TheoryProbe.ResourceStopped
         val solver = solver()
@@ -922,10 +891,9 @@ abstract class SimplexBasisKernel(
         }
         if (pricingResourceStopped()) return TheoryProbe.ResourceStopped
         if (failed) return TheoryProbe.ArithmeticDeclined
-        observations.lastTheoryPricingSuccessfulSamples++
         var support = 0
         pricingSpikeVec.forEachStored { row, value ->
-            addTheoryPricingWork(1L)
+            work.add(1L)
             if (row != leavingRow && abs(value) >= theorySupportTolerance(tolerance) &&
                 basicVariableIsNonFree(row, enforced)
             ) {
@@ -939,11 +907,6 @@ abstract class SimplexBasisKernel(
         val variable = basicVar[row]
         if (enforced != null && variable >= n && !enforced[variable - n]) return false
         return model.hasFiniteLower(variable) || model.hasFiniteUpper(variable)
-    }
-
-    private fun addTheoryPricingWork(amount: Long) {
-        work.add(amount)
-        observations.lastTheoryPricingWorkOps += amount
     }
 
     protected fun pricingResourceStopped(): Boolean = solveControl.pricingResourceStopped()
@@ -968,45 +931,26 @@ abstract class SimplexBasisKernel(
         btranDense(gradient, out, dualVec)
     }
 
-    internal fun foldPrimalPivot(row: Int, entering: Int, leaving: Int, withPivotEta: Boolean = false): PivotFold {
-        pricingState.invalidateWeights()
-        val fold = foldPivot(row, entering, leaving, withPivotEta)
-        return if (fold == PivotFold.REBUILT && lastSafePointTrigger == EngineRefactorTrigger.RESIDUAL) {
-            PivotFold.RESIDUAL_REBUILT
-        } else {
-            fold
-        }
+    internal fun installPivot(row: Int, entering: Int, leaving: Int, leavingSide: VarStatus) {
+        status[leaving] = leavingSide
+        basicVar[row] = entering
+        status[entering] = VarStatus.BASIC
     }
 
-    internal fun refactorPrimalAtSafePoint(): PrimalPhaseRefactor? = when (refactorAtQualitySafePoint()) {
-        null -> null
-        SimplexBasisRefactor.UNCHANGED -> if (routineRefactor) {
-            PrimalPhaseRefactor.UNCHANGED
-        } else {
-            PrimalPhaseRefactor.RESTART
-        }
-        SimplexBasisRefactor.BASIS_CHANGED -> PrimalPhaseRefactor.BASIS_CHANGED
-        SimplexBasisRefactor.FAILED -> PrimalPhaseRefactor.FAILED
+    internal fun foldPrimalPivot(
+        row: Int,
+        entering: Int,
+        leaving: Int,
+        leavingSide: VarStatus,
+        withPivotEta: Boolean = false,
+    ): SimplexBasisRefactor? {
+        installPivot(row, entering, leaving, leavingSide)
+        pricingState.invalidateWeights()
+        return foldPivot(row, entering, leaving, withPivotEta)
     }
 
     // Building a scaling view is preparation the next solve reports, apart from the iterations its work limit caps.
     protected val pendingNumericalWork = LpWork().apply { add(numerical.work) }
-}
-
-private fun EngineRefactorTrigger.refactorReason(): LpRefactorReason = when (this) {
-    EngineRefactorTrigger.BACKEND_SINGULAR -> LpRefactorReason.SINGULAR_RECOVERY
-
-    EngineRefactorTrigger.BACKEND_REQUESTED -> LpRefactorReason.BACKEND_REQUESTED
-
-    // The cost triggers end an update chain that has grown too dear, as the hard cap does; only a bad residual is
-    // numerical recovery.
-    EngineRefactorTrigger.HARD_UPDATE_CAP,
-    EngineRefactorTrigger.FILL_GROWTH,
-    EngineRefactorTrigger.SOLVE_WORK_GROWTH,
-    EngineRefactorTrigger.SYNTHETIC_WORK,
-    -> LpRefactorReason.UPDATE_LIMIT
-
-    EngineRefactorTrigger.RESIDUAL -> LpRefactorReason.NUMERICAL_RECOVERY
 }
 
 // Slack column n + i is materialized as e_i because the basis seam names columns by index into this matrix. Rebuilt

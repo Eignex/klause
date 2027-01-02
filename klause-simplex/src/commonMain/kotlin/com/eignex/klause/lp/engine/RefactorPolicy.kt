@@ -4,15 +4,14 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.simplex.basis.BasisSolveQuality
 import com.eignex.util.numbers.saturatedAdd
 
-@InternalKlauseApi
-enum class EngineRefactorTrigger {
-    BACKEND_SINGULAR,
-    BACKEND_REQUESTED,
-    HARD_UPDATE_CAP,
-    RESIDUAL,
-    FILL_GROWTH,
-    SOLVE_WORK_GROWTH,
-    SYNTHETIC_WORK,
+internal enum class EngineRefactorTrigger(val reason: LpRefactorReason, val adaptive: Boolean = false) {
+    BACKEND_SINGULAR(LpRefactorReason.SINGULAR_RECOVERY),
+    BACKEND_REQUESTED(LpRefactorReason.BACKEND_REQUESTED),
+    HARD_UPDATE_CAP(LpRefactorReason.UPDATE_LIMIT),
+    RESIDUAL(LpRefactorReason.NUMERICAL_RECOVERY, adaptive = true),
+    FILL_GROWTH(LpRefactorReason.UPDATE_LIMIT, adaptive = true),
+    SOLVE_WORK_GROWTH(LpRefactorReason.UPDATE_LIMIT, adaptive = true),
+    SYNTHETIC_WORK(LpRefactorReason.UPDATE_LIMIT, adaptive = true),
 }
 
 internal data class RefactorPolicyConfig(
@@ -50,26 +49,7 @@ data class ResidualBackoffState(
     }
 }
 
-@InternalKlauseApi
-data class RefactorPolicyMetrics(
-    val successfulBasisSolves: Long = 0,
-    val acceptedUpdates: Long = 0,
-    val qualitySamples: Long = 0,
-    val residualTriggers: Long = 0,
-    val boundUpdateFtranWork: Long = 0,
-    val knownWork: Long = 0,
-    val unknownWorkEvents: Long = 0,
-    val saturatedWorkEvents: Long = 0,
-    val cooldownDeclines: Long = 0,
-    val accumulatedSolveWork: Long = 0,
-    val freshBuildWork: Long? = null,
-    val freshFactorNnz: Int? = null,
-    val pivotSpread: Double? = null,
-    val triggers: Map<EngineRefactorTrigger, Long> = emptyMap(),
-)
-
 internal class RefactorPolicy(private val config: RefactorPolicyConfig = RefactorPolicyConfig()) {
-    private var successfulBasisSolves = 0L
     private var basisSolvesSinceFactorization = 0L
     private var acceptedUpdates = 0L
     private var updatesSinceFactorization = 0
@@ -77,21 +57,13 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
     private var wideSolve = false
     private var tallSolveRows = 0
     private var solveStartUpdates = 0L
-    private var qualitySamples = 0L
-    private var residualTriggers = 0L
-    private var boundUpdateFtranWork = 0L
     private var knownWork = 0L
-    private var unknownWorkEvents = 0L
-    private var saturatedWorkEvents = 0L
-    private var cooldownDeclines = 0L
     private var accumulatedSolveWork = 0L
     private var latestSolveWork = 0L
     private var freshBuildWork: Long? = null
     private var freshFactorNnz: Int? = null
-    private var pivotSpread: Double? = null
     private var adaptiveWorkUsable = true
-    private var generation = 0L
-    private var consumedGeneration = -1L
+    private var adaptiveTriggerUsed = false
     private var residualBackoffLevel = 0
     private var freshResidualFloor = 0.0
     private var pendingTrigger: EngineRefactorTrigger? = null
@@ -100,7 +72,6 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
     private var freshBtranProbeArmed = false
     private var samplesSinceFactorization = 0
     private var maxSampledResidualSinceFactorization = 0.0
-    private val triggers = mutableMapOf<EngineRefactorTrigger, Long>()
 
     val effectiveResidualSampleInterval: Int
         get() {
@@ -114,8 +85,11 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
             maxOf(levelResidualTolerance(residualBackoffLevel), freshResidualFloor),
         )
 
+    private val hasResidualBackoff: Boolean
+        get() = residualBackoffLevel > 0 || freshResidualFloor > 0.0 || lastFactorizationFromResidual
+
     fun exportResidualBackoff(): ResidualBackoffState? =
-        if (residualBackoffLevel > 0 || freshResidualFloor > 0.0 || lastFactorizationFromResidual) {
+        if (hasResidualBackoff) {
             ResidualBackoffState(residualBackoffLevel, freshResidualFloor, lastFactorizationFromResidual)
         } else {
             null
@@ -130,72 +104,34 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
         if (state.lastFactorizationFromResidual) lastFactorizationFromResidual = true
     }
 
-    val metrics: RefactorPolicyMetrics
-        get() = RefactorPolicyMetrics(
-            successfulBasisSolves,
-            acceptedUpdates,
-            qualitySamples,
-            residualTriggers,
-            boundUpdateFtranWork,
-            knownWork,
-            unknownWorkEvents,
-            saturatedWorkEvents,
-            cooldownDeclines,
-            accumulatedSolveWork,
-            freshBuildWork,
-            freshFactorNnz,
-            pivotSpread,
-            triggers.toMap(),
-        )
-
-    fun recordFactorization(factorNnz: Int, buildWork: Long?, pivotSpread: Double, basisChanged: Boolean = false) {
+    fun recordFactorization(factorNnz: Int, buildWork: Long?, basisChanged: Boolean = false) {
         require(factorNnz >= 0 && (buildWork == null || buildWork >= 0L))
         val previousTrigger = pendingTrigger
         pendingTrigger = null
-        when (previousTrigger) {
-            EngineRefactorTrigger.RESIDUAL -> {
-                if (basisChanged) {
-                    resetResidualBackoff()
-                    lastFactorizationFromResidual = false
-                    clearFreshProbes()
-                } else {
-                    lastFactorizationFromResidual = true
-                    armFreshProbes()
-                }
-            }
-
-            EngineRefactorTrigger.BACKEND_SINGULAR -> {
-                resetResidualBackoff()
+        when {
+            basisChanged || previousTrigger == EngineRefactorTrigger.BACKEND_SINGULAR -> {
+                residualBackoffLevel = 0
+                freshResidualFloor = 0.0
                 lastFactorizationFromResidual = false
-                clearFreshProbes()
+                setFreshProbes(false)
             }
 
-            EngineRefactorTrigger.HARD_UPDATE_CAP,
-            EngineRefactorTrigger.FILL_GROWTH,
-            EngineRefactorTrigger.SOLVE_WORK_GROWTH,
-            EngineRefactorTrigger.SYNTHETIC_WORK,
-            -> {
-                if (basisChanged) resetResidualBackoff() else decayResidualBackoff()
+            previousTrigger == EngineRefactorTrigger.RESIDUAL -> {
+                lastFactorizationFromResidual = true
+                setFreshProbes(true)
+            }
+
+            previousTrigger?.reason == LpRefactorReason.UPDATE_LIMIT -> {
+                decayResidualBackoff()
                 lastFactorizationFromResidual = false
-                clearFreshProbes()
+                setFreshProbes(false)
             }
 
-            else -> {
-                if (basisChanged) {
-                    resetResidualBackoff()
-                    lastFactorizationFromResidual = false
-                    clearFreshProbes()
-                } else if (residualBackoffLevel > 0 || freshResidualFloor > 0.0 || lastFactorizationFromResidual) {
-                    armFreshProbes()
-                } else {
-                    clearFreshProbes()
-                }
-            }
+            else -> setFreshProbes(hasResidualBackoff)
         }
         freshFactorNnz = factorNnz
         freshBuildWork = buildWork?.takeUnless { it == Long.MAX_VALUE }
         adaptiveWorkUsable = buildWork != Long.MAX_VALUE
-        this.pivotSpread = pivotSpread.takeIf { it.isFinite() && it >= 0.0 }
         updatesSinceFactorization = 0
         carriedUpdates = 0
         basisSolvesSinceFactorization = 0L
@@ -203,10 +139,7 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
         maxSampledResidualSinceFactorization = 0.0
         accumulatedSolveWork = 0L
         latestSolveWork = 0L
-        if (basisChanged) {
-            generation = saturatedAdd(generation, 1L)
-            consumedGeneration = -1L
-        }
+        if (basisChanged) adaptiveTriggerUsed = false
     }
 
     fun startSolve(rows: Int, columns: Int) {
@@ -216,12 +149,10 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
         carriedUpdates = updatesSinceFactorization
     }
 
-    fun recordBasisSolve(work: Long?, boundUpdateFtran: Boolean = false) {
-        successfulBasisSolves = saturatedAdd(successfulBasisSolves, 1L)
+    fun recordBasisSolve(work: Long?) {
         basisSolvesSinceFactorization = saturatedAdd(basisSolvesSinceFactorization, 1L)
         latestSolveWork = recordWork(work)
         accumulatedSolveWork = saturatedAdd(accumulatedSolveWork, latestSolveWork)
-        if (boundUpdateFtran) boundUpdateFtranWork = saturatedAdd(boundUpdateFtranWork, latestSolveWork)
     }
 
     fun recordAcceptedUpdate(work: Long?) {
@@ -231,9 +162,8 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
             lastFactorizationFromResidual = false
         }
         accumulatedSolveWork = saturatedAdd(accumulatedSolveWork, recordWork(work))
-        generation = saturatedAdd(generation, 1L)
-        consumedGeneration = -1L
-        clearFreshProbes()
+        adaptiveTriggerUsed = false
+        setFreshProbes(false)
         pendingTrigger = null
     }
 
@@ -300,27 +230,18 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
 
             else -> return null
         }
-        val cooldownApplies = trigger !in setOf(
-            EngineRefactorTrigger.BACKEND_SINGULAR,
-            EngineRefactorTrigger.BACKEND_REQUESTED,
-            EngineRefactorTrigger.HARD_UPDATE_CAP,
-        )
-        if (cooldownApplies && consumedGeneration == generation) {
-            cooldownDeclines = saturatedAdd(cooldownDeclines, 1L)
-            return null
+        if (trigger.adaptive) {
+            if (adaptiveTriggerUsed) return null
+            adaptiveTriggerUsed = true
         }
-        if (cooldownApplies) consumedGeneration = generation
-        triggers[trigger] = saturatedAdd(triggers[trigger] ?: 0L, 1L)
-        if (trigger == EngineRefactorTrigger.RESIDUAL) {
-            residualTriggers = saturatedAdd(residualTriggers, 1L)
-            if (quality != null) maybeBackoffConsecutiveResidual(quality.relativeResidual, updateCount)
+        if (trigger == EngineRefactorTrigger.RESIDUAL && quality != null) {
+            maybeBackoffConsecutiveResidual(quality.relativeResidual, updateCount)
         }
         pendingTrigger = trigger
         return trigger
     }
 
     private fun recordQualitySample(quality: BasisSolveQuality) {
-        qualitySamples = saturatedAdd(qualitySamples, 1L)
         val rel = quality.relativeResidual
         if (rel.isFinite()) {
             if (samplesSinceFactorization < Int.MAX_VALUE) samplesSinceFactorization++
@@ -340,19 +261,9 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
         }
     }
 
-    private fun resetResidualBackoff() {
-        residualBackoffLevel = 0
-        freshResidualFloor = 0.0
-    }
-
-    private fun armFreshProbes() {
-        freshFtranProbeArmed = true
-        freshBtranProbeArmed = true
-    }
-
-    private fun clearFreshProbes() {
-        freshFtranProbeArmed = false
-        freshBtranProbeArmed = false
+    private fun setFreshProbes(armed: Boolean) {
+        freshFtranProbeArmed = armed
+        freshBtranProbeArmed = armed
     }
 
     private fun advanceResidualBackoff(observedRelativeResidual: Double) {
@@ -410,18 +321,10 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
 
     private fun recordWork(work: Long?): Long {
         if (work == null) {
-            unknownWorkEvents = saturatedAdd(unknownWorkEvents, 1L)
             adaptiveWorkUsable = false
             return 0L
         }
-        if (work == Long.MAX_VALUE) {
-            saturatedWorkEvents = saturatedAdd(saturatedWorkEvents, 1L)
-            adaptiveWorkUsable = false
-            knownWork = Long.MAX_VALUE
-            return 0L
-        }
-        if (knownWork > Long.MAX_VALUE - work) {
-            saturatedWorkEvents = saturatedAdd(saturatedWorkEvents, 1L)
+        if (work == Long.MAX_VALUE || knownWork > Long.MAX_VALUE - work) {
             adaptiveWorkUsable = false
             knownWork = Long.MAX_VALUE
             return 0L

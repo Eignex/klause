@@ -183,13 +183,13 @@ class RevisedSimplexResolveBoundsTest {
 
             assertFalse(solver.resolveBounds(LpFloatAllowance(1L, 0))?.optimal == true)
             assertEquals(LpFloatTermination.WORK, solver.lastTermination)
-            assertTrue(solver.lastWorkOps >= 1L)
+            assertTrue(solver.lastMetrics.workOps >= 1L)
             assertTrue(assertNotNull(solver.resolveBounds(LpFloatAllowance(0L, 0))).optimal)
             assertEquals(LpFloatTermination.OPTIMAL_CANDIDATE, solver.lastTermination)
 
             assertFalse(solver.resolveBounds()?.optimal == true)
             assertEquals(LpFloatTermination.WORK, solver.lastTermination)
-            assertTrue(solver.lastWorkOps >= 1L)
+            assertTrue(solver.lastMetrics.workOps >= 1L)
         }
     }
 }

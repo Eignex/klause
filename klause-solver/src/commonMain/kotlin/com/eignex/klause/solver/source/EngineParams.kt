@@ -12,11 +12,13 @@ import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
+import com.eignex.klause.portfolio.LpPortfolioSupport
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.PortfolioTuning
 import com.eignex.klause.solver.resources.NodeBudget
@@ -81,6 +83,7 @@ internal fun buildPortfolioScenario(
     nodeBudget: NodeBudget? = null,
     btEdit: ((BacktrackParams) -> BacktrackParams)? = null,
     portfolioTuning: PortfolioTuning = PortfolioTuning.DEFAULT,
+    lpTuning: LpTuning = LpTuning.DEFAULT,
 ): PortfolioScenario {
     val seed = p[ExecutionOption.seed] ?: fallbackSeed ?: 1L
     val armsParam = p[ExecutionOption.arms]
@@ -121,7 +124,7 @@ internal fun buildPortfolioScenario(
         kind = kind,
         engine = engine,
         seed = seed,
-        lpCeiling = lpCeiling,
+        relaxation = LpPortfolioSupport(lpCeiling, lpTuning),
         lsPool = lsPool,
         btPool = btPool,
         btEdit = btEdit,

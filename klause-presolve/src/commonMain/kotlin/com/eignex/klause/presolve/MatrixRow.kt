@@ -614,24 +614,9 @@ sealed class MatrixRow(
             )
         }
 
-        // Canonical binary64 row when every polarity shift and coalescing sum is exact; null if any rounded.
-        @Suppress("LongParameterList")
-        fun ofDoubleIfExact(
-            refs: IntArray,
-            coeffs: DoubleArray,
-            lower: Double,
-            upper: Double,
-            lowerStrict: Boolean = false,
-            upperStrict: Boolean = false,
-            excluded: Boolean = false,
-            activator: Int = LinearRow.ALWAYS,
-        ): DoubleRow? = canonicalDouble(
-            refs, coeffs, lower, upper, lowerStrict, upperStrict, excluded, activator, exactOnly = true,
-        )
-
         // Null only under `exactOnly`, when a sum rounded.
         @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
-        private fun canonicalDouble(
+        internal fun canonicalDouble(
             refs: IntArray,
             coeffs: DoubleArray,
             lower: Double,
@@ -703,45 +688,6 @@ sealed class MatrixRow(
                 upperStrict = if (excluded) false else upperStrict,
                 excluded = excluded,
                 activator = activator,
-            )
-        }
-
-        // Exact-mode binary64 ingestion: stays a DoubleRow when error-free, otherwise promotes to exact integer form.
-        @Suppress("LongParameterList", "ReturnCount")
-        fun ofDoubleExact(
-            refs: IntArray,
-            coeffs: DoubleArray,
-            lower: Double,
-            upper: Double,
-            lowerStrict: Boolean = false,
-            upperStrict: Boolean = false,
-            excluded: Boolean = false,
-            activator: Int = LinearRow.ALWAYS,
-        ): MatrixRow {
-            ofDoubleIfExact(
-                refs, coeffs, lower, upper, lowerStrict, upperStrict, excluded, activator,
-            )?.let { return it }
-            val exactCoeffs = Array(coeffs.size) { k ->
-                BigFraction.ofDouble(coeffs[k]) ?: return ofDouble(
-                    refs, coeffs, lower, upper, lowerStrict, upperStrict, excluded, activator,
-                )
-            }
-            val exactLower = if (excluded || lower.isFinite()) {
-                BigFraction.ofDouble(lower) ?: return ofDouble(
-                    refs, coeffs, lower, upper, lowerStrict, upperStrict, excluded, activator,
-                )
-            } else {
-                null
-            }
-            val exactUpper = if (!excluded && upper.isFinite()) {
-                BigFraction.ofDouble(upper) ?: return ofDouble(
-                    refs, coeffs, lower, upper, lowerStrict, upperStrict, excluded, activator,
-                )
-            } else {
-                null
-            }
-            return ofExactFractions(
-                refs, exactCoeffs, exactLower, exactUpper, lowerStrict, upperStrict, excluded, activator,
             )
         }
 

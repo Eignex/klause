@@ -11,7 +11,6 @@ import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -185,35 +184,14 @@ class WeightedClauseWorkersTest {
         val plan = baked.prepareExecutionPlan(objective = null, preferFinite = true)
         val identity = ModelIdentity.of(source, null)
         val binding = EngineInvocation(plan, identity, null)
-        val factories = PortfolioBuilder.factories(
+        val factories = PortfolioBuilder.armFactories(
             baked,
-            PortfolioScenario.parallel(2, Kind.COP),
+            PortfolioScenario.parallel(2, Kind.COP).withLp(),
+            binding,
             objective = null,
-            lsObjective = null,
-            definitionalSweep = null,
-            onEvent = null,
             profile = problemProfileOf(baked, true),
             weightedSource = source,
-        ).map { factory ->
-            PortfolioArmFactory(
-                plan.planView,
-                factory.armId,
-                factory.family,
-                binding = { worker ->
-                    SourceWorkerBinding(
-                        EngineInvocation(
-                            plan,
-                            identity,
-                            null,
-                            executionAssumptions = worker.executionAssumptions ?: Assumptions.None,
-                        ),
-                        sharingInvocation = binding,
-                        provesResults = worker.permitsSourceProofs,
-                    )
-                },
-                descriptor = factory.descriptor,
-            ) { slot -> factory.materialize(slot.index, slot.seed, slot.nodeBudget) }
-        }
+        )
         val evidence = PortfolioEvidence(identity, CandidateVerifier.trusting()).bindInvocation(binding)
         var hasSharingMeter = false
         var hasSharing = false

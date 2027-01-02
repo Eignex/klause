@@ -257,15 +257,19 @@ class ReginReachabilityTest {
     @Test
     fun `incremental delta splitting an SCC should produce sound nested Hall cuts`() {
         for (affine in listOf(false, true)) {
-            val problem = intProblem(distinctFactor(5, affine), *Array(5) { IntDomain(0, 4) })
+            val problem = intProblem(
+                distinctFactor(6, affine),
+                IntDomain(0, 1),
+                IntDomain(0, 1),
+                *Array(4) { IntDomain(2, 5) },
+            )
             val outcome = PropagationReasonOracle.assertReasonsImply(problem, "delta split $affine") { s ->
                 s.currentFactor = 0
                 check(s.factorAt(0).propagate(s, 0))
                 s.currentFactor = -1
-                s.tightenIntMax(0, 1) && s.tightenIntMax(1, 1) &&
-                    s.tightenIntMin(2, 1) && s.tightenIntMax(2, 2) &&
-                    s.tightenIntMin(3, 2) && s.tightenIntMax(3, 3) &&
-                    s.tightenIntMin(4, 3)
+                s.tightenIntMax(2, 3) && s.tightenIntMax(3, 3) &&
+                    s.tightenIntMin(4, 3) && s.tightenIntMax(4, 4) &&
+                    s.tightenIntMin(5, 4)
             }
             assertEquals(Outcome.DEDUCTION, outcome)
         }

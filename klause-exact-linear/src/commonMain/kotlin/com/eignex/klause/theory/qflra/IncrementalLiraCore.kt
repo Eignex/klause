@@ -842,14 +842,18 @@ internal class IncrementalLiraCore(
     fun splitInteger(variable: Int, value: BigFraction, context: SearchContext): List<SearchDecision>? =
         SourceBoundAtom.integerSplit(context, integerTerm(variable), value)?.alternatives()
 
-    fun prepareCompleteGmi(
+    // One-shot tableau GMI separation and gated trial for incremental callers.
+    fun tryTableauGmi(
         context: SearchContext,
         point: List<BigFraction>,
         stop: ExecutionControl,
-    ): SmtGmiFeasibility? {
+    ): SmtGmiFeasibility.Decision? {
         val basis = retainedGmiBasis ?: return null
-        if (gmiTrialGate == null || gmiAttempted || intColumns.isEmpty()) return null
+        val gate = gmiTrialGate ?: return null
+        val source = lp.state ?: return null
+        if (gmiAttempted || intColumns.isEmpty()) return null
         gmiAttempted = true
+        if (!basis.addresses(source) || source.depth != context.decisionLevel || stop()) return null
         stop.charge(intColumns.size.toLong())
         var hasFractional = false
         for (i in 0 until intColumns.size) {
@@ -859,33 +863,22 @@ internal class IncrementalLiraCore(
                 break
             }
         }
-        if (!hasFractional) return null
-        val result = prepareSmtGmi(lp, basis, point, context, solveContext(), stop.shorten(0.25))
-        return result
-    }
-
-    fun runGmiTrial(
-        trial: SmtGmiFeasibility.Trial,
-        context: SearchContext,
-        stop: ExecutionControl,
-    ): SmtGmiFeasibility.Decision? {
-        val gate = gmiTrialGate ?: return null
-        if (stop() || !context.executionControls.canCommitDecision()) return null
-        if (!gate.shouldRun(0)) return null
-        val decision = trial.solve()
+        if (!hasFractional || !gate.shouldRun(0)) return null
+        val raw = when (val prepared = prepareSmtGmi(lp, basis, point, context, solveContext(), stop.shorten(0.25))) {
+            is SmtGmiFeasibility.Decision -> prepared
+            is SmtGmiFeasibility.Trial ->
+                if (stop() || !context.executionControls.canCommitDecision()) null else prepared.solve()
+            null -> null
+        }
+        val decision = if (raw is SmtGmiFeasibility.Point) {
+            val structural = raw.values.take(structuralCount)
+            val strictOk = activeStrictCount == 0 || hasPositiveMargin(structural) || satisfiesActiveStrict(structural)
+            if (strictOk && verifyPointAgainstAllActive(structural)) SmtGmiFeasibility.Point(structural) else null
+        } else {
+            raw
+        }
         gate.record(0, productive = decision != null)
         return decision
-    }
-
-    // One-shot tableau GMI separation and gated trial for incremental callers.
-    fun tryTableauGmi(
-        context: SearchContext,
-        point: List<BigFraction>,
-        stop: ExecutionControl,
-    ): SmtGmiFeasibility.Decision? = when (val prepared = prepareCompleteGmi(context, point, stop)) {
-        is SmtGmiFeasibility.Decision -> prepared
-        is SmtGmiFeasibility.Trial -> runGmiTrial(prepared, context, stop)
-        null -> null
     }
 
     fun completeReals(
@@ -1133,28 +1126,32 @@ internal class IncrementalLiraCore(
     // Run double-bounded lattice reduction over all active inequalities in this core. Without [splits], a reduction
     // that neither refutes them nor finds a point registers no split.
     fun tryLatticeReduction(context: SearchContext, splits: Boolean, stop: ExecutionControl): LatticeReductionOutcome {
-        if (intVarCount == 0) return LatticeReductionOutcome.Unavailable
+        if (intVarCount == 0 || !latticeFunding.hasAvailableWork) return LatticeReductionOutcome.Unavailable
         val rows = collectActiveCompactInequalities()
         if (rows.isEmpty()) return LatticeReductionOutcome.Unavailable
         return when (val reduction = reduceToBounded(rows, realVarCount, intVarCount, latticeFunding, stop)) {
             ExactLiraReduction.Infeasible -> LatticeReductionOutcome.Infeasible(explainAllActivePremises(context))
             ExactLiraReduction.Interrupted -> LatticeReductionOutcome.Unavailable
-            is ExactLiraReduction.Bounded -> try {
-                val solved = reduction.solver.solve(stop)
-                val outcome = if (solved is ExactReducedSearchResult.Split && !splits) {
-                    LatticeReductionOutcome.Unavailable
-                } else {
-                    latticeOutcome(solved, reduction.system, context) { explainAllActivePremises(context) }
+            is ExactLiraReduction.Bounded -> {
+                val outcome = try {
+                    val solved = reduction.solver.solve(stop)
+                    val candidate = if (solved is ExactReducedSearchResult.Split && !splits) {
+                        LatticeReductionOutcome.Unavailable
+                    } else {
+                        latticeOutcome(solved, reduction.system, context) { explainAllActivePremises(context) }
+                    }
+                    if (candidate is LatticeReductionOutcome.FoundPoint) {
+                        val structural = compactToStructural(candidate.point)
+                        if (verifyPointAgainstAllActive(structural)) LatticeReductionOutcome.FoundPoint(structural)
+                        else LatticeReductionOutcome.Unavailable
+                    } else {
+                        candidate
+                    }
+                } finally {
+                    reduction.close()
                 }
-                if (outcome is LatticeReductionOutcome.FoundPoint) {
-                    val structural = compactToStructural(outcome.point)
-                    if (verifyPointAgainstAllActive(structural)) LatticeReductionOutcome.FoundPoint(structural)
-                    else LatticeReductionOutcome.Unavailable
-                } else {
-                    outcome
-                }
-            } finally {
-                reduction.close()
+                latticeFunding.completeSearch(productive = outcome !is LatticeReductionOutcome.Unavailable)
+                outcome
             }
         }
     }

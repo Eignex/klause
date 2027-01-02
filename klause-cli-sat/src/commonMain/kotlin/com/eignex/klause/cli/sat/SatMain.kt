@@ -1,7 +1,6 @@
 package com.eignex.klause.cli.sat
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.bool.Clause
@@ -15,23 +14,13 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.WeightedClauseSource
-import com.eignex.klause.localsearch.CostShaping
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
-import com.eignex.klause.localsearch.strategy.FeasibleDescent
-import com.eignex.klause.meta.alns.Alns
-import com.eignex.klause.meta.alns.BacktrackRepair
-import com.eignex.klause.meta.coreguided.CoreGuidedSearch
-import com.eignex.klause.meta.coreguided.CoreGuidedSolver
-import com.eignex.klause.portfolio.ArmFamily
-import com.eignex.klause.portfolio.BacktrackArm
+import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
-import com.eignex.klause.portfolio.LocalSearchCatalog
-import com.eignex.klause.portfolio.PoolClauseExchange
 import com.eignex.klause.portfolio.Portfolio
-import com.eignex.klause.portfolio.PortfolioWorker
-import com.eignex.klause.portfolio.SharedClausePool
-import com.eignex.klause.portfolio.localSearchWorker
+import com.eignex.klause.portfolio.PortfolioBuilder
+import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.presolve.BakeConfig
 import com.eignex.klause.presolve.PresolveClauseEliminator
@@ -47,22 +36,18 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
-import com.eignex.klause.propagation.objectiveBoundOverlay
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.UnsoundnessException
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.NumberedBooleanScope
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.bindNumberedObjective
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.DeferredSource
 import com.eignex.klause.solver.source.DeferredSourceOutcome
-import com.eignex.klause.util.suppressing
-import com.eignex.util.concurrent.Mutex
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.openStandardInput
 import com.eignex.util.io.openTextFile
@@ -71,15 +56,11 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.process.exitProcess
 import com.eignex.util.process.printErrorLine
-import kotlin.random.Random
 
 private const val EXIT_OK = 0
 private const val EXIT_ERROR = 2
 private const val EXIT_UNSOUND = 3
 private val COMPRESSION_EXTS = setOf("gz", "xz", "bz2", "zst")
-
-// Caps discrete local-search arms to the top three distinct recipes; extra lanes stay with complete and ALNS arms.
-private const val MAX_PORTFOLIO_LS_ARMS = 3
 
 private class SatIoException(message: String, cause: Throwable) : RuntimeException(message, cause)
 
@@ -261,73 +242,23 @@ private fun solveInstance(
     }
 }
 
-@Suppress("TooGenericExceptionCaught")
 private fun buildDiscretePortfolio(
     target: BakedProblem, objective: LinearObjective?, parallelism: Int, seed: Long, budget: NodeBudget?,
 ): Portfolio {
     val profile = problemProfileOf(target, optimizing = objective != null)
     val kind = if (objective != null) Kind.COP else Kind.CSP
-    val clausePool = SharedClausePool(Mutex(parallelism > 1), booleanOnly = target.numIntVars == 0)
-    val solutions = IncumbentExchange.minimizing<Sample>()
-    val workers = mutableListOf<PortfolioWorker>()
-    fun newBt() = BacktrackSolver(target, clauseEliminator = PresolveClauseEliminator)
-    fun lsParams(id: Int, shaped: Boolean) = LocalSearchParams(
-        randomSeed = seed + id, costShaping = if (shaped) CostShaping.Linear() else CostShaping.FeasibilityFirst,
-        normalizeWeightsByClass = shaped, nodeBudget = budget, pooledIncumbents = solutions,
+    val scenario = PortfolioScenario(
+        cores = parallelism,
+        arms = maxOf(PortfolioScenario.DEFAULT_ARMS, parallelism + 2),
+        kind = kind,
+        engine = EngineMix.MIXED,
+        seed = seed,
+        nodeBudget = budget,
     )
-    fun addBt(label: String, params: BacktrackParams, coreGuided: Boolean = false) {
-        val id = workers.size
-        val limit = if (coreGuided) target.numBoolVars else Int.MAX_VALUE
-        val exchange = PoolClauseExchange(clausePool, id, conditioned = coreGuided, maxExportBoolVars = limit)
-        val solver = if (coreGuided) CoreGuidedSolver(target) else newBt()
-        workers += PortfolioWorker.of(
-            label, id, solver.session(), params.copy(clauseExchange = exchange, nodeBudget = budget), objective,
-            withSharedIncumbents = if (coreGuided) null else { p, shared -> p.copy(sharedIncumbents = shared) },
-            withBound = { p, bound -> p.copy(objectiveBoundSupplier = bound) },
-        ).also {
-            it.restartingSearch = true
-            if (coreGuided) it.backtrackArm = BacktrackArm.CoreGuided
-        }
-    }
-    try {
-        addBt("bt/sat-optimized", BacktrackPresets.satOptimized(randomSeed = seed))
-        addBt("bt/conflict-driven", BacktrackPresets.conflictDriven(randomSeed = seed + 1L))
-        if (objective != null && CoreGuidedSearch.admits(target, objective) &&
-            CoreGuidedSearch.scalarProofs(target, objective)
-        ) addBt("bt/core-guided", BacktrackPresets.satOptimized(randomSeed = seed + 2L), coreGuided = true)
-        for (arm in LocalSearchCatalog.compatibleArms(
-            LocalSearchCatalog.rankedArms(kind, profile), hasRealColumns = false, linearObjective = true,
-        ).take(minOf(maxOf(1, parallelism - 1), MAX_PORTFOLIO_LS_ARMS))) {
-            val id = workers.size
-            val recipe = LocalSearchCatalog.recipe(arm)
-            val overlay = if (objective != null && recipe.feasibleDescent == FeasibleDescent.RatchetAsConstraint) {
-                objectiveBoundOverlay(target, objective)
-            } else null
-            val solver = LocalSearchSolver(
-                overlay?.first ?: target, recipe.strategy, optimizeStrategy = recipe.optimizeStrategy,
-            ).apply { objectiveBound = overlay?.second }
-            workers += localSearchWorker("ls/${recipe.label}", id, solver.session(), lsParams(id, true), objective)
-        }
-        if (objective != null) {
-            val id = workers.size
-            val alns = Alns(
-                inner = LocalSearchSolver(target), repairOperators = BacktrackRepair.Defaults, backtrack = newBt(),
-                backtrackParams = BacktrackPresets.conflictDriven(randomSeed = seed + id).copy(nodeBudget = budget),
-                pooledIncumbents = solutions, rng = Random(seed + id),
-            )
-            workers += localSearchWorker("alns/default", id, alns.session(), lsParams(id, shaped = false), objective)
-                .also {
-                    it.family = ArmFamily.Lns
-                    if (parallelism == 1) it.improvementOnly = true
-                }
-        }
-        return Portfolio.thompson(workers, lanes = parallelism, seed = seed, profile = profile).also {
-            it.nodeBudget = budget
-            it.exactLinearObjective = objective
-        }
-    } catch (failure: Throwable) {
-        for (worker in workers.asReversed()) failure.suppressing { worker.close() }
-        throw failure
+    val workers = PortfolioBuilder.build(target, scenario, objective, profile = profile)
+    return Portfolio.thompson(workers, lanes = parallelism, seed = seed, profile = profile).also {
+        it.nodeBudget = budget
+        it.exactLinearObjective = objective
     }
 }
 

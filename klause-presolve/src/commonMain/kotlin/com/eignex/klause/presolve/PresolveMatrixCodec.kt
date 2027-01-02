@@ -261,118 +261,79 @@ object PresolveMatrixCodec {
 
     internal fun rowFromLinear(factor: Linear): MatrixRow = checkNotNull(rowFromLinearOrNull(factor, exact = true))
 
-    internal fun rowFromLinearOrNull(factor: Linear, exact: Boolean): MatrixRow? {
-        val activator = if (factor.isEquivalent) factor.activatorBoolVar else LinearRow.ALWAYS
-        return rowFromLinearWithActivatorOrNull(factor, activator, exact)
-    }
-
     fun rowFromLinearUnconditionalOrNull(factor: Linear, exact: Boolean): MatrixRow? =
-        rowFromLinearWithActivatorOrNull(factor, LinearRow.ALWAYS, exact)
+        rowFromLinearOrNull(factor, exact, LinearRow.ALWAYS)
 
-    private fun rowFromLinearWithActivatorOrNull(factor: Linear, activator: Int, exact: Boolean): MatrixRow? {
-        val n = factor.size
-        val refs = IntArray(n) { factor.ref(it) }
-        return when (val s = factor.storage) {
-            is LinearStorage.Int64 -> {
-                val coeffs = LongArray(n) { s.coefficients.at(it) }
-                when (val a = s.accepted) {
-                    is LinearRowSet.Excluded -> MatrixRow.ofLong(
-                        refs, coeffs, hasLower = false, lower = a.point, hasUpper = false, upper = 0L,
-                        excluded = true, activator = activator,
-                        lowerDivisor = s.lowerDivisor, upperDivisor = s.upperDivisor,
-                    )
-                    is LinearRowSet.Interval -> MatrixRow.ofLong(
-                        refs, coeffs,
-                        hasLower = a.lower != null, lower = a.lower ?: 0L,
-                        hasUpper = a.upper != null, upper = a.upper ?: 0L,
-                        lowerStrict = a.lowerStrict, upperStrict = a.upperStrict,
-                        activator = activator,
-                        lowerDivisor = s.lowerDivisor, upperDivisor = s.upperDivisor,
-                    )
-                }
+    private fun rowFromLinearOrNull(factor: Linear, exact: Boolean, activator: Int = factor.activator): MatrixRow? {
+        val refs = IntArray(factor.size) { factor.ref(it) }
+        return when (val storage = factor.storage) {
+            is LinearStorage.Int64 -> storage.accepted.withSides { lower, upper, lowerStrict, upperStrict, excluded ->
+                MatrixRow.ofLong(
+                    refs, LongArray(refs.size) { storage.coefficients.at(it) },
+                    hasLower = !excluded && lower != null, lower = lower ?: 0L,
+                    hasUpper = upper != null, upper = upper ?: 0L,
+                    lowerStrict = lowerStrict, upperStrict = upperStrict, excluded = excluded, activator = activator,
+                    lowerDivisor = storage.lowerDivisor, upperDivisor = storage.upperDivisor,
+                )
             }
-
-            is LinearStorage.Wide -> {
-                val coeffs = Array(n) { s.coefficients.at(it) }
-                when (val a = s.accepted) {
-                    is LinearRowSet.Excluded -> MatrixRow.ofWide(
-                        refs, coeffs, lower = a.point, upper = null,
-                        excluded = true, activator = activator,
-                        lowerDivisor = s.lowerDivisor, upperDivisor = s.upperDivisor,
-                    )
-                    is LinearRowSet.Interval -> MatrixRow.ofWide(
-                        refs, coeffs, lower = a.lower, upper = a.upper,
-                        lowerStrict = a.lowerStrict, upperStrict = a.upperStrict,
-                        activator = activator,
-                        lowerDivisor = s.lowerDivisor, upperDivisor = s.upperDivisor,
-                    )
-                }
+            is LinearStorage.Wide -> storage.accepted.withSides { lower, upper, lowerStrict, upperStrict, excluded ->
+                MatrixRow.ofWide(
+                    refs, Array(refs.size) { storage.coefficients.at(it) },
+                    lower, upper, lowerStrict, upperStrict, excluded, activator,
+                    storage.lowerDivisor, storage.upperDivisor,
+                )
             }
-
-            is LinearStorage.Float64 -> realRowOrNull(refs, s.primaryConstants, s.accepted, activator, exact)
+            is LinearStorage.Float64 ->
+                realRowOrNull(refs, storage.primaryConstants, storage.accepted, activator, exact)
         }
     }
 
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
+    // Matrix rows store the excluded point in the lower slot, with neither side active.
+    private inline fun <T : Any, R> LinearRowSet<T>.withSides(
+        build: (lower: T?, upper: T?, lowerStrict: Boolean, upperStrict: Boolean, excluded: Boolean) -> R,
+    ): R = when (this) {
+        is LinearRowSet.Excluded -> build(point, null, false, false, true)
+        is LinearRowSet.Interval -> build(lower, upper, lowerStrict, upperStrict, false)
+    }
+
     private fun realRowOrNull(
         refs: IntArray,
         constants: RealConstants,
         accepted: LinearRowSet<Double>,
         activator: Int,
         exact: Boolean,
-    ): MatrixRow? {
-        val n = refs.size
+    ): MatrixRow? = accepted.withSides { lower, upper, lowerStrict, upperStrict, excluded ->
         val discrete = constants.intCoefficients
         val real = constants.realCoefficients
-        val hasRepeatedSources = discrete.sourceSize != discrete.size || real.sourceSize != real.size
-        if (exact && hasRepeatedSources) {
-            val exactCoeffs = Array(n) { constants.exactCoeff(it) ?: return null }
-            return when (val a = accepted) {
-                is LinearRowSet.Excluded -> {
-                    val point = BigFraction.ofDouble(a.point) ?: return null
-                    MatrixRow.ofExactFractions(
-                        refs, exactCoeffs, lower = point, upper = null, excluded = true, activator = activator,
-                    )
-                }
-                is LinearRowSet.Interval -> {
-                    val lower = a.lower?.let { BigFraction.ofDouble(it) ?: return null }
-                    val upper = a.upper?.let { BigFraction.ofDouble(it) ?: return null }
-                    MatrixRow.ofExactFractions(
-                        refs, exactCoeffs, lower = lower, upper = upper,
-                        lowerStrict = a.lowerStrict, upperStrict = a.upperStrict, activator = activator,
-                    )
-                }
-            }
-        }
-        val coeffs = DoubleArray(n) { k ->
+        val readSources = exact && (discrete.sourceSize != discrete.size || real.sourceSize != real.size)
+        val lo = lower ?: Double.NEGATIVE_INFINITY
+        val hi = upper ?: Double.POSITIVE_INFINITY
+        // Summing repeated terms in binary64 can lose a contribution before the row is canonicalized.
+        val coeffs = if (readSources) null else DoubleArray(refs.size) { k ->
             if (k < discrete.size) discrete.at(k) else real.at(k - discrete.size)
         }
-        val lower: Double
-        val upper: Double
-        val lowerStrict: Boolean
-        val upperStrict: Boolean
-        val excluded: Boolean
-        when (val a = accepted) {
-            is LinearRowSet.Excluded -> {
-                lower = a.point
-                upper = Double.POSITIVE_INFINITY
-                lowerStrict = false
-                upperStrict = false
-                excluded = true
-            }
-            is LinearRowSet.Interval -> {
-                lower = a.lower ?: Double.NEGATIVE_INFINITY
-                upper = a.upper ?: Double.POSITIVE_INFINITY
-                lowerStrict = a.lowerStrict
-                upperStrict = a.upperStrict
-                excluded = false
-            }
+        if (coeffs != null) {
+            val row = MatrixRow.canonicalDouble(
+                refs, coeffs, lo, hi, lowerStrict, upperStrict, excluded, activator, exactOnly = true,
+            )
+            if (row != null || !exact) return@withSides row
         }
-        return if (exact) {
-            MatrixRow.ofDoubleExact(refs, coeffs, lower, upper, lowerStrict, upperStrict, excluded, activator)
-        } else {
-            MatrixRow.ofDoubleIfExact(refs, coeffs, lower, upper, lowerStrict, upperStrict, excluded, activator)
+
+        // Only a compact row can retain a non-finite value that has no rational image.
+        fun nonFinite() = coeffs?.let {
+            MatrixRow.ofDouble(refs, it, lo, hi, lowerStrict, upperStrict, excluded, activator)
         }
+        val exactCoeffs = Array(refs.size) { k ->
+            val coefficient = if (coeffs == null) constants.exactCoeff(k) else BigFraction.ofDouble(coeffs[k])
+            coefficient ?: return@withSides nonFinite()
+        }
+        val exactLower = lower?.takeIf { readSources || excluded || it.isFinite() }
+            ?.let { BigFraction.ofDouble(it) ?: return@withSides nonFinite() }
+        val exactUpper = upper?.takeIf { readSources || it.isFinite() }
+            ?.let { BigFraction.ofDouble(it) ?: return@withSides nonFinite() }
+        MatrixRow.ofExactFractions(
+            refs, exactCoeffs, exactLower, exactUpper, lowerStrict, upperStrict, excluded, activator,
+        )
     }
 
     internal fun rowFromCardinality(factor: Cardinality): MatrixRow {

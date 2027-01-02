@@ -3,14 +3,12 @@ package com.eignex.klause.solver.pipeline.polynomial
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioArmFactory
-import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioInvocationResources
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
-import com.eignex.klause.portfolio.expandStrategyArms
 import com.eignex.klause.portfolio.problemProfileOf
-import com.eignex.klause.portfolio.routePortfolioPolicy
+import com.eignex.klause.portfolio.strategyRoutePortfolio
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.conditionedRoot
@@ -28,8 +26,6 @@ import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.SourceSolveArm
-import com.eignex.klause.stats.ProblemClass
-import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -135,24 +131,20 @@ internal class PolynomialStrategyAdapters(
             hasRealColumns = pureRealGuide,
             linearObjective = true,
         )
-        val armSpecs = expandStrategyArms(selected, parallelism, "exact-nra", lsArms)
-        val factories = armSpecs.map { spec ->
+        val controls = PortfolioInvocationControls(
+            parallelism = parallelism, seed = params.portfolioSeed(engine) ?: 0, cancellation = cancellation,
+            nodeBudget = params.nodeBudget(engine), reseedStaleThreshold = 0,
+        )
+        return binding.strategyRoutePortfolio(
+            selected, parallelism, "exact-nra", lsArms, { controls }, profile,
+            extraFactories = { first -> sourceFactories(first, binding) },
+        ) { spec ->
             val strategy = spec.strategy
             spec.factory(
                 binding, params.assumptions,
                 startAfterIncumbent = engine == FiniteEngine.MIXED && strategy == ExecutionStrategy.ALNS,
-            ) { slot ->
-                adapter(slot, params.forSlot(slot), binding).worker(spec, slot)
-            }
+            ) { slot -> adapter(slot, params.forSlot(slot), binding).worker(spec, slot) }
         }
-        val sources = sourceFactories(armSpecs.maxOf { it.armId } + 1, binding)
-        val seed = params.portfolioSeed(engine)
-        val budget = params.nodeBudget(engine)
-        return binding.polynomialPortfolio(factories + sources,
-            PortfolioInvocationControls(parallelism = parallelism,
-                seed = seed ?: 0, cancellation = cancellation,
-                nodeBudget = budget, reseedStaleThreshold = 0),
-            profile)
     }
 }
 
@@ -160,13 +152,3 @@ internal fun PolynomialStrategyParams.forSlot(slot: PortfolioWorkerSlot): Polyno
     backtrack = slot.backtrack(backtrack),
     localSearch = slot.localSearch(localSearch),
 )
-
-internal fun EngineInvocation.polynomialPortfolio(
-    factories: List<PortfolioArmFactory>,
-    controls: PortfolioInvocationControls,
-    profile: ProblemProfile = ProblemProfile(ProblemClass.Open, optimizing = false, wide = true, scheduling = false),
-): PortfolioInvocation = PortfolioInvocation(
-    preparedPlan, factories, controls,
-    PortfolioEvidence(model, polynomialWitnessVerifier(this, controls.cancellation))
-        .bindInvocation(this, controls.cancellation),
-) { routePortfolioPolicy(it, profile, leadWithComplete = true) }

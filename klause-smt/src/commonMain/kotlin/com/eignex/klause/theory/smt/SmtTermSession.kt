@@ -6,15 +6,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.GateClauses
-import com.eignex.klause.lowering.IntBitSlice
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.lowering.ProblemRecorder
-import com.eignex.klause.lowering.SliceTree
-import com.eignex.klause.lowering.allBits
-import com.eignex.klause.lowering.asIntArrayOrNull
-import com.eignex.klause.lowering.forEachBit
-import com.eignex.klause.lowering.intBitSliceOf
-import com.eignex.klause.lowering.toIntArray
 import com.eignex.klause.lp.BranchCell
 import com.eignex.klause.propagation.PseudoBooleanComponent
 import com.eignex.klause.solver.resources.NodeBudget
@@ -435,7 +428,7 @@ class SmtTermSession @InternalKlauseApi constructor(
         }
     }
 
-    internal fun bvBitSlice(term: SmtTerm): IntBitSlice {
+    private fun bvBitSlice(term: SmtTerm): IntBitSlice {
         checkOpen()
         require(term.sort is SmtTermSort.BitVector) { "expected BitVector term, got ${term.sort}" }
         return requireNotNull(termBits[term.id])
@@ -474,7 +467,7 @@ class SmtTermSession @InternalKlauseApi constructor(
         for (part in parts) {
             slices.add(bvBitSlice(part))
         }
-        val joined = SliceTree.concatAll(slices) {
+        val joined = IntBitSlice.concatAll(slices) {
             chargeStep()
         }
         return registerTerm(SmtTermSort.BitVector(joined.size), bitSlice = joined)

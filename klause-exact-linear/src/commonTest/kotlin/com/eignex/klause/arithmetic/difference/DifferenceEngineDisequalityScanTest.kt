@@ -9,7 +9,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-class DifferenceLaneDisequalityScanTest {
+class DifferenceEngineDisequalityScanTest {
     @Test
     fun `scc disequality scan stops on matching zero bound across empty and consistent nodes`() {
         val edges = listOf(
@@ -121,12 +121,8 @@ class DifferenceLaneDisequalityScanTest {
         val head = IntArray(fragment.numNodes) { -1 }.also { it[fragment.nodeOf(0)] = 2 }
         val next = intArrayOf(-1, 0, 1)
         val target = intArrayOf(fragment.nodeOf(2), fragment.nodeOf(1), fragment.nodeOf(1))
-        var remaining = 64
         val stop = object : ExecutionControl() {
-            override fun unmeteredSteps(): Int = remaining
-            override fun consumeUnmeteredSteps(steps: Int) {
-                remaining -= steps
-            }
+            override fun unmeteredSteps(): Int = 64
         }
 
         val packed = engine.advanceConsistentSccDisequalities(
@@ -156,12 +152,8 @@ class DifferenceLaneDisequalityScanTest {
         val head = IntArray(fragment.numNodes) { -1 }.also { it[fragment.nodeOf(0)] = 1 }
         val next = intArrayOf(-1, 0)
         val target = intArrayOf(fragment.nodeOf(1), fragment.nodeOf(1))
-        var remaining = 64
         val stop = object : ExecutionControl() {
-            override fun unmeteredSteps(): Int = remaining
-            override fun consumeUnmeteredSteps(steps: Int) {
-                remaining -= steps
-            }
+            override fun unmeteredSteps(): Int = 64
         }
 
         val sccPacked = engine.advanceConsistentSccDisequalities(
@@ -172,20 +164,24 @@ class DifferenceLaneDisequalityScanTest {
     }
 
     @Test
-    fun `exact lane active disequality scan detects matching rational bound`() {
+    fun `active scan reads appended bounds after a new denominator forces promotion`() {
         val edges = listOf(
             RealDifferenceEdge(0, 1, BigFraction.of(1L, 3L)),
             RealDifferenceEdge(1, 0, BigFraction.of(-1L, 3L)),
         )
         val disequalities = listOf(
-            RealDifferenceDisequality(0, 1, BigFraction.of(2L, 3L)),
+            RealDifferenceDisequality(0, 1, BigFraction.of(1L, 2L)),
             RealDifferenceDisequality(0, 1, BigFraction.of(1L, 3L)),
         )
-        val fragment = RealDifferenceFragment(edges, disequalities)
-        val engine = assertNotNull(DifferenceEngine.create(fragment, scale = null, ExecutionControl.Never))
+        val fragment = RealDifferenceFragment(edges)
+        val engine = assertNotNull(
+            DifferenceEngine.create(fragment, assertNotNull(fragment.longScale()), ExecutionControl.Never,
+                exactDiseqBound = { disequalities[it].bound }),
+        )
         for (e in edges.indices) {
             assertIs<DifferenceActivation.Consistent>(engine.activateEdge(e, 0, ExecutionControl.Never))
         }
+        for (i in disequalities.indices) engine.appendDisequality(i, disequalities[i].bound)
         assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
         val source = IntArray(disequalities.size) { fragment.nodeOf(disequalities[it].source) }
         val target = IntArray(disequalities.size) { fragment.nodeOf(disequalities[it].target) }
@@ -193,12 +189,8 @@ class DifferenceLaneDisequalityScanTest {
             add(0)
             add(1)
         }
-        var remaining = 64
         val stop = object : ExecutionControl() {
-            override fun unmeteredSteps(): Int = remaining
-            override fun consumeUnmeteredSteps(steps: Int) {
-                remaining -= steps
-            }
+            override fun unmeteredSteps(): Int = 64
         }
 
         assertEquals(1, engine.advanceConsistentActiveDisequalities(0, active, source, target, stop))
@@ -236,12 +228,8 @@ class DifferenceLaneDisequalityScanTest {
                     add(0)
                     add(1)
                 }
-                var remaining = 64
                 val stop = object : ExecutionControl() {
-                    override fun unmeteredSteps(): Int = remaining
-                    override fun consumeUnmeteredSteps(steps: Int) {
-                        remaining -= steps
-                    }
+                    override fun unmeteredSteps(): Int = 64
                 }
 
                 assertEquals(1, engine.advanceConsistentActiveDisequalities(0, active, source, target, stop))

@@ -85,7 +85,6 @@ class ComponentLpSolver(
             return activeChild?.let { staged + it.lastMetrics } ?: staged
         }
     override val lastPivots: Int get() = lastMetrics.pivots
-    override val lastWorkOps: Long get() = lastMetrics.workOps
     override val lastRefactorizations: Int get() = lastMetrics.refactorizations
     override val currentWork: Long get() = metrics.workOps + (activeStaging?.work ?: 0L) +
         when (val child = activeChild) {

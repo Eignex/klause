@@ -232,13 +232,6 @@ class BitVectorCircuit<T>(private val gates: BitVectorGates<T>) {
 
     fun arithmeticShiftRight(value: List<T>, amount: List<T>): List<T> = shift(value, amount, true, true)
 
-    fun concat(high: List<T>, low: List<T>): List<T> = BitVectorSlice.concat(high, low, gates::step)
-
-    fun concat(parts: List<List<T>>): List<T> = BitVectorSlice.concatAll(parts, gates::step)
-
-    fun extract(value: List<T>, high: Int, low: Int): List<T> =
-        BitVectorSlice.extract(value, high, low, gates::step)
-
     // Batcher's iterative odd-even mergesort over unsigned words of equal width.
     fun sort(words: List<List<T>>): List<List<T>> {
         val n = words.size

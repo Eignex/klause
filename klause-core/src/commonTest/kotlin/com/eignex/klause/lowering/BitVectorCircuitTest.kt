@@ -33,16 +33,10 @@ class BitVectorCircuitTest {
     }
 
     @Test
-    fun `indexed wiring should agree with integer slices extensions and rotations`() {
+    fun `indexed wiring should agree with extensions and rotations`() {
         for (width in 1..4) {
             for (a in 0 until (1 shl width)) {
                 val word = bits(a, width)
-                for (low in 0 until width) {
-                    for (high in low until width) {
-                        assertEquals((a ushr low) and ((1 shl (high - low + 1)) - 1),
-                            value(circuit.extract(word, high, low)))
-                    }
-                }
                 for (count in 0..3) {
                     assertEquals(a, value(circuit.extend(word, count, false)))
                     assertEquals(signed(a, width) and ((1 shl (width + count)) - 1),
@@ -58,20 +52,6 @@ class BitVectorCircuitTest {
                         value(circuit.rotate(word, amount, false)))
                     assertEquals(((a ushr distance) or (a shl (width - distance))) and mask,
                         value(circuit.rotate(word, amount, true)))
-                }
-            }
-        }
-    }
-
-    @Test
-    fun `concatenation should retain unequal operand widths`() {
-        for (highWidth in 1..4) {
-            for (lowWidth in 1..4) {
-                for (high in 0 until (1 shl highWidth)) {
-                    for (low in 0 until (1 shl lowWidth)) {
-                        assertEquals((high shl lowWidth) + low,
-                            value(circuit.concat(bits(high, highWidth), bits(low, lowWidth))))
-                    }
                 }
             }
         }
@@ -201,8 +181,6 @@ class BitVectorCircuitTest {
     fun `wiring operations should retain every bit beyond machine width`() {
         val wide = List(129) { it == 128 || it == 63 || it == 0 }
 
-        assertEquals(List(129) { it == 128 || it == 63 || it == 0 },
-            circuit.extract(circuit.concat(wide, wide), 257, 129))
         assertEquals(wide + List(129) { true }, circuit.extend(wide, 129, true))
         assertEquals(wide + List(129) { false }, circuit.extend(wide, 129, false))
         assertEquals(wide + wide + wide, circuit.repeat(wide, 3))
@@ -239,43 +217,6 @@ class BitVectorCircuitTest {
         val (wideQ, wideR) = circuit.unsignedDivRem(wideDividend, widePower)
         assertEquals(List(256) { it == 136 || it == 1 }, wideQ)
         assertEquals(List(256) { it == 3 }, wideR)
-    }
-
-    @Test
-    fun `nested concatenations should preserve prefixes bit order widths and linear step cost`() {
-        var steps = 0
-        val countingCircuit = BitVectorCircuit(object : BitVectorGates<Boolean> {
-            override val zero = false
-            override val one = true
-            override fun step() {
-                steps++
-            }
-            override fun not(value: Boolean): Boolean = !value
-            override fun and(left: Boolean, right: Boolean): Boolean = left && right
-            override fun or(left: Boolean, right: Boolean): Boolean = left || right
-            override fun xor(left: Boolean, right: Boolean): Boolean = left != right
-            override fun ite(condition: Boolean, yes: Boolean, no: Boolean): Boolean = if (condition) yes else no
-        })
-        val chunks = List(64) { index -> bits(index and 0xFF, 8) }
-        val prefixes = ArrayList<List<Boolean>>(chunks.size)
-        var acc: List<Boolean> = chunks[0]
-        prefixes.add(acc)
-        for (i in 1 until chunks.size) {
-            acc = countingCircuit.concat(acc, chunks[i])
-            prefixes.add(acc)
-        }
-        val concatSteps = steps
-        val flattened = countingCircuit.concat(chunks)
-
-        assertEquals(512, acc.size)
-        assertEquals(acc, flattened)
-        assertEquals(true, concatSteps < 1000)
-        for (i in chunks.indices) {
-            assertEquals((i + 1) * 8, prefixes[i].size)
-            val extracted = countingCircuit.extract(acc, (chunks.size - i) * 8 - 1, (chunks.size - 1 - i) * 8)
-            assertEquals(chunks[i], extracted)
-        }
-        assertEquals(chunks[0] + chunks[1], countingCircuit.concat(chunks[1], chunks[0]))
     }
 
     @Test

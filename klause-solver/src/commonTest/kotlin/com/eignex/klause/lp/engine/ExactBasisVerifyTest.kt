@@ -319,7 +319,7 @@ class ExactBasisVerifyTest {
             assertNull(solver.resolveBounds())
             val verified = verifyExactBasis(model, result.basis, cache = solver.exactBasisCache)
 
-            assertFalse(solver.lastWarmStarted)
+            assertEquals(0, solver.lastMetrics.warmHits)
             assertTrue(verified.metrics.factoryCalls > 0)
             assertEquals(BigFraction.ONE, verified.bound?.value)
         }

@@ -17,7 +17,6 @@ import com.eignex.klause.bnb.closesExactGap
 import com.eignex.klause.bnb.refutationOutcome
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate
-import com.eignex.klause.lp.bnb.BnbNodeCutSchedule
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl

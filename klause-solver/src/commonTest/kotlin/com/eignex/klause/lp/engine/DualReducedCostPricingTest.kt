@@ -11,16 +11,11 @@ import kotlin.test.assertTrue
 
 class DualReducedCostPricingTest {
     @Test
-    fun `dense exact drift fallback updates prices when pivot entry bound exceeds fast budget share`() {
-        assertExactDriftFallback(dense = true)
+    fun `measured drift preserves cached prices for dense and sparse pivot rows`() {
+        for (touched in listOf(-1, 3, 4)) assertExactDriftFallback(touched)
     }
 
-    @Test
-    fun `sparse exact drift fallback updates prices when pivot entry bound exceeds fast budget share`() {
-        assertExactDriftFallback(dense = false)
-    }
-
-    private fun assertExactDriftFallback(dense: Boolean) {
+    private fun assertExactDriftFallback(touched: Int) {
         val harness = pricingHarness(
             costs = doubleArrayOf(5.0, 9.0, 12.0, 0.0, 0.0),
             duals = doubleArrayOf(1.0, 1.0),
@@ -31,18 +26,19 @@ class DualReducedCostPricingTest {
         assertEquals(3.0, harness.pricing.price(harness.numerical, 0), 1e-12)
         assertEquals(7.0, harness.pricing.price(harness.numerical, 1), 1e-12)
 
-        val touched = if (dense) {
+        if (touched < 0) {
             harness.setDensePivotRow(doubleArrayOf(1.5, 2.0, 0.0, 1.0, 0.0))
-            -1
         } else {
-            harness.setSparsePivotRow(epoch = 1, entries = listOf(0 to 1.5, 1 to 2.0, 3 to 1.0))
+            harness.setSparsePivotRow(epoch = 1, entries = listOf(4 to 1.0))
+            val entries = listOf(0 to 1.5, 1 to 2.0, 3 to 1.0, 2 to 1.0)
+            harness.setSparsePivotRow(epoch = 2, entries = entries.take(touched))
         }
         val row = indexedRow(2, 0 to 1.0)
         harness.pricing.advance(
             row = row,
             rowNorm = 1.0,
             rowEntryBound = Double.POSITIVE_INFINITY,
-            epoch = if (dense) 0 else 1,
+            epoch = 2,
             touched = touched,
             entering = 0,
             leavingRow = 0,
@@ -59,13 +55,8 @@ class DualReducedCostPricingTest {
     }
 
     @Test
-    fun `dense basic column leakage above drift allowance clears carried state without mutating duals`() {
-        assertBasicLeakageClearsState(dense = true)
-    }
-
-    @Test
-    fun `sparse basic column leakage above drift allowance clears carried state without mutating duals`() {
-        assertBasicLeakageClearsState(dense = false)
+    fun `excess basic leakage clears dense and sparse prices without changing duals`() {
+        for (dense in listOf(true, false)) assertBasicLeakageClearsState(dense)
     }
 
     private fun assertBasicLeakageClearsState(dense: Boolean) {
